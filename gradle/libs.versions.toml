@@ -20,6 +20,8 @@ androidxLoader = "1.1.0"
 msal = "8.4.1"
 ktor = "3.2.3"
 zxing = "3.5.4"
+tink = "1.24.0"
+bouncycastle = "1.87"
 
 [libraries]
 msal = { module = "com.microsoft.identity.client:msal", version.ref = "msal" }
@@ -62,6 +64,9 @@ ktor-server-core = { module = "io.ktor:ktor-server-core-jvm", version.ref = "kto
 ktor-server-cio = { module = "io.ktor:ktor-server-cio-jvm", version.ref = "ktor" }
 ktor-server-websockets = { module = "io.ktor:ktor-server-websockets-jvm", version.ref = "ktor" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+tink = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
+tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }
+bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 
 [plugins]
 android-library = { id = "com.android.library", version.ref = "agp" }

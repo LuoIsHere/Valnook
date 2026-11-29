@@ -24,6 +24,9 @@ androidComponents {
 }
 dependencies {
     implementation(project(":core:domain"))
+    implementation(project(":core:crypto"))
+    implementation(libs.tink.android)
+    implementation(libs.bouncycastle)
 
     implementation(libs.coroutines.core)
     implementation(libs.serialization.json)
