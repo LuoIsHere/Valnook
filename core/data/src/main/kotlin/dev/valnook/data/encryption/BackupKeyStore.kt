@@ -1,0 +1,264 @@
+package dev.valnook.data.encryption
+
+import android.content.Context
+import android.util.AtomicFile
+import dev.valnook.crypto.KeyFile
+import dev.valnook.crypto.KeyId
+import dev.valnook.crypto.LocalKeyState
+import dev.valnook.crypto.RootKey
+import dev.valnook.data.repository.EncryptedPrivateRecords
+import dev.valnook.data.repository.PrivateRecords
+import java.io.File
+import java.util.Base64
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+
+/** The key file as this device last wrote or adopted it, with the OneDrive version it has there. */
+class CachedKeyFile(val bytes: ByteArray, val eTag: String?, val uploaded: Boolean) {
+    /** Null when the cached bytes no longer parse; callers treat that like having no cache. */
+    fun parsed(): KeyFile? = runCatching { KeyFile.parse(bytes) }.getOrNull()
+}
+
+/** The steps of a change that is saved here but not finished in OneDrive. */
+enum class KeyOperation {
+    /** [KeyProgress.file] replaces the key file (new locks or status); then it becomes the cache. */
+    CHANGE,
+
+    /** [KeyProgress.file] is the turned-off key file; once it is in OneDrive this device forgets its key. */
+    DISABLE,
+
+    /** Rotation: [KeyProgress.file] (a new root key, [KeyProgress.keyId]) replaces the key file. */
+    ROTATE_WRITE,
+
+    /** Rotation: the new key is in use here; waiting for the first checked backup with it. */
+    ROTATE_BACKUP,
+
+    /** Rotation: deleting the backups made with older keys. */
+    ROTATE_DELETE,
+
+    /** A restore brought another root key (in the next-root slot); it takes effect once that restore committed. */
+    ADOPT,
+}
+
+/**
+ * One unfinished change. [baseETag] is the OneDrive version the change was made against; [restoreMarker] is the last
+ * committed restore id before an [KeyOperation.ADOPT] restore, to tell afterwards whether that restore went through.
+ */
+class KeyProgress(
+    val operation: KeyOperation,
+    val file: ByteArray? = null,
+    val baseETag: String? = null,
+    val keyId: String? = null,
+    val restoreMarker: String? = null,
+)
+
+/** The non-secret summary screens follow. */
+data class KeyStoreSummary(
+    val enabled: Boolean = false,
+    val enabledAtMs: Long = 0,
+    val operation: KeyOperation? = null,
+    val uploaded: Boolean = false,
+)
+
+/**
+ * Backup encryption state of this device, kept apart from the data so clearing the data keeps it, like the OneDrive
+ * connection:
+ *
+ * - whether encryption is on, the key id and since when: plain preferences, readable without any key, so a lost
+ *   keystore copy reads as "key unavailable", never as "off";
+ * - the root key: [EncryptedPrivateRecords] under its own keystore alias (not bound to user authentication, so
+ *   scheduled backups run while the phone is locked), in the slots "root" and "next-root";
+ * - the key file cache and the progress of a change: plain JSON beside it. The key file holds only locks and is signed.
+ *
+ * Not for demo data. Methods are synchronous file and keystore work: call them off the main thread. Callers serialize
+ * changes (the backup run lock); reads are safe at any time.
+ */
+class BackupKeyStore internal constructor(
+    context: Context,
+    private val directory: File,
+    private val records: PrivateRecords,
+    preferencesName: String,
+) {
+    private val prefs = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+    private val lock = Any()
+    private val summaryFlow = MutableStateFlow(KeyStoreSummary())
+    val summary: StateFlow<KeyStoreSummary> = summaryFlow.asStateFlow()
+
+    init {
+        publish()
+    }
+
+    val enabled: Boolean get() = prefs.getBoolean(ENABLED, false)
+    val keyId: KeyId? get() = prefs.getString(KEY_ID, null)?.let { runCatching { KeyId.parse(it) }.getOrNull() }
+    val enabledAtMs: Long get() = prefs.getLong(ENABLED_AT, 0)
+
+    /** The root key in [slot]; null when there is none or it cannot be read (the keystore key is gone). */
+    fun root(slot: String = ROOT): RootKey? = synchronized(lock) {
+        val bytes = try {
+            records.read(slot)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        try {
+            runCatching { RootKey.fromBytes(bytes) }.getOrNull()
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    fun saveRoot(root: RootKey, slot: String = ROOT) = synchronized(lock) { records.write(slot, root.copyBytes()) }
+
+    fun deleteRoot(slot: String) = synchronized(lock) { records.delete(slot) }
+
+    /**
+     * Saves [root] as the only key after the keystore key was lost: the unreadable records and the old alias go first,
+     * since a new keystore key is never made while records of the old one are left.
+     */
+    fun resetRoot(root: RootKey) = synchronized(lock) {
+        records.names().forEach { records.delete(it) }
+        records.destroyKey()
+        saveRoot(root)
+    }
+
+    fun cache(): CachedKeyFile? = synchronized(lock) {
+        val json = readJson(CACHE_FILE) ?: return null
+        runCatching {
+            CachedKeyFile(json.getString("file").toByteArray(Charsets.UTF_8),
+                if (json.isNull("eTag")) null else json.getString("eTag"), json.getBoolean("uploaded"))
+        }.getOrNull()
+    }
+
+    fun saveCache(cache: CachedKeyFile?) = synchronized(lock) {
+        writeJson(CACHE_FILE, cache?.let {
+            JSONObject().put("file", it.bytes.toString(Charsets.UTF_8)).put("eTag", it.eTag ?: JSONObject.NULL)
+                .put("uploaded", it.uploaded)
+        })
+        publish()
+    }
+
+    fun progress(): KeyProgress? = synchronized(lock) {
+        val json = readJson(PROGRESS_FILE) ?: return null
+        runCatching {
+            fun text(name: String) = if (json.isNull(name)) null else json.getString(name)
+            KeyProgress(
+                KeyOperation.valueOf(json.getString("operation")),
+                text("file")?.let { Base64.getDecoder().decode(it) },
+                text("baseETag"), text("keyId"), text("restoreMarker"))
+        }.getOrNull()
+    }
+
+    fun saveProgress(progress: KeyProgress?) = synchronized(lock) {
+        writeJson(PROGRESS_FILE, progress?.let {
+            JSONObject().put("operation", it.operation.name)
+                .put("file", it.file?.let { bytes -> Base64.getEncoder().encodeToString(bytes) } ?: JSONObject.NULL)
+                .put("baseETag", it.baseETag ?: JSONObject.NULL).put("keyId", it.keyId ?: JSONObject.NULL)
+                .put("restoreMarker", it.restoreMarker ?: JSONObject.NULL)
+        })
+        publish()
+    }
+
+    /**
+     * Turns encryption on with [root]: anything left from before goes first, then the key, the cache and last the
+     * preferences, so a process ended part way leaves encryption off.
+     */
+    fun turnOn(root: RootKey, keyId: KeyId, cache: CachedKeyFile, atMs: Long) = synchronized(lock) {
+        clearFiles()
+        saveRoot(root)
+        saveCache(cache)
+        setEnabled(keyId, atMs)
+    }
+
+    /** Marks encryption on with [keyId]; the key in the root slot must already be that key. */
+    fun setEnabled(keyId: KeyId, atMs: Long) = synchronized(lock) {
+        check(prefs.edit().putBoolean(ENABLED, true).putString(KEY_ID, keyId.hex).putLong(ENABLED_AT, atMs).commit())
+        publish()
+    }
+
+    /** Turns encryption off here: the preferences first, then the files, then the keystore key. */
+    fun clear() = synchronized(lock) {
+        check(prefs.edit().clear().commit())
+        clearFiles()
+        records.destroyKey()
+        publish()
+    }
+
+    /** What [dev.valnook.crypto.KeyDecisions] needs. The root key is the caller's to close. */
+    fun localState(): LocalKeyState = synchronized(lock) {
+        if (!enabled) return LocalKeyState.OFF
+        val cache = cache()
+        val progress = progress()
+        LocalKeyState(
+            enabled = true,
+            keyId = keyId,
+            root = root(),
+            cached = cache?.parsed(),
+            uploaded = cache?.uploaded == true,
+            disabling = progress?.operation == KeyOperation.DISABLE,
+            rotatingTo = progress?.takeIf { it.operation == KeyOperation.ROTATE_WRITE }?.keyId
+                ?.let { runCatching { KeyId.parse(it) }.getOrNull() },
+        )
+    }
+
+    private fun clearFiles() {
+        records.names().forEach { records.delete(it) }
+        AtomicFile(File(directory, CACHE_FILE)).delete()
+        AtomicFile(File(directory, PROGRESS_FILE)).delete()
+    }
+
+    private fun publish() {
+        summaryFlow.value = KeyStoreSummary(enabled, enabledAtMs, progress()?.operation, cache()?.uploaded == true)
+    }
+
+    private fun readJson(name: String): JSONObject? {
+        val file = AtomicFile(File(directory, name))
+        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return null
+        return runCatching { JSONObject(file.readFully().toString(Charsets.UTF_8)) }.getOrNull()
+    }
+
+    private fun writeJson(name: String, json: JSONObject?) {
+        val file = AtomicFile(File(directory, name))
+        if (json == null) {
+            file.delete()
+            return
+        }
+        check(directory.isDirectory || directory.mkdirs())
+        val stream = file.startWrite()
+        try {
+            stream.write(json.toString().toByteArray(Charsets.UTF_8))
+            file.finishWrite(stream)
+        } catch (error: Exception) {
+            file.failWrite(stream)
+            throw error
+        }
+    }
+
+    companion object {
+        const val ROOT = "root"
+
+        /** A root key that is not in use yet: a rotation's new key, or one a restore brought. */
+        const val NEXT_ROOT = "next-root"
+
+        private const val DIRECTORY = "backup-key-v1"
+        private const val PREFERENCES = "valnook_backup_encryption"
+        private const val ENABLED = "enabled"
+        private const val KEY_ID = "key_id"
+        private const val ENABLED_AT = "enabled_at_ms"
+        private const val CACHE_FILE = "keyfile.json"
+        private const val PROGRESS_FILE = "progress.json"
+
+        /** The real store; [directoryName] and [preferencesName] change only in tests. */
+        fun create(
+            context: Context,
+            directoryName: String = DIRECTORY,
+            preferencesName: String = PREFERENCES,
+        ): BackupKeyStore {
+            val directory = File(context.noBackupFilesDir, directoryName)
+            val records = EncryptedPrivateRecords(directory, "${context.packageName}.$directoryName") {
+                it == ROOT || it == NEXT_ROOT
+            }
+            return BackupKeyStore(context.applicationContext, directory, records, preferencesName)
+        }
+    }
+}
