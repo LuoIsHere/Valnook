@@ -52,7 +52,9 @@ data class StagedRestore(
     val auditCoverageStartMs: Long?,
     val auditCoverageComplete: Boolean,
     val generationAtPreview: Long,
-    val workDirectory: File
+    val workDirectory: File,
+    /** Set when the file was an encrypted backup: the id of the root key it was made with. */
+    val encryptedKeyId: String? = null
 )
 
 internal class ArchiveReader(

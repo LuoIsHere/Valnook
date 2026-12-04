@@ -68,6 +68,8 @@ internal data class DatabaseGraph(
     val depositPages: PagedDepositRepository,
     val maintenance: DataMaintenance,
     val portability: RoomPortabilityEngine,
+    /** Backup encryption state of this device; null for demo and test databases. */
+    val backupKeys: dev.valnook.data.encryption.BackupKeyStore?,
     val webAdminReads: dev.valnook.domain.webadmin.WebAdminReadRepository,
     val walletPrivate: LocalWalletPrivateRepository,
     val bills: dev.valnook.domain.repository.BillRepository,
@@ -98,6 +100,8 @@ internal fun createDatabaseGraph(
         localeManager.systemLocales.get(0)?.language ?: java.util.Locale.getDefault().language
     }
     val images = dev.valnook.data.image.BillImageStore(billImagesDir(context, database), database, clock)
+    // Backups of the real data follow this device's encryption setting; demo and test data stay plain.
+    val backupKeys = if (persistentPrivateCards) dev.valnook.data.encryption.BackupKeyStore.create(context) else null
     // The key and check report belong to the device; a demo or test database gets throwaway ones.
     val aiKeys = if (persistentPrivateCards) dev.valnook.data.ai.EncryptedAiKeyStore(context) else dev.valnook.data.ai.MemoryAiKeyStore()
     val aiChecks = if (persistentPrivateCards) dev.valnook.data.ai.PreferencesAiCheckStore(context) else dev.valnook.data.ai.MemoryAiCheckStore()
@@ -130,7 +134,8 @@ internal fun createDatabaseGraph(
         cashPages = cash,
         depositPages = deposits,
         maintenance = RoomDataMaintenance(database, clock),
-        portability = RoomPortabilityEngine(context, database, clock, buildInfo),
+        portability = RoomPortabilityEngine(context, database, clock, buildInfo, keys = backupKeys),
+        backupKeys = backupKeys,
         webAdminReads = dev.valnook.data.webadmin.RoomWebAdminReadRepository(
             database, RoomOverview(database), RoomStatistics(database, clock),
             deposits, RoomInvestments(database)),

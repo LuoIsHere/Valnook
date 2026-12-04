@@ -50,7 +50,10 @@ data class RestorePreview(
     val auditEventCount: Long,
     val auditCoverageStartUtc: String?,
     val auditCoverageComplete: Boolean,
-    val warnings: List<String>
+    val warnings: List<String>,
+    /** The file was an encrypted backup; [keyId] names the root key it was made with. */
+    val encrypted: Boolean = false,
+    val keyId: String? = null
 )
 
 data class RestoreChallenge(val candidateId: String, val value: String)
@@ -85,6 +88,12 @@ enum class PortabilityErrorCode {
     STORAGE_FULL,
     WORKBOOK_LIMIT,
     WEB_ADMIN_ACTIVE,
+    /** An encrypted backup made with another key: ask for its passphrase or recovery key and try again. */
+    SECRET_REQUIRED,
+    /** The passphrase or recovery key does not open this backup. */
+    WRONG_SECRET,
+    /** Backup encryption is on, but this device's key cannot be read: nothing is exported in the clear. */
+    ENCRYPTION_KEY_UNAVAILABLE,
     INTERNAL
 }
 
@@ -108,6 +117,18 @@ interface DataPortability {
         sourceName: String,
         progress: (PortabilityProgress) -> Unit = {}
     ): RestorePreview
+
+    /**
+     * [prepareRestore] for an encrypted backup that needs [unlock], after it failed with
+     * [PortabilityErrorCode.SECRET_REQUIRED]; [input] is the same file opened again. Clears [unlock]'s characters.
+     */
+    suspend fun prepareRestore(
+        input: InputStream,
+        sourceName: String,
+        unlock: dev.valnook.domain.encryption.BackupUnlock?,
+        progress: (PortabilityProgress) -> Unit = {}
+    ): RestorePreview = if (unlock == null) prepareRestore(input, sourceName, progress)
+        else throw PortabilityException(PortabilityErrorCode.WRONG_SECRET)
 
     suspend fun issueRestoreChallenge(candidateId: String): RestoreChallenge
 

@@ -1,7 +1,19 @@
 package dev.valnook.data.portability
 
 import android.content.Context
+import dev.valnook.crypto.BackupContainer
+import dev.valnook.crypto.ContainerHeader
+import dev.valnook.crypto.ContainerKind
+import dev.valnook.crypto.KeyDecisions
+import dev.valnook.crypto.LocalKeyState
+import dev.valnook.crypto.RestoreKeyDecision
+import dev.valnook.crypto.RestoreSource
+import dev.valnook.crypto.RootKey
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.data.encryption.ArchiveCrypto
+import dev.valnook.data.encryption.ArchiveKey
+import dev.valnook.data.encryption.BackupKeyStore
+import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.model.AppLanguage
 import dev.valnook.domain.portability.*
 import kotlinx.coroutines.CancellationException
@@ -23,7 +35,9 @@ class RoomPortabilityEngine(
     private val db: ValnookDatabase,
     private val clock: Clock,
     private val buildInfo: AppBuildInfo,
-    private val limits: BackupReadLimits = BackupReadLimits()
+    private val limits: BackupReadLimits = BackupReadLimits(),
+    /** Backup encryption of the real data; null for demo and test databases, whose backups stay plain. */
+    private val keys: BackupKeyStore? = null
 ) {
     private val appContext = context.applicationContext
     private val workRoot = File(appContext.cacheDir, "valnook-portability").also(BackupSnapshotWriter::secureDirectory)
@@ -39,38 +53,87 @@ class RoomPortabilityEngine(
         output: OutputStream,
         progress: (PortabilityProgress) -> Unit
     ): PortableFileResult {
+        val key = ArchiveCrypto.currentKey(keys)
+        try {
+            val archive = writeArchive(backupId, key, progress)
+            try {
+                progress(PortabilityProgress(PortabilityStage.COPYING_OUTPUT, archive.result.recordCount))
+                archive.file.inputStream().use { it.copyTo(output, COPY_BUFFER_SIZE) }
+                output.flush()
+                progress(PortabilityProgress(PortabilityStage.COMPLETE, archive.result.recordCount))
+                return archive.result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                throw PortabilityException(PortabilityErrorCode.OUTPUT_UNAVAILABLE, error)
+            } finally {
+                archive.file.parentFile?.deleteRecursively()
+            }
+        } finally {
+            key?.root?.close()
+        }
+    }
+
+    /** A checked archive in the private work folder; the caller deletes [file]'s folder. */
+    internal class WrittenArchive(val file: File, val result: PortableFileResult)
+
+    /**
+     * Writes a backup archive and checks it: the ZIP is read back as a restore would, then, with [key], encrypted and
+     * decrypted once more against the ZIP's hash. The result's hash and size are of [WrittenArchive.file], so of the
+     * ciphertext when encrypted. [inspectPlain] sees the checked ZIP before encryption.
+     */
+    internal suspend fun writeArchive(
+        backupId: String,
+        key: ArchiveKey?,
+        progress: (PortabilityProgress) -> Unit,
+        inspectPlain: (File) -> Unit = {}
+    ): WrittenArchive {
         progress(PortabilityProgress(PortabilityStage.PREPARING_SNAPSHOT))
         val value = readSnapshot { BackupSnapshotWriter(it, clock, buildInfo, workRoot, limits).create(backupId) }
         try {
             progress(PortabilityProgress(PortabilityStage.VALIDATING_PACKAGE, value.recordCount))
             val check = archiveReader.stage(value.archive, value.packageSha256, "self-check.val_backup", generation())
             archiveReader.close(check)
-            progress(PortabilityProgress(PortabilityStage.COPYING_OUTPUT, value.recordCount))
-            value.archive.inputStream().use { it.copyTo(output, COPY_BUFFER_SIZE) }
-            output.flush()
-            progress(PortabilityProgress(PortabilityStage.COMPLETE, value.recordCount))
-            return PortableFileResult(
+            withContext(Dispatchers.IO) { inspectPlain(value.archive) }
+            var file = value.archive
+            var sha256 = value.packageSha256
+            if (key != null) {
+                // The ZIP and its encrypted copy exist together; the check decrypts without writing a file.
+                if (workRoot.usableSpace < maxOf(MINIMUM_FREE_SPACE, value.archive.length() * 2)) {
+                    throw PortabilityException(PortabilityErrorCode.STORAGE_FULL)
+                }
+                val encrypted = File(value.archive.parentFile, "encrypted.val_backup")
+                sha256 = withContext(Dispatchers.IO) {
+                    ArchiveCrypto.encryptChecked(value.archive, value.packageSha256, encrypted, key, backupId,
+                        Instant.parse(value.manifest.createdAtUtc))
+                }
+                value.archive.delete()
+                file = encrypted
+            }
+            return WrittenArchive(file, PortableFileResult(
                 fileName = BackupSnapshotWriter.fileName(clock.instant(), backupId),
-                byteCount = value.archive.length(),
-                sha256 = value.packageSha256,
+                byteCount = file.length(),
+                sha256 = sha256,
                 recordCount = value.recordCount,
                 createdAtUtc = value.manifest.createdAtUtc,
                 outputVerified = false
-            )
-        } catch (error: PortabilityException) {
-            throw error
-        } catch (cancelled: CancellationException) {
-            throw cancelled
+            ))
         } catch (error: Exception) {
-            throw PortabilityException(PortabilityErrorCode.OUTPUT_UNAVAILABLE, error)
-        } finally {
             value.archive.parentFile?.deleteRecursively()
+            if (error is PortabilityException || error is CancellationException) throw error
+            throw PortabilityException(PortabilityErrorCode.OUTPUT_UNAVAILABLE, error)
         }
     }
 
+    /**
+     * Copies [input] into the work folder and stages it for a restore. An encrypted backup is decrypted there first:
+     * with this device's key when the backup was made with it, otherwise with [unlock], and without either it fails
+     * with [PortabilityErrorCode.SECRET_REQUIRED]. Restoring a file never changes this device's key.
+     */
     suspend fun prepareRestore(
         input: InputStream,
         sourceName: String,
+        unlock: BackupUnlock? = null,
         progress: (PortabilityProgress) -> Unit
     ): StagedRestore {
         progress(PortabilityProgress(PortabilityStage.COPYING_INPUT))
@@ -95,8 +158,24 @@ class RoomPortabilityEngine(
             }
             if (bytes == 0L) throw PortabilityException(PortabilityErrorCode.INVALID_ARCHIVE)
             progress(PortabilityProgress(PortabilityStage.VALIDATING_INPUT))
-            return archiveReader.stage(packageFile,
-                digest.digest().joinToString("") { "%02x".format(it) }, sourceName, generation())
+            val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+            val head = packageFile.inputStream().use { it.readNBytes(BackupContainer.SNIFF_SIZE) }
+            if (BackupContainer.sniff(head) != ContainerKind.ENCRYPTED) {
+                unlock?.clear()
+                return archiveReader.stage(packageFile, sha256, sourceName, generation())
+            }
+            val header = ArchiveCrypto.readHeader(packageFile)
+            val plain = File(inputDir, "candidate-plain.val_backup")
+            restoreRoot(header, unlock).use { root ->
+                // The copy, its plaintext and the extracted files: three times the archive in all.
+                if (appContext.cacheDir.usableSpace < maxOf(MINIMUM_FREE_SPACE, bytes * 2)) {
+                    throw PortabilityException(PortabilityErrorCode.STORAGE_FULL)
+                }
+                withContext(Dispatchers.IO) { ArchiveCrypto.decryptToFile(packageFile, root, plain) }
+            }
+            packageFile.delete()
+            return archiveReader.stage(plain, sha256, sourceName, generation())
+                .copy(encryptedKeyId = header.keyId.hex)
         } catch (error: PortabilityException) {
             inputDir.deleteRecursively()
             throw error
@@ -107,6 +186,23 @@ class RoomPortabilityEngine(
             inputDir.deleteRecursively()
             throw PortabilityException(PortabilityErrorCode.INPUT_UNAVAILABLE, error)
         }
+    }
+
+    /** The key that opens [header]: this device's own when it made the backup, else the one [unlock] opens. */
+    private fun restoreRoot(header: ContainerHeader, unlock: BackupUnlock?): RootKey {
+        val local = keys?.localState() ?: LocalKeyState.OFF
+        val decision = KeyDecisions.forRestore(local, header.keyId, RestoreSource.LOCAL_FILE)
+        if (decision == RestoreKeyDecision.UseLocalKey) {
+            unlock?.clear()
+            return local.root!!
+        }
+        local.root?.close()
+        return ArchiveCrypto.unlock(header, unlock ?: throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED))
+    }
+
+    private fun BackupUnlock.clear() = when (this) {
+        is BackupUnlock.Passphrase -> chars.fill('\u0000')
+        is BackupUnlock.RecoveryKey -> chars.fill('\u0000')
     }
 
     suspend fun commitRestore(staged: StagedRestore, progress: (PortabilityProgress) -> Unit): RestoreResult {
@@ -194,9 +290,11 @@ class RoomPortabilityEngine(
         auditCoverageComplete = staged.auditCoverageComplete,
         warnings = buildList {
             add("OVERWRITES_ALL_FINANCIAL_AND_DISPLAY_DATA")
-            add("UNENCRYPTED_ARCHIVE")
+            if (staged.encryptedKeyId == null) add("UNENCRYPTED_ARCHIVE")
             if (!staged.auditCoverageComplete) add("LEGACY_AUDIT_HISTORY_INCOMPLETE")
-        }
+        },
+        encrypted = staged.encryptedKeyId != null,
+        keyId = staged.encryptedKeyId
     )
 
     private fun limit(): Nothing = throw PortabilityException(PortabilityErrorCode.LIMIT_EXCEEDED)

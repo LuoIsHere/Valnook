@@ -572,9 +572,16 @@ class AppSessionManager @Inject internal constructor(
             input: InputStream,
             sourceName: String,
             progress: (dev.valnook.domain.portability.PortabilityProgress) -> Unit
+        ): dev.valnook.domain.portability.RestorePreview = prepareRestore(input, sourceName, null, progress)
+
+        override suspend fun prepareRestore(
+            input: InputStream,
+            sourceName: String,
+            unlock: dev.valnook.domain.encryption.BackupUnlock?,
+            progress: (dev.valnook.domain.portability.PortabilityProgress) -> Unit
         ): dev.valnook.domain.portability.RestorePreview = fileJob(sessionId) {
             requireReal()
-            val staged = engine.prepareRestore(input, sourceName, progress)
+            val staged = engine.prepareRestore(input, sourceName, unlock, progress)
             try {
                 writeMutex.withLock {
                     requireCurrent(sessionId)

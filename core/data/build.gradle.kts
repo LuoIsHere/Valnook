@@ -19,6 +19,8 @@ androidComponents {
     onVariants { variant ->
         variant.deviceTests.values.forEach { test ->
             test.sources.assets?.addStaticSourceDirectory("$projectDir/schemas")
+            // The fixed encrypted backups, so the device's Tink build is checked against them too.
+            test.sources.assets?.addStaticSourceDirectory("$rootDir/core/crypto/src/test/resources/fixtures")
         }
     }
 }
