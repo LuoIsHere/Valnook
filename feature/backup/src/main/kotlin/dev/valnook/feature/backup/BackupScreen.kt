@@ -299,7 +299,8 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                 item { HorizontalDivider() }
                 item { Text(stringResource(R.string.cloud_backups), style = MaterialTheme.typography.titleMedium) }
                 // Once an encrypted backup is checked in OneDrive, the plain ones left there are worth deleting.
-                if (encryptionOn && !plainHintOff && state.cloud.backups.any { it.encrypted } &&
+                if (encryptionOn && !plainHintOff &&
+                    state.cloud.backups.any { it.encrypted && it.verificationState == "verified" } &&
                     state.cloud.backups.any { !it.encrypted }) item {
                     Column(Modifier.testTag("cloud-plain-backups-left")) {
                         HintMessage(stringResource(R.string.cloud_plain_backups_left))

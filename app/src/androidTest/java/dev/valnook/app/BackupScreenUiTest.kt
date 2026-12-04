@@ -21,6 +21,7 @@ import dev.valnook.feature.backup.BackupScreen
 import dev.valnook.feature.backup.BackupViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import org.junit.Rule
 import org.junit.Test
 
@@ -334,6 +335,27 @@ class BackupScreenUiTest {
         rule.onNodeWithText(text.getString(dev.valnook.feature.backup.R.string.backup_encryption_on)).assertExists()
         rule.onNodeWithTag("backup-encryption-row").performClick()
         rule.runOnIdle { org.junit.Assert.assertEquals(1, opened) }
+    }
+
+    @Test fun the_plain_backups_hint_waits_for_a_verified_encrypted_backup() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            .getSharedPreferences("valnook_backup_prompts", android.content.Context.MODE_PRIVATE)
+            .edit().remove("plain_backups_hint_off").commit()
+        val plain = descriptor("plain", "plain.val_backup", "2026-01-01T03:04:05Z")
+        val encrypted = descriptor("enc", "enc.val_backup", "2026-01-02T03:04:05Z")
+            .copy(formatVersion = 2, encrypted = true, verificationState = "unverified")
+        val backups = MutableStateFlow(listOf(encrypted, plain))
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override val cloudAllowed = true
+            override fun observeState() = backups.map { CloudBackupRuntimeState(connected = true,
+                accountDisplay = "Synthetic", backups = it) }
+        }
+        val vm = BackupViewModel(UnavailableDataPortability, emptySettings, false, cloud, encryption = encryptionOn())
+        rule.setContent { ValnookTheme { BackupScreen(vm, false) } }
+        rule.onNodeWithTag("cloud-backup-now").assertExists()
+        rule.onNodeWithTag("cloud-plain-backups-left").assertDoesNotExist()
+        backups.value = listOf(encrypted.copy(verificationState = "verified"), plain)
+        rule.onNodeWithTag("cloud-plain-backups-left").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun restoring_an_encrypted_cloud_backup_asks_for_the_passphrase() {
