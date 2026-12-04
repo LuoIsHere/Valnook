@@ -144,6 +144,12 @@ interface BackupScheduler {
     suspend fun replace(nextDueAtUtcMs: Long, referenceUtcMs: Long, cycleId: String, dataGeneration: Long,
         connectionGeneration: Long, scheduleGeneration: Long)
     suspend fun cancel()
+
+    /**
+     * Starts manual backup [cycleId] as background work that goes on when the user leaves the app, and returns true.
+     * False when this scheduler cannot; the caller then runs the backup itself.
+     */
+    suspend fun runNow(cycleId: String): Boolean = false
 }
 
 interface NetworkUtcClock {

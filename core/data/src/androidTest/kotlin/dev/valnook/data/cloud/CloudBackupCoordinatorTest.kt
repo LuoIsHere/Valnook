@@ -327,6 +327,34 @@ class CloudBackupCoordinatorTest {
         assertEquals(BackupAttemptState.UPLOADING.name, database.cloudBackup().latestAttempt()!!.state)
     }
 
+    @Test fun a_manual_backup_handed_to_background_work_runs_there_once() = runBlocking {
+        connect()
+        scheduler.takesManual = true
+        coordinator.manualBackup()
+        val cycle = scheduler.manual.single()
+        assertNull("nothing ran in the caller", database.cloudBackup().latestAttempt())
+
+        val uploading = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        drive.afterFirstUploadGate = { uploading.complete(Unit); release.await() }
+        val job = launch(kotlinx.coroutines.Dispatchers.IO) { coordinator.runManual(cycle) }
+        uploading.await()
+        // A second tap's work while the first runs ends at once.
+        coordinator.runManual("synthetic-second-tap")
+        release.complete(Unit); job.join()
+        assertEquals(1, drive.files.size)
+        assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
+    }
+
+    @Test fun offline_a_manual_backup_waits_for_the_network_without_background_work() = runBlocking {
+        connect()
+        scheduler.takesManual = true
+        network.connected = false
+        coordinator.manualBackup()
+        assertTrue(scheduler.manual.isEmpty())
+        assertEquals(BackupAttemptState.WAITING_NETWORK, coordinator.observeState().first().attemptState)
+    }
+
     @Test fun disconnect_during_upload_prevents_old_cycle_from_overwriting_disconnected_state() = runBlocking {
         connect()
         drive.afterFirstUploadGate = { coordinator.disconnect() }
@@ -652,6 +680,10 @@ class CloudBackupCoordinatorTest {
                 scheduleGeneration)
         }
         override suspend fun cancel() { cancelCalls++; latest = null }
+        /** When true, manual backups are handed over here instead of running in the caller. */
+        var takesManual = false
+        val manual = mutableListOf<String>()
+        override suspend fun runNow(cycleId: String) = takesManual.also { if (it) manual += cycleId }
     }
 
     private class FakeDrive : CloudDriveApi {

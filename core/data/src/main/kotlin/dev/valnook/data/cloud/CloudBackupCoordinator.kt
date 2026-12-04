@@ -420,9 +420,19 @@ class CloudBackupCoordinator internal constructor(
         imageProgress.value = CloudImageStatus()
     }
 
+    /**
+     * Hands the backup to the scheduler's background work, so it finishes after the user leaves the app; progress and
+     * result show in [observeState] as usual. Offline it runs here at once, which only records that it waits for the
+     * network, as before.
+     */
     override suspend fun manualBackup() {
-        executeCycle(UUID.randomUUID().toString(), automatic = false, expected = null)
+        requireConnection()
+        val cycleId = UUID.randomUUID().toString()
+        if (!network.connected() || !scheduler.runNow(cycleId)) executeCycle(cycleId, automatic = false, expected = null)
     }
+
+    /** The manual backup [manualBackup] handed to background work. Ends at once while another cycle runs. */
+    suspend fun runManual(cycleId: String) = executeCycle(cycleId, automatic = false, expected = null)
 
     /**
      * [dataGeneration] is what the data was when the cycle was scheduled. It is not checked: every edit advances it,

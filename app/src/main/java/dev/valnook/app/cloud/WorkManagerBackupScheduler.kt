@@ -6,7 +6,9 @@ import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.valnook.data.cloud.CloudBackupCoordinator
@@ -41,8 +43,28 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
     }
     override suspend fun cancel() { work.cancelUniqueWork(WORK_NAME) }
 
+    /** A manual backup already waiting or running is kept; tapping again does not start a second one. */
+    override suspend fun runNow(cycleId: String): Boolean {
+        work.enqueueUniqueWork(MANUAL_WORK_NAME, ExistingWorkPolicy.KEEP, manualRequest(cycleId))
+        return true
+    }
+
     companion object {
         const val WORK_NAME = "valnook-onedrive-backup"
+        const val MANUAL_WORK_NAME = "valnook-onedrive-manual"
+        const val KEY_MANUAL = "manual"
+
+        /**
+         * Expedited, so it starts at once and is not deferred like other background work; when the app's expedited
+         * quota is used up it runs as ordinary work. From Android 12 (the app needs 13) that takes no notification.
+         */
+        internal fun manualRequest(cycleId: String): OneTimeWorkRequest = OneTimeWorkRequestBuilder<CloudBackupWorker>()
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInputData(Data.Builder().putString(KEY_CYCLE, cycleId).putBoolean(KEY_MANUAL, true).build())
+            .addTag(MANUAL_WORK_NAME)
+            .build()
+
         const val CYCLE_TAG = "valnook-backup-cycle:"
         const val KEY_CYCLE = "cycle_id"
         const val KEY_DATA_GENERATION = "data_generation"
@@ -57,6 +79,16 @@ class CloudBackupWorker(context: Context, parameters: WorkerParameters) : Corout
     override suspend fun doWork(): Result {
         val owner = applicationContext as? CloudBackupWorkerOwner ?: return Result.failure()
         val cycle = inputData.getString(WorkManagerBackupScheduler.KEY_CYCLE) ?: return Result.failure()
+        if (inputData.getBoolean(WorkManagerBackupScheduler.KEY_MANUAL, false)) {
+            // The run records its own outcome; a manual backup is never tried again on its own.
+            try {
+                owner.cloudBackupCoordinator.runManual(cycle)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            }
+            return Result.success()
+        }
         val waiting = try {
             owner.cloudBackupCoordinator.executeScheduled(
                 cycle,

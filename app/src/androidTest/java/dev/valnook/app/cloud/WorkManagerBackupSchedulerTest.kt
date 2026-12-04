@@ -1,6 +1,8 @@
 package dev.valnook.app.cloud
 
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.NetworkType
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.flow.first
@@ -8,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,6 +44,18 @@ class WorkManagerBackupSchedulerTest {
         // Replaced work leaves the unique name; by its id it is cancelled, or already pruned.
         val replaced = work.getWorkInfoByIdFlow(first.id).first()
         assertTrue("${replaced?.state}", replaced == null || replaced.state == WorkInfo.State.CANCELLED)
+    }
+
+    /** Built, not enqueued: enqueued work would start a real backup run. */
+    @Test fun a_manual_backup_starts_at_once_once_online() {
+        val spec = WorkManagerBackupScheduler.manualRequest("cycle-m").workSpec
+        assertTrue(spec.expedited)
+        assertEquals(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST, spec.outOfQuotaPolicy)
+        assertEquals(NetworkType.CONNECTED, spec.constraints.requiredNetworkType)
+        assertEquals(0L, spec.initialDelay)
+        assertEquals("cycle-m", spec.input.getString(WorkManagerBackupScheduler.KEY_CYCLE))
+        assertTrue(spec.input.getBoolean(WorkManagerBackupScheduler.KEY_MANUAL, false))
+        assertFalse(WorkManagerBackupScheduler.WORK_NAME == WorkManagerBackupScheduler.MANUAL_WORK_NAME)
     }
 
     @Test fun a_cycle_whose_work_is_gone_is_enqueued_again() = runBlocking {
