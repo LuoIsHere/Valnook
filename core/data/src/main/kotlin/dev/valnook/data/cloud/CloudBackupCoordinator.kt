@@ -17,14 +17,25 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import dev.valnook.crypto.BackupContainer
+import dev.valnook.crypto.ContainerKind
+import dev.valnook.crypto.KeyDecision
+import dev.valnook.crypto.KeyDecisions
+import dev.valnook.crypto.KeyFile
+import dev.valnook.crypto.KeyPauseReason
+import dev.valnook.crypto.RemoteKeyFile
+import dev.valnook.data.encryption.BackupKeyStore
+import dev.valnook.data.encryption.CachedKeyFile
+import dev.valnook.data.encryption.RestoredKeys
 import kotlinx.coroutines.withContext
 
 /** How long this app's copy may stay unverified before rotation removes it: longer than any upload and check. */
@@ -40,11 +51,14 @@ class CloudBackupCoordinator internal constructor(
     private val networkClock: NetworkUtcClock,
     private val network: NetworkAvailability,
     /** The bill picture files; without it backups leave pictures alone. */
-    private val images: dev.valnook.data.image.BillImageStore? = null
+    private val images: dev.valnook.data.image.BillImageStore? = null,
+    /** Backup encryption of the real data; without it backups stay plain and the key file is never read. */
+    private val keys: BackupKeyStore? = null
 ) : CloudBackupService {
     private val appContext = context.applicationContext
     private val store = PersistentCloudBackupStore(database)
-    private val running = AtomicBoolean(false)
+    /** Held by a backup run, which skips when it is taken, and by key operations, which wait for it. */
+    private val runLock = Mutex()
     private val imageProgress = kotlinx.coroutines.flow.MutableStateFlow(CloudImageStatus())
     /** One picture transfer at a time: a backup's upload or a fetch. */
     private val imageTransfer = kotlinx.coroutines.sync.Mutex()
@@ -59,7 +73,12 @@ class CloudBackupCoordinator internal constructor(
     override val cloudAllowed: Boolean = true
 
     override fun observeState(): Flow<CloudBackupRuntimeState> =
-        combine(store.observe(), store.observeIndex()) { state, backups -> state.toDomain(backups) }
+        combine(store.observe(), store.observeIndex(), keys?.summary ?: flowOf(null)) { state, backups, _ ->
+            state.toDomain(backups)
+        }
+
+    /** Runs [block] while no backup runs, waiting for one that does; key operations use it. */
+    internal suspend fun <T> exclusive(block: suspend () -> T): T = runLock.withLock { block() }
 
     override suspend fun reconcileSchedule() {
         reconcileRestorePause()
@@ -69,7 +88,7 @@ class CloudBackupCoordinator internal constructor(
             scheduler.cancel()
             return
         }
-        if (running.get()) return
+        if (runLock.isLocked) return
         val now = try {
             trustedNow(state)
         } catch (error: CloudBackupException) {
@@ -87,7 +106,17 @@ class CloudBackupCoordinator internal constructor(
         scheduleExisting(state, now)
     }
 
-    suspend fun initialize() = reconcileSchedule()
+    /**
+     * At app start, before anything else runs: a key a cloud restore brought is applied when that restore committed,
+     * and dropped when it did not; then the schedule is brought up to date.
+     */
+    suspend fun initialize() {
+        keys?.let {
+            RestoredKeys.settle(it, database.audit().maintenanceState().last_restore_attempt_id,
+                System.currentTimeMillis(), dropUncommitted = true)
+        }
+        reconcileSchedule()
+    }
 
     override suspend fun connect(grant: CloudAuthorizationGrant) {
         if (grant.provider != drive.provider || grant.accessToken.isBlank()) {
@@ -161,12 +190,11 @@ class CloudBackupCoordinator internal constructor(
      * Before the snapshot goes up: claims the picture folder and writes the list of pictures the snapshot holds, so
      * every backup kept later has one. Null when there is nothing about pictures to do or the folder cannot be used now.
      */
-    private suspend fun prepareImages(token: String, folderId: String, backupId: String, archive: File,
+    private suspend fun prepareImages(token: String, folderId: String, backupId: String, keys: Set<String>,
         generation: Generation, cycleId: String, automatic: Boolean): String? {
         // Pictures wait until the OneDrive notice, which says they go up too, has been read.
         if (images == null || !noticeRead.value) return null
         return try {
-            val keys = withContext(Dispatchers.IO) { archiveImageKeys(archive) }
             // Never a folder in OneDrive for someone who has not used pictures.
             if (keys.isEmpty() && database.bills().imageFiles().none { it.cloud_size != null || it.cloud_delete_requested_at_ms != null })
                 return null
@@ -386,15 +414,6 @@ class CloudBackupCoordinator internal constructor(
 
     private fun digestOf(bytes: ByteArray) = dev.valnook.domain.model.WalletImageFormat.digest(bytes)
 
-    /** The pictures a snapshot holds, read from its attachment rows. */
-    private fun archiveImageKeys(archive: File): Set<String> = java.util.zip.ZipFile(archive).use { zip ->
-        val entry = zip.getEntry("data/bill_attachments.jsonl") ?: return emptySet()
-        zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.filter { it.isNotBlank() }.map { org.json.JSONObject(it).getString("image_key") }
-                .filter(dev.valnook.domain.model.BillImageRules::validKey).toSet()
-        }
-    }
-
     override suspend fun disconnect() {
         val now = networkClock.nowUtcMs() ?: System.currentTimeMillis()
         store.updateClearingIndex { current -> current.copy(
@@ -571,8 +590,11 @@ class CloudBackupCoordinator internal constructor(
         try {
             FileOutputStream(file).use { drive.download(token, fileId, it) }
             if (file.length() != metadata.size || digest(file, "SHA-256") != metadata.properties["archiveSha256"]) verifyFailed()
+            val keyFile = if (checkEncryptedArchive(file, metadata)) {
+                drive.readKeyFile(token, state.folder_id!!)?.bytes
+            } else null
             if (store.state().connection_generation != state.connection_generation) stale()
-            return CloudRestoreDownload(localId, metadata.name)
+            return CloudRestoreDownload(localId, metadata.name, keyFile)
         } catch (error: Exception) {
             directory.deleteRecursively()
             if (error is CloudBackupException) throw error
@@ -581,6 +603,29 @@ class CloudBackupCoordinator internal constructor(
             else CloudBackupException(CloudBackupError.DOWNLOAD_FAILED, error)
         }
     }
+
+    /**
+     * Whether [file] is encrypted, after checking it is the backup [metadata] describes: the header, which decryption
+     * authenticates, must name the same backup, time and key, so an archive moved under another backup's metadata
+     * (or folder) is caught before it is restored.
+     */
+    private suspend fun checkEncryptedArchive(file: File, metadata: RemoteBackupFile): Boolean =
+        withContext(Dispatchers.IO) {
+            val head = file.inputStream().use { it.readNBytes(BackupContainer.SNIFF_SIZE) }
+            val encrypted = BackupContainer.sniff(head) == ContainerKind.ENCRYPTED
+            if (encrypted != (metadata.properties["encryption"] == ENCRYPTION_V1)) verifyFailed()
+            if (encrypted) {
+                val header = try {
+                    file.inputStream().use { BackupContainer.readHeader(it) }
+                } catch (_: Exception) {
+                    verifyFailed()
+                }
+                val created = runCatching { Instant.parse(metadata.properties["snapshotCreatedAtUtc"]) }.getOrNull()
+                if (header.backupId != metadata.properties["backupId"] || header.createdAt != created ||
+                    header.keyId.hex != metadata.properties["keyId"]) verifyFailed()
+            }
+            encrypted
+        }
 
     override fun openStagedRestore(localId: String): InputStream {
         if (!SAFE_ID.matches(localId)) throw CloudBackupException(CloudBackupError.DOWNLOAD_FAILED)
@@ -605,7 +650,7 @@ class CloudBackupCoordinator internal constructor(
     }
 
     private suspend fun executeCycle(cycleId: String, automatic: Boolean, expected: Generation?) {
-        if (!running.compareAndSet(false, true)) return
+        if (!runLock.tryLock()) return
         var archive: File? = null
         var attempt: CloudBackupAttemptEntity? = null
         try {
@@ -638,6 +683,8 @@ class CloudBackupCoordinator internal constructor(
                 archive = null
                 return
             }
+            if (!checkKeyFile(token, state.folder_id!!, now, actual, cycleId, automatic)) return
+            assertGeneration(actual, cycleId, automatic)
             store.update { it.copy(attempt_state = BackupAttemptState.PREPARING.name,
                 latest_error = null, updated_at_ms = now) }
             val backupId = UUID.randomUUID().toString()
@@ -647,14 +694,15 @@ class CloudBackupCoordinator internal constructor(
             archive = archiveFile
             // Recorded only. Edits after this point do not invalidate the snapshot already taken.
             val dataGeneration = database.audit().generation()
-            val result = try {
-                withContext(Dispatchers.IO) {
-                    FileOutputStream(archiveFile).use { portability.createBackup(backupId, it) {} }
-                }
+            val written = try {
+                portability.createCloudBackup(backupId, archiveFile)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 finishBeforeUpload(error, automatic, now, actual, cycleId)
                 return
             }
+            val result = written.result
             assertGeneration(actual, cycleId, automatic)
             val md5 = digest(archiveFile, "MD5")
             attempt = CloudBackupAttemptEntity(
@@ -669,8 +717,9 @@ class CloudBackupCoordinator internal constructor(
             assertGeneration(actual, cycleId, automatic)
             store.update { it.copy(attempt_state = BackupAttemptState.UPLOADING.name,
                 last_attempt_at_utc_ms = now, latest_error = null, updated_at_ms = now) }
-            val pictureFolder = prepareImages(token, state.folder_id!!, backupId, archiveFile, actual, cycleId, automatic)
-            val properties = metadata(attempt, result.createdAtUtc)
+            val pictureFolder = prepareImages(token, state.folder_id!!, backupId, written.imageKeys, actual, cycleId,
+                automatic)
+            val properties = metadata(attempt, result.createdAtUtc, written.keyId)
             val uploaded = try {
                 drive.upload(token, state.folder_id!!, archiveFile, result.fileName, properties) {
                     assertGeneration(actual, cycleId, automatic)
@@ -726,8 +775,91 @@ class CloudBackupCoordinator internal constructor(
         } finally {
             // Never kept, even when the outcome is unknown: reconciling only checks the remote copy.
             archive?.parentFile?.deleteRecursively()
-            running.set(false)
+            runLock.unlock()
         }
+    }
+
+    /**
+     * Reads the backup key file and applies [KeyDecisions.decide] before anything is written. True to go on, plain or
+     * encrypted as this device's key store says; false when the run ends here, with a pause or failure recorded.
+     */
+    private suspend fun checkKeyFile(token: String, folderId: String, now: Long, generation: Generation,
+        cycleId: String, automatic: Boolean): Boolean {
+        val keys = keys ?: return true
+        // A key a committed cloud restore brought, if a kill stopped it from being applied.
+        RestoredKeys.settle(keys, database.audit().maintenanceState().last_restore_attempt_id, now,
+            dropUncommitted = false)
+        try {
+            // Twice at most: a file that appears between reading and creating it is read again.
+            repeat(2) {
+                val blob = drive.readKeyFile(token, folderId)
+                val remote = when {
+                    blob == null -> RemoteKeyFile.Absent
+                    else -> runCatching { RemoteKeyFile.Present(KeyFile.parse(blob.bytes)) }
+                        .getOrDefault(RemoteKeyFile.Unreadable)
+                }
+                val local = keys.localState()
+                val decision = try { KeyDecisions.decide(local, remote) } finally { local.root?.close() }
+                when (decision) {
+                    KeyDecision.BackupPlain, KeyDecision.BackupEncrypted -> return keyCleared()
+                    is KeyDecision.Adopt -> {
+                        // Another device changed the passphrase or recovery key: same key, new locks.
+                        keys.saveCache(CachedKeyFile(blob!!.bytes, blob.eTag, uploaded = true))
+                        return keyCleared()
+                    }
+                    KeyDecision.UploadFirst -> {
+                        val cache = keys.cache() ?: return pauseForKey(KeyPauseReason.KEY_UNAVAILABLE, now)
+                        try {
+                            val eTag = drive.createKeyFile(token, folderId, cache.bytes) {
+                                assertGeneration(generation, cycleId, automatic)
+                            }
+                            keys.saveCache(CachedKeyFile(cache.bytes, eTag, uploaded = true))
+                            return keyCleared()
+                        } catch (_: KeyFileExists) {
+                        }
+                    }
+                    // Finished by the encryption step that started it, which waits for this run to end.
+                    KeyDecision.FinishOwnOperation -> { releaseProgress(); return false }
+                    is KeyDecision.Pause -> return pauseForKey(decision.reason, now)
+                }
+            }
+            releaseProgress()
+            return false
+        } catch (error: DriveRequestException) {
+            onCycleFinished(BackupAttemptState.FAILED, mapDrive(error, CloudBackupError.UPLOAD_FAILED).error, now,
+                automatic, false, false, generation, cycleId)
+            return false
+        }
+    }
+
+    /** The key file allows backing up again: a key pause from an earlier run ends, and the run goes on. */
+    private suspend fun keyCleared(): Boolean {
+        store.update { current ->
+            if (current.pause_reason !in KEY_PAUSES) current
+            else current.copy(pause_reason = BackupPauseReason.NONE.name, updated_at_ms = System.currentTimeMillis())
+        }
+        return true
+    }
+
+    /** Automatic backups stop until the user deals with [reason]; nothing is uploaded. */
+    private suspend fun pauseForKey(reason: KeyPauseReason, now: Long): Boolean {
+        val pause = when (reason) {
+            KeyPauseReason.KEY_REQUIRED -> BackupPauseReason.KEY_REQUIRED
+            KeyPauseReason.DISABLED_ELSEWHERE -> BackupPauseReason.KEY_DISABLED_ELSEWHERE
+            KeyPauseReason.TAMPERED -> BackupPauseReason.KEY_TAMPERED
+            KeyPauseReason.MISSING -> BackupPauseReason.KEY_MISSING
+            KeyPauseReason.KEY_UNAVAILABLE -> BackupPauseReason.KEY_UNAVAILABLE
+        }
+        store.update { current -> current.copy(
+            pause_reason = pause.name,
+            schedule_generation = current.schedule_generation + 1,
+            next_due_at_utc_ms = null,
+            scheduled_cycle_id = null,
+            attempt_state = BackupAttemptState.IDLE.name,
+            latest_error = null,
+            updated_at_ms = now) }
+        scheduler.cancel()
+        return false
     }
 
     private suspend fun finishBeforeUpload(error: Exception, automatic: Boolean, at: Long,
@@ -1067,14 +1199,18 @@ class CloudBackupCoordinator internal constructor(
             state.schedule_generation)
     }
 
-    private fun metadata(attempt: CloudBackupAttemptEntity, createdAtUtc: String): Map<String, String> {
+    /** [keyId] names the root key of an encrypted archive; null for a plain one. */
+    private fun metadata(attempt: CloudBackupAttemptEntity, createdAtUtc: String, keyId: String?): Map<String, String> {
         val info = portability.buildInfo()
         return linkedMapOf(
             "app" to "valnook",
             "role" to "backup",
             "backupId" to attempt.backup_id,
             "attemptId" to attempt.attempt_id,
-            "formatVersion" to BackupContract.FORMAT_VERSION.toString(),
+            // Encrypted backups get a format version older apps do not accept, so they never try to open one.
+            "formatVersion" to (if (keyId != null) BackupContract.ENCRYPTED_FORMAT_VERSION
+                else BackupContract.FORMAT_VERSION).toString(),
+            "encryption" to (if (keyId != null) ENCRYPTION_V1 else "none"),
             "dataSchemaVersion" to BackupContract.DATA_SCHEMA_VERSION.toString(),
             "appVersion" to info.appVersion,
             "internalBuildRevision" to info.internalBuildRevision,
@@ -1082,7 +1218,7 @@ class CloudBackupCoordinator internal constructor(
             "verificationState" to "uploaded-unverified",
             "archiveSha256" to attempt.archive_sha256,
             "snapshotCreatedAtUtc" to createdAtUtc
-        )
+        ).also { if (keyId != null) it["keyId"] = keyId }
     }
 
     private fun assertRemote(file: RemoteBackupFile, attempt: CloudBackupAttemptEntity) {
@@ -1111,7 +1247,8 @@ class CloudBackupCoordinator internal constructor(
     private fun CloudBackupIndexEntity.toDescriptor(info: dev.valnook.data.portability.AppBuildInfo) = CloudBackupDescriptor(
         file_id, file_name, snapshot_created_at_utc, drive_created_at_utc, byte_count, app_version, internal_build_revision,
         database_schema_version, format_version, data_schema_version, verification_state,
-        verification_state == "verified" && format_version == BackupContract.FORMAT_VERSION &&
+        verification_state == "verified" &&
+            (format_version == BackupContract.FORMAT_VERSION || format_version == BackupContract.ENCRYPTED_FORMAT_VERSION) &&
             data_schema_version <= BackupContract.DATA_SCHEMA_VERSION && database_schema_version <= info.databaseSchemaVersion)
 
     private fun CloudBackupStateEntity.toDomain(backups: List<CloudBackupIndexEntity>) = if (provider != drive.provider.name) CloudBackupRuntimeState() else CloudBackupRuntimeState(
@@ -1132,8 +1269,21 @@ class CloudBackupCoordinator internal constructor(
             .map { it.toDescriptor(portability.buildInfo()) },
         backupsRefreshedAtUtc = backups_refreshed_at_utc_ms?.let(::utc),
         pendingBannerEventId = pending_banner_event_id,
-        pendingBannerError = pending_banner_error?.let { enumOr(it, CloudBackupError.INTERNAL) }
+        pendingBannerError = pending_banner_error?.let { enumOr(it, CloudBackupError.INTERNAL) },
+        plainBackupsSinceEncryption = plainSinceEncryption(backups.filter {
+            it.provider == provider && it.account_reference == account_reference && it.folder_id == folder_id })
     )
+
+    /** A plain backup uploaded after encryption was turned on here, so by a device that does not encrypt. */
+    private fun plainSinceEncryption(backups: List<CloudBackupIndexEntity>): Boolean {
+        val keys = keys ?: return false
+        if (!keys.enabled) return false
+        val since = keys.enabledAtMs
+        return backups.any { backup ->
+            backup.format_version == BackupContract.FORMAT_VERSION &&
+                (runCatching { Instant.parse(backup.drive_created_at_utc).toEpochMilli() }.getOrNull() ?: 0L) > since
+        }
+    }
 
     private fun mapDrive(error: DriveRequestException, fallback: CloudBackupError): CloudBackupException =
         CloudBackupException(when (error.statusCode) {
@@ -1176,6 +1326,10 @@ class CloudBackupCoordinator internal constructor(
 
     private companion object {
         val SAFE_ID = Regex("[0-9a-fA-F-]{36}")
+        const val ENCRYPTION_V1 = "v1"
+        val KEY_PAUSES = setOf(BackupPauseReason.KEY_REQUIRED.name, BackupPauseReason.KEY_DISABLED_ELSEWHERE.name,
+            BackupPauseReason.KEY_TAMPERED.name, BackupPauseReason.KEY_MISSING.name,
+            BackupPauseReason.KEY_UNAVAILABLE.name)
         val FAILURE_STATES = setOf(BackupAttemptState.FAILED, BackupAttemptState.UNKNOWN_RESULT,
             BackupAttemptState.PREPARATION_FAILED)
         val PROGRESS_STATES = setOf(BackupAttemptState.PREPARING.name, BackupAttemptState.UPLOADING.name,
@@ -1197,7 +1351,8 @@ fun createCloudBackupCoordinator(
     accessProvider: CloudAccessProvider,
     scheduler: BackupScheduler,
     networkUtcClock: NetworkUtcClock = AndroidNetworkUtcClock,
-    images: dev.valnook.data.image.BillImageStore? = null
+    images: dev.valnook.data.image.BillImageStore? = null,
+    keys: BackupKeyStore? = null
 ): CloudBackupCoordinator = CloudBackupCoordinator(
     context = context,
     database = database,
@@ -1207,5 +1362,6 @@ fun createCloudBackupCoordinator(
     scheduler = scheduler,
     networkClock = networkUtcClock,
     network = AndroidNetworkAvailability(context),
-    images = images
+    images = images,
+    keys = keys
 )

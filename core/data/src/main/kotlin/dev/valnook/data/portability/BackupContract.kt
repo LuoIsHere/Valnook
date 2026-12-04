@@ -48,6 +48,8 @@ data class PortableTable(
 internal object BackupContract {
     const val FORMAT = "valnook-backup"
     const val FORMAT_VERSION = 1
+    /** Cloud metadata only: the archive is encrypted. The ZIP inside still has [FORMAT_VERSION]. */
+    const val ENCRYPTED_FORMAT_VERSION = 2
     const val DATA_SCHEMA_VERSION = dev.valnook.domain.portability.BACKUP_DATA_SCHEMA_VERSION
     // 3: rate rows carry their source (automatic or manual) and data date.
     // 4: a sheet of bills.

@@ -53,8 +53,16 @@ data class RestorePreview(
     val warnings: List<String>,
     /** The file was an encrypted backup; [keyId] names the root key it was made with. */
     val encrypted: Boolean = false,
-    val keyId: String? = null
+    val keyId: String? = null,
+    /** What committing this restore does to this device's backup key. */
+    val keyChange: RestoreKeyChange = RestoreKeyChange.NONE
 )
+
+/**
+ * A cloud restore opened with a passphrase or recovery key can take over the folder's key: [SAVE] when this device had
+ * no key or lost its copy, [REPLACE] when it holds another key, which the user confirms before committing.
+ */
+enum class RestoreKeyChange { NONE, SAVE, REPLACE }
 
 data class RestoreChallenge(val candidateId: String, val value: String)
 
@@ -121,11 +129,13 @@ interface DataPortability {
     /**
      * [prepareRestore] for an encrypted backup that needs [unlock], after it failed with
      * [PortabilityErrorCode.SECRET_REQUIRED]; [input] is the same file opened again. Clears [unlock]'s characters.
+     * [cloudKeyFile] is [dev.valnook.domain.cloud.CloudRestoreDownload.keyFile] for a cloud backup, null for a file.
      */
     suspend fun prepareRestore(
         input: InputStream,
         sourceName: String,
         unlock: dev.valnook.domain.encryption.BackupUnlock?,
+        cloudKeyFile: ByteArray? = null,
         progress: (PortabilityProgress) -> Unit = {}
     ): RestorePreview = if (unlock == null) prepareRestore(input, sourceName, progress)
         else throw PortabilityException(PortabilityErrorCode.WRONG_SECRET)

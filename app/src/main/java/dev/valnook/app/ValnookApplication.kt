@@ -19,6 +19,6 @@ class ValnookApplication : Application(), CloudBackupWorkerOwner {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     override fun onCreate() {
         super.onCreate()
-        applicationScope.launch { cloudBackupCoordinator.reconcileSchedule() }
+        applicationScope.launch { cloudBackupCoordinator.initialize() }
     }
 }

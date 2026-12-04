@@ -54,7 +54,9 @@ data class StagedRestore(
     val generationAtPreview: Long,
     val workDirectory: File,
     /** Set when the file was an encrypted backup: the id of the root key it was made with. */
-    val encryptedKeyId: String? = null
+    val encryptedKeyId: String? = null,
+    /** A cloud backup's key that this device takes over when the restore commits; closed with the staging. */
+    val restoredKey: dev.valnook.data.encryption.RestoredKey? = null
 )
 
 internal class ArchiveReader(

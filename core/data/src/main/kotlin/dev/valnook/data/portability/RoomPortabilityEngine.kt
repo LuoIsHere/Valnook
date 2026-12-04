@@ -1,6 +1,7 @@
 package dev.valnook.data.portability
 
 import android.content.Context
+import dev.valnook.crypto.AfterUnlock
 import dev.valnook.crypto.BackupContainer
 import dev.valnook.crypto.ContainerHeader
 import dev.valnook.crypto.ContainerKind
@@ -13,11 +14,14 @@ import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.encryption.ArchiveCrypto
 import dev.valnook.data.encryption.ArchiveKey
 import dev.valnook.data.encryption.BackupKeyStore
+import dev.valnook.data.encryption.RestoredKey
+import dev.valnook.data.encryption.RestoredKeys
 import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.model.AppLanguage
 import dev.valnook.domain.portability.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -78,6 +82,43 @@ class RoomPortabilityEngine(
     internal class WrittenArchive(val file: File, val result: PortableFileResult)
 
     /**
+     * A backup for the cloud, moved to [CloudArchive.file]. [imageKeys] are the bill pictures it holds, read before
+     * encryption; [keyId] names the root key it is encrypted with, null for a plain archive.
+     */
+    internal class CloudArchive(val file: File, val result: PortableFileResult, val imageKeys: Set<String>,
+        val keyId: String?)
+
+    /** Writes a backup into [target] for a cloud upload, encrypted when encryption is on. */
+    internal suspend fun createCloudBackup(backupId: String, target: File): CloudArchive {
+        val key = ArchiveCrypto.currentKey(keys)
+        try {
+            var imageKeys = emptySet<String>()
+            val archive = writeArchive(backupId, key, {}) { imageKeys = archiveImageKeys(it) }
+            try {
+                withContext(Dispatchers.IO) {
+                    if (!archive.file.renameTo(target)) {
+                        archive.file.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+                    }
+                }
+            } finally {
+                archive.file.parentFile?.deleteRecursively()
+            }
+            return CloudArchive(target, archive.result, imageKeys, key?.file?.keyId?.hex)
+        } finally {
+            key?.root?.close()
+        }
+    }
+
+    /** The pictures a backup ZIP holds, read from its attachment rows. */
+    private fun archiveImageKeys(archive: File): Set<String> = java.util.zip.ZipFile(archive).use { zip ->
+        val entry = zip.getEntry("data/bill_attachments.jsonl") ?: return emptySet()
+        zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.filter { it.isNotBlank() }.map { org.json.JSONObject(it).getString("image_key") }
+                .filter(dev.valnook.domain.model.BillImageRules::validKey).toSet()
+        }
+    }
+
+    /**
      * Writes a backup archive and checks it: the ZIP is read back as a restore would, then, with [key], encrypted and
      * decrypted once more against the ZIP's hash. The result's hash and size are of [WrittenArchive.file], so of the
      * ciphertext when encrypted. [inspectPlain] sees the checked ZIP before encryption.
@@ -128,12 +169,15 @@ class RoomPortabilityEngine(
     /**
      * Copies [input] into the work folder and stages it for a restore. An encrypted backup is decrypted there first:
      * with this device's key when the backup was made with it, otherwise with [unlock], and without either it fails
-     * with [PortabilityErrorCode.SECRET_REQUIRED]. Restoring a file never changes this device's key.
+     * with [PortabilityErrorCode.SECRET_REQUIRED]. Restoring a file never changes this device's key. A cloud backup
+     * comes with its folder's [cloudKeyFile]: opened with [unlock], the folder's key is taken over when the restore
+     * commits, if that file vouches for it.
      */
     suspend fun prepareRestore(
         input: InputStream,
         sourceName: String,
         unlock: BackupUnlock? = null,
+        cloudKeyFile: ByteArray? = null,
         progress: (PortabilityProgress) -> Unit
     ): StagedRestore {
         progress(PortabilityProgress(PortabilityStage.COPYING_INPUT))
@@ -166,16 +210,22 @@ class RoomPortabilityEngine(
             }
             val header = ArchiveCrypto.readHeader(packageFile)
             val plain = File(inputDir, "candidate-plain.val_backup")
-            restoreRoot(header, unlock).use { root ->
-                // The copy, its plaintext and the extracted files: three times the archive in all.
-                if (appContext.cacheDir.usableSpace < maxOf(MINIMUM_FREE_SPACE, bytes * 2)) {
-                    throw PortabilityException(PortabilityErrorCode.STORAGE_FULL)
+            val (root, restored) = restoreRoot(header, unlock, cloudKeyFile)
+            try {
+                root.use {
+                    // The copy, its plaintext and the extracted files: three times the archive in all.
+                    if (appContext.cacheDir.usableSpace < maxOf(MINIMUM_FREE_SPACE, bytes * 2)) {
+                        throw PortabilityException(PortabilityErrorCode.STORAGE_FULL)
+                    }
+                    withContext(Dispatchers.IO) { ArchiveCrypto.decryptToFile(packageFile, root, plain) }
                 }
-                withContext(Dispatchers.IO) { ArchiveCrypto.decryptToFile(packageFile, root, plain) }
+                packageFile.delete()
+                return archiveReader.stage(plain, sha256, sourceName, generation())
+                    .copy(encryptedKeyId = header.keyId.hex, restoredKey = restored)
+            } catch (error: Throwable) {
+                restored?.close()
+                throw error
             }
-            packageFile.delete()
-            return archiveReader.stage(plain, sha256, sourceName, generation())
-                .copy(encryptedKeyId = header.keyId.hex)
         } catch (error: PortabilityException) {
             inputDir.deleteRecursively()
             throw error
@@ -188,16 +238,27 @@ class RoomPortabilityEngine(
         }
     }
 
-    /** The key that opens [header]: this device's own when it made the backup, else the one [unlock] opens. */
-    private fun restoreRoot(header: ContainerHeader, unlock: BackupUnlock?): RootKey {
+    /**
+     * The key that opens [header]: this device's own when it made the backup, else the one [unlock] opens. For a cloud
+     * backup the second is also the key to take over when [cloudKeyFile] vouches for it.
+     */
+    private fun restoreRoot(header: ContainerHeader, unlock: BackupUnlock?,
+        cloudKeyFile: ByteArray?): Pair<RootKey, RestoredKey?> {
         val local = keys?.localState() ?: LocalKeyState.OFF
-        val decision = KeyDecisions.forRestore(local, header.keyId, RestoreSource.LOCAL_FILE)
+        val source = if (cloudKeyFile != null && keys != null) RestoreSource.CLOUD else RestoreSource.LOCAL_FILE
+        val decision = KeyDecisions.forRestore(local, header.keyId, source)
         if (decision == RestoreKeyDecision.UseLocalKey) {
             unlock?.clear()
-            return local.root!!
+            return local.root!! to null
         }
         local.root?.close()
-        return ArchiveCrypto.unlock(header, unlock ?: throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED))
+        val root = ArchiveCrypto.unlock(header,
+            unlock ?: throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED))
+        val after = (decision as RestoreKeyDecision.NeedSecret).afterUnlock
+        val restored = if (after == AfterUnlock.KEEP_LOCAL) null
+            else RestoredKey.checked(root, cloudKeyFile, replaces = after == AfterUnlock.ASK_OVERWRITE)
+                ?.takeIf { it.file.keyId == header.keyId }
+        return root to restored
     }
 
     private fun BackupUnlock.clear() = when (this) {
@@ -205,14 +266,30 @@ class RoomPortabilityEngine(
         is BackupUnlock.RecoveryKey -> chars.fill('\u0000')
     }
 
+    /**
+     * Commits [staged]. A key the restore brings ([StagedRestore.restoredKey]) waits beside the current one during the
+     * commit and becomes this device's key right after it; a kill in between is settled at the next app start.
+     */
     suspend fun commitRestore(staged: StagedRestore, progress: (PortabilityProgress) -> Unit): RestoreResult {
         progress(PortabilityProgress(PortabilityStage.RESTORING, staged.totalRecordCount))
-        val commit = importer.commit(staged, staged.generationAtPreview)
+        val restored = staged.restoredKey?.takeIf { keys != null }
+        restored?.let { RestoredKeys.stage(keys!!, it, db.audit().maintenanceState().last_restore_attempt_id) }
+        val commit = try {
+            importer.commit(staged, staged.generationAtPreview)
+        } finally {
+            if (restored != null) withContext(NonCancellable) {
+                RestoredKeys.settle(keys!!, db.audit().maintenanceState().last_restore_attempt_id,
+                    clock.millis(), dropUncommitted = true)
+            }
+        }
         progress(PortabilityProgress(PortabilityStage.COMPLETE, staged.totalRecordCount))
         return RestoreResult(commit.attemptId, commit.datasetGeneration, commit.committedAtUtc)
     }
 
-    fun close(staged: StagedRestore) = archiveReader.close(staged)
+    fun close(staged: StagedRestore) {
+        staged.restoredKey?.close()
+        archiveReader.close(staged)
+    }
 
     /**
      * Runs [block] on a copy of the database as it was at one moment, so writing a backup or a workbook, which takes
@@ -294,7 +371,12 @@ class RoomPortabilityEngine(
             if (!staged.auditCoverageComplete) add("LEGACY_AUDIT_HISTORY_INCOMPLETE")
         },
         encrypted = staged.encryptedKeyId != null,
-        keyId = staged.encryptedKeyId
+        keyId = staged.encryptedKeyId,
+        keyChange = when {
+            staged.restoredKey == null -> RestoreKeyChange.NONE
+            staged.restoredKey.replaces -> RestoreKeyChange.REPLACE
+            else -> RestoreKeyChange.SAVE
+        }
     )
 
     private fun limit(): Nothing = throw PortabilityException(PortabilityErrorCode.LIMIT_EXCEEDED)

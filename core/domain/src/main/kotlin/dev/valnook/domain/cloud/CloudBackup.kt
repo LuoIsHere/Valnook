@@ -11,7 +11,15 @@ const val CLOUD_BACKUP_RETENTION_COUNT = 5
 
 enum class CloudProvider { ONEDRIVE, GOOGLE_DRIVE }
 
-enum class BackupPauseReason { NONE, AFTER_RESTORE }
+/**
+ * Why cloud backups wait. The KEY_ reasons come from the backup key file in the cloud folder and wait for the user:
+ * [KEY_REQUIRED] the folder is encrypted with a key this device lacks (enter its passphrase); [KEY_DISABLED_ELSEWHERE]
+ * another device turned encryption off; [KEY_TAMPERED] the key file fails its signature check; [KEY_MISSING] the key
+ * file this device uploaded is gone; [KEY_UNAVAILABLE] this device's own copy of the key cannot be read.
+ */
+enum class BackupPauseReason {
+    NONE, AFTER_RESTORE, KEY_REQUIRED, KEY_DISABLED_ELSEWHERE, KEY_TAMPERED, KEY_MISSING, KEY_UNAVAILABLE
+}
 
 enum class BackupAttemptState {
     IDLE,
@@ -113,10 +121,19 @@ data class CloudBackupRuntimeState(
     /** Null until the list has been fetched for this connection. An empty list then really means no backups. */
     val backupsRefreshedAtUtc: String? = null,
     val pendingBannerEventId: String? = null,
-    val pendingBannerError: CloudBackupError? = null
+    val pendingBannerError: CloudBackupError? = null,
+    /**
+     * Encryption is on here, yet the folder holds a plain backup made after it was turned on: a device that does not
+     * encrypt, such as an older app version, still backs up to this folder.
+     */
+    val plainBackupsSinceEncryption: Boolean = false
 )
 
-data class CloudRestoreDownload(val localId: String, val fileName: String)
+/**
+ * A cloud backup downloaded for a restore. [keyFile] is the folder's backup key file when the backup is encrypted, so
+ * the restore can take over the folder's key; null for a plain backup or when the folder has none.
+ */
+class CloudRestoreDownload(val localId: String, val fileName: String, val keyFile: ByteArray? = null)
 
 /** Why bill pictures did not all reach OneDrive: a bill_images folder Valnook did not make, or the transfer stopped. */
 enum class CloudImageProblem { FOLDER_CONFLICT, INCOMPLETE }

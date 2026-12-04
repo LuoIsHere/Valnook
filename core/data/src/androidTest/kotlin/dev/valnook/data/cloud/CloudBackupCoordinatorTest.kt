@@ -3,7 +3,22 @@ package dev.valnook.data.cloud
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.valnook.crypto.BackupContainer
+import dev.valnook.crypto.ContainerKind
+import dev.valnook.crypto.KdfParams
+import dev.valnook.crypto.KeyFile
+import dev.valnook.crypto.KeyFileStatus
+import dev.valnook.crypto.KeyId
+import dev.valnook.crypto.Passphrase
+import dev.valnook.crypto.RecoveryKey
+import dev.valnook.crypto.RootKey
+import dev.valnook.crypto.WalletKeyPair
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.data.encryption.BackupKeyStore
+import dev.valnook.data.encryption.CachedKeyFile
+import dev.valnook.data.encryption.RestoredKeys
+import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.portability.RestoreKeyChange
 import dev.valnook.data.portability.AppBuildInfo
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.domain.cloud.*
@@ -46,7 +61,246 @@ class CloudBackupCoordinatorTest {
             scheduler, networkClock, network)
     }
 
-    @After fun close() { database.close() }
+    @After fun close() {
+        database.close()
+        otherDatabases.forEach { it.close() }
+        keyNames.forEach { name ->
+            BackupKeyStore.create(context, name, name).clear()
+            File(context.noBackupFilesDir, name).deleteRecursively()
+            context.deleteSharedPreferences(name)
+        }
+    }
+
+    // Backup encryption. Cheap key derivation and made-up secrets only.
+    private val keyNames = mutableListOf<String>()
+    private val otherDatabases = mutableListOf<ValnookDatabase>()
+    private val kdf = KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(16) { 3 })
+    private val passphrase = "Synthetic cloud pass, 1"
+    private val clock = Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC)
+    private val build = AppBuildInfo("valnook", "0.0.5", 5, "20261003.4", "20261003.4", 10)
+
+    private class DeviceKey(val store: BackupKeyStore, val root: RootKey, val keyId: KeyId,
+        val wallet: WalletKeyPair, val file: KeyFile)
+
+    private fun keyStore(): BackupKeyStore {
+        val name = "cloud-key-test-${java.util.UUID.randomUUID()}"
+        keyNames += name
+        return BackupKeyStore.create(context, name, name)
+    }
+
+    private fun newKeyFile(root: RootKey, keyId: KeyId, wallet: WalletKeyPair, secret: String = passphrase) =
+        Passphrase.derive(secret.toCharArray(), kdf).use {
+            KeyFile.create(root, keyId, kdf, it, RecoveryKey.generate(), wallet)
+        }
+
+    /** A device with encryption on; [uploaded] is whether its key file reached the cloud already. */
+    private fun deviceKey(uploaded: Boolean = false, root: RootKey = RootKey.generate(),
+        keyId: KeyId = KeyId.generate()): DeviceKey {
+        val wallet = WalletKeyPair.generate()
+        val file = newKeyFile(root, keyId, wallet)
+        val store = keyStore()
+        store.turnOn(root, keyId, CachedKeyFile(file.encode(), null, uploaded), 1L)
+        return DeviceKey(store, root, keyId, wallet, file)
+    }
+
+    private fun otherDatabase() = Room.inMemoryDatabaseBuilder(context, ValnookDatabase::class.java)
+        .addCallback(ValnookDatabase.seed).build().also { otherDatabases += it }
+
+    private fun engineFor(db: ValnookDatabase, keys: BackupKeyStore?) =
+        RoomPortabilityEngine(context, db, clock, build, keys = keys)
+
+    private fun coordinatorFor(keys: BackupKeyStore?, db: ValnookDatabase = database) = CloudBackupCoordinator(context,
+        db, engineFor(db, keys), CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, drive,
+        scheduler, networkClock, network, keys = keys)
+
+    private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it) }
+
+    @Test fun an_encrypted_backup_uploads_with_its_key_file_and_checks_out() = runBlocking {
+        val device = deviceKey()
+        val cloud = coordinatorFor(device.store)
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        cloud.manualBackup()
+
+        val state = cloud.observeState().first()
+        assertEquals(BackupAttemptState.SUCCEEDED, state.attemptState)
+        // The key file went up first, once, and the cache now says so.
+        assertArrayEquals(device.file.encode(), drive.keyFile!!.bytes)
+        assertTrue(device.store.cache()!!.uploaded)
+        val uploaded = drive.files.single()
+        val bytes = drive.contents.getValue(uploaded.id)
+        assertEquals(ContainerKind.ENCRYPTED, BackupContainer.sniff(bytes.copyOf(8)))
+        // Every hash in the metadata is of the ciphertext; nothing describes the plaintext.
+        assertEquals(sha256(bytes), uploaded.properties["archiveSha256"])
+        assertEquals("2", uploaded.properties["formatVersion"])
+        assertEquals("v1", uploaded.properties["encryption"])
+        assertEquals(device.keyId.hex, uploaded.properties["keyId"])
+        // Restorable here, while the format version keeps apps that only know version 1 away from it.
+        assertTrue(state.backups.single().compatible)
+        assertNotEquals(dev.valnook.data.portability.BackupContract.FORMAT_VERSION, state.backups.single().formatVersion)
+        assertFalse(state.plainBackupsSinceEncryption)
+    }
+
+    @Test fun rotation_counts_encrypted_and_plain_backups_together() = runBlocking {
+        (1..CLOUD_BACKUP_RETENTION_COUNT).forEach { drive.seedVerified(it) }
+        val cloud = coordinatorFor(deviceKey().store)
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        cloud.manualBackup()
+        assertEquals(listOf("old-1"), drive.trashedIds)
+        assertEquals(CLOUD_BACKUP_RETENTION_COUNT, drive.files.count { !it.trashed })
+        // Plain backups made after encryption was turned on here: some device still uploads in the clear.
+        assertTrue(cloud.observeState().first().plainBackupsSinceEncryption)
+    }
+
+    @Test fun a_key_file_that_does_not_check_out_only_pauses() = runBlocking {
+        val device = deviceKey(uploaded = true)
+        val stranger = RootKey.generate()
+        val cases = listOf(
+            // "Turned off", but signed by another key under this device's key id.
+            newKeyFile(stranger, device.keyId, WalletKeyPair.generate()).withStatus(KeyFileStatus.DISABLED, stranger)
+                .encode() to BackupPauseReason.KEY_TAMPERED,
+            // This device's file with its status edited.
+            String(device.file.encode()).replace("\"active\"", "\"disabled\"").toByteArray()
+                to BackupPauseReason.KEY_TAMPERED,
+            "not a key file".toByteArray() to BackupPauseReason.KEY_TAMPERED,
+            // Another root key altogether.
+            newKeyFile(stranger, KeyId.generate(), WalletKeyPair.generate()).encode() to BackupPauseReason.KEY_REQUIRED,
+            // Gone after this device uploaded it.
+            null to BackupPauseReason.KEY_MISSING,
+        )
+        val cloud = coordinatorFor(device.store)
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        for ((bytes, reason) in cases) {
+            drive.keyFile = bytes?.let { RemoteKeyFileBlob(it, "synthetic") }
+            cloud.manualBackup()
+            assertEquals(reason, cloud.observeState().first().pauseReason)
+            assertEquals(0, drive.uploadCalls)
+            assertNull(scheduler.latest)
+            // Nothing about this device's key changed.
+            assertTrue(device.store.enabled)
+            assertArrayEquals(device.root.copyBytes(), device.store.root()!!.copyBytes())
+            assertTrue(device.store.cache()!!.parsed()!!.sameAs(device.file))
+        }
+        // The real file back: the next run backs up again and the pause ends.
+        drive.keyFile = RemoteKeyFileBlob(device.file.encode(), "synthetic")
+        cloud.manualBackup()
+        assertEquals(BackupPauseReason.NONE, cloud.observeState().first().pauseReason)
+        assertEquals(1, drive.uploadCalls)
+    }
+
+    @Test fun a_device_without_the_key_pauses_when_another_turns_encryption_on() = runBlocking {
+        val other = RootKey.generate()
+        drive.keyFile = RemoteKeyFileBlob(newKeyFile(other, KeyId.generate(), WalletKeyPair.generate()).encode(), "k1")
+        val cloud = coordinatorFor(keyStore())
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_REQUIRED, cloud.observeState().first().pauseReason)
+        assertEquals(0, drive.uploadCalls)
+    }
+
+    @Test fun new_locks_from_another_device_are_taken_over() = runBlocking {
+        val device = deviceKey(uploaded = true)
+        val changed = Passphrase.derive("Synthetic cloud pass, 2".toCharArray(), kdf).use {
+            device.file.withPassphrase(it, kdf, device.root, device.wallet)
+        }
+        drive.keyFile = RemoteKeyFileBlob(changed.encode(), "k2")
+        val cloud = coordinatorFor(device.store)
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        cloud.manualBackup()
+        assertEquals(BackupAttemptState.SUCCEEDED, cloud.observeState().first().attemptState)
+        assertTrue(device.store.cache()!!.parsed()!!.sameAs(changed))
+        assertEquals("k2", device.store.cache()!!.eTag)
+    }
+
+    @Test fun an_archive_moved_under_another_backup_is_caught_before_restoring() = runBlocking {
+        val cloud = coordinatorFor(deviceKey().store)
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        cloud.manualBackup(); cloud.manualBackup()
+        val (first, second) = drive.files.map { it.id }
+        // The second archive under the first backup's metadata, with the size and hash edited to match.
+        drive.contents[first] = drive.contents.getValue(second)
+        val index = drive.files.indexOfFirst { it.id == first }
+        drive.files[index] = drive.files[index].copy(size = drive.contents.getValue(first).size.toLong(),
+            properties = drive.files[index].properties + ("archiveSha256" to sha256(drive.contents.getValue(first))))
+        try {
+            cloud.stageForRestore(first)
+            fail("staged")
+        } catch (error: CloudBackupException) {
+            assertEquals(CloudBackupError.VERIFY_FAILED, error.error)
+        }
+        assertNotNull(cloud.stageForRestore(second).keyFile)
+    }
+
+    @Test fun a_cloud_restore_saves_the_key_or_asks_before_replacing_another() = runBlocking {
+        val device = deviceKey()
+        val cloud = coordinatorFor(device.store)
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        cloud.manualBackup()
+        val backup = drive.files.single().id
+
+        for ((other, change) in listOf(keyStore() to RestoreKeyChange.SAVE,
+            deviceKey().store to RestoreKeyChange.REPLACE)) {
+            val download = cloud.stageForRestore(backup)
+            val target = otherDatabase()
+            val engine = engineFor(target, other)
+            val staged = cloud.openStagedRestore(download.localId).use {
+                engine.prepareRestore(it, download.fileName, BackupUnlock.Passphrase(passphrase.toCharArray()),
+                    download.keyFile) {}
+            }
+            cloud.releaseStagedRestore(download.localId)
+            try {
+                assertEquals(change, engine.preview(staged).keyChange)
+                engine.commitRestore(staged) {}
+            } finally {
+                engine.close(staged)
+            }
+            assertTrue(other.enabled)
+            assertEquals(device.keyId, other.keyId)
+            assertArrayEquals(device.root.copyBytes(), other.root()!!.copyBytes())
+            assertNull(other.progress())
+        }
+    }
+
+    @Test fun a_kill_between_restore_and_taking_over_the_key_is_settled_at_start() = runBlocking {
+        val device = deviceKey()
+        val cloud = coordinatorFor(device.store)
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        cloud.manualBackup()
+        val download = cloud.stageForRestore(drive.files.single().id)
+        val target = otherDatabase()
+        val keys = keyStore()
+        val engine = engineFor(target, keys)
+        val staged = cloud.openStagedRestore(download.localId).use {
+            engine.prepareRestore(it, download.fileName, BackupUnlock.Passphrase(passphrase.toCharArray()),
+                download.keyFile) {}
+        }
+        try {
+            suspend fun lastRestore() = target.audit().maintenanceState().last_restore_attempt_id
+            // Killed before the restore committed: the waiting key is dropped at the next start.
+            RestoredKeys.stage(keys, staged.restoredKey!!, lastRestore())
+            coordinatorFor(keys, target).initialize()
+            assertFalse(keys.enabled)
+            assertNull(keys.progress())
+
+            // Killed after the restore committed but before the key was applied: applied at the next start.
+            RestoredKeys.stage(keys, staged.restoredKey!!, lastRestore())
+            engine.commitRestore(staged.copy(restoredKey = null)) {}
+            assertFalse(keys.enabled)
+            val restarted = coordinatorFor(keys, target)
+            restarted.initialize()
+            assertTrue(keys.enabled)
+            assertEquals(device.keyId, keys.keyId)
+
+            // Its next backup needs no passphrase.
+            restarted.connect(CloudAuthorizationGrant("synthetic-access-token"))
+            restarted.manualBackup()
+            assertEquals(BackupAttemptState.SUCCEEDED, restarted.observeState().first().attemptState)
+            assertEquals(2, drive.uploadCalls)
+        } finally {
+            engine.close(staged)
+        }
+    }
+
 
     @Test fun connecting_reads_the_account_once() = runBlocking {
         connect()
@@ -703,6 +957,8 @@ class CloudBackupCoordinatorTest {
         val trashedUnverifiedIds = mutableListOf<String>()
         var failDownload: DriveRequestException? = null
         var afterFirstUploadGate: (suspend () -> Unit)? = null
+        var keyFile: RemoteKeyFileBlob? = null
+        private var keyVersion = 0
         private val folder = RemoteBackupFolder("managed-folder", "Valnook_backup")
 
         override suspend fun serverUtcMs(accessToken: String): Long {
@@ -764,6 +1020,13 @@ class CloudBackupCoordinatorTest {
             check(files[index].properties["verificationState"] != "verified")
             trashedUnverifiedIds += fileId
             files[index] = files[index].copy(trashed = true)
+        }
+        override suspend fun readKeyFile(accessToken: String, folderId: String) = keyFile
+        override suspend fun createKeyFile(accessToken: String, folderId: String, bytes: ByteArray,
+            guard: suspend () -> Unit): String {
+            guard()
+            if (keyFile != null) throw KeyFileExists()
+            return "key-${++keyVersion}".also { keyFile = RemoteKeyFileBlob(bytes, it) }
         }
         override suspend fun download(accessToken: String, fileId: String, output: OutputStream) {
             failDownload?.let { throw it }

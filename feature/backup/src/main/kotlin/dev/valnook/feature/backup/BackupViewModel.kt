@@ -136,7 +136,9 @@ class BackupViewModel(
             try {
                 val preview = withContext(Dispatchers.IO) {
                     cloudBackup.openStagedRestore(download.localId).use {
-                        portability.prepareRestore(it, download.fileName, ::progress)
+                        val keyFile = download.keyFile
+                        if (keyFile == null) portability.prepareRestore(it, download.fileName, ::progress)
+                        else portability.prepareRestore(it, download.fileName, null, keyFile, ::progress)
                     }
                 }
                 mutable.value = state.value.copy(busy = false, stage = null, preview = preview,
