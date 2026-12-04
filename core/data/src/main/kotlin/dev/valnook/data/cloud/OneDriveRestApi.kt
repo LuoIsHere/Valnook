@@ -309,6 +309,65 @@ internal class OneDriveRestApi(
             else page(accessToken, drive, lists.getString("id"), null) { ImagePool.backupOf(it) != null }
         }
 
+    // Backup encryption's key file, beside the backup directories. Listings only take UUID-named folders, so it is
+    // never taken for a backup.
+
+    override suspend fun readKeyFile(accessToken: String, folderId: String): RemoteKeyFileBlob? = withContext(Dispatchers.IO) {
+        val root = Ref.folder(folderId)
+        val item = try { json(request("GET", "${root.rootUrl}:/$KEY_FILE", accessToken)) }
+            catch (error: DriveRequestException) { if (error.statusCode == 404) return@withContext null else throw error }
+        val eTag = item.getString("eTag")
+        if (!item.has("file") || item.optLong("size", -1) !in 0L..KEY_FILE_LIMIT.toLong()) {
+            return@withContext RemoteKeyFileBlob(ByteArray(0), eTag)
+        }
+        val url = "$GRAPH/drives/${segment(root.drive)}/items/${segment(item.getString("id"))}/content"
+        // Read exactly the version listed, so the bytes and the version a replace names are the same file.
+        val bytes = try { bounded(KEY_FILE_LIMIT) { downloadContent(accessToken, url, it, eTag) } }
+            catch (error: DriveRequestException) {
+                if (error.statusCode == 412) throw DriveRequestException(503, false) else throw error
+            }
+            catch (_: CloudBackupException) { ByteArray(0) }
+        RemoteKeyFileBlob(bytes, eTag)
+    }
+
+    override suspend fun createKeyFile(accessToken: String, folderId: String, bytes: ByteArray,
+        beforeRemoteSideEffect: suspend () -> Unit): String = withContext(Dispatchers.IO) {
+        val root = Ref.folder(folderId)
+        try {
+            json(request("PUT", "${root.rootUrl}:/$KEY_FILE:/content?@microsoft.graph.conflictBehavior=fail", accessToken,
+                bytes, mapOf("Content-Type" to "application/json"), beforeRemoteSideEffect)).getString("eTag")
+        } catch (error: DriveRequestException) {
+            if (error.statusCode == 409) throw KeyFileExists()
+            throw error
+        }
+    }
+
+    override suspend fun replaceKeyFile(accessToken: String, folderId: String, bytes: ByteArray, eTag: String,
+        beforeRemoteSideEffect: suspend () -> Unit): String = withContext(Dispatchers.IO) {
+        val root = Ref.folder(folderId)
+        try {
+            json(request("PUT", "${root.rootUrl}:/$KEY_FILE:/content", accessToken, bytes,
+                mapOf("Content-Type" to "application/json", "If-Match" to eTag), beforeRemoteSideEffect)).getString("eTag")
+        } catch (error: DriveRequestException) {
+            // Gone meanwhile is a change too: the caller reads again and decides.
+            if (error.statusCode == 412 || error.statusCode == 404) throw KeyFileChanged()
+            throw error
+        }
+    }
+
+    override suspend fun deleteKeyFile(accessToken: String, folderId: String, eTag: String,
+        beforeRemoteSideEffect: suspend () -> Unit) = withContext(Dispatchers.IO) {
+        val root = Ref.folder(folderId)
+        try {
+            request("DELETE", "${root.rootUrl}:/$KEY_FILE", accessToken, headers = mapOf("If-Match" to eTag),
+                guard = beforeRemoteSideEffect)
+        } catch (error: DriveRequestException) {
+            if (error.statusCode == 412) throw KeyFileChanged()
+            if (error.statusCode != 404) throw error
+        }
+        Unit
+    }
+
     private suspend fun imageFolderItem(token: String, root: Ref): JSONObject? {
         val found = try { json(request("GET", "${root.rootUrl}:/${ImagePool.FOLDER}", token)) }
             catch (error: DriveRequestException) { if (error.statusCode == 404) return null else throw error }
@@ -476,6 +535,9 @@ internal class OneDriveRestApi(
 
     companion object {
         private const val GRAPH = "https://graph.microsoft.com/v1.0"
+        private const val KEY_FILE = dev.valnook.crypto.KeyFile.FILE_NAME
+        /** One byte over the key file limit, so a longer file reads as too long instead of being cut. */
+        private const val KEY_FILE_LIMIT = dev.valnook.crypto.KeyFile.MAX_SIZE + 1
         private fun json(response: CloudHttpResponse) = JSONObject(response.body.toString(Charsets.UTF_8))
         private fun segment(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
         private fun denied(): Nothing = throw CloudBackupException(CloudBackupError.DRIVE_PERMISSION)

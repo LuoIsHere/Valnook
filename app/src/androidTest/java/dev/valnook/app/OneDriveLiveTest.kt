@@ -77,6 +77,30 @@ class OneDriveLiveTest {
         assertEquals(summary, result.directories - result.emptied, result.asked)
     }
 
+    /**
+     * Writes to the connected OneDrive, in a folder of its own that is removed again: the key file is created only
+     * when absent, and replaced or deleted only at the version last read.
+     */
+    @Test fun key_file_writes_are_conditional_on_onedrive() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("liveOneDriveKeyFile") == "true")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val reference = SQLiteDatabase.openDatabase(context.getDatabasePath("valnook.db").path,
+            null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT account_reference FROM cloud_backup_state WHERE id=1 AND provider='ONEDRIVE' AND folder_id IS NOT NULL", null).use {
+                if (!it.moveToFirst() || it.isNull(0)) throw AssertionError("CONNECT_VALNOOK_FIRST")
+                it.getString(0)
+            }
+        }
+        val access = MicrosoftAuthorizationGateway(context).access(reference)
+        if (access !is CloudAccessResult.Granted) throw AssertionError("MICROSOFT_REAUTH_REQUIRED")
+        val result = try { dev.valnook.data.cloud.LiveOneDriveKeyFileProbe().run(access.accessToken) }
+            catch (error: Throwable) { throw AssertionError("KEY_FILE_PROBE_FAILED ${error.javaClass.simpleName}") }
+        instrumentation.sendStatus(0, Bundle().apply { putString("live_key_file", result.toString()) })
+        assertEquals(result.toString(), dev.valnook.data.cloud.LiveOneDriveKeyFileProbe.Result(
+            true, true, true, true, true, true), result)
+    }
+
     /** Writes to the connected OneDrive: the picture folder, two made-up files and a list, deleted again at the end. */
     @Test fun picture_folder_round_trips_against_onedrive() = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveOneDrivePictures") == "true")

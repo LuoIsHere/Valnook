@@ -30,6 +30,15 @@ internal class DriveRequestException(
     cause: Throwable? = null
 ) : IllegalStateException("Drive request failed", cause)
 
+/** The backup folder's key file as read, with the version a later replace or delete must match. */
+internal class RemoteKeyFileBlob(val bytes: ByteArray, val eTag: String)
+
+/** Creating the key file failed because one is already there. */
+internal class KeyFileExists : IllegalStateException("A key file is already there")
+
+/** The key file changed since it was read; nothing was written. */
+internal class KeyFileChanged : IllegalStateException("The key file changed")
+
 internal interface CloudDriveApi {
     val provider: dev.valnook.domain.cloud.CloudProvider get() = dev.valnook.domain.cloud.CloudProvider.GOOGLE_DRIVE
     /** Compare actual remote bytes, never trust an editable metadata verification flag. */
@@ -88,9 +97,26 @@ internal interface CloudDriveApi {
     /** The pictures backup [backupId] holds, or null when its list is missing or not valid. */
     suspend fun readImageList(accessToken: String, imageFolder: String, backupId: String): Set<String>? = unsupported()
     suspend fun listImageLists(accessToken: String, imageFolder: String, pageToken: String?): RemoteImagePage = unsupported()
+
+    // The key file of backup encryption, one per backup folder. A drive without it has none and refuses writes.
+
+    /**
+     * The key file in the backup folder [folderId], or null when there is none. Bytes beyond the key file limit, or
+     * something that is not a file under that name, come back as bytes that do not parse.
+     */
+    suspend fun readKeyFile(accessToken: String, folderId: String): RemoteKeyFileBlob? = null
+    /** Creates the key file and returns its version; [KeyFileExists] when one is there already. Never replaces. */
+    suspend fun createKeyFile(accessToken: String, folderId: String, bytes: ByteArray,
+        beforeRemoteSideEffect: suspend () -> Unit): String = unsupported()
+    /** Replaces the key file only while it is still version [eTag]; returns the new version, else [KeyFileChanged]. */
+    suspend fun replaceKeyFile(accessToken: String, folderId: String, bytes: ByteArray, eTag: String,
+        beforeRemoteSideEffect: suspend () -> Unit): String = unsupported()
+    /** Deletes the key file only while it is still version [eTag]; done when it is gone already. */
+    suspend fun deleteKeyFile(accessToken: String, folderId: String, eTag: String,
+        beforeRemoteSideEffect: suspend () -> Unit): Unit = unsupported()
 }
 
-private fun unsupported(): Nothing = throw UnsupportedOperationException("This drive keeps no bill pictures")
+private fun unsupported(): Nothing = throw UnsupportedOperationException("This drive does not support that")
 
 /** Hashes what [download] writes and fails unless it is exactly [expectedSize] bytes with [expectedSha256]. */
 internal suspend fun verifyBytes(expectedSha256: String, expectedSize: Long, download: suspend (OutputStream) -> Unit) {
