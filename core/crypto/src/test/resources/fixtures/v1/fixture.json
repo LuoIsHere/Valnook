@@ -1,0 +1,6 @@
+{
+    "passphrase": " Fixture pass, v1! ",
+    "recoveryKey": "7D3V6-QVMH2-QE3SK-AQ9JY-FYDW8-73WPQ-2MNQN-BVG3S-9K3TE-92MEW-4WRF0",
+    "plainSha256": "db7fdcae5e0f57d42ca939fe61286c8d9fce8aa49282de32b9fb623f80fc5bed",
+    "note": "Synthetic test fixture for container version 1. Not the secrets of any real backup."
+}

@@ -12,3 +12,11 @@ class IncompatibleFormatException(message: String) : Exception(message)
  * cannot be told apart by design, so the user is told the secret is wrong.
  */
 class WrongSecretException : Exception("The passphrase or recovery key is wrong")
+
+/**
+ * Encrypted data failed its integrity check with the right key: a byte was changed, the end is missing, or the header
+ * was edited. Also what a wrong root key looks like, so callers pick the key by key id before decrypting. An
+ * [java.io.IOException] so it passes through stream code; errors of the underlying stream are thrown as they are.
+ */
+class CorruptedDataException(cause: Throwable? = null) :
+    java.io.IOException("The encrypted data was changed or is incomplete", cause)

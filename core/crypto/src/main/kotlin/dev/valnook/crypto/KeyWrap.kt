@@ -26,6 +26,9 @@ object KeyWrap {
     private const val IV_SIZE = 12
     private const val TAG_SIZE = 16
 
+    /** The size of a lock holding a root key. */
+    const val ROOT_LOCK_SIZE = IV_SIZE + RootKey.SIZE + TAG_SIZE
+
     fun seal(secret: WrappingSecret, purpose: WrapPurpose, keyId: KeyId, plaintext: ByteArray): ByteArray =
         withAead(secret, purpose) { it.encrypt(plaintext, associatedData(secret.label(purpose), keyId)) }
 

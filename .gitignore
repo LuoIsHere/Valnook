@@ -17,6 +17,9 @@ local.properties
 *.val_backup
 *.xlsx
 *.zip
+# Synthetic format fixtures that tests must keep opening; never real backups.
+!/core/crypto/src/test/resources/fixtures/**/*.zip
+!/core/crypto/src/test/resources/fixtures/**/*.val_backup
 .kotlin/
 node_modules/
 **/build/
