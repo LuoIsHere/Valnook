@@ -46,7 +46,9 @@ class AppSessionManager @Inject internal constructor(
         dev.valnook.feature.backup.UnavailableCloudAuthorization,
     val onboarding: dev.valnook.app.onboarding.OnboardingStorage =
         dev.valnook.app.onboarding.OnboardingPreferences(context),
-    private val fxEngine: dev.valnook.data.fx.FxSyncEngine = dev.valnook.data.fx.DisabledFxSyncEngine
+    private val fxEngine: dev.valnook.data.fx.FxSyncEngine = dev.valnook.data.fx.DisabledFxSyncEngine,
+    private val encryption: dev.valnook.domain.encryption.BackupEncryptionService =
+        dev.valnook.domain.encryption.UnavailableBackupEncryptionService
 ) {
     /** Single non-reentrant boundary for writes, switches, and destructive maintenance. */
     private val writeMutex = Mutex()
@@ -351,6 +353,8 @@ class AppSessionManager @Inject internal constructor(
         depositPages = source.depositPages,
         portability = SessionPortability(sessionId, mode, source.portability),
         cloudBackup = SessionCloudBackup(sessionId, mode, cloudCoordinator),
+        encryption = if (mode == DataMode.REAL && encryption.available) SessionBackupEncryption(sessionId, encryption)
+            else dev.valnook.domain.encryption.UnavailableBackupEncryptionService,
         fxSync = SessionFxSync(sessionId, mode),
         bills = source.bills,
         billImageStorage = source.imageStorage,
@@ -451,6 +455,56 @@ class AppSessionManager @Inject internal constructor(
         override fun stopImageTransfer() = delegate.stopImageTransfer()
         override fun acknowledgeImageNotice() { if (mode == DataMode.REAL) delegate.acknowledgeImageNotice() }
         override suspend fun refreshImages() { check(); delegate.refreshImages() }
+    }
+
+    /** The real data's backup encryption, refused while the web admin holds the data or after a session switch. */
+    private inner class SessionBackupEncryption(
+        private val sessionId: String,
+        private val delegate: dev.valnook.domain.encryption.BackupEncryptionService
+    ) : dev.valnook.domain.encryption.BackupEncryptionService {
+        override val available: Boolean = true
+        override fun observeState() = delegate.observeState()
+        override fun checkPassphrase(passphrase: CharArray) = delegate.checkPassphrase(passphrase)
+        private fun check() {
+            if (writeOwner !is WriteOwner.Mobile) throw dev.valnook.domain.encryption.EncryptionException(
+                dev.valnook.domain.encryption.EncryptionError.WEB_ADMIN_ACTIVE)
+            requireCurrent(sessionId)
+        }
+        /** Clears [secrets] when the call is refused before reaching the service. */
+        private inline fun <T> checked(vararg secrets: CharArray, block: () -> T): T {
+            try {
+                check()
+            } catch (error: Exception) {
+                secrets.forEach { it.fill('\u0000') }
+                throw error
+            }
+            return block()
+        }
+        private fun dev.valnook.domain.encryption.BackupUnlock.chars() = when (this) {
+            is dev.valnook.domain.encryption.BackupUnlock.Passphrase -> chars
+            is dev.valnook.domain.encryption.BackupUnlock.RecoveryKey -> chars
+        }
+        override suspend fun setupMode() = checked { delegate.setupMode() }
+        override suspend fun enable(passphrase: CharArray, replaceDisabled: Boolean) =
+            checked(passphrase) { delegate.enable(passphrase, replaceDisabled) }
+        override suspend fun reenable(secret: dev.valnook.domain.encryption.BackupUnlock) =
+            checked(secret.chars()) { delegate.reenable(secret) }
+        override suspend fun changePassphrase(old: CharArray, new: CharArray) =
+            checked(old, new) { delegate.changePassphrase(old, new) }
+        override suspend fun resetPassphrase(recoveryKey: CharArray, new: CharArray) =
+            checked(recoveryKey, new) { delegate.resetPassphrase(recoveryKey, new) }
+        override suspend fun regenerateRecoveryKey(passphrase: CharArray) =
+            checked(passphrase) { delegate.regenerateRecoveryKey(passphrase) }
+        override suspend fun disable(passphrase: CharArray) = checked(passphrase) { delegate.disable(passphrase) }
+        override suspend fun keepEncrypting(passphrase: CharArray) =
+            checked(passphrase) { delegate.keepEncrypting(passphrase) }
+        override suspend fun disableHere(passphrase: CharArray) = checked(passphrase) { delegate.disableHere(passphrase) }
+        override suspend fun rotateRootKey(passphrase: CharArray, newPassphrase: CharArray) =
+            checked(passphrase, newPassphrase) { delegate.rotateRootKey(passphrase, newPassphrase) }
+        override suspend fun unlock(secret: dev.valnook.domain.encryption.BackupUnlock) =
+            checked(secret.chars()) { delegate.unlock(secret) }
+        override suspend fun reuploadKeyFile() = checked { delegate.reuploadKeyFile() }
+        override suspend fun resumePending() = delegate.resumePending()
     }
 
     private fun clearAbandonedDemoDatabases() {

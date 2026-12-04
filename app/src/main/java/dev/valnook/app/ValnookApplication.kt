@@ -16,9 +16,14 @@ class ValnookApplication : Application(), CloudBackupWorkerOwner {
             .initialize(base.getDatabasePath("valnook.db").exists())
     }
     @Inject override lateinit var cloudBackupCoordinator: CloudBackupCoordinator
+    @Inject lateinit var backupEncryption: dev.valnook.domain.encryption.BackupEncryptionService
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     override fun onCreate() {
         super.onCreate()
-        applicationScope.launch { cloudBackupCoordinator.initialize() }
+        applicationScope.launch {
+            cloudBackupCoordinator.initialize()
+            // A key change that did not reach OneDrive before the process ended.
+            runCatching { backupEncryption.resumePending() }
+        }
     }
 }

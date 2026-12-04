@@ -6,6 +6,7 @@ import dev.valnook.crypto.BackupContainer
 import dev.valnook.crypto.ContainerHeader
 import dev.valnook.crypto.ContainerKind
 import dev.valnook.crypto.KeyDecisions
+import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.LocalKeyState
 import dev.valnook.crypto.RestoreKeyDecision
 import dev.valnook.crypto.RestoreSource
@@ -252,13 +253,36 @@ class RoomPortabilityEngine(
             return local.root!! to null
         }
         local.root?.close()
-        val root = ArchiveCrypto.unlock(header,
-            unlock ?: throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED))
+        val root = unlockArchive(header, unlock ?: throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED),
+            cloudKeyFile)
         val after = (decision as RestoreKeyDecision.NeedSecret).afterUnlock
         val restored = if (after == AfterUnlock.KEEP_LOCAL) null
             else RestoredKey.checked(root, cloudKeyFile, replaces = after == AfterUnlock.ASK_OVERWRITE)
                 ?.takeIf { it.file.keyId == header.keyId }
         return root to restored
+    }
+
+    /**
+     * The header's locks are those of the day the backup was made. For a cloud backup the folder's key file holds the
+     * current ones, so a passphrase changed since then opens it too.
+     */
+    private fun unlockArchive(header: ContainerHeader, unlock: BackupUnlock, cloudKeyFile: ByteArray?): RootKey {
+        val file = cloudKeyFile?.let { runCatching { KeyFile.parse(it) }.getOrNull() }
+            ?.takeIf { it.keyId == header.keyId } ?: return ArchiveCrypto.unlock(header, unlock)
+        val again = when (unlock) {
+            is BackupUnlock.Passphrase -> BackupUnlock.Passphrase(unlock.chars.copyOf())
+            is BackupUnlock.RecoveryKey -> BackupUnlock.RecoveryKey(unlock.chars.copyOf())
+        }
+        try {
+            return try {
+                ArchiveCrypto.unlock(header, unlock)
+            } catch (error: PortabilityException) {
+                if (error.errorCode != PortabilityErrorCode.WRONG_SECRET) throw error
+                ArchiveCrypto.unlock(file, again)
+            }
+        } finally {
+            again.clear()
+        }
     }
 
     private fun BackupUnlock.clear() = when (this) {

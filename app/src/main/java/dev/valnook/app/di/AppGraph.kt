@@ -37,6 +37,9 @@ class AppGraph(
     val portability: dev.valnook.domain.portability.DataPortability =
         dev.valnook.domain.portability.UnavailableDataPortability,
     val cloudBackup: CloudBackupService = dev.valnook.domain.cloud.UnavailableCloudBackupService,
+    /** Real data only; demo data cannot be encrypted. */
+    val encryption: dev.valnook.domain.encryption.BackupEncryptionService =
+        dev.valnook.domain.encryption.UnavailableBackupEncryptionService,
     val wallet: WalletRepository? = null,
     val accountGroupWriter: AccountGroupWriter? = null,
     val walletPrivate: WalletPrivateRepository? = null,
@@ -180,6 +183,18 @@ internal fun currentBuildInfo(): AppBuildInfo = AppBuildInfo(
     internalBuildLabel = dev.valnook.app.BuildConfig.INTERNAL_BUILD_ID,
     databaseSchemaVersion = dev.valnook.data.database.DATABASE_SCHEMA_VERSION
 )
+
+/** Kept apart from [AppModule], which device tests replace: their database has no key store anyway. */
+@Module
+@InstallIn(SingletonComponent::class)
+internal object EncryptionModule {
+    @Provides
+    @Singleton
+    fun backupEncryption(graph: DatabaseGraph, coordinator: dev.valnook.data.cloud.CloudBackupCoordinator):
+        dev.valnook.domain.encryption.BackupEncryptionService =
+        graph.backupKeys?.let { dev.valnook.data.encryption.createBackupEncryptionService(it, coordinator) }
+            ?: dev.valnook.domain.encryption.UnavailableBackupEncryptionService
+}
 
 @Module
 @InstallIn(SingletonComponent::class)

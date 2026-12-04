@@ -1,0 +1,649 @@
+package dev.valnook.data.encryption
+
+import dev.valnook.crypto.KdfParams
+import dev.valnook.crypto.KeyFile
+import dev.valnook.crypto.KeyFileStatus
+import dev.valnook.crypto.KeyId
+import dev.valnook.crypto.Passphrase
+import dev.valnook.crypto.PassphraseKey
+import dev.valnook.crypto.PassphrasePolicy
+import dev.valnook.crypto.RecoveryKey
+import dev.valnook.crypto.RootKey
+import dev.valnook.crypto.WalletKeyPair
+import dev.valnook.crypto.WrappingSecret
+import dev.valnook.crypto.WrongSecretException
+import dev.valnook.data.cloud.CloudBackupCoordinator
+import dev.valnook.data.cloud.DriveRequestException
+import dev.valnook.data.cloud.KeyFileChanged
+import dev.valnook.data.cloud.KeyFileExists
+import dev.valnook.data.cloud.RemoteKeyFileBlob
+import dev.valnook.domain.cloud.BackupPauseReason
+import dev.valnook.domain.cloud.CloudBackupException
+import dev.valnook.domain.cloud.CloudBackupRuntimeState
+import dev.valnook.domain.encryption.BackupEncryptionService
+import dev.valnook.domain.encryption.BackupEncryptionState
+import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.encryption.EncryptionError
+import dev.valnook.domain.encryption.EncryptionException
+import dev.valnook.domain.encryption.EncryptionProblem
+import dev.valnook.domain.encryption.EncryptionSetupMode
+import dev.valnook.domain.encryption.NewRecoveryKey
+import dev.valnook.domain.encryption.PassphraseIssue
+import java.io.Closeable
+import java.io.IOException
+import java.nio.CharBuffer
+import java.time.Clock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
+
+/**
+ * Backup encryption on top of [BackupKeyStore] and the OneDrive key file.
+ *
+ * Every change is made on this device first, with the step recorded in [BackupKeyStore.progress], and then tried once
+ * in OneDrive. What does not reach OneDrive (no network, the process killed) is finished by [resumePending]: at app
+ * start, and by each backup run before it reads the key file. Key file writes name the version they replace, so a
+ * device never overwrites a change another device made after it read the file.
+ *
+ * Passphrase derivation runs before the run lock is taken, so it never holds up a backup; the key file steps run
+ * under it, so they never overlap a backup run.
+ */
+class RoomBackupEncryptionService internal constructor(
+    private val keys: BackupKeyStore,
+    private val cloud: CloudBackupCoordinator,
+    private val clock: Clock = Clock.systemUTC(),
+    /** Argon2 cost of new locks; tests pass a cheap one. */
+    private val newKdf: () -> KdfParams = { KdfParams.generate() },
+) : BackupEncryptionService {
+
+    /** Called with a step's name after each step that is saved; tests throw there to act as a kill. */
+    internal var afterStep: (String) -> Unit = {}
+
+    init {
+        cloud.keySteps = { folder, inRun -> resumeIn(folder, interactive = false, inRun = inRun) }
+    }
+
+    override val available: Boolean = true
+
+    override fun observeState(): Flow<BackupEncryptionState> =
+        combine(keys.summary, cloud.observeState()) { summary, cloudState -> state(summary, cloudState) }
+            .distinctUntilChanged()
+
+    private fun state(summary: KeyStoreSummary, cloudState: CloudBackupRuntimeState): BackupEncryptionState {
+        problemOf(cloudState.pauseReason)?.let { return BackupEncryptionState.NeedsAction(it) }
+        if (!summary.enabled) return BackupEncryptionState.Off
+        if (keys.root()?.also { it.close() } == null) {
+            return BackupEncryptionState.NeedsAction(EncryptionProblem.KEY_UNAVAILABLE)
+        }
+        val pending = summary.operation != null && summary.operation != KeyOperation.ADOPT
+        if (cloudState.connected && (pending || !summary.uploaded)) return BackupEncryptionState.Syncing
+        return BackupEncryptionState.On(summary.enabledAtMs)
+    }
+
+    private fun problemOf(pause: BackupPauseReason): EncryptionProblem? = when (pause) {
+        BackupPauseReason.KEY_REQUIRED -> EncryptionProblem.KEY_REQUIRED
+        BackupPauseReason.KEY_DISABLED_ELSEWHERE -> EncryptionProblem.DISABLED_ELSEWHERE
+        BackupPauseReason.KEY_TAMPERED -> EncryptionProblem.KEY_TAMPERED
+        BackupPauseReason.KEY_MISSING -> EncryptionProblem.KEY_MISSING
+        BackupPauseReason.KEY_UNAVAILABLE -> EncryptionProblem.KEY_UNAVAILABLE
+        BackupPauseReason.NONE, BackupPauseReason.AFTER_RESTORE -> null
+    }
+
+    override fun checkPassphrase(passphrase: CharArray): PassphraseIssue? =
+        PassphrasePolicy.check(passphrase)?.let { PassphraseIssue.valueOf(it.name) }
+
+    override suspend fun setupMode(): EncryptionSetupMode = cloud.exclusive {
+        val folder = folder() ?: return@exclusive EncryptionSetupMode.NEW
+        val remote = network { read(folder) } ?: return@exclusive EncryptionSetupMode.NEW
+        when (remote.file?.status) {
+            null -> fail(EncryptionError.KEY_FILE_INVALID)
+            KeyFileStatus.DISABLED -> EncryptionSetupMode.REENABLE
+            KeyFileStatus.ACTIVE -> EncryptionSetupMode.JOIN
+        }
+    }
+
+    override suspend fun enable(passphrase: CharArray, replaceDisabled: Boolean): NewRecoveryKey {
+        requireStrong(passphrase)
+        if (keys.enabled) { passphrase.fill('\u0000'); fail(EncryptionError.STATE_CHANGED) }
+        NewKey.generate().use { key ->
+            val kdf = newKdf()
+            val file = derive(passphrase, kdf).use { KeyFile.create(key.root, key.keyId, kdf, it, key.recovery, key.wallet) }
+            cloud.exclusive {
+                if (keys.enabled) fail(EncryptionError.STATE_CHANGED)
+                val folder = folder()
+                val remote = folder?.let { network { read(it) } }
+                if (remote != null) {
+                    val status = remote.file?.status ?: fail(EncryptionError.KEY_FILE_INVALID)
+                    // Another device encrypts this folder, or the user has not chosen to replace its old key file.
+                    if (status != KeyFileStatus.DISABLED || !replaceDisabled) fail(EncryptionError.STATE_CHANGED)
+                }
+                keys.turnOn(key.root, key.keyId, CachedKeyFile(file.encode(), null, uploaded = false), clock.millis())
+                if (remote != null) keys.saveProgress(KeyProgress(KeyOperation.CHANGE, file.encode(), remote.blob.eTag))
+                afterStep("enable-local")
+                if (folder != null) undoOnConflict { tryNow { if (remote != null) pushChange(folder, true) else createOwn(folder) } }
+            }
+            cloud.keyPauseResolved()
+            return key.shown()
+        }
+    }
+
+    override suspend fun reenable(secret: BackupUnlock) {
+        if (keys.enabled) { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
+        val remote = cloud.exclusive { network { read(requireFolder()) } }
+        if (remote == null) { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
+        val file = remote.file ?: run { secret.clear(); fail(EncryptionError.KEY_FILE_INVALID) }
+        if (file.status != KeyFileStatus.DISABLED) { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
+        open(file, secret).use { opened ->
+            val active = file.withStatus(KeyFileStatus.ACTIVE, opened.root)
+            cloud.exclusive {
+                if (keys.enabled) fail(EncryptionError.STATE_CHANGED)
+                keys.turnOn(opened.root, file.keyId, CachedKeyFile(active.encode(), null, uploaded = false), clock.millis())
+                keys.saveProgress(KeyProgress(KeyOperation.CHANGE, active.encode(), remote.blob.eTag))
+                afterStep("reenable-local")
+                undoOnConflict { tryNow { folder()?.let { pushChange(it, interactive = true) } } }
+            }
+        }
+        cloud.keyPauseResolved()
+    }
+
+    override suspend fun changePassphrase(old: CharArray, new: CharArray) {
+        requireStrong(new, old)
+        val base = startChange(old, new)
+        val updated = try {
+            open(base, BackupUnlock.Passphrase(old)).use { opened -> relock(base, opened, new) }
+        } finally {
+            new.fill('\u0000')
+        }
+        applyChange(base, updated)
+    }
+
+    override suspend fun resetPassphrase(recoveryKey: CharArray, new: CharArray) {
+        requireStrong(new, recoveryKey)
+        val base = startChange(recoveryKey, new)
+        val updated = try {
+            open(base, BackupUnlock.RecoveryKey(recoveryKey)).use { opened -> relock(base, opened, new) }
+        } finally {
+            new.fill('\u0000')
+        }
+        applyChange(base, updated)
+    }
+
+    override suspend fun regenerateRecoveryKey(passphrase: CharArray): NewRecoveryKey {
+        val base = startChange(passphrase)
+        RecoveryKey.generate().use { recovery ->
+            val updated = open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
+                base.withRecoveryKey(recovery, opened.root, opened.wallet)
+            }
+            applyChange(base, updated)
+            return NewRecoveryKey(recovery.groups(), RecoveryKey.randomGroups())
+        }
+    }
+
+    override suspend fun disable(passphrase: CharArray) {
+        val base = startChange(passphrase)
+        val disabled = open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
+            base.withStatus(KeyFileStatus.DISABLED, opened.root)
+        }
+        cloud.exclusive {
+            requireBase(base)
+            val cache = keys.cache()
+            // Nothing in OneDrive to turn off, or no folder connected to turn it off in.
+            if (cache?.uploaded != true || !cloud.folderConnected()) { keys.clear(); return@exclusive }
+            keys.saveProgress(KeyProgress(KeyOperation.DISABLE, disabled.encode(), cache.eTag))
+            afterStep("disable-local")
+            tryNow { folder()?.let { pushDisable(it, interactive = true) } }
+        }
+        cloud.keyPauseResolved()
+    }
+
+    override suspend fun keepEncrypting(passphrase: CharArray) {
+        val base = startChange(passphrase)
+        open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
+            cloud.exclusive {
+                requireBase(base)
+                val folder = requireFolder()
+                val remote = network { read(folder) } ?: fail(EncryptionError.STATE_CHANGED)
+                val file = remote.file ?: fail(EncryptionError.KEY_FILE_INVALID)
+                if (file.keyId != base.keyId || file.status != KeyFileStatus.DISABLED) fail(EncryptionError.STATE_CHANGED)
+                if (!file.verify(opened.root)) fail(EncryptionError.KEY_FILE_INVALID)
+                keys.saveProgress(KeyProgress(KeyOperation.CHANGE,
+                    file.withStatus(KeyFileStatus.ACTIVE, opened.root).encode(), remote.blob.eTag))
+                afterStep("keep-local")
+                tryNow { pushChange(folder, interactive = true) }
+            }
+        }
+        cloud.keyPauseResolved()
+    }
+
+    override suspend fun disableHere(passphrase: CharArray) {
+        val base = startChange(passphrase)
+        open(base, BackupUnlock.Passphrase(passphrase)).close()
+        cloud.exclusive {
+            requireBase(base)
+            keys.clear()
+        }
+        cloud.keyPauseResolved()
+    }
+
+    override suspend fun rotateRootKey(passphrase: CharArray, newPassphrase: CharArray): NewRecoveryKey {
+        requireStrong(newPassphrase, passphrase)
+        val base = startChange(passphrase, newPassphrase)
+        try {
+            open(base, BackupUnlock.Passphrase(passphrase)).close()
+        } catch (error: Exception) {
+            newPassphrase.fill('\u0000')
+            throw error
+        }
+        NewKey.generate().use { key ->
+            val kdf = newKdf()
+            val file = derive(newPassphrase, kdf).use {
+                KeyFile.create(key.root, key.keyId, kdf, it, key.recovery, key.wallet)
+            }
+            cloud.exclusive {
+                requireBase(base)
+                if (!cloud.folderConnected()) {
+                    // No OneDrive: nothing there to replace or delete.
+                    keys.turnOn(key.root, key.keyId, CachedKeyFile(file.encode(), null, uploaded = false), clock.millis())
+                    return@exclusive
+                }
+                keys.saveRoot(key.root, BackupKeyStore.NEXT_ROOT)
+                keys.saveProgress(KeyProgress(KeyOperation.ROTATE_WRITE, file.encode(), keys.cache()?.eTag,
+                    keyId = key.keyId.hex))
+                afterStep("rotate-local")
+                tryNow { folder()?.let { rotate(it, interactive = true, inRun = false) } }
+            }
+            backUpForRotation()
+            return key.shown()
+        }
+    }
+
+    override suspend fun unlock(secret: BackupUnlock) {
+        if (keys.enabled && keys.root()?.also { it.close() } == null) {
+            // This device's copy is lost: the cached key file still holds the locks.
+            val file = keys.cache()?.parsed() ?: run { secret.clear(); fail(EncryptionError.KEY_FILE_INVALID) }
+            open(file, secret).use { opened -> cloud.exclusive { keys.resetRoot(opened.root) } }
+            cloud.keyPauseResolved()
+            return
+        }
+        // The folder is encrypted with a key this device lacks: join it.
+        val remote = cloud.exclusive { network { read(requireFolder()) } }
+            ?: run { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
+        val file = remote.file ?: run { secret.clear(); fail(EncryptionError.KEY_FILE_INVALID) }
+        if (file.status != KeyFileStatus.ACTIVE || (keys.enabled && keys.keyId == file.keyId)) {
+            secret.clear(); fail(EncryptionError.STATE_CHANGED)
+        }
+        open(file, secret).use { opened ->
+            cloud.exclusive {
+                keys.turnOn(opened.root, file.keyId, CachedKeyFile(remote.blob.bytes, remote.blob.eTag, uploaded = true),
+                    clock.millis())
+            }
+        }
+        cloud.keyPauseResolved()
+    }
+
+    override suspend fun reuploadKeyFile() {
+        cloud.exclusive {
+            val cache = keys.cache()?.takeIf { keys.enabled } ?: fail(EncryptionError.STATE_CHANGED)
+            val folder = requireFolder()
+            network {
+                val remote = read(folder)
+                if (remote != null) {
+                    if (!remote.blob.bytes.contentEquals(cache.bytes)) fail(EncryptionError.CHANGED_ELSEWHERE)
+                    keys.saveCache(CachedKeyFile(cache.bytes, remote.blob.eTag, uploaded = true))
+                } else {
+                    val eTag = try { folder.create(cache.bytes) } catch (_: KeyFileExists) {
+                        fail(EncryptionError.CHANGED_ELSEWHERE)
+                    }
+                    keys.saveCache(CachedKeyFile(cache.bytes, eTag, uploaded = true))
+                }
+            }
+        }
+        cloud.keyPauseResolved()
+    }
+
+    override suspend fun resumePending() {
+        cloud.exclusive {
+            val folder = runCatching { folder() }.getOrNull() ?: return@exclusive
+            tryNow { resumeIn(folder, interactive = false, inRun = false) }
+        }
+        backUpForRotation()
+    }
+
+    /** A new root key waits for its first checked backup before the old backups go; ask for that backup now. */
+    private suspend fun backUpForRotation() {
+        if (keys.progress()?.operation != KeyOperation.ROTATE_BACKUP) return
+        try {
+            cloud.manualBackup()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The next run, manual or scheduled, does the same.
+        }
+    }
+
+    // --- Steps in OneDrive. Each is safe to repeat; the caller holds the run lock. ---
+
+    /** One step of the unfinished change, if any. [interactive] callers learn of a conflict; others drop it quietly. */
+    private suspend fun resumeIn(folder: CloudBackupCoordinator.KeyFolder, interactive: Boolean, inRun: Boolean) {
+        when (keys.progress()?.operation) {
+            null -> pushLocalChange(folder)
+            KeyOperation.CHANGE -> pushChange(folder, interactive)
+            KeyOperation.DISABLE -> pushDisable(folder, interactive)
+            KeyOperation.ROTATE_WRITE, KeyOperation.ROTATE_BACKUP, KeyOperation.ROTATE_DELETE ->
+                rotate(folder, interactive, inRun)
+            // Settled around restores and at app start.
+            KeyOperation.ADOPT -> Unit
+        }
+    }
+
+    /** The first upload of this device's key file. One already there is left to the decision table. */
+    private suspend fun createOwn(folder: CloudBackupCoordinator.KeyFolder) {
+        val cache = keys.cache() ?: return
+        val eTag = try { folder.create(cache.bytes) } catch (_: KeyFileExists) { return }
+        keys.saveCache(CachedKeyFile(cache.bytes, eTag, uploaded = true))
+    }
+
+    /**
+     * This device's key file never went up: uploads it to an empty folder. When the folder holds an earlier active
+     * file of the same key, signed by it (a change made while no folder was connected), writes this device's file
+     * over it, since the decision table would otherwise take the older locks back. Anything else is left to that table.
+     */
+    private suspend fun pushLocalChange(folder: CloudBackupCoordinator.KeyFolder) {
+        val cache = keys.cache()?.takeIf { keys.enabled && !it.uploaded } ?: return
+        val local = cache.parsed() ?: return
+        val remote = read(folder) ?: return createOwn(folder)
+        val file = remote.file ?: return
+        if (file.keyId != local.keyId || file.status != KeyFileStatus.ACTIVE) return
+        if (file.sameAs(local)) {
+            keys.saveCache(CachedKeyFile(cache.bytes, remote.blob.eTag, uploaded = true))
+            return
+        }
+        val signed = keys.root()?.use { file.verify(it) } == true
+        if (!signed) return
+        val eTag = try { folder.replace(cache.bytes, remote.blob.eTag) } catch (_: KeyFileChanged) { return }
+        keys.saveCache(CachedKeyFile(cache.bytes, eTag, uploaded = true))
+    }
+
+    /**
+     * Writes the waiting file of a CHANGE, then makes it this device's. Written only over the version the change was
+     * made against, or the file this device last had; otherwise another device changed it first and the change is
+     * dropped.
+     */
+    private suspend fun pushChange(folder: CloudBackupCoordinator.KeyFolder, interactive: Boolean) {
+        val progress = keys.progress()?.takeIf { it.operation == KeyOperation.CHANGE } ?: return
+        val target = progress.file ?: return drop(interactive)
+        val remote = read(folder)
+        if (remote != null && remote.blob.bytes.contentEquals(target)) return finishChange(target, remote.blob.eTag)
+        if (remote != null && !unchanged(remote.blob, progress)) return drop(interactive)
+        val eTag = try {
+            if (remote == null) folder.create(target) else folder.replace(target, remote.blob.eTag)
+        } catch (_: KeyFileExists) {
+            return drop(interactive)
+        } catch (_: KeyFileChanged) {
+            return drop(interactive)
+        }
+        afterStep("change-written")
+        finishChange(target, eTag)
+    }
+
+    private fun finishChange(target: ByteArray, eTag: String) {
+        keys.saveCache(CachedKeyFile(target, eTag, uploaded = true))
+        keys.saveProgress(null)
+    }
+
+    /** Writes the turned-off file, then forgets the key here. A file already gone needs no turning off. */
+    private suspend fun pushDisable(folder: CloudBackupCoordinator.KeyFolder, interactive: Boolean) {
+        val progress = keys.progress()?.takeIf { it.operation == KeyOperation.DISABLE } ?: return
+        val target = progress.file ?: return drop(interactive)
+        val remote = read(folder)
+        if (remote != null && !remote.blob.bytes.contentEquals(target)) {
+            if (!unchanged(remote.blob, progress)) return drop(interactive)
+            try { folder.replace(target, remote.blob.eTag) } catch (_: KeyFileChanged) { return drop(interactive) }
+            afterStep("disable-written")
+        }
+        keys.clear()
+    }
+
+    /**
+     * Replacing the root key: write the new key file, switch this device to the new key, wait for a checked backup
+     * with it, then delete the backups of the old key. Until that backup is checked, no old backup is deleted.
+     */
+    private suspend fun rotate(folder: CloudBackupCoordinator.KeyFolder, interactive: Boolean, inRun: Boolean) {
+        val progress = keys.progress() ?: return
+        val newId = progress.keyId ?: return drop(interactive)
+        when (progress.operation) {
+            KeyOperation.ROTATE_WRITE -> {
+                val target = progress.file ?: return drop(interactive)
+                val remote = read(folder)
+                val eTag = if (remote != null && remote.blob.bytes.contentEquals(target)) remote.blob.eTag else {
+                    if (remote != null && !unchanged(remote.blob, progress)) return drop(interactive)
+                    try {
+                        if (remote == null) folder.create(target) else folder.replace(target, remote.blob.eTag)
+                    } catch (_: KeyFileExists) {
+                        return drop(interactive)
+                    } catch (_: KeyFileChanged) {
+                        return drop(interactive)
+                    }
+                }
+                afterStep("rotate-written")
+                // Repeatable: the new key stays in its slot until the end.
+                val root = keys.root(BackupKeyStore.NEXT_ROOT) ?: return drop(interactive)
+                root.use { keys.saveRoot(it) }
+                keys.saveCache(CachedKeyFile(target, eTag, uploaded = true))
+                keys.setEnabled(KeyId.parse(newId), clock.millis())
+                keys.saveProgress(KeyProgress(KeyOperation.ROTATE_BACKUP, keyId = newId))
+                afterStep("rotate-switched")
+                rotate(folder, interactive, inRun)
+            }
+            KeyOperation.ROTATE_BACKUP -> {
+                val backedUp = folder.backups().any {
+                    it.properties["verificationState"] == "verified" && it.properties["keyId"] == newId
+                }
+                // Before a run decides, its own backup is still to come.
+                if (!backedUp) return
+                keys.saveProgress(KeyProgress(KeyOperation.ROTATE_DELETE, keyId = newId))
+                afterStep("rotate-backed-up")
+                rotate(folder, interactive, inRun)
+            }
+            KeyOperation.ROTATE_DELETE -> {
+                folder.trash(folder.backups().filter {
+                    it.properties["encryption"] == "v1" && it.properties["keyId"] != newId
+                })
+                afterStep("rotate-deleted")
+                keys.deleteRoot(BackupKeyStore.NEXT_ROOT)
+                keys.saveProgress(null)
+            }
+            else -> Unit
+        }
+    }
+
+    /** The folder's file is the one the change was made against: its version then, or this device's last file. */
+    private fun unchanged(remote: RemoteKeyFileBlob, progress: KeyProgress): Boolean {
+        if (progress.baseETag != null && remote.eTag == progress.baseETag) return true
+        val cache = keys.cache() ?: return false
+        return cache.uploaded && remote.bytes.contentEquals(cache.bytes)
+    }
+
+    /** Another device changed the key file first: this change is dropped, and the decision table takes over. */
+    private fun drop(interactive: Boolean) {
+        val progress = keys.progress()
+        if (progress?.operation == KeyOperation.ROTATE_WRITE) keys.deleteRoot(BackupKeyStore.NEXT_ROOT)
+        keys.saveProgress(null)
+        if (interactive) fail(EncryptionError.CHANGED_ELSEWHERE)
+    }
+
+    // --- Helpers ---
+
+    private class Remote(val blob: RemoteKeyFileBlob, val file: KeyFile?)
+
+    private suspend fun read(folder: CloudBackupCoordinator.KeyFolder): Remote? =
+        folder.read()?.let { Remote(it, runCatching { KeyFile.parse(it.bytes) }.getOrNull()) }
+
+    private suspend fun folder(): CloudBackupCoordinator.KeyFolder? = network { cloud.keyFolder() }
+
+    private suspend fun requireFolder() = folder() ?: fail(EncryptionError.NETWORK)
+
+    /** OneDrive could not be reached or refused: [EncryptionError.NETWORK]. */
+    private inline fun <T> network(block: () -> T): T = try {
+        block()
+    } catch (error: DriveRequestException) {
+        throw EncryptionException(EncryptionError.NETWORK, cause = error)
+    } catch (error: IOException) {
+        throw EncryptionException(EncryptionError.NETWORK, cause = error)
+    } catch (error: CloudBackupException) {
+        throw EncryptionException(EncryptionError.NETWORK, cause = error)
+    }
+
+    /** The OneDrive step now; when OneDrive cannot be reached it stays recorded for [resumePending]. */
+    private inline fun tryNow(block: () -> Unit) {
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: EncryptionException) {
+            if (error.error != EncryptionError.NETWORK) throw error
+        } catch (error: Exception) {
+            if (error !is DriveRequestException && error !is IOException && error !is CloudBackupException) throw error
+        }
+    }
+
+    /** Turning on that lost to another device's change in OneDrive leaves this device as it was. */
+    private inline fun undoOnConflict(block: () -> Unit) {
+        try {
+            block()
+        } catch (error: EncryptionException) {
+            if (error.error == EncryptionError.CHANGED_ELSEWHERE) keys.clear()
+            throw error
+        }
+    }
+
+    /**
+     * The checks every change of a turned-on key starts with: on, and no earlier change still on its way (one more
+     * try first). Returns the key file the change builds on. Clears [secrets] when it fails.
+     */
+    private suspend fun startChange(vararg secrets: CharArray): KeyFile {
+        fun failing(error: EncryptionError): Nothing {
+            secrets.forEach { it.fill('\u0000') }
+            fail(error)
+        }
+        if (!keys.enabled) failing(EncryptionError.STATE_CHANGED)
+        if (pendingChange()) resumePending()
+        if (pendingChange()) failing(EncryptionError.SYNCING)
+        return keys.cache()?.parsed() ?: failing(EncryptionError.KEY_FILE_INVALID)
+    }
+
+    private fun pendingChange() = keys.progress()?.operation.let { it != null && it != KeyOperation.ADOPT }
+
+    /** A backup run may have taken over new locks since [base] was read. */
+    private fun requireBase(base: KeyFile) {
+        if (!keys.enabled || keys.cache()?.parsed()?.sameAs(base) != true) fail(EncryptionError.CHANGED_ELSEWHERE)
+    }
+
+    /** A CHANGE to [updated]: saved here, then written to OneDrive; with no folder connected, only here. */
+    private suspend fun applyChange(base: KeyFile, updated: KeyFile) {
+        cloud.exclusive {
+            requireBase(base)
+            if (!cloud.folderConnected()) {
+                keys.saveCache(CachedKeyFile(updated.encode(), null, uploaded = false))
+                return@exclusive
+            }
+            keys.saveProgress(KeyProgress(KeyOperation.CHANGE, updated.encode(), keys.cache()?.eTag))
+            afterStep("change-local")
+            tryNow { folder()?.let { pushChange(it, interactive = true) } }
+        }
+    }
+
+    private suspend fun relock(base: KeyFile, opened: Opened, newPassphrase: CharArray): KeyFile {
+        val kdf = newKdf()
+        return derive(newPassphrase, kdf).use { base.withPassphrase(it, kdf, opened.root, opened.wallet) }
+    }
+
+    private fun requireStrong(passphrase: CharArray, vararg others: CharArray) {
+        val issue = checkPassphrase(passphrase) ?: return
+        passphrase.fill('\u0000')
+        others.forEach { it.fill('\u0000') }
+        throw EncryptionException(EncryptionError.WEAK_PASSPHRASE, issue)
+    }
+
+    private suspend fun derive(passphrase: CharArray, kdf: KdfParams): PassphraseKey = withContext(Dispatchers.Default) {
+        try {
+            Passphrase.derive(passphrase, kdf)
+        } finally {
+            passphrase.fill('\u0000')
+        }
+    }
+
+    /** The root key and card key pair [file] locks, opened with [secret]; the secret is derived once and cleared. */
+    private suspend fun open(file: KeyFile, secret: BackupUnlock): Opened = withContext(Dispatchers.Default) {
+        try {
+            when (secret) {
+                is BackupUnlock.Passphrase -> {
+                    val key = try {
+                        Passphrase.derive(secret.chars, file.kdf)
+                    } catch (_: IllegalArgumentException) {
+                        // Empty, too long or not printable ASCII can never be the passphrase.
+                        fail(EncryptionError.WRONG_SECRET)
+                    }
+                    key.use { openWith(file, it) }
+                }
+                is BackupUnlock.RecoveryKey -> (RecoveryKey.parse(CharBuffer.wrap(secret.chars))
+                    ?: fail(EncryptionError.INVALID_RECOVERY_KEY)).use { openWith(file, it) }
+            }
+        } catch (error: WrongSecretException) {
+            throw EncryptionException(EncryptionError.WRONG_SECRET, cause = error)
+        } finally {
+            secret.clear()
+        }
+    }
+
+    private fun openWith(file: KeyFile, secret: WrappingSecret): Opened {
+        val root = file.openRoot(secret)
+        if (!file.verify(root)) {
+            root.close()
+            fail(EncryptionError.KEY_FILE_INVALID)
+        }
+        val wallet = try {
+            WalletKeyPair.open(file, secret)
+        } catch (error: Exception) {
+            root.close()
+            throw EncryptionException(EncryptionError.KEY_FILE_INVALID, cause = error)
+        }
+        return Opened(root, wallet)
+    }
+
+    private class Opened(val root: RootKey, val wallet: WalletKeyPair) : Closeable {
+        override fun close() {
+            root.close()
+            wallet.close()
+        }
+    }
+
+    /** A new root key with everything that goes with it, for turning on and for replacing the key. */
+    private class NewKey(val root: RootKey, val keyId: KeyId, val recovery: RecoveryKey, val wallet: WalletKeyPair) :
+        Closeable {
+        fun shown() = NewRecoveryKey(recovery.groups(), RecoveryKey.randomGroups())
+        override fun close() {
+            root.close()
+            recovery.close()
+            wallet.close()
+        }
+
+        companion object {
+            fun generate() = NewKey(RootKey.generate(), KeyId.generate(), RecoveryKey.generate(), WalletKeyPair.generate())
+        }
+    }
+
+    private fun BackupUnlock.clear() = when (this) {
+        is BackupUnlock.Passphrase -> chars.fill('\u0000')
+        is BackupUnlock.RecoveryKey -> chars.fill('\u0000')
+    }
+
+    private fun fail(error: EncryptionError): Nothing = throw EncryptionException(error)
+}
+
+/** The service for the real data's key store. */
+fun createBackupEncryptionService(keys: BackupKeyStore, cloud: CloudBackupCoordinator): BackupEncryptionService =
+    RoomBackupEncryptionService(keys, cloud)

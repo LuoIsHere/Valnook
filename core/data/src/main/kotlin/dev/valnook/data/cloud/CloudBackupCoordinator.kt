@@ -80,6 +80,76 @@ class CloudBackupCoordinator internal constructor(
     /** Runs [block] while no backup runs, waiting for one that does; key operations use it. */
     internal suspend fun <T> exclusive(block: suspend () -> T): T = runLock.withLock { block() }
 
+    /**
+     * The connected OneDrive folder, for the backup key file and the backups in it. Only used while [exclusive] or a
+     * backup run holds the run lock.
+     */
+    internal inner class KeyFolder(private val token: String, val folderId: String) {
+        suspend fun read(): RemoteKeyFileBlob? = drive.readKeyFile(token, folderId)
+        suspend fun create(bytes: ByteArray): String = drive.createKeyFile(token, folderId, bytes) {}
+        suspend fun replace(bytes: ByteArray, eTag: String): String = drive.replaceKeyFile(token, folderId, bytes, eTag) {}
+        suspend fun backups(): List<RemoteBackupFile> = listManaged(token, folderId)
+
+        /** Deletes [backup] from OneDrive, then refreshes the saved list. */
+        suspend fun trash(backups: List<RemoteBackupFile>) {
+            backups.forEach { backup ->
+                if (backup.properties["verificationState"] == "verified") drive.trash(token, backup.id) {}
+                else drive.trashUnverified(token, backup.id) {}
+            }
+            if (backups.isNotEmpty()) runCatching { refreshWithToken(token) }
+        }
+    }
+
+    /** Whether a OneDrive folder is connected, online or not. */
+    internal suspend fun folderConnected(): Boolean = store.state().let {
+        it.provider == drive.provider.name && it.folder_id != null && it.account_reference != null
+    }
+
+    /**
+     * The connected folder, or null while not connected or offline. Throws [CloudBackupException] when access to the
+     * account fails.
+     */
+    internal suspend fun keyFolder(): KeyFolder? {
+        val state = store.state()
+        if (state.provider != drive.provider.name || state.folder_id == null || state.account_reference == null ||
+            !network.connected()) return null
+        return KeyFolder(requireAccess(state.account_reference), state.folder_id)
+    }
+
+    /**
+     * Unfinished key file steps, run before each backup run decides on the key file ([inRun] true) and after each
+     * verified backup. Set by the encryption service; failures are left for the next time.
+     */
+    internal var keySteps: (suspend (folder: KeyFolder, inRun: Boolean) -> Unit)? = null
+
+    private suspend fun runKeySteps(token: String, folderId: String) {
+        val steps = keySteps ?: return
+        try {
+            steps(KeyFolder(token, folderId), true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
+    }
+
+    /** A key problem was dealt with: a key pause ends and automatic backups are scheduled again. */
+    internal suspend fun keyPauseResolved() {
+        val now = networkClock.nowUtcMs() ?: System.currentTimeMillis()
+        val next = store.updateReturning { current ->
+            if (current.pause_reason !in KEY_PAUSES) return@updateReturning current to null
+            current.copy(
+                pause_reason = BackupPauseReason.NONE.name,
+                schedule_generation = current.schedule_generation + 1,
+                next_due_at_utc_ms = if (current.automatic_enabled) safeAddHours(now, current.interval_hours) else null,
+                scheduled_cycle_id = if (current.automatic_enabled) UUID.randomUUID().toString() else null,
+                attempt_state = BackupAttemptState.IDLE.name,
+                latest_error = null,
+                updated_at_ms = now
+            ).let { it to it }
+        } ?: return
+        if (next.next_due_at_utc_ms != null) scheduleExisting(next, now)
+    }
+
     override suspend fun reconcileSchedule() {
         reconcileRestorePause()
         val state = store.state()
@@ -755,6 +825,12 @@ class CloudBackupCoordinator internal constructor(
             attempt = finishVerifiedAttempt(attempt, token, state.folder_id!!, actual, cycleId, automatic)
             archive.parentFile?.deleteRecursively()
             archive = null
+            // A key change waiting for this backup (a new root key) moves on.
+            keySteps?.let { steps ->
+                try { steps(KeyFolder(token, state.folder_id!!), false) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) {}
+            }
             // The data is backed up; pictures follow, and whatever stops them leaves that backup as it is.
             pictureFolder?.let { syncImages(token, state.folder_id!!, it, actual, cycleId, automatic) }
         } catch (cancelled: CancellationException) {
@@ -789,6 +865,7 @@ class CloudBackupCoordinator internal constructor(
         // A key a committed cloud restore brought, if a kill stopped it from being applied.
         RestoredKeys.settle(keys, database.audit().maintenanceState().last_restore_attempt_id, now,
             dropUncommitted = false)
+        runKeySteps(token, folderId)
         try {
             // Twice at most: a file that appears between reading and creating it is read again.
             repeat(2) {

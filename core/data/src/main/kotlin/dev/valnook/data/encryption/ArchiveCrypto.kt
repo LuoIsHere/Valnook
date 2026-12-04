@@ -5,6 +5,7 @@ import dev.valnook.crypto.ContainerHeader
 import dev.valnook.crypto.CorruptedDataException
 import dev.valnook.crypto.IncompatibleFormatException
 import dev.valnook.crypto.KeyFile
+import dev.valnook.crypto.Passphrase
 import dev.valnook.crypto.RecoveryKey
 import dev.valnook.crypto.RootKey
 import dev.valnook.crypto.WrongSecretException
@@ -106,6 +107,39 @@ internal object ArchiveCrypto {
         }
     } catch (error: WrongSecretException) {
         throw PortabilityException(PortabilityErrorCode.WRONG_SECRET, error)
+    }
+
+    /**
+     * Opens the root key with [file]'s locks instead of an archive header's: the folder's key file follows passphrase
+     * changes, so an older backup also opens with the current passphrase. Clears what the user typed.
+     *
+     * @throws PortabilityException [PortabilityErrorCode.WRONG_SECRET] when it does not open, or [file] does not vouch
+     *   for the key it opens.
+     */
+    fun unlock(file: KeyFile, unlock: BackupUnlock): RootKey {
+        val root = try {
+            when (unlock) {
+                is BackupUnlock.Passphrase -> try {
+                    Passphrase.derive(unlock.chars, file.kdf).use { file.openRoot(it) }
+                } catch (_: IllegalArgumentException) {
+                    wrong()
+                } finally {
+                    unlock.chars.fill('\u0000')
+                }
+                is BackupUnlock.RecoveryKey -> try {
+                    (RecoveryKey.parse(CharBuffer.wrap(unlock.chars)) ?: wrong()).use { file.openRoot(it) }
+                } finally {
+                    unlock.chars.fill('\u0000')
+                }
+            }
+        } catch (error: WrongSecretException) {
+            throw PortabilityException(PortabilityErrorCode.WRONG_SECRET, error)
+        }
+        if (!file.verify(root)) {
+            root.close()
+            wrong()
+        }
+        return root
     }
 
     /**
