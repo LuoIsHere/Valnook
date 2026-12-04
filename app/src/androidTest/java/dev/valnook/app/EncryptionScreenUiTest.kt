@@ -14,6 +14,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.encryption.BackupEncryptionService
 import dev.valnook.domain.encryption.BackupEncryptionState
+import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.encryption.EncryptionError
+import dev.valnook.domain.encryption.EncryptionException
+import dev.valnook.domain.encryption.EncryptionProblem
 import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
 import dev.valnook.domain.encryption.PassphraseIssue
@@ -52,6 +56,113 @@ class EncryptionScreenUiTest {
             status.value = BackupEncryptionState.On(1L)
             return key
         }
+
+        /** Every other call: its name and what was typed; the passphrase "wrong passphrase" is refused. */
+        val calls = mutableListOf<String>()
+        private fun record(name: String, vararg typed: CharArray) {
+            val text = typed.joinToString(">") { String(it) }
+            typed.forEach { it.fill('\u0000') }
+            if (text.startsWith("wrong passphrase")) throw EncryptionException(EncryptionError.WRONG_SECRET)
+            calls += "$name:$text"
+        }
+        override suspend fun changePassphrase(old: CharArray, new: CharArray) = record("change", old, new)
+        override suspend fun resetPassphrase(recoveryKey: CharArray, new: CharArray) = record("reset", recoveryKey, new)
+        override suspend fun disable(passphrase: CharArray) {
+            record("disable", passphrase)
+            status.value = BackupEncryptionState.Off
+        }
+        override suspend fun unlock(secret: BackupUnlock) {
+            record("unlock", (secret as BackupUnlock.Passphrase).chars)
+            status.value = BackupEncryptionState.On(1L)
+        }
+        override suspend fun keepEncrypting(passphrase: CharArray) {
+            record("keep", passphrase)
+            status.value = BackupEncryptionState.On(1L)
+        }
+        override suspend fun disableHere(passphrase: CharArray) {
+            record("disableHere", passphrase)
+            status.value = BackupEncryptionState.Off
+        }
+    }
+
+    private fun onService(state: BackupEncryptionState = BackupEncryptionState.On(1L)) =
+        FakeService().apply { status.value = state }
+
+    @Test fun changing_the_passphrase_and_resetting_it_with_the_recovery_key() {
+        val service = onService()
+        show(service)
+        rule.onNodeWithTag("action-change_passphrase").performScrollTo().performClick()
+        rule.onNodeWithTag("secret-current").performTextInput("wrong passphrase")
+        rule.onNodeWithTag("secret-new").performTextInput("new passphrase one")
+        rule.onNodeWithTag("secret-new-again").performTextInput("new passphrase one")
+        rule.onNodeWithTag("action-submit").performScrollTo().performClick()
+        rule.onNodeWithTag("encryption-error").assertExists()
+        rule.onNodeWithTag("secret-current").performTextReplacement("old passphrase")
+        rule.onNodeWithTag("action-submit").performScrollTo().performClick()
+        rule.onNodeWithTag("encryption-done").assertExists()
+        assertEquals(listOf("change:old passphrase>new passphrase one"), service.calls)
+
+        rule.onNodeWithTag("action-change_passphrase").performScrollTo().performClick()
+        rule.onNodeWithTag("action-forgot").performScrollTo().performClick()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.action_reset_title)).assertExists()
+        rule.onNodeWithTag("secret-current").performTextInput("ABCDE-FGHIJ")
+        rule.onNodeWithTag("secret-new").performTextInput("another passphrase")
+        rule.onNodeWithTag("secret-new-again").performTextInput("another passphrase")
+        rule.onNodeWithTag("action-submit").performScrollTo().performClick()
+        rule.onNodeWithTag("encryption-done").assertExists()
+        assertEquals("reset:ABCDE-FGHIJ>another passphrase", service.calls.last())
+    }
+
+    @Test fun turning_off_and_on_again_shows_the_right_state() {
+        val service = onService()
+        show(service)
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_summary_on)).assertIsDisplayed()
+        rule.onNodeWithTag("action-disable").performScrollTo().performClick()
+        rule.onNodeWithTag("secret-current").performTextInput("the passphrase")
+        rule.onNodeWithTag("action-submit").performScrollTo().performClick()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_summary_off)).assertIsDisplayed()
+        rule.onNodeWithTag("encryption-turn-on").assertIsDisplayed()
+
+        toPassphraseStep()
+        rule.onNodeWithTag("secret-passphrase").performTextInput("correct horse battery")
+        rule.onNodeWithTag("secret-passphrase-again").performTextInput("correct horse battery")
+        rule.onNodeWithTag("setup-turn-on").performScrollTo().performClick()
+        rule.onNodeWithTag("setup-key-saved").performScrollTo().performClick()
+        rule.onNodeWithTag("check-group-0").performTextInput(key.groups[2])
+        rule.onNodeWithTag("check-group-1").performTextInput(key.groups[8])
+        rule.onNodeWithTag("setup-check-done").performScrollTo().performClick()
+        rule.onNodeWithTag("notice-ok").performClick()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_summary_on)).assertIsDisplayed()
+        rule.onNodeWithTag("action-disable").assertExists()
+    }
+
+    @Test fun a_folder_needing_the_passphrase_returns_to_normal_once_it_is_entered() {
+        val service = onService(BackupEncryptionState.NeedsAction(EncryptionProblem.KEY_REQUIRED))
+        show(service)
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.problem_key_required)).assertIsDisplayed()
+        rule.onNodeWithTag("secret-unlock").performTextInput("wrong passphrase")
+        rule.onNodeWithTag("problem-unlock").performScrollTo().performClick()
+        rule.onNodeWithTag("encryption-error").assertExists()
+        rule.onNodeWithTag("secret-unlock").performTextReplacement("their passphrase")
+        rule.onNodeWithTag("problem-unlock").performScrollTo().performClick()
+        rule.onNodeWithTag("encryption-problem").assertDoesNotExist()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_summary_on)).assertIsDisplayed()
+        assertEquals(listOf("unlock:their passphrase"), service.calls)
+    }
+
+    @Test fun turned_off_elsewhere_offers_both_choices() {
+        val service = onService(BackupEncryptionState.NeedsAction(EncryptionProblem.DISABLED_ELSEWHERE))
+        show(service)
+        rule.onNodeWithTag("problem-keep-encrypting").assertIsNotEnabled()
+        rule.onNodeWithTag("secret-unlock").performTextInput("the passphrase")
+        rule.onNodeWithTag("problem-keep-encrypting").performScrollTo().performClick()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_summary_on)).assertIsDisplayed()
+
+        service.status.value = BackupEncryptionState.NeedsAction(EncryptionProblem.DISABLED_ELSEWHERE)
+        rule.onNodeWithTag("secret-unlock").performTextInput("the passphrase")
+        rule.onNodeWithTag("problem-disable-here").performScrollTo().performClick()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_summary_off)).assertIsDisplayed()
+        assertEquals(listOf("keep:the passphrase", "disableHere:the passphrase"), service.calls)
     }
 
     private fun show(service: FakeService) {

@@ -697,7 +697,7 @@ private fun SessionRoot(
                             }
                             entry<EncryptionKey> {
                                 dev.valnook.feature.encryption.EncryptionScreen(pageViewModel {
-                                    dev.valnook.feature.encryption.EncryptionViewModel(graph.encryption)
+                                    dev.valnook.feature.encryption.EncryptionViewModel(graph.encryption, graph.cloudBackup)
                                 })
                             }
                             entry<AiSettingsKey> {

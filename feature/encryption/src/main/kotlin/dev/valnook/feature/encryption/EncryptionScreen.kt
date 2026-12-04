@@ -32,17 +32,24 @@ import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.PassphraseIssue
 
-/** Backup encryption: its state and the steps to turn it on. The window is kept out of screenshots meanwhile. */
+/**
+ * Backup encryption: its state, turning it on, the actions while it is on and the way out of key problems. The window
+ * is kept out of screenshots meanwhile.
+ */
 @Composable
 fun EncryptionScreen(vm: EncryptionViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     SecureWindow()
     val setup = state.setup
-    BackHandler(setup != null) { vm.back() }
+    val action = state.action
+    BackHandler(setup != null || action != null) { vm.back() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pageContentPadding()),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        if (setup != null) EnableEncryptionFlow(setup, state.busy, state.error, vm)
-        else Status(state, vm)
+        when {
+            setup != null -> EnableEncryptionFlow(setup, state.busy, state.error, vm)
+            action != null -> ActionFlow(action, state.busy, state.error, vm)
+            else -> Status(state, vm)
+        }
     }
     if (state.notice == EncryptionNotice.LOCAL_EXPORTS_PLAIN) {
         ValnookDialog(vm::dismissNotice, confirmButton = {
@@ -76,9 +83,18 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (status == BackupEncryptionState.Off) {
-        PrimaryButton(stringResource(R.string.encryption_turn_on), vm::startSetup,
+    if (state.plainUploads && status !is BackupEncryptionState.Off) {
+        HintMessage(stringResource(R.string.plain_uploads_warning), Modifier.testTag("plain-uploads"), isError = true)
+    }
+    state.notice?.takeIf { it != EncryptionNotice.LOCAL_EXPORTS_PLAIN }?.let {
+        HintMessage(noticeText(it), Modifier.testTag("encryption-done"))
+    }
+    when (status) {
+        BackupEncryptionState.Off -> PrimaryButton(stringResource(R.string.encryption_turn_on), vm::startSetup,
             Modifier.fillMaxWidth().testTag("encryption-turn-on"), enabled = !state.busy)
+        is BackupEncryptionState.On -> OnActions(enabled = !state.busy, vm)
+        BackupEncryptionState.Syncing -> Unit
+        is BackupEncryptionState.NeedsAction -> ProblemSection(status.problem, state.busy, vm)
     }
     state.error?.let { HintMessage(errorText(it), Modifier.testTag("encryption-error"), isError = true) }
 }

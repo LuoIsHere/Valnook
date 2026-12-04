@@ -64,18 +64,18 @@ internal fun EnableEncryptionFlow(setup: SetupState, busy: Boolean, error: Encry
 }
 
 @Composable
-private fun StepTitle(text: String) {
+internal fun StepTitle(text: String) {
     Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 }
 
 @Composable
-private fun Buttons(content: @Composable () -> Unit) {
+internal fun Buttons(content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.md, Alignment.End),
         verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 @Composable
-private fun Working(text: String) {
+internal fun Working(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
         modifier = Modifier.testTag("setup-working")) {
         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -84,7 +84,7 @@ private fun Working(text: String) {
 }
 
 @Composable
-private fun Paragraphs(vararg texts: String) {
+internal fun Paragraphs(vararg texts: String) {
     GlassCard {
         Column(Modifier.padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             texts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -166,7 +166,7 @@ internal fun SecretKindChoice(recovery: Boolean, enabled: Boolean, onChange: (Bo
 }
 
 @Composable
-private fun ShowKey(key: NewRecoveryKey, vm: EncryptionViewModel) {
+internal fun ShowKey(key: NewRecoveryKey, vm: EncryptionViewModel) {
     val context = LocalContext.current
     var copied by remember { mutableStateOf<Boolean?>(null) }
     StepTitle(stringResource(R.string.setup_key_title))
@@ -206,7 +206,7 @@ internal fun RecoveryKeyGroups(key: NewRecoveryKey) {
 }
 
 @Composable
-private fun CheckKey(key: NewRecoveryKey, failed: Boolean, vm: EncryptionViewModel) {
+internal fun CheckKey(key: NewRecoveryKey, failed: Boolean, vm: EncryptionViewModel) {
     val answers = remember { key.checkGroups.map { mutableStateOf("") } }
     StepTitle(stringResource(R.string.setup_check_title))
     Text(stringResource(R.string.setup_check_body, key.checkGroups[0] + 1, key.checkGroups[1] + 1),

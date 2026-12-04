@@ -72,4 +72,43 @@
     <string name="error_demo_restricted">Not available with demo data.</string>
     <string name="error_web_admin_active">Stop the web admin first.</string>
     <string name="error_internal">Something went wrong.</string>
+    <string name="action_change_passphrase">Change passphrase</string>
+    <string name="action_regenerate_recovery_key">New recovery key</string>
+    <string name="action_rotate_key">Replace the key</string>
+    <string name="action_disable">Turn off encryption</string>
+    <string name="action_current_passphrase">Current passphrase</string>
+    <string name="action_new_passphrase">New passphrase</string>
+    <string name="action_new_passphrase_again">New passphrase again</string>
+    <string name="action_forgot_passphrase">Forgot it? Reset with the recovery key</string>
+    <string name="action_reset_title">Reset the passphrase</string>
+    <string name="action_save">Save</string>
+    <string name="action_working">Working…</string>
+    <string name="action_regenerate_body">After this, the old recovery key no longer opens the key file or new backups. Backups made before still open with it.</string>
+    <string name="action_regenerate_confirm">Create</string>
+    <string name="action_rotate_body">This creates a new key, passphrase and recovery key, and makes a backup right away. Once that backup is checked, OneDrive backups made with the old key are deleted. Other devices ask for the new passphrase before they back up again.</string>
+    <string name="action_rotate_confirm">Replace</string>
+    <string name="action_disable_body">Later backups are not encrypted. Encrypted backups made before still need the passphrase or recovery key to restore. Other devices on the same OneDrive are asked what to do.</string>
+    <string name="action_disable_confirm">Turn off</string>
+    <string name="action_regenerate_note">The old recovery key still opens backups made before.</string>
+
+    <string name="problem_key_required">The backups in this OneDrive folder are encrypted by another device. Enter its passphrase or recovery key so this device can back up again.</string>
+    <string name="problem_key_unavailable">The key saved on this device can\'t be read any more. Enter the passphrase or recovery key to restore it.</string>
+    <string name="problem_disabled_elsewhere">Another device turned backup encryption off. Turn it off here too, or keep encrypting on every device. Both need the passphrase.</string>
+    <string name="problem_key_tampered">The key file in OneDrive was changed or can\'t be read, so cloud backup is paused. Check the security of the Microsoft account, for example by changing its password.</string>
+    <string name="problem_key_missing">The key file is gone from OneDrive, so cloud backup is paused. If you deleted it, upload this device\'s key file again.</string>
+    <string name="problem_disable_here">Turn off here too</string>
+    <string name="problem_keep_encrypting">Keep encrypting</string>
+    <string name="problem_reupload">Upload the key file again</string>
+    <string name="problem_reupload_title">Upload the key file again?</string>
+    <string name="problem_reupload_body">This device\'s key file is uploaded to OneDrive and backups go on as before.</string>
+    <string name="problem_reupload_confirm">Upload</string>
+    <string name="plain_uploads_warning">A device still uploads backups that are not encrypted. Update Valnook on every device connected to the same OneDrive.</string>
+
+    <string name="notice_passphrase_changed">Passphrase changed. Other devices use the new one on their own.</string>
+    <string name="notice_recovery_key_replaced">The recovery key was replaced. The old one still opens backups made before.</string>
+    <string name="notice_key_rotated">The key was replaced. OneDrive backups made with the old key are deleted once the new backup is checked.</string>
+    <string name="notice_disabled">Backup encryption is off.</string>
+    <string name="notice_unlocked">The key is open; backups go on as before.</string>
+    <string name="notice_kept_encrypting">Encryption stays on, for the other devices too.</string>
+    <string name="notice_key_file_uploaded">The key file was uploaded again.</string>
 </resources>

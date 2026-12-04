@@ -1,6 +1,10 @@
 package dev.valnook.feature.encryption
 
+import dev.valnook.domain.cloud.CloudBackupRuntimeState
+import dev.valnook.domain.cloud.CloudBackupService
+import dev.valnook.domain.cloud.UnavailableCloudBackupService
 import dev.valnook.domain.encryption.BackupEncryptionService
+import dev.valnook.domain.encryption.EncryptionProblem
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.encryption.EncryptionError
@@ -81,6 +85,178 @@ class EncryptionViewModelTest {
             secretError?.let { throw EncryptionException(it) }
             unlocked += typed
         }
+
+        /** Every other action: its name and what was typed, joined; the arrays are cleared as the service would. */
+        val calls = mutableListOf<String>()
+        var actionError: EncryptionError? = null
+        /** The state while rotating, as the real service passes through syncing. */
+        var duringRotate: BackupEncryptionState? = null
+
+        private fun record(name: String, vararg typed: CharArray) {
+            val text = typed.joinToString(">") { String(it) }
+            typed.forEach { it.fill('\u0000') }
+            actionError?.let { throw EncryptionException(it) }
+            calls += "$name:$text"
+        }
+
+        override suspend fun changePassphrase(old: CharArray, new: CharArray) = record("change", old, new)
+        override suspend fun resetPassphrase(recoveryKey: CharArray, new: CharArray) = record("reset", recoveryKey, new)
+        override suspend fun regenerateRecoveryKey(passphrase: CharArray): NewRecoveryKey {
+            record("regenerate", passphrase)
+            return key
+        }
+        override suspend fun rotateRootKey(passphrase: CharArray, newPassphrase: CharArray): NewRecoveryKey {
+            duringRotate?.let { status.value = it }
+            record("rotate", passphrase, newPassphrase)
+            status.value = BackupEncryptionState.On(2L)
+            return key
+        }
+        override suspend fun disable(passphrase: CharArray) {
+            record("disable", passphrase)
+            status.value = BackupEncryptionState.Off
+        }
+        override suspend fun keepEncrypting(passphrase: CharArray) = record("keep", passphrase)
+        override suspend fun disableHere(passphrase: CharArray) = record("disableHere", passphrase)
+        override suspend fun reuploadKeyFile() = record("reupload")
+    }
+
+    private fun onVm(service: FakeService): EncryptionViewModel {
+        service.status.value = BackupEncryptionState.On(1L)
+        return EncryptionViewModel(service)
+    }
+
+    private fun chars(text: String) = text.toCharArray()
+
+    @Test fun changing_the_passphrase_needs_the_current_one_and_two_matching_new_ones() {
+        val service = FakeService()
+        val vm = onVm(service)
+        vm.startAction(ActionKind.CHANGE_PASSPHRASE)
+        assertEquals(ActionState(ActionKind.CHANGE_PASSPHRASE), vm.state.value.action)
+
+        vm.submitNewPassphrase(chars("old passphrase"), chars("new passphrase one"), chars("new passphrase two"))
+        assertTrue(vm.state.value.action!!.mismatch)
+        assertTrue(service.calls.isEmpty())
+
+        service.actionError = EncryptionError.WRONG_SECRET
+        vm.submitNewPassphrase(chars("wrong passphrase"), chars("new passphrase one"), chars("new passphrase one"))
+        assertEquals(EncryptionError.WRONG_SECRET, vm.state.value.error)
+        assertEquals(ActionStep.FORM, vm.state.value.action?.step)
+
+        service.actionError = null
+        vm.submitNewPassphrase(chars("old passphrase"), chars("new passphrase one"), chars("new passphrase one"))
+        assertEquals(listOf("change:old passphrase>new passphrase one"), service.calls)
+        assertNull(vm.state.value.action)
+        assertEquals(EncryptionNotice.PASSPHRASE_CHANGED, vm.state.value.notice)
+    }
+
+    @Test fun a_forgotten_passphrase_is_reset_with_the_recovery_key() {
+        val service = FakeService()
+        val vm = onVm(service)
+        vm.startAction(ActionKind.CHANGE_PASSPHRASE)
+        vm.forgotPassphrase()
+        assertEquals(ActionKind.RESET_PASSPHRASE, vm.state.value.action?.kind)
+        vm.back()
+        assertEquals(ActionKind.CHANGE_PASSPHRASE, vm.state.value.action?.kind)
+        vm.forgotPassphrase()
+
+        service.actionError = EncryptionError.INVALID_RECOVERY_KEY
+        vm.submitNewPassphrase(chars("not a key"), chars("new passphrase one"), chars("new passphrase one"))
+        assertEquals(EncryptionError.INVALID_RECOVERY_KEY, vm.state.value.error)
+        service.actionError = null
+        vm.submitNewPassphrase(chars("abcde-fghij"), chars("new passphrase one"), chars("new passphrase one"))
+        assertEquals(listOf("reset:abcde-fghij>new passphrase one"), service.calls)
+        assertEquals(EncryptionNotice.PASSPHRASE_CHANGED, vm.state.value.notice)
+        vm.startAction(ActionKind.CHANGE_PASSPHRASE)
+        vm.back()
+        assertNull(vm.state.value.action)
+    }
+
+    @Test fun a_new_recovery_key_is_shown_and_checked_before_it_is_done() {
+        val service = FakeService()
+        val vm = onVm(service)
+        vm.startAction(ActionKind.REGENERATE_RECOVERY_KEY)
+        service.actionError = EncryptionError.WRONG_SECRET
+        vm.submitPassphraseOnly(chars("wrong passphrase"))
+        assertEquals(EncryptionError.WRONG_SECRET, vm.state.value.error)
+        service.actionError = null
+        vm.submitPassphraseOnly(chars("the passphrase"))
+        assertEquals(ActionStep.SHOW_KEY, vm.state.value.action?.step)
+        vm.back()
+        assertEquals(ActionStep.SHOW_KEY, vm.state.value.action?.step)
+        vm.keySaved()
+        vm.checkKey(listOf("wrong", "wrong"))
+        assertTrue(vm.state.value.action!!.checkFailed)
+        vm.checkKey(listOf(service.key.groups[2], service.key.groups[7]))
+        assertNull(vm.state.value.action)
+        assertEquals(EncryptionNotice.RECOVERY_KEY_REPLACED, vm.state.value.notice)
+    }
+
+    @Test fun rotating_keeps_its_new_key_through_the_syncing_state() {
+        val service = FakeService().apply { duringRotate = BackupEncryptionState.Syncing }
+        val vm = onVm(service)
+        vm.startAction(ActionKind.ROTATE_KEY)
+        vm.submitNewPassphrase(chars("old passphrase"), chars("new passphrase one"), chars("new passphrase one"))
+        assertEquals(listOf("rotate:old passphrase>new passphrase one"), service.calls)
+        assertEquals(ActionStep.SHOW_KEY, vm.state.value.action?.step)
+        assertEquals(service.key, vm.state.value.action?.key)
+        vm.keySaved()
+        vm.checkKey(listOf(service.key.groups[2], service.key.groups[7]))
+        assertEquals(EncryptionNotice.KEY_ROTATED, vm.state.value.notice)
+    }
+
+    @Test fun turning_off_needs_the_passphrase() {
+        val service = FakeService()
+        val vm = onVm(service)
+        vm.startAction(ActionKind.DISABLE)
+        service.actionError = EncryptionError.NETWORK
+        vm.submitPassphraseOnly(chars("the passphrase"))
+        assertEquals(EncryptionError.NETWORK, vm.state.value.error)
+        assertEquals(ActionKind.DISABLE, vm.state.value.action?.kind)
+        service.actionError = null
+        vm.submitPassphraseOnly(chars("the passphrase"))
+        assertEquals(listOf("disable:the passphrase"), service.calls)
+        assertEquals(BackupEncryptionState.Off, vm.state.value.status)
+        assertNull(vm.state.value.action)
+        assertEquals(EncryptionNotice.DISABLED, vm.state.value.notice)
+        vm.startAction(ActionKind.DISABLE)
+        assertNull("actions need encryption on", vm.state.value.action)
+    }
+
+    @Test fun key_problems_are_solved_on_the_status_page() {
+        val service = FakeService()
+        service.status.value = BackupEncryptionState.NeedsAction(EncryptionProblem.KEY_REQUIRED)
+        val vm = EncryptionViewModel(service)
+        service.secretError = EncryptionError.WRONG_SECRET
+        vm.unlock(BackupUnlock.Passphrase(chars("wrong passphrase")))
+        assertEquals(EncryptionError.WRONG_SECRET, vm.state.value.error)
+        service.secretError = null
+        vm.unlock(BackupUnlock.RecoveryKey(chars("abcde-fghij")))
+        assertEquals(listOf("abcde-fghij"), service.unlocked)
+        assertEquals(EncryptionNotice.UNLOCKED, vm.state.value.notice)
+
+        vm.keepEncrypting(chars("the passphrase"))
+        vm.disableHere(chars("the passphrase"))
+        assertEquals(listOf("keep:the passphrase", "disableHere:the passphrase"), service.calls)
+        assertEquals(EncryptionNotice.DISABLED, vm.state.value.notice)
+
+        service.actionError = EncryptionError.CHANGED_ELSEWHERE
+        vm.reuploadKeyFile()
+        assertEquals(EncryptionError.CHANGED_ELSEWHERE, vm.state.value.error)
+        assertNull(vm.state.value.notice)
+        service.actionError = null
+        vm.reuploadKeyFile()
+        assertEquals(EncryptionNotice.KEY_FILE_UPLOADED, vm.state.value.notice)
+    }
+
+    @Test fun a_device_still_uploading_plain_backups_is_shown() {
+        val cloudState = MutableStateFlow(CloudBackupRuntimeState())
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override fun observeState() = cloudState
+        }
+        val vm = EncryptionViewModel(FakeService(), cloud)
+        assertFalse(vm.state.value.plainUploads)
+        cloudState.value = CloudBackupRuntimeState(plainBackupsSinceEncryption = true)
+        assertTrue(vm.state.value.plainUploads)
     }
 
     @Test fun a_new_key_goes_through_every_step_and_ends_with_the_local_exports_note() {

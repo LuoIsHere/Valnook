@@ -72,4 +72,43 @@
     <string name="error_demo_restricted">演示数据不能使用加密。</string>
     <string name="error_web_admin_active">请先停止网页端管理。</string>
     <string name="error_internal">操作失败。</string>
+    <string name="action_change_passphrase">修改口令</string>
+    <string name="action_regenerate_recovery_key">重新生成恢复密钥</string>
+    <string name="action_rotate_key">更换主密钥</string>
+    <string name="action_disable">关闭备份加密</string>
+    <string name="action_current_passphrase">当前口令</string>
+    <string name="action_new_passphrase">新口令</string>
+    <string name="action_new_passphrase_again">再次输入新口令</string>
+    <string name="action_forgot_passphrase">忘记口令？用恢复密钥重设</string>
+    <string name="action_reset_title">重设口令</string>
+    <string name="action_save">保存</string>
+    <string name="action_working">正在处理…</string>
+    <string name="action_regenerate_body">生成后，旧恢复密钥不能再打开密钥文件和新的备份，以前的备份仍能用它打开。</string>
+    <string name="action_regenerate_confirm">生成</string>
+    <string name="action_rotate_body">会生成新的主密钥、口令和恢复密钥，并立即做一次备份。这次备份校验通过后，用旧主密钥加密的云备份会被删除。其他设备需要输入新口令才能继续备份。</string>
+    <string name="action_rotate_confirm">更换</string>
+    <string name="action_disable_body">关闭后，之后的备份不再加密。以前的加密备份仍要用口令或恢复密钥恢复。连接同一个 OneDrive 的其他设备会收到询问。</string>
+    <string name="action_disable_confirm">关闭</string>
+    <string name="action_regenerate_note">旧恢复密钥仍能打开以前的备份。</string>
+
+    <string name="problem_key_required">这个 OneDrive 目录里的备份由另一台设备加密。输入它的口令或恢复密钥后，这台设备才能继续备份。</string>
+    <string name="problem_key_unavailable">这台设备上保存的密钥已无法读取。输入口令或恢复密钥即可恢复。</string>
+    <string name="problem_disabled_elsewhere">另一台设备关闭了备份加密。可以让这台设备也关闭，或者继续加密（所有设备都恢复加密），两种都需要输入口令。</string>
+    <string name="problem_key_tampered">OneDrive 中的密钥文件被改动或无法读取，云备份已暂停。请检查微软账号的安全，例如修改账号密码。</string>
+    <string name="problem_key_missing">OneDrive 中的密钥文件不见了，云备份已暂停。如果是你自己删除的，可以重新上传这台设备的密钥文件。</string>
+    <string name="problem_disable_here">这台设备也关闭</string>
+    <string name="problem_keep_encrypting">继续加密</string>
+    <string name="problem_reupload">重新上传本机密钥</string>
+    <string name="problem_reupload_title">重新上传密钥文件？</string>
+    <string name="problem_reupload_body">会把这台设备的密钥文件上传到 OneDrive，之后备份照常进行。</string>
+    <string name="problem_reupload_confirm">上传</string>
+    <string name="plain_uploads_warning">有设备仍在上传未加密的备份。请把连接同一个 OneDrive 的所有设备升级到最新版本。</string>
+
+    <string name="notice_passphrase_changed">口令已修改，其他设备会自动使用新口令。</string>
+    <string name="notice_recovery_key_replaced">已换成新的恢复密钥，旧恢复密钥仍能打开以前的备份。</string>
+    <string name="notice_key_rotated">主密钥已更换。新备份校验通过后，用旧主密钥加密的云备份会被删除。</string>
+    <string name="notice_disabled">备份加密已关闭。</string>
+    <string name="notice_unlocked">密钥已解开，备份照常进行。</string>
+    <string name="notice_kept_encrypting">已继续加密，其他设备也会恢复加密。</string>
+    <string name="notice_key_file_uploaded">密钥文件已重新上传。</string>
 </resources>
