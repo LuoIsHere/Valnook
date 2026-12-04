@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="encryption_title">加密</string>
+    <string name="encryption_summary_off">未开启</string>
+    <string name="encryption_summary_on">已开启</string>
+    <string name="encryption_summary_syncing">正在同步到云端</string>
+    <string name="encryption_summary_needs_action">需要处理</string>
+    <string name="encryption_status_label">备份加密</string>
+    <string name="encryption_off_description">云备份和保存到本机的备份文件目前没有加密。开启加密后，只有输入口令或恢复密钥才能打开。</string>
+    <string name="encryption_on_description">新的备份会先在本机加密，再保存或上传。恢复时需要输入口令或恢复密钥。</string>
+    <string name="encryption_syncing_description">有一项更改已保存在本机，正在同步到云端。完成前不能进行其他更改。</string>
+    <string name="encryption_turn_on">开启加密</string>
+
+    <string name="setup_intro_title">开启前请了解</string>
+    <string name="setup_intro_what">备份会先在本机加密，再保存或上传，只有用口令或恢复密钥才能打开。</string>
+    <string name="setup_intro_loss">口令和恢复密钥都丢失后，任何人都无法打开加密的备份，Valnook 也不能。</string>
+    <string name="setup_intro_devices">请先把连接同一个 OneDrive 的所有设备升级到这个版本，旧版本无法读取加密的备份。</string>
+    <string name="setup_intro_join">这个 OneDrive 目录里的备份已由另一台设备加密。输入它的口令或恢复密钥后，这台设备会使用同一个密钥。</string>
+    <string name="setup_intro_reenable">这个 OneDrive 目录之前关闭过加密。输入原来的口令或恢复密钥即可重新开启，也可以使用新的主密钥。</string>
+    <string name="setup_continue">继续</string>
+    <string name="setup_cancel">取消</string>
+    <string name="setup_back">上一步</string>
+
+    <string name="setup_passphrase_title">设置口令</string>
+    <string name="setup_passphrase">口令</string>
+    <string name="setup_passphrase_again">再次输入口令</string>
+    <string name="setup_passphrase_rules">至少 10 个字符，可用英文字母、数字、空格和英文符号，不要用常见密码。</string>
+    <string name="setup_passphrase_mismatch">两次输入的口令不一致。</string>
+    <string name="setup_turn_on">开启</string>
+    <string name="setup_working">正在生成密钥…</string>
+    <string name="issue_unsupported_character">只能使用英文字母、数字、空格和英文符号。</string>
+    <string name="issue_too_short">至少需要 10 个字符。</string>
+    <string name="issue_too_long">最多 128 个字符。</string>
+    <string name="issue_repeated">不能全是同一个字符。</string>
+    <string name="issue_sequential">不能是 abcdef、123456 这样的连续字符。</string>
+    <string name="issue_common">这个口令太常见了。</string>
+
+    <string name="setup_secret_title">输入口令或恢复密钥</string>
+    <string name="secret_kind_passphrase">口令</string>
+    <string name="secret_kind_recovery_key">恢复密钥</string>
+    <string name="setup_unlock">确定</string>
+    <string name="setup_use_new_key">使用新的主密钥</string>
+    <string name="setup_new_key_note">用旧主密钥加密的备份，仍然只能用原来的口令或恢复密钥打开。</string>
+    <string name="setup_opening">正在打开密钥…</string>
+
+    <string name="setup_key_title">保存恢复密钥</string>
+    <string name="setup_key_body">忘记口令时，可以用恢复密钥打开备份。它只显示这一次，请抄下来或存进密码管理器。</string>
+    <string name="setup_key_copy">复制</string>
+    <string name="setup_key_copied">已复制。其他应用可能读取剪贴板，保存好后请清空剪贴板。</string>
+    <string name="setup_key_copy_failed">复制失败。</string>
+    <string name="setup_key_saved">已保存</string>
+
+    <string name="setup_check_title">核对恢复密钥</string>
+    <string name="setup_check_body">请输入恢复密钥的第 %1$d 组和第 %2$d 组。</string>
+    <string name="setup_check_group">第 %1$d 组</string>
+    <string name="setup_check_failed">与恢复密钥不一致。</string>
+    <string name="setup_check_done">完成</string>
+    <string name="setup_check_show_again">再看一次恢复密钥</string>
+
+    <string name="notice_local_exports_plain">加密已开启。以前保存到本机的备份文件仍未加密，请自行删除。</string>
+    <string name="notice_ok">知道了</string>
+
+    <string name="error_wrong_secret">口令或恢复密钥不正确。</string>
+    <string name="error_invalid_recovery_key">这不是有效的恢复密钥。</string>
+    <string name="error_weak_passphrase">口令不符合要求。</string>
+    <string name="error_changed_elsewhere">另一台设备先改动了加密设置，本机未做更改，请重试。</string>
+    <string name="error_syncing">上一项更改还在同步到云端。</string>
+    <string name="error_state_changed">加密设置已变化，请确认后重试。</string>
+    <string name="error_network">无法连接 OneDrive。</string>
+    <string name="error_key_file_invalid">OneDrive 中的密钥文件无效。</string>
+    <string name="error_incompatible">由更新版本的 Valnook 创建，请先升级应用。</string>
+    <string name="error_demo_restricted">演示数据不能使用加密。</string>
+    <string name="error_web_admin_active">请先停止网页端管理。</string>
+    <string name="error_internal">操作失败。</string>
+</resources>

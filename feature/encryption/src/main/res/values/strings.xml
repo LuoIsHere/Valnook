@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="encryption_title">Encryption</string>
+    <string name="encryption_summary_off">Off</string>
+    <string name="encryption_summary_on">On</string>
+    <string name="encryption_summary_syncing">Syncing to OneDrive</string>
+    <string name="encryption_summary_needs_action">Needs attention</string>
+    <string name="encryption_status_label">Backup encryption</string>
+    <string name="encryption_off_description">Backups to OneDrive and backup files saved on this device are not encrypted. With encryption on, they open only with your passphrase or recovery key.</string>
+    <string name="encryption_on_description">New backups are encrypted on this device before they are saved or uploaded. Restoring one asks for the passphrase or recovery key.</string>
+    <string name="encryption_syncing_description">A change is saved on this device and is still on its way to OneDrive. Other changes wait until it is done.</string>
+    <string name="encryption_turn_on">Turn on encryption</string>
+
+    <string name="setup_intro_title">Before you turn it on</string>
+    <string name="setup_intro_what">Backups are encrypted on this device before they are saved or uploaded. They open only with your passphrase or your recovery key.</string>
+    <string name="setup_intro_loss">If you lose both the passphrase and the recovery key, nobody can open the encrypted backups, Valnook included.</string>
+    <string name="setup_intro_devices">Update Valnook on every device connected to the same OneDrive first. Older versions can\'t read encrypted backups.</string>
+    <string name="setup_intro_join">Another device already encrypts the backups in this OneDrive folder. Enter its passphrase or recovery key and this device uses the same key.</string>
+    <string name="setup_intro_reenable">Encryption was turned off for this OneDrive folder before. Enter its old passphrase or recovery key to turn it on again, or use a new key.</string>
+    <string name="setup_continue">Continue</string>
+    <string name="setup_cancel">Cancel</string>
+    <string name="setup_back">Back</string>
+
+    <string name="setup_passphrase_title">Set a passphrase</string>
+    <string name="setup_passphrase">Passphrase</string>
+    <string name="setup_passphrase_again">Passphrase again</string>
+    <string name="setup_passphrase_rules">At least 10 characters: English letters, digits, spaces and ASCII symbols. Avoid common passwords.</string>
+    <string name="setup_passphrase_mismatch">The two passphrases differ.</string>
+    <string name="setup_turn_on">Turn on</string>
+    <string name="setup_working">Creating the key…</string>
+    <string name="issue_unsupported_character">Use only English letters, digits, spaces and ASCII symbols.</string>
+    <string name="issue_too_short">Use at least 10 characters.</string>
+    <string name="issue_too_long">Use at most 128 characters.</string>
+    <string name="issue_repeated">Don\'t repeat a single character.</string>
+    <string name="issue_sequential">Don\'t use a run such as abcdef or 123456.</string>
+    <string name="issue_common">This passphrase is too common.</string>
+
+    <string name="setup_secret_title">Enter the passphrase or recovery key</string>
+    <string name="secret_kind_passphrase">Passphrase</string>
+    <string name="secret_kind_recovery_key">Recovery key</string>
+    <string name="setup_unlock">Unlock</string>
+    <string name="setup_use_new_key">Use a new key</string>
+    <string name="setup_new_key_note">Backups made with the old key still open only with its old passphrase or recovery key.</string>
+    <string name="setup_opening">Opening the key…</string>
+
+    <string name="setup_key_title">Save your recovery key</string>
+    <string name="setup_key_body">If you forget the passphrase, this key opens your backups. It is shown only now: write it down or keep it in a password manager.</string>
+    <string name="setup_key_copy">Copy</string>
+    <string name="setup_key_copied">Copied. Other apps may read the clipboard; clear it once the key is saved.</string>
+    <string name="setup_key_copy_failed">Couldn\'t copy.</string>
+    <string name="setup_key_saved">I\'ve saved it</string>
+
+    <string name="setup_check_title">Check the recovery key</string>
+    <string name="setup_check_body">Type groups %1$d and %2$d of the recovery key.</string>
+    <string name="setup_check_group">Group %1$d</string>
+    <string name="setup_check_failed">This doesn\'t match the recovery key.</string>
+    <string name="setup_check_done">Finish</string>
+    <string name="setup_check_show_again">Show the key again</string>
+
+    <string name="notice_local_exports_plain">Encryption is on. Backup files saved on this device before are still not encrypted; delete them yourself.</string>
+    <string name="notice_ok">OK</string>
+
+    <string name="error_wrong_secret">The passphrase or recovery key is wrong.</string>
+    <string name="error_invalid_recovery_key">This is not a valid recovery key.</string>
+    <string name="error_weak_passphrase">The passphrase doesn\'t meet the rules.</string>
+    <string name="error_changed_elsewhere">Another device changed encryption first. Nothing was changed here; try again.</string>
+    <string name="error_syncing">An earlier change is still on its way to OneDrive.</string>
+    <string name="error_state_changed">Encryption settings changed. Check this page and try again.</string>
+    <string name="error_network">Couldn\'t reach OneDrive.</string>
+    <string name="error_key_file_invalid">The key file in OneDrive is not valid.</string>
+    <string name="error_incompatible">Made by a newer version of Valnook. Update the app first.</string>
+    <string name="error_demo_restricted">Not available with demo data.</string>
+    <string name="error_web_admin_active">Stop the web admin first.</string>
+    <string name="error_internal">Something went wrong.</string>
+</resources>

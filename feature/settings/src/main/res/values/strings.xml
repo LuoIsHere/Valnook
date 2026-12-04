@@ -53,6 +53,7 @@
     <string name="settings_navigation">Navigation bar</string>
     <string name="settings_navigation_summary">Choose order and visible pages</string>
     <string name="settings_backup_export">Backup &amp; export</string>
+    <string name="settings_encryption">Encryption</string>
     <string name="settings_backup_export_summary">Local and OneDrive backup, restore, and Excel export</string>
     <string name="settings_backup_export_demo_summary">Export the demo data workbook</string>
     <string name="settings_card_faces">Card face library</string>

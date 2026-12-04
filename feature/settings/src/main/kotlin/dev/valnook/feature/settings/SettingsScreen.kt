@@ -117,6 +117,9 @@ fun SettingsHome(
     /** Settings → Quick bookkeeping; null hides the entry (no bills in this data). */
     onQuickEntry: (() -> Unit)? = null,
     quickEntrySummary: String = "",
+    /** Settings → Encryption; null hides the entry (demo mode). */
+    onEncryption: (() -> Unit)? = null,
+    encryptionSummary: String = "",
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var appearancePicker by rememberSaveable { mutableStateOf<String?>(null) }
@@ -202,6 +205,11 @@ fun SettingsHome(
                 else stringResource(R.string.settings_backup_export_summary), onBackupExport,
                 Modifier.testTag("settings-backup-export"))
             HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
+            if (onEncryption != null) {
+                SettingEntry(stringResource(R.string.settings_encryption), encryptionSummary.ifEmpty { null }, onEncryption,
+                    Modifier.testTag("settings-encryption"))
+                HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
+            }
             SettingEntry(stringResource(R.string.settings_webadmin),
                 stringResource(R.string.settings_webadmin_summary), onWebAdmin,
                 Modifier.testTag("settings-webadmin"))

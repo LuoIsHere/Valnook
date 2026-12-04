@@ -1,0 +1,119 @@
+package dev.valnook.feature.encryption
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valnook.designsystem.GlassCard
+import dev.valnook.designsystem.HintMessage
+import dev.valnook.designsystem.PrimaryButton
+import dev.valnook.designsystem.SecureWindow
+import dev.valnook.designsystem.Space
+import dev.valnook.designsystem.StatusTag
+import dev.valnook.designsystem.TagTone
+import dev.valnook.designsystem.ValnookDialog
+import dev.valnook.designsystem.ValnookTextButton
+import dev.valnook.designsystem.pageContentPadding
+import dev.valnook.domain.encryption.BackupEncryptionState
+import dev.valnook.domain.encryption.EncryptionError
+import dev.valnook.domain.encryption.PassphraseIssue
+
+/** Backup encryption: its state and the steps to turn it on. The window is kept out of screenshots meanwhile. */
+@Composable
+fun EncryptionScreen(vm: EncryptionViewModel) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    SecureWindow()
+    val setup = state.setup
+    BackHandler(setup != null) { vm.back() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pageContentPadding()),
+        verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        if (setup != null) EnableEncryptionFlow(setup, state.busy, state.error, vm)
+        else Status(state, vm)
+    }
+    if (state.notice == EncryptionNotice.LOCAL_EXPORTS_PLAIN) {
+        ValnookDialog(vm::dismissNotice, confirmButton = {
+            ValnookTextButton(stringResource(R.string.notice_ok), vm::dismissNotice, Modifier.testTag("notice-ok"))
+        }, Modifier.testTag("encryption-notice"), text = { Text(stringResource(R.string.notice_local_exports_plain)) })
+    }
+}
+
+@Composable
+private fun Status(state: EncryptionUiState, vm: EncryptionViewModel) {
+    val status = state.status ?: return
+    GlassCard(Modifier.testTag("encryption-status")) {
+        Column(Modifier.padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.encryption_status_label), style = MaterialTheme.typography.bodyLarge)
+                StatusTag(encryptionSummaryText(status), when (status) {
+                    BackupEncryptionState.Off -> TagTone.NEUTRAL
+                    is BackupEncryptionState.On -> TagTone.POSITIVE
+                    BackupEncryptionState.Syncing -> TagTone.ATTENTION
+                    is BackupEncryptionState.NeedsAction -> TagTone.NEGATIVE
+                }, Modifier.testTag("encryption-status-tag"))
+            }
+            val description = when (status) {
+                BackupEncryptionState.Off -> R.string.encryption_off_description
+                is BackupEncryptionState.On -> R.string.encryption_on_description
+                BackupEncryptionState.Syncing -> R.string.encryption_syncing_description
+                is BackupEncryptionState.NeedsAction -> null
+            }
+            if (description != null) Text(stringResource(description), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (status == BackupEncryptionState.Off) {
+        PrimaryButton(stringResource(R.string.encryption_turn_on), vm::startSetup,
+            Modifier.fillMaxWidth().testTag("encryption-turn-on"), enabled = !state.busy)
+    }
+    state.error?.let { HintMessage(errorText(it), Modifier.testTag("encryption-error"), isError = true) }
+}
+
+/** The state in a word or two, for the settings entry and this page's status row. */
+@Composable
+fun encryptionSummaryText(status: BackupEncryptionState): String = stringResource(when (status) {
+    BackupEncryptionState.Off -> R.string.encryption_summary_off
+    is BackupEncryptionState.On -> R.string.encryption_summary_on
+    BackupEncryptionState.Syncing -> R.string.encryption_summary_syncing
+    is BackupEncryptionState.NeedsAction -> R.string.encryption_summary_needs_action
+})
+
+@Composable
+internal fun issueText(issue: PassphraseIssue): String = stringResource(when (issue) {
+    PassphraseIssue.UNSUPPORTED_CHARACTER -> R.string.issue_unsupported_character
+    PassphraseIssue.TOO_SHORT -> R.string.issue_too_short
+    PassphraseIssue.TOO_LONG -> R.string.issue_too_long
+    PassphraseIssue.REPEATED -> R.string.issue_repeated
+    PassphraseIssue.SEQUENTIAL -> R.string.issue_sequential
+    PassphraseIssue.COMMON -> R.string.issue_common
+})
+
+@Composable
+internal fun errorText(error: EncryptionError): String = stringResource(when (error) {
+    EncryptionError.WRONG_SECRET -> R.string.error_wrong_secret
+    EncryptionError.INVALID_RECOVERY_KEY -> R.string.error_invalid_recovery_key
+    EncryptionError.WEAK_PASSPHRASE -> R.string.error_weak_passphrase
+    EncryptionError.CHANGED_ELSEWHERE -> R.string.error_changed_elsewhere
+    EncryptionError.SYNCING -> R.string.error_syncing
+    EncryptionError.STATE_CHANGED -> R.string.error_state_changed
+    EncryptionError.NETWORK -> R.string.error_network
+    EncryptionError.KEY_FILE_INVALID -> R.string.error_key_file_invalid
+    EncryptionError.INCOMPATIBLE -> R.string.error_incompatible
+    EncryptionError.DEMO_RESTRICTED -> R.string.error_demo_restricted
+    EncryptionError.WEB_ADMIN_ACTIVE -> R.string.error_web_admin_active
+    EncryptionError.INTERNAL -> R.string.error_internal
+})

@@ -638,6 +638,10 @@ private fun SessionRoot(
                                 val aiSummary by remember(ai) {
                                     ai?.let { dev.valnook.feature.ai.aiSummary(it) } ?: kotlinx.coroutines.flow.flowOf(null)
                                 }.collectAsStateWithLifecycle(null)
+                                val encryption = graph.encryption
+                                val encryptionState by remember(encryption) {
+                                    if (encryption.available) encryption.observeState() else kotlinx.coroutines.flow.flowOf(null)
+                                }.collectAsStateWithLifecycle(null)
                                 val imageUsage by remember(graph.billImageStorage) {
                                     graph.billImageStorage?.observeUsage() ?: kotlinx.coroutines.flow.flowOf(null)
                                 }.collectAsStateWithLifecycle(null)
@@ -664,7 +668,9 @@ private fun SessionRoot(
                                     onAi = if (ai != null) ({ open(AiSettingsKey) }) else null,
                                     aiSummary = aiSummary?.let { (report, host) -> dev.valnook.feature.ai.aiSummaryText(report, host) }.orEmpty(),
                                     onQuickEntry = if (bills != null) ({ open(QuickEntryKey) }) else null,
-                                    quickEntrySummary = dev.valnook.feature.settings.quickEntrySummary(quickSettings))
+                                    quickEntrySummary = dev.valnook.feature.settings.quickEntrySummary(quickSettings),
+                                    onEncryption = if (encryption.available) ({ open(EncryptionKey) }) else null,
+                                    encryptionSummary = encryptionState?.let { dev.valnook.feature.encryption.encryptionSummaryText(it) }.orEmpty())
                             }
                             entry<WalletFaceLibraryKey> {
                                 dev.valnook.feature.wallet.WalletFaceLibraryScreen(pageViewModel {
@@ -688,6 +694,11 @@ private fun SessionRoot(
                                         graph.cloudBackup, sessions.cloudAuthorization)
                                 }, active.mode == DataMode.DEMO,
                                     onBillImages = if (graph.billImageStorage != null) ({ open(BillImagesKey) }) else null)
+                            }
+                            entry<EncryptionKey> {
+                                dev.valnook.feature.encryption.EncryptionScreen(pageViewModel {
+                                    dev.valnook.feature.encryption.EncryptionViewModel(graph.encryption)
+                                })
                             }
                             entry<AiSettingsKey> {
                                 val ai = graph.ai

@@ -33,6 +33,7 @@ include(":feature:accounts", ":feature:cash", ":feature:deposits", ":feature:inv
 include(":feature:settings")
 include(":feature:statistics")
 include(":feature:backup")
+include(":feature:encryption")
 include(":feature:webadmin")
 include(":feature:wallet")
 include(":feature:bills")

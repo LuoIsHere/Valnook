@@ -53,6 +53,7 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
     GainLossColorsKey -> stringResource(R.string.title_gain_loss_colors)
     ClearDataKey -> stringResource(R.string.title_clear_data)
     BackupKey -> stringResource(dev.valnook.feature.backup.R.string.backup_title)
+    EncryptionKey -> stringResource(dev.valnook.feature.encryption.R.string.encryption_title)
     WebAdminKey -> stringResource(dev.valnook.feature.webadmin.R.string.webadmin_title)
     WalletFaceLibraryKey -> stringResource(R.string.title_card_faces)
     is AccountKey -> accountName(current.id)

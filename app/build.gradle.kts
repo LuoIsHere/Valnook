@@ -120,6 +120,7 @@ dependencies {
     implementation(project(":feature:settings"))
     implementation(project(":feature:statistics"))
     implementation(project(":feature:backup"))
+    implementation(project(":feature:encryption"))
     implementation(project(":feature:webadmin"))
     implementation(libs.androidx.viewmodel.navigation3)
     implementation(libs.hilt.android)

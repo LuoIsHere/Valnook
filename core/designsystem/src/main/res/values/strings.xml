@@ -138,4 +138,6 @@
     <string name="bill_icon_group_other">Other</string>
     <string name="bars_previous_day">Previous day</string>
     <string name="bars_next_day">Next day</string>
+    <string name="secret_show">Show</string>
+    <string name="secret_hide">Hide</string>
 </resources>

@@ -136,4 +136,6 @@
     <string name="bill_icon_group_other">其他</string>
     <string name="bars_previous_day">前一天</string>
     <string name="bars_next_day">后一天</string>
+    <string name="secret_show">显示</string>
+    <string name="secret_hide">隐藏</string>
 </resources>
