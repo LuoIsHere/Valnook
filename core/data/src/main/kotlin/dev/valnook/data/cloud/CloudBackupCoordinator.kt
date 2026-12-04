@@ -1326,7 +1326,8 @@ class CloudBackupCoordinator internal constructor(
         database_schema_version, format_version, data_schema_version, verification_state,
         verification_state == "verified" &&
             (format_version == BackupContract.FORMAT_VERSION || format_version == BackupContract.ENCRYPTED_FORMAT_VERSION) &&
-            data_schema_version <= BackupContract.DATA_SCHEMA_VERSION && database_schema_version <= info.databaseSchemaVersion)
+            data_schema_version <= BackupContract.DATA_SCHEMA_VERSION && database_schema_version <= info.databaseSchemaVersion,
+        encrypted = format_version == BackupContract.ENCRYPTED_FORMAT_VERSION)
 
     private fun CloudBackupStateEntity.toDomain(backups: List<CloudBackupIndexEntity>) = if (provider != drive.provider.name) CloudBackupRuntimeState() else CloudBackupRuntimeState(
         connected = folder_id != null && account_reference != null,

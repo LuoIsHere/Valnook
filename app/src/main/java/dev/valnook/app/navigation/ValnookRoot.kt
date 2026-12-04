@@ -691,9 +691,10 @@ private fun SessionRoot(
                                 dev.valnook.feature.backup.BackupScreen(pageViewModel {
                                     dev.valnook.feature.backup.BackupViewModel(
                                         graph.portability, graph.settings, active.mode == DataMode.DEMO,
-                                        graph.cloudBackup, sessions.cloudAuthorization)
+                                        graph.cloudBackup, sessions.cloudAuthorization, graph.encryption)
                                 }, active.mode == DataMode.DEMO,
-                                    onBillImages = if (graph.billImageStorage != null) ({ open(BillImagesKey) }) else null)
+                                    onBillImages = if (graph.billImageStorage != null) ({ open(BillImagesKey) }) else null,
+                                    onEncryption = if (graph.encryption.available) ({ open(EncryptionKey) }) else null)
                             }
                             entry<EncryptionKey> {
                                 dev.valnook.feature.encryption.EncryptionScreen(pageViewModel {

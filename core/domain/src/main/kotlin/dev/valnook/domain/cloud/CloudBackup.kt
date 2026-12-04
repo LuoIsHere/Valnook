@@ -100,7 +100,9 @@ data class CloudBackupDescriptor(
     val formatVersion: Int,
     val dataSchemaVersion: Int,
     val verificationState: String,
-    val compatible: Boolean
+    val compatible: Boolean,
+    /** Made with backup encryption on; opening it needs the key it was made with. */
+    val encrypted: Boolean = false
 )
 
 data class CloudBackupRuntimeState(

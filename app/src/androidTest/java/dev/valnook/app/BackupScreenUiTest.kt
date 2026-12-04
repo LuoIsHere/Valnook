@@ -316,6 +316,88 @@ class BackupScreenUiTest {
             demo: Boolean, output: java.io.OutputStream, progress: (PortabilityProgress) -> Unit) =
             throw PortabilityException(PortabilityErrorCode.INTERNAL)
     }
+    private fun encryptionOn() = object : dev.valnook.domain.encryption.BackupEncryptionService by
+        dev.valnook.domain.encryption.UnavailableBackupEncryptionService {
+        override val available = true
+        override fun observeState() = flowOf<dev.valnook.domain.encryption.BackupEncryptionState>(
+            dev.valnook.domain.encryption.BackupEncryptionState.On(1L))
+    }
+
+    private val text = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.resources
+
+    @Test fun the_encryption_row_opens_the_encryption_page() {
+        val settings = object : SettingsRepository { override fun observeSettings() = flowOf(AppSettings()) }
+        val vm = BackupViewModel(UnavailableDataPortability, settings, false, encryption = encryptionOn())
+        var opened = 0
+        rule.setContent { ValnookTheme { BackupScreen(vm, false, onEncryption = { opened++ }) } }
+        rule.onNodeWithTag("backup-encryption-row").assertExists()
+        rule.onNodeWithText(text.getString(dev.valnook.feature.backup.R.string.backup_encryption_on)).assertExists()
+        rule.onNodeWithTag("backup-encryption-row").performClick()
+        rule.runOnIdle { org.junit.Assert.assertEquals(1, opened) }
+    }
+
+    @Test fun restoring_an_encrypted_cloud_backup_asks_for_the_passphrase() {
+        val backup = descriptor("first", "Valnook_cloud.val_backup", "2026-01-02T03:04:05Z").copy(formatVersion = 2,
+            encrypted = true)
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override val cloudAllowed = true
+            override fun observeState() = flowOf(CloudBackupRuntimeState(connected = true, accountDisplay = "Synthetic",
+                backups = listOf(backup)))
+            override suspend fun stageForRestore(fileId: String) =
+                dev.valnook.domain.cloud.CloudRestoreDownload("local", backup.fileName, byteArrayOf(1))
+            override fun openStagedRestore(localId: String): java.io.InputStream = java.io.ByteArrayInputStream(byteArrayOf(1))
+            override fun releaseStagedRestore(localId: String) = Unit
+        }
+        val tried = mutableListOf<String>()
+        val portability = object : DataPortability by UnavailableDataPortability {
+            override val backupAndRestoreAllowed = true
+            override suspend fun prepareRestore(input: java.io.InputStream, sourceName: String,
+                unlock: dev.valnook.domain.encryption.BackupUnlock?, cloudKeyFile: ByteArray?,
+                progress: (PortabilityProgress) -> Unit): RestorePreview {
+                val chars = (unlock as? dev.valnook.domain.encryption.BackupUnlock.Passphrase)?.chars
+                    ?: throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED)
+                tried += String(chars)
+                if (String(chars) != "the passphrase") throw PortabilityException(PortabilityErrorCode.WRONG_SECRET)
+                return RestorePreview("candidate", sourceName, "hash", "backup", "2026-01-02T03:04:05Z", "app", 1,
+                    "build", 10, 2, 1, 1, 1, 1, 3, 1, null, true, emptyList(), encrypted = true, keyId = "key")
+            }
+        }
+        val settings = object : SettingsRepository { override fun observeSettings() = flowOf(AppSettings()) }
+        val vm = BackupViewModel(portability, settings, false, cloud, encryption = encryptionOn())
+        rule.setContent { ValnookTheme { BackupScreen(vm, false) } }
+        rule.onNodeWithTag("cloud-backup-first").performScrollTo().performClick()
+        rule.onNodeWithTag("cloud-restore-first").performScrollTo().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("backup-secret").fetchSemanticsNodes().isNotEmpty() }
+
+        rule.onNodeWithTag("backup-secret-input").performTextInput("not it")
+        rule.onNodeWithTag("backup-secret-open").performClick()
+        rule.waitUntil(5_000) { tried.size == 1 }
+        rule.onNodeWithText(text.getString(dev.valnook.feature.backup.R.string.backup_secret_wrong)).assertExists()
+        rule.onNodeWithTag("backup-secret").assertExists()
+
+        rule.onNodeWithTag("backup-secret-input").performTextReplacement("the passphrase")
+        rule.onNodeWithTag("backup-secret-open").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("backup-restore-preview").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("backup-secret").assertDoesNotExist()
+        org.junit.Assert.assertEquals(listOf("not it", "the passphrase"), tried)
+    }
+
+    @Test fun a_key_pause_says_why_and_links_to_the_encryption_page() {
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override val cloudAllowed = true
+            override fun observeState() = flowOf(CloudBackupRuntimeState(connected = true, accountDisplay = "Synthetic",
+                pauseReason = dev.valnook.domain.cloud.BackupPauseReason.KEY_REQUIRED))
+        }
+        val settings = object : SettingsRepository { override fun observeSettings() = flowOf(AppSettings()) }
+        val vm = BackupViewModel(UnavailableDataPortability, settings, false, cloud, encryption = encryptionOn())
+        var opened = 0
+        rule.setContent { ValnookTheme { BackupScreen(vm, false, onEncryption = { opened++ }) } }
+        rule.onNodeWithText(text.getString(dev.valnook.feature.backup.R.string.cloud_paused_key_required))
+            .performScrollTo().assertExists()
+        rule.onNodeWithTag("cloud-open-encryption").performScrollTo().performClick()
+        rule.runOnIdle { org.junit.Assert.assertEquals(1, opened) }
+    }
+
     private fun descriptor(id: String, fileName: String, createdAt: String) = CloudBackupDescriptor(
         fileId = id,
         fileName = fileName,

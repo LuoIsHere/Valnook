@@ -44,6 +44,16 @@ import dev.valnook.domain.cloud.*
 import dev.valnook.domain.portability.PortabilityErrorCode
 import dev.valnook.designsystem.FaIcon
 import dev.valnook.designsystem.FaIcons
+import dev.valnook.designsystem.RadioRow
+import dev.valnook.designsystem.SecretField
+import dev.valnook.designsystem.SecretMode
+import dev.valnook.designsystem.ValnookDialog
+import dev.valnook.designsystem.rememberSecretInput
+import dev.valnook.domain.encryption.BackupEncryptionState
+import dev.valnook.domain.encryption.BackupUnlock
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 
 internal val outputRequestSaver = listSaver<OutputRequest?, String>(
     save = { request -> request?.let { listOf(it.id, it.fileName) } ?: emptyList() },
@@ -58,7 +68,8 @@ private fun discardCreated(context: android.content.Context, uri: android.net.Ur
 }
 
 @Composable
-fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Unit)? = null) {
+fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Unit)? = null,
+    onEncryption: (() -> Unit)? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current.applicationContext
     // Kept across a recreation while the system picker is open, or its answer would find nothing to write.
@@ -106,6 +117,8 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
     fun withReminder(kind: String, count: Int, action: () -> Unit) {
         if (count > FOREGROUND_REMINDER_ABOVE && !prompts.getBoolean("foreground_reminder_off", false)) reminder = kind else action()
     }
+    var plainHintOff by remember(prompts) { mutableStateOf(prompts.getBoolean("plain_backups_hint_off", false)) }
+    val encryptionOn = state.encryption is BackupEncryptionState.On
     val backupNow = { withReminder("upload", if (state.images.noticeNeeded) 0 else state.images.notUploaded, vm::backupToCloud) }
     val fetchAll = { withReminder("fetch", state.images.onlyInCloud, vm::fetchAllImages) }
 
@@ -126,6 +139,7 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item { Text(if (demoMode) stringResource(R.string.backup_demo_description)
             else stringResource(R.string.backup_description), style = MaterialTheme.typography.bodyMedium) }
+        state.encryption?.let { encryption -> item { EncryptionRow(encryption, onEncryption) } }
         if (!demoMode) {
             item { PrimaryButton(onClick = {
                 vm.backupRequest().also { backupRequest = it; backupLauncher.launch(it.fileName) }
@@ -170,7 +184,9 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                 "${preview.appVersion} · ${preview.internalBuildRevision} · DB ${preview.databaseSchemaVersion} · F${preview.formatVersion}/D${preview.dataSchemaVersion}") }
             item(key = "feedback-preview-counts") { PreviewRow(stringResource(R.string.backup_counts),
                 "${preview.accountCount} / ${preview.cashAccountCount} / ${preview.tradeCount} / ${preview.auditEventCount}") }
-            item(key = "feedback-preview-warning") { Text(stringResource(R.string.backup_overwrite_warning), color = MaterialTheme.colorScheme.error) }
+            item(key = "feedback-preview-warning") { Text(stringResource(
+                if (preview.encrypted || encryptionOn) R.string.backup_overwrite_warning_encrypted
+                else R.string.backup_overwrite_warning), color = MaterialTheme.colorScheme.error) }
             item(key = "feedback-preview-fx") { Text(stringResource(R.string.backup_fx_switch_kept),
                 Modifier.testTag("backup-preview-fx"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item(key = "feedback-preview-pictures") { Text(stringResource(R.string.backup_preview_pictures),
@@ -204,6 +220,9 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
         state.restoreResult?.let { result -> item(key = "feedback-restored") { Text(stringResource(R.string.backup_restored,
             backupTimeText(result.committedAtUtc)), color = MaterialTheme.colorScheme.primary) } }
         state.error?.let { item(key = "feedback-error") { HintMessage(errorLabel(it), Modifier.testTag("backup-error"), isError = true) } }
+        if (state.error == PortabilityErrorCode.ENCRYPTION_KEY_UNAVAILABLE && onEncryption != null) item(key = "feedback-encryption") {
+            TextButton(onEncryption, Modifier.testTag("backup-open-encryption")) { Text(stringResource(R.string.cloud_open_encryption)) }
+        }
         if (!demoMode) {
             item { HorizontalDivider() }
             item {
@@ -242,10 +261,18 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                 item { SwitchRow(stringResource(R.string.cloud_automatic), state.cloud.automaticEnabled, vm::setAutomatic,
                     enabled = !state.cloudBusy && state.cloud.pauseReason == BackupPauseReason.NONE,
                     contentPadding = PaddingValues(vertical = Space.xs)) {
-                    if (state.cloud.pauseReason == BackupPauseReason.AFTER_RESTORE) Text(
-                        stringResource(R.string.cloud_paused_after_restore),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    pauseLabel(state.cloud.pauseReason)?.let { Text(it, Modifier.testTag("cloud-pause-reason"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 } }
+                if (state.cloud.pauseReason in KEY_PAUSES && onEncryption != null) item {
+                    PrimaryButton(onEncryption, modifier = Modifier.fillMaxWidth().testTag("cloud-open-encryption")) {
+                        Text(stringResource(R.string.cloud_open_encryption))
+                    }
+                }
+                if (state.cloud.plainBackupsSinceEncryption) item {
+                    HintMessage(stringResource(R.string.cloud_plain_uploads_warning), Modifier.testTag("cloud-plain-uploads"),
+                        isError = true)
+                }
                 if (state.cloud.pauseReason == BackupPauseReason.AFTER_RESTORE) item {
                     PrimaryButton(vm::resumeAutomatic, enabled = !state.cloudBusy, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.cloud_resume_automatic))
@@ -271,6 +298,17 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                     onStop = vm::stopImageTransfer, onFetchAll = fetchAll) }
                 item { HorizontalDivider() }
                 item { Text(stringResource(R.string.cloud_backups), style = MaterialTheme.typography.titleMedium) }
+                // Once an encrypted backup is checked in OneDrive, the plain ones left there are worth deleting.
+                if (encryptionOn && !plainHintOff && state.cloud.backups.any { it.encrypted } &&
+                    state.cloud.backups.any { !it.encrypted }) item {
+                    Column(Modifier.testTag("cloud-plain-backups-left")) {
+                        HintMessage(stringResource(R.string.cloud_plain_backups_left))
+                        TextButton({
+                            prompts.edit().putBoolean("plain_backups_hint_off", true).apply()
+                            plainHintOff = true
+                        }) { Text(stringResource(R.string.cloud_plain_backups_dismiss)) }
+                    }
+                }
                 state.cloud.backupsRefreshedAtUtc?.let { refreshed -> item {
                     Text(stringResource(R.string.cloud_backups_refreshed, backupTimeText(refreshed)),
                         Modifier.testTag("cloud-backups-refreshed"), style = MaterialTheme.typography.bodySmall,
@@ -319,7 +357,7 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
         }
     }
     notice?.let { kind ->
-        OneDriveNoticeDialog(connecting = kind == "connect", onCancel = { notice = null }, onAccept = {
+        OneDriveNoticeDialog(connecting = kind == "connect", encrypted = encryptionOn, onCancel = { notice = null }, onAccept = {
             notice = null
             vm.acknowledgeImageNotice()
             if (kind == "connect") activity?.let(vm::connect)
@@ -333,6 +371,17 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                 if (kind == "fetch") vm.fetchAllImages() else vm.backupToCloud()
             })
     }
+    state.secretPrompt?.let { prompt -> RestoreSecretDialog(prompt, state.busy, vm) }
+    if (state.keyReplacePrompt) ValnookDialog(vm::declineKeyReplace, confirmButton = {
+        TextButton(vm::confirmKeyReplace, Modifier.testTag("backup-key-replace-confirm")) {
+            Text(stringResource(R.string.backup_key_replace_confirm))
+        }
+    }, Modifier.testTag("backup-key-replace"), dismissButton = {
+        TextButton(vm::declineKeyReplace, Modifier.testTag("backup-key-replace-cancel")) {
+            Text(stringResource(R.string.backup_cancel))
+        }
+    }, title = { Text(stringResource(R.string.backup_key_replace_title)) },
+        text = { Text(stringResource(R.string.backup_key_replace_body)) })
     if (disconnecting) DisconnectPicturesDialog(state.images.onlyInCloud,
         onFetch = { disconnecting = false; vm.fetchThenDisconnect() },
         onDisconnect = { disconnecting = false; vm.disconnect() },
@@ -392,7 +441,9 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
             }
             PrimaryButton(onRestore,
                 enabled = !busy && value.compatible && value.verificationState == "verified",
-                modifier = Modifier.weight(1f)) { Text(stringResource(R.string.cloud_restore)) }
+                modifier = Modifier.weight(1f).testTag("cloud-restore-${value.fileId}")) {
+                Text(stringResource(R.string.cloud_restore))
+            }
         }
     }
 }
@@ -441,6 +492,75 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
     else -> stringResource(R.string.backup_stage_working)
 }
 
+private val KEY_PAUSES = setOf(BackupPauseReason.KEY_REQUIRED, BackupPauseReason.KEY_DISABLED_ELSEWHERE,
+    BackupPauseReason.KEY_TAMPERED, BackupPauseReason.KEY_MISSING, BackupPauseReason.KEY_UNAVAILABLE)
+
+@Composable private fun pauseLabel(reason: BackupPauseReason): String? = when (reason) {
+    BackupPauseReason.NONE -> null
+    BackupPauseReason.AFTER_RESTORE -> stringResource(R.string.cloud_paused_after_restore)
+    BackupPauseReason.KEY_REQUIRED -> stringResource(R.string.cloud_paused_key_required)
+    BackupPauseReason.KEY_DISABLED_ELSEWHERE -> stringResource(R.string.cloud_paused_key_disabled_elsewhere)
+    BackupPauseReason.KEY_TAMPERED -> stringResource(R.string.cloud_paused_key_tampered)
+    BackupPauseReason.KEY_MISSING -> stringResource(R.string.cloud_paused_key_missing)
+    BackupPauseReason.KEY_UNAVAILABLE -> stringResource(R.string.cloud_paused_key_unavailable)
+}
+
+/** Backup encryption in a word, opening the Encryption page; the switch itself lives only there. */
+@Composable private fun EncryptionRow(encryption: BackupEncryptionState, onEncryption: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+        .then(if (onEncryption != null) Modifier.clickable(onClick = onEncryption) else Modifier)
+        .testTag("backup-encryption-row").padding(vertical = Space.sm),
+        verticalAlignment = Alignment.CenterVertically) {
+        FaIcon(dev.valnook.core.designsystem.R.drawable.fa_shield_halved, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(Space.md))
+        Text(stringResource(R.string.backup_encryption_row), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(when (encryption) {
+            BackupEncryptionState.Off -> R.string.backup_encryption_off
+            is BackupEncryptionState.On -> R.string.backup_encryption_on
+            BackupEncryptionState.Syncing -> R.string.backup_encryption_syncing
+            is BackupEncryptionState.NeedsAction -> R.string.backup_encryption_needs_action
+        }), style = MaterialTheme.typography.bodyMedium, color = if (encryption is BackupEncryptionState.NeedsAction)
+            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        if (onEncryption != null) FaIcon(FaIcons.chevronRight, modifier = Modifier.padding(start = Space.sm).size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Asks for the secret of an encrypted backup being restored; a wrong one keeps the dialog open. */
+@Composable private fun RestoreSecretDialog(prompt: SecretPrompt, busy: Boolean, vm: BackupViewModel) {
+    val input = rememberSecretInput()
+    var recovery by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { input.clear() } }
+    val open = {
+        val chars = input.chars()
+        vm.submitSecret(if (recovery) BackupUnlock.RecoveryKey(chars) else BackupUnlock.Passphrase(chars))
+    }
+    ValnookDialog(vm::cancelSecret, confirmButton = {
+        TextButton(open, Modifier.testTag("backup-secret-open"), enabled = !busy && !input.isEmpty) {
+            Text(stringResource(R.string.backup_secret_open))
+        }
+    }, Modifier.testTag("backup-secret"), dismissButton = {
+        TextButton(vm::cancelSecret, Modifier.testTag("backup-secret-cancel"), enabled = !busy) {
+            Text(stringResource(R.string.backup_cancel))
+        }
+    }, title = { Text(stringResource(R.string.backup_secret_title)) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Text(stringResource(R.string.backup_secret_body))
+            Column(Modifier.selectableGroup()) {
+                RadioRow(stringResource(R.string.backup_secret_passphrase), !recovery, { recovery = false; input.clear() },
+                    Modifier.testTag("backup-secret-kind-passphrase"), enabled = !busy)
+                RadioRow(stringResource(R.string.backup_secret_recovery_key), recovery, { recovery = true; input.clear() },
+                    Modifier.testTag("backup-secret-kind-recovery-key"), enabled = !busy)
+            }
+            SecretField(input, stringResource(if (recovery) R.string.backup_secret_recovery_key
+                else R.string.backup_secret_passphrase), mode = if (recovery) SecretMode.RECOVERY_KEY else SecretMode.PASSPHRASE,
+                enabled = !busy, error = stringResource(R.string.backup_secret_wrong).takeIf { prompt.wrong },
+                tag = "backup-secret-input")
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn))
+}
+
 @Composable private fun errorLabel(error: PortabilityErrorCode): String = when (error) {
     PortabilityErrorCode.INVALID_ARCHIVE, PortabilityErrorCode.MISSING_FILE,
     PortabilityErrorCode.UNEXPECTED_FILE, PortabilityErrorCode.DUPLICATE_ENTRY -> stringResource(R.string.backup_error_invalid)
@@ -451,6 +571,8 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
     PortabilityErrorCode.CONFIRMATION_MISMATCH, PortabilityErrorCode.CONFIRMATION_REQUIRED -> stringResource(R.string.backup_error_confirmation)
     PortabilityErrorCode.LIMIT_EXCEEDED, PortabilityErrorCode.WORKBOOK_LIMIT -> stringResource(R.string.backup_error_limit)
     PortabilityErrorCode.STORAGE_FULL -> stringResource(R.string.backup_error_space)
+    PortabilityErrorCode.ENCRYPTION_KEY_UNAVAILABLE -> stringResource(R.string.backup_error_key_unavailable)
+    PortabilityErrorCode.WRONG_SECRET -> stringResource(R.string.backup_error_wrong_secret)
     else -> stringResource(R.string.backup_error_generic)
 }
 

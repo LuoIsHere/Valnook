@@ -14,6 +14,9 @@ import dev.valnook.domain.portability.PortabilityErrorCode
 import dev.valnook.domain.portability.PortabilityException
 import dev.valnook.domain.portability.PortabilityStage
 import dev.valnook.domain.portability.RestorePreview
+import dev.valnook.domain.portability.RestoreChallenge
+import dev.valnook.domain.portability.RestoreKeyChange
+import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.repository.SettingsRepository
 import java.io.ByteArrayInputStream
 import java.io.InputStream
@@ -231,6 +234,135 @@ class BackupViewModelTest {
         cloudState.value = cloudState.value.copy(backups = listOf(first))
         advanceUntilIdle()
         assertNull(vm.state.value.selectedCloudBackupId)
+    }
+
+    /** Restores read files on a real IO thread, so their results are waited for in real time. */
+    private suspend fun BackupViewModel.await(condition: (BackupUiState) -> Boolean): BackupUiState =
+        kotlinx.coroutines.withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { state.first(condition) }
+        }
+
+    private fun preview(keyChange: RestoreKeyChange = RestoreKeyChange.NONE) = RestorePreview("candidate",
+        "backup.val_backup", "hash", "backup", "created", "app", 1, "build", 10, 2, 1, 1, 1, 1, 3, 1, null, true,
+        emptyList(), encrypted = true, keyId = "key", keyChange = keyChange)
+
+    private fun BackupUnlock.text() = String(when (this) {
+        is BackupUnlock.Passphrase -> chars
+        is BackupUnlock.RecoveryKey -> chars
+    })
+
+    @Test fun an_encrypted_file_asks_for_its_secret_and_a_wrong_one_keeps_asking() = runTest(dispatcher) {
+        val tried = mutableListOf<String>()
+        var opened = 0
+        val portability = object : DataPortability by UnavailableDataPortability {
+            override val backupAndRestoreAllowed = true
+            override suspend fun prepareRestore(input: InputStream, sourceName: String,
+                progress: (PortabilityProgress) -> Unit): RestorePreview =
+                throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED)
+            override suspend fun prepareRestore(input: InputStream, sourceName: String, unlock: BackupUnlock?,
+                cloudKeyFile: ByteArray?, progress: (PortabilityProgress) -> Unit): RestorePreview {
+                assertNull("a file never brings a key file", cloudKeyFile)
+                val text = unlock!!.text()
+                tried += text
+                if (text != "the passphrase") throw PortabilityException(PortabilityErrorCode.WRONG_SECRET)
+                return preview()
+            }
+        }
+        val vm = BackupViewModel(portability, settings, demo = false)
+        vm.prepareRestore("backup.val_backup") { opened++; ByteArrayInputStream(byteArrayOf(1)) }
+        assertEquals(SecretPrompt(), vm.await { it.secretPrompt != null && !it.busy }.secretPrompt)
+
+        val wrong = "not it".toCharArray()
+        vm.submitSecret(BackupUnlock.Passphrase(wrong))
+        assertEquals(SecretPrompt(wrong = true), vm.await { it.secretPrompt?.wrong == true && !it.busy }.secretPrompt)
+        assertTrue(wrong.all { it == '\u0000' })
+
+        vm.submitSecret(BackupUnlock.Passphrase("the passphrase".toCharArray()))
+        val done = vm.await { it.preview != null }
+        assertNull(done.secretPrompt)
+        assertFalse(done.busy)
+        assertEquals(listOf("not it", "the passphrase"), tried)
+        assertEquals("the file is opened again for each attempt", 3, opened)
+    }
+
+    @Test fun an_encrypted_cloud_backup_is_downloaded_again_with_the_secret_and_its_key_file() = runTest(dispatcher) {
+        val descriptor = CloudBackupDescriptor("file", "backup.val_backup", "created", "drive", 1,
+            "app", "build", 10, 2, 1, "verified", true, encrypted = true)
+        val keyFile = byteArrayOf(7, 7)
+        var staged = 0
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override val cloudAllowed = true
+            override fun observeState() = MutableStateFlow(CloudBackupRuntimeState(connected = true, backups = listOf(descriptor)))
+            override suspend fun stageForRestore(fileId: String): CloudRestoreDownload {
+                staged++
+                return CloudRestoreDownload("local", descriptor.fileName, keyFile)
+            }
+            override fun openStagedRestore(localId: String): InputStream = ByteArrayInputStream(byteArrayOf(1))
+            override fun releaseStagedRestore(localId: String) = Unit
+        }
+        val portability = object : DataPortability by UnavailableDataPortability {
+            override val backupAndRestoreAllowed = true
+            override suspend fun prepareRestore(input: InputStream, sourceName: String, unlock: BackupUnlock?,
+                cloudKeyFile: ByteArray?, progress: (PortabilityProgress) -> Unit): RestorePreview {
+                assertTrue(keyFile.contentEquals(cloudKeyFile))
+                if (unlock == null) throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED)
+                assertEquals("ABCDE-FGHIJ", unlock.text())
+                return preview(RestoreKeyChange.SAVE)
+            }
+        }
+        val vm = BackupViewModel(portability, settings, demo = false, cloudBackup = cloud)
+        vm.prepareCloudRestore(descriptor)
+        vm.await { it.secretPrompt != null && !it.cloudBusy }
+        vm.submitSecret(BackupUnlock.RecoveryKey("ABCDE-FGHIJ".toCharArray()))
+        assertEquals(RestoreKeyChange.SAVE, vm.await { it.preview != null }.preview?.keyChange)
+        assertEquals(2, staged)
+    }
+
+    @Test fun cancelling_the_key_replacement_does_not_restore() = runTest(dispatcher) {
+        var challenges = 0
+        val cancelled = kotlinx.coroutines.CompletableDeferred<String>()
+        val portability = object : DataPortability by UnavailableDataPortability {
+            override val backupAndRestoreAllowed = true
+            override suspend fun prepareRestore(input: InputStream, sourceName: String,
+                progress: (PortabilityProgress) -> Unit) = preview(RestoreKeyChange.REPLACE)
+            override suspend fun issueRestoreChallenge(candidateId: String): RestoreChallenge {
+                challenges++
+                return RestoreChallenge(candidateId, "123456")
+            }
+            override suspend fun cancelRestore(candidateId: String) { cancelled.complete(candidateId) }
+        }
+        val vm = BackupViewModel(portability, settings, demo = false)
+        vm.prepareRestore("backup.val_backup") { ByteArrayInputStream(byteArrayOf(1)) }
+        vm.await { it.preview != null && !it.busy }
+        vm.requestChallenge()
+        assertTrue(vm.state.value.keyReplacePrompt)
+        assertEquals(0, challenges)
+        vm.declineKeyReplace()
+        assertNull(vm.state.value.preview)
+        assertFalse(vm.state.value.keyReplacePrompt)
+        assertEquals("candidate", kotlinx.coroutines.withContext(Dispatchers.Default) { withTimeout(5_000) { cancelled.await() } })
+        assertEquals(0, challenges)
+
+        vm.prepareRestore("backup.val_backup") { ByteArrayInputStream(byteArrayOf(1)) }
+        vm.await { it.preview != null && !it.busy }
+        vm.requestChallenge()
+        vm.confirmKeyReplace()
+        assertEquals("123456", vm.await { it.challenge != null }.challenge?.value)
+        assertEquals(1, challenges)
+    }
+
+    @Test fun nothing_is_exported_when_the_key_on_this_device_cannot_be_read() = runTest(dispatcher) {
+        val portability = object : DataPortability by UnavailableDataPortability {
+            override val backupAndRestoreAllowed = true
+            override suspend fun createBackup(backupId: String, output: java.io.OutputStream,
+                progress: (PortabilityProgress) -> Unit): PortableFileResult =
+                throw PortabilityException(PortabilityErrorCode.ENCRYPTION_KEY_UNAVAILABLE)
+        }
+        val vm = BackupViewModel(portability, settings, demo = false)
+        vm.createBackup(vm.backupRequest(), { java.io.ByteArrayOutputStream() })
+        assertEquals(PortabilityErrorCode.ENCRYPTION_KEY_UNAVAILABLE,
+            vm.await { it.error != null }.error)
+        assertNull(vm.state.value.completedFile)
     }
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")

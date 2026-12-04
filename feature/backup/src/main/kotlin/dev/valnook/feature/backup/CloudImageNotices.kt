@@ -29,7 +29,8 @@ internal const val FOREGROUND_REMINDER_ABOVE = 20
  * What OneDrive backup sends and where: shown before connecting and, for a connection made before pictures were
  * backed up, before the first picture goes up. [connecting] asks to go on; otherwise it is only read.
  */
-@Composable internal fun OneDriveNoticeDialog(connecting: Boolean, onCancel: () -> Unit, onAccept: () -> Unit) {
+@Composable internal fun OneDriveNoticeDialog(connecting: Boolean, encrypted: Boolean, onCancel: () -> Unit,
+    onAccept: () -> Unit) {
     val maximumHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * .8f
     AnimatedGlassDialog(true, onCancel) {
         DialogCard(stringResource(R.string.cloud_notice_title), Modifier.heightIn(max = maximumHeight).testTag("cloud-notice"), buttons = {
@@ -42,7 +43,8 @@ internal const val FOREGROUND_REMINDER_ABOVE = 20
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 listOf(R.string.cloud_notice_what, R.string.cloud_notice_not_sent, R.string.cloud_notice_where,
-                    R.string.cloud_notice_access, R.string.cloud_notice_pictures, R.string.cloud_notice_keep,
+                    if (encrypted) R.string.cloud_notice_access_encrypted else R.string.cloud_notice_access,
+                    R.string.cloud_notice_pictures, R.string.cloud_notice_keep,
                     R.string.cloud_notice_disconnect)
                     .forEach { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
             }
