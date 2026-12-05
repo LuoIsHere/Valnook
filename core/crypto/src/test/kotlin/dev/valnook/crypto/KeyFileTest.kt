@@ -93,6 +93,27 @@ class KeyFileTest {
         assertFalse(KeyFile.parse(foreign.encode()).verify(root))
     }
 
+    @Test fun a_file_replacing_another_keys_goes_on_from_the_higher_revision() {
+        val otherRoot = RootKey.generate()
+        var other = KeyFixtures.newFile(otherRoot)
+        repeat(3) { other = other.withStatus(KeyFileStatus.DISABLED, otherRoot) }
+        val replacing = file.replacing(other, root)
+        assertEquals(other.revision + 1, replacing.revision)
+        assertEquals(KeyFileStatus.ACTIVE, replacing.status)
+        assertEquals(keyId, replacing.keyId)
+        assertTrue(replacing.verify(root))
+        Passphrase.derive(KeyFixtures.passphrase, replacing.kdf).use { key ->
+            assertArrayEquals(root.copyBytes(), replacing.openRoot(key).copyBytes())
+        }
+        // Over an older file it still moves on from its own revision.
+        assertEquals(replacing.revision + 1, replacing.replacing(KeyFixtures.newFile(otherRoot), root).revision)
+        try {
+            file.replacing(other, otherRoot)
+            throw AssertionError("signed with another root key")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
     @Test fun relocking_keeps_the_root_key_and_signs_again() {
         val newKdf = KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, bytes(16, 0x22))
         val newPass = "Another synthetic pass".toCharArray()

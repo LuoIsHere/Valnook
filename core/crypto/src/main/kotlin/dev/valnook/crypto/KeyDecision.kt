@@ -169,6 +169,9 @@ object KeyDecisions {
         if (file.keyId != local.keyId) {
             // The rotation step checks this file against the new root key it holds.
             if (local.rotatingTo != null && file.keyId == local.rotatingTo) return KeyDecision.FinishOwnOperation
+            // Another key's turned-off file (this key was made with no folder connected, say): its passphrase opens
+            // nothing worth joining. The user turns encryption off here, or keeps encrypting with this device's key.
+            if (file.status == KeyFileStatus.DISABLED) return KeyDecision.Pause(KeyPauseReason.DISABLED_ELSEWHERE)
             return KeyDecision.Pause(KeyPauseReason.KEY_REQUIRED)
         }
         if (!file.verify(root)) return KeyDecision.Pause(KeyPauseReason.TAMPERED)

@@ -69,6 +69,16 @@ class KeyFile private constructor(
     fun withStatus(status: KeyFileStatus, root: RootKey): KeyFile = copy(root, status = status)
 
     /**
+     * This file, active and signed again with [root], to be written over [other] in its directory. [other] may be
+     * another root key's (a turned-off folder this key takes over), so the revision goes on from the higher of the two.
+     */
+    fun replacing(other: KeyFile, root: RootKey): KeyFile {
+        require(verify(root)) { "root key of another key file" }
+        return signed(root, nextRevision(maxOf(revision, other.revision)), keyId, KeyFileStatus.ACTIVE, kdf,
+            passphraseRootLock, recoveryRootLock, walletPublic, passphraseWalletLock, recoveryWalletLock)
+    }
+
+    /**
      * This file with new passphrase locks under [kdf] (a fresh salt), signed again with [root]. [root] and [wallet]
      * must be the ones this file locks: others would make a signed file whose locks open the wrong keys.
      */

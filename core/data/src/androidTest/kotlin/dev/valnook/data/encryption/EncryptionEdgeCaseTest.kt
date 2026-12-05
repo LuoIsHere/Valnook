@@ -150,6 +150,40 @@ internal class EncryptionEdgeCaseTest : EncryptionTestBase() {
         assertFalse(other.keys.cache()!!.uploaded)
     }
 
+    @Test fun a_key_made_with_no_folder_meets_another_keys_turned_off_file() = runBlocking<Unit> {
+        val one = Device()
+        one.connect()
+        one.service.enable(first.toCharArray())
+        one.service.disable(first.toCharArray())
+        val turnedOff = remote()
+        // Two devices turned encryption on with no folder connected, then connected to that folder.
+        val off = Device()
+        off.service.enable(second.toCharArray())
+        off.connect()
+        off.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_DISABLED_ELSEWHERE, off.pause())
+        val keeping = Device()
+        keeping.service.enable(third.toCharArray())
+        keeping.connect()
+        keeping.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_DISABLED_ELSEWHERE, keeping.pause())
+        // Turning off here accepts the folder's turned-off file: plain backups go on.
+        off.service.disableHere(second.toCharArray())
+        assertFalse(off.keys.enabled)
+        off.backUp()
+        assertEquals(BackupPauseReason.NONE, off.pause())
+        // Keeping encrypting writes this device's own key file over it, at a higher revision.
+        keeping.service.keepEncrypting(third.toCharArray())
+        assertEquals(keeping.keys.keyId, remote().keyId)
+        assertEquals(KeyFileStatus.ACTIVE, remote().status)
+        assertTrue(remote().revision > turnedOff.revision)
+        keeping.backUp()
+        assertEquals(BackupPauseReason.NONE, keeping.pause())
+        // The others now find a folder encrypted with a key they lack.
+        off.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_REQUIRED, off.pause())
+    }
+
     @Test fun a_change_starts_from_another_devices_new_recovery_key() = runBlocking<Unit> {
         val (one, other) = joined()
         val recovery = one.service.regenerateRecoveryKey(first.toCharArray()).groups.joinToString("-")

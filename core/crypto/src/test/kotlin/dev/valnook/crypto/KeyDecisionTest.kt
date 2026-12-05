@@ -130,6 +130,11 @@ class KeyDecisionTest {
         // Two devices turned encryption on one after another: the second finds the first one's file.
         val first = KeyFixtures.newFile()
         assertEquals(KeyPauseReason.KEY_REQUIRED, pause(KeyDecisions.decide(on(uploaded = false), present(first))))
+        // Another key's turned-off file: nothing to join; the user turns off here or keeps encrypting with this key.
+        val otherRoot = RootKey.generate()
+        val turnedOff = KeyFixtures.newFile(otherRoot).withStatus(KeyFileStatus.DISABLED, otherRoot)
+        assertEquals(KeyPauseReason.DISABLED_ELSEWHERE,
+            pause(KeyDecisions.decide(on(uploaded = false), present(turnedOff))))
     }
 
     @Test fun forged_or_unreadable_files_only_pause() {

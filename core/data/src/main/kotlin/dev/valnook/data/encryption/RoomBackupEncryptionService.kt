@@ -235,11 +235,11 @@ class RoomBackupEncryptionService internal constructor(
                 requireBase(base)
                 val folder = requireFolder()
                 val remote = network { read(folder) } ?: fail(EncryptionError.STATE_CHANGED)
-                val file = remote.file ?: fail(EncryptionError.KEY_FILE_INVALID)
-                if (file.keyId != base.keyId || file.status != KeyFileStatus.DISABLED) fail(EncryptionError.STATE_CHANGED)
-                if (!file.verify(opened.root) || KeyDecisions.isOlder(file, base)) fail(EncryptionError.KEY_FILE_INVALID)
-                keys.saveProgress(KeyProgress(KeyOperation.CHANGE,
-                    file.withStatus(KeyFileStatus.ACTIVE, opened.root).encode(), remote.blob.eTag))
+                val file = turnedOff(remote, base, opened.root)
+                // This key's file turned on again, or this device's own written over another key's turned-off one.
+                val target = if (file.keyId == base.keyId) file.withStatus(KeyFileStatus.ACTIVE, opened.root)
+                    else base.replacing(file, opened.root)
+                keys.saveProgress(KeyProgress(KeyOperation.CHANGE, target.encode(), remote.blob.eTag))
                 afterStep("keep-local")
                 tryNow { pushChange(folder, interactive = true) }
             }
@@ -252,17 +252,26 @@ class RoomBackupEncryptionService internal constructor(
         open(base, BackupUnlock.Passphrase(passphrase), checked).use { opened ->
             cloud.exclusive {
                 requireBase(base)
-                // The turned-off file is kept only once this device's key vouches for it.
                 val remote = network { read(requireFolder()) } ?: fail(EncryptionError.STATE_CHANGED)
-                val file = remote.file ?: fail(EncryptionError.KEY_FILE_INVALID)
-                if (file.keyId != base.keyId || file.status != KeyFileStatus.DISABLED) fail(EncryptionError.STATE_CHANGED)
-                if (!file.verify(opened.root) || KeyDecisions.isOlder(file, base)) {
-                    fail(EncryptionError.KEY_FILE_INVALID)
-                }
+                // Kept as accepted: this key vouches for its own turned-off file; another key's the user accepts here.
+                turnedOff(remote, base, opened.root)
                 keys.clear(remote.blob.bytes)
             }
         }
         cloud.keyPauseResolved()
+    }
+
+    /**
+     * The folder's turned-off key file a device with encryption on is paused on: this key's, checked with [root], or
+     * another key's, which this device cannot check (made with no folder connected, it never wrote here). Never one
+     * older than this device took. The caller holds the run lock.
+     */
+    private fun turnedOff(remote: Remote, base: KeyFile, root: RootKey): KeyFile {
+        val file = remote.file ?: fail(EncryptionError.KEY_FILE_INVALID)
+        if (file.status != KeyFileStatus.DISABLED) fail(EncryptionError.STATE_CHANGED)
+        if (KeyDecisions.isOlder(file, base)) fail(EncryptionError.KEY_FILE_INVALID)
+        if (file.keyId == base.keyId && !file.verify(root)) fail(EncryptionError.KEY_FILE_INVALID)
+        return file
     }
 
     override suspend fun confirmDisabled(secret: BackupUnlock) {
