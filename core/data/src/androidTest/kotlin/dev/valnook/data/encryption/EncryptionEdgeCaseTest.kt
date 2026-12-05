@@ -7,6 +7,7 @@ import dev.valnook.domain.cloud.BackupAttemptState
 import dev.valnook.domain.cloud.BackupPauseReason
 import dev.valnook.domain.cloud.CloudBackupError
 import dev.valnook.domain.cloud.CloudBackupException
+import dev.valnook.domain.encryption.EncryptionError
 import java.security.ProviderException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -95,12 +96,86 @@ internal class EncryptionEdgeCaseTest : EncryptionTestBase() {
         one.service.dismissChangeDropped()
         assertFalse(one.service.observeChangeDropped().first())
         // A change refused while the user is there is told at once, with no notice left behind.
-        drive.keyFileOffline = false
-        other.service.regenerateRecoveryKey(second.toCharArray())
-        expect(dev.valnook.domain.encryption.EncryptionError.CHANGED_ELSEWHERE) {
+        one.service.afterStep = {
+            if (it == "change-local") runBlocking { other.service.regenerateRecoveryKey(second.toCharArray()) }
+        }
+        expect(EncryptionError.CHANGED_ELSEWHERE) {
             one.service.changePassphrase(second.toCharArray(), third.toCharArray())
         }
+        one.service.afterStep = {}
         assertFalse(one.service.observeChangeDropped().first())
+    }
+
+    @Test fun a_change_onedrive_could_not_take_is_finished_by_background_work() = runBlocking<Unit> {
+        val device = Device()
+        device.connect()
+        device.service.enable(first.toCharArray())
+        drive.keyFileOffline = true
+        device.service.changePassphrase(first.toCharArray(), second.toCharArray())
+        assertEquals(KeyOperation.CHANGE, device.keys.progress()?.operation)
+        assertTrue(scheduler.keySyncs > 0)
+        // Still offline: the work asks to be tried again.
+        assertTrue(device.cloud.runKeySync())
+        drive.keyFileOffline = false
+        assertFalse(device.cloud.runKeySync())
+        assertNull(device.keys.progress())
+        assertTrue(device.keys.cache()!!.parsed()!!.sameAs(remote()))
+        // With no network at all nothing is tried now, and the work is asked for all the same.
+        val asked = scheduler.keySyncs
+        network.connected = false
+        device.service.changePassphrase(second.toCharArray(), third.toCharArray())
+        assertTrue(scheduler.keySyncs > asked)
+        assertTrue(device.cloud.runKeySync())
+        network.connected = true
+        assertFalse(device.cloud.runKeySync())
+        assertTrue(device.keys.cache()!!.parsed()!!.sameAs(remote()))
+        // Nothing waits once the folder is gone.
+        drive.keyFileOffline = true
+        device.service.changePassphrase(third.toCharArray(), first.toCharArray())
+        device.cloud.disconnect()
+        assertFalse(device.cloud.runKeySync())
+    }
+
+    @Test fun a_key_file_onedrive_was_reached_for_but_did_not_take_leaves_no_background_work() = runBlocking<Unit> {
+        val one = Device()
+        one.connect()
+        one.service.enable(first.toCharArray())
+        // Turned on with no folder connected, then connected to a folder holding another key's file.
+        val other = Device()
+        other.service.enable(second.toCharArray())
+        other.connect()
+        assertFalse(other.keys.cache()!!.uploaded)
+        // The next backup run settles that file; trying again in the background would change nothing.
+        assertFalse(other.cloud.runKeySync())
+        assertFalse(other.keys.cache()!!.uploaded)
+    }
+
+    @Test fun a_change_starts_from_another_devices_new_recovery_key() = runBlocking<Unit> {
+        val (one, other) = joined()
+        val recovery = one.service.regenerateRecoveryKey(first.toCharArray()).groups.joinToString("-")
+        // The other device has not backed up since, so only the folder's file knows the new recovery key.
+        other.service.resetPassphrase(recovery.toCharArray(), second.toCharArray())
+        assertTrue(other.keys.cache()!!.parsed()!!.sameAs(remote()))
+        // The first device has not backed up since either: its next change starts from the new passphrase too.
+        one.service.disable(second.toCharArray())
+        assertEquals(KeyFileStatus.DISABLED, remote().status)
+    }
+
+    @Test fun a_secret_the_copy_here_cannot_be_checked_against_is_refused_while_offline() = runBlocking<Unit> {
+        val (one, other) = joined()
+        one.service.changePassphrase(first.toCharArray(), second.toCharArray())
+        drive.keyFileOffline = true
+        // The new passphrase may be right: this device cannot tell until it reads the folder's file.
+        expect(EncryptionError.NETWORK) { other.service.changePassphrase(second.toCharArray(), third.toCharArray()) }
+        assertNull(other.keys.progress())
+        drive.keyFileOffline = false
+        other.service.changePassphrase(second.toCharArray(), third.toCharArray())
+        assertTrue(other.keys.cache()!!.parsed()!!.sameAs(remote()))
+        // With no folder connected, the copy here is the only one, and a secret it does not take is just wrong.
+        other.cloud.disconnect()
+        expect(EncryptionError.WRONG_SECRET) {
+            other.service.changePassphrase(first.toCharArray(), second.toCharArray())
+        }
     }
 
     @Test fun several_changes_made_without_onedrive_lose_to_one_made_meanwhile() = runBlocking<Unit> {
@@ -398,6 +473,22 @@ internal class EncryptionEdgeCaseTest : EncryptionTestBase() {
         other.connect()
         other.service.unlock(pass(first))
         assertEquals(device.keys.keyId, other.keys.keyId)
+    }
+
+    @Test fun turning_on_offline_with_a_folder_connected_is_refused() = runBlocking<Unit> {
+        val device = Device()
+        device.connect()
+        device.service.enable(first.toCharArray())
+        device.service.disable(first.toCharArray())
+        // The folder holds a turned-off key file this device cannot read now.
+        network.connected = false
+        expect(EncryptionError.NETWORK) { device.service.enable(second.toCharArray(), replaceDisabled = true) }
+        assertFalse(device.keys.enabled)
+        network.connected = true
+        device.service.enable(second.toCharArray(), replaceDisabled = true)
+        assertTrue(device.keys.cache()!!.parsed()!!.sameAs(remote()))
+        device.backUp()
+        assertEquals(BackupPauseReason.NONE, device.pause())
     }
 
     @Test fun encryption_turned_on_before_connecting_to_a_folder_another_key_encrypts() = runBlocking<Unit> {

@@ -141,6 +141,9 @@ class CloudBackupCoordinator internal constructor(
         }
     }
 
+    /** Whether the device has a network now; says nothing of OneDrive itself. */
+    internal fun online(): Boolean = network.connected()
+
     /** Whether a OneDrive folder is connected, online or not. */
     internal suspend fun folderConnected(): Boolean = store.state().let {
         it.provider == drive.provider.name && it.folder_id != null && it.account_reference != null
@@ -184,6 +187,21 @@ class CloudBackupCoordinator internal constructor(
      * verified backup. Set by the encryption service; failures are left for the next time.
      */
     internal var keySteps: (suspend (folder: KeyFolder, inRun: Boolean) -> Unit)? = null
+
+    /**
+     * Set by the encryption service: tries the key file steps left waiting for OneDrive once more; true while any
+     * still wait.
+     */
+    internal var keyResume: (suspend () -> Boolean)? = null
+
+    /** Key file steps wait for OneDrive: [runKeySync] runs as background work once the network is there. */
+    internal suspend fun syncKeysLater() = scheduler.syncKeysWhenOnline()
+
+    /**
+     * The background work [syncKeysLater] asked for. True when key file steps still wait and it should be tried again
+     * later.
+     */
+    suspend fun runKeySync(): Boolean = keyResume?.invoke() ?: false
 
     /** Runs [keySteps]; returns why they failed, null when they went through or there are none. */
     private suspend fun runKeySteps(token: String, folderId: String): Exception? {
@@ -846,6 +864,8 @@ class CloudBackupCoordinator internal constructor(
             if (expected != null && expected != actual) return
             if (automatic && (!state.automatic_enabled || state.pause_reason != BackupPauseReason.NONE.name ||
                     state.scheduled_cycle_id != cycleId)) return
+            // WorkManager runs a cycle again after stopping it. One whose attempt ended is done; one cut short goes on.
+            if (store.cycleFinished(cycleId)) return
             if (!network.connected()) {
                 markWaiting(BackupAttemptState.WAITING_NETWORK, CloudBackupError.NO_NETWORK)
                 return
@@ -906,7 +926,10 @@ class CloudBackupCoordinator internal constructor(
                 local_archive_path = archiveFile.absolutePath, archive_sha256 = result.sha256,
                 provider = drive.provider.name, archive_md5 = md5, archive_size = archiveFile.length(), started_at_utc_ms = now,
                 finished_at_utc_ms = null, state = BackupAttemptState.UPLOADING.name, error = null)
-            if (!store.claim(attempt)) return
+            if (!store.claim(attempt)) {
+                releaseProgress()
+                return
+            }
             assertGeneration(actual, cycleId, automatic)
             store.update { it.copy(attempt_state = BackupAttemptState.UPLOADING.name,
                 last_attempt_at_utc_ms = now, latest_error = null, updated_at_ms = now) }
@@ -1014,8 +1037,7 @@ class CloudBackupCoordinator internal constructor(
                 when (decision) {
                     KeyDecision.BackupPlain, KeyDecision.BackupEncrypted -> return keyCleared()
                     is KeyDecision.Adopt -> {
-                        // Another device changed the passphrase or recovery key: same key, new locks.
-                        keys.saveCache(CachedKeyFile(blob!!.bytes, blob.eTag, uploaded = true))
+                        adopt(keys, blob!!)
                         return keyCleared()
                     }
                     KeyDecision.UploadFirst -> {
@@ -1052,6 +1074,28 @@ class CloudBackupCoordinator internal constructor(
                 automatic, false, false, generation, cycleId)
             return false
         }
+    }
+
+    /** Another device changed the passphrase or recovery key: same key, new locks. */
+    private fun adopt(keys: BackupKeyStore, blob: RemoteKeyFileBlob) {
+        keys.saveCache(CachedKeyFile(blob.bytes, blob.eTag, uploaded = true))
+    }
+
+    /**
+     * Takes up the folder's key file when another device changed its passphrase or recovery key, so that a change made
+     * here next builds on it: built on the older copy, it would ask for a secret that no longer opens the file, or lose
+     * to the newer file when it goes up. Whatever else the folder holds is left for the next backup run to decide on.
+     * Returns false, doing nothing, while not connected or offline; throws when OneDrive refuses. The caller holds the
+     * run lock.
+     */
+    internal suspend fun followKeyFile(): Boolean {
+        val keys = keys ?: return false
+        val state = store.state()
+        if (state.provider != drive.provider.name || state.folder_id == null || state.account_reference == null ||
+            !network.connected()) return false
+        val (decision, blob) = keyDecision(keys, requireAccess(state.account_reference), state.folder_id)
+        if (decision is KeyDecision.Adopt) adopt(keys, blob!!)
+        return true
     }
 
     /**

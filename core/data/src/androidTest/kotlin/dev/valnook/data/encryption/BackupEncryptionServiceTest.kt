@@ -163,10 +163,20 @@ internal class BackupEncryptionServiceTest : EncryptionTestBase() {
         other.backUp()
 
         one.service.changePassphrase(first.toCharArray(), second.toCharArray())
-        // The later writer is told nothing changed and to try again; the folder is not paused.
-        expect(EncryptionError.CHANGED_ELSEWHERE) {
+        // A change here starts from the folder's newer file, which the old passphrase no longer opens.
+        expect(EncryptionError.WRONG_SECRET) {
             other.service.changePassphrase(first.toCharArray(), third.toCharArray())
         }
+        // Both write at once: the later writer is told nothing changed and to try again; the folder is not paused.
+        other.service.afterStep = {
+            if (it == "change-local") {
+                runBlocking { one.service.changePassphrase(second.toCharArray(), first.toCharArray()) }
+            }
+        }
+        expect(EncryptionError.CHANGED_ELSEWHERE) {
+            other.service.changePassphrase(second.toCharArray(), third.toCharArray())
+        }
+        other.service.afterStep = {}
         assertNull(other.keys.progress())
         other.backUp()
         assertEquals(BackupPauseReason.NONE, other.pause())

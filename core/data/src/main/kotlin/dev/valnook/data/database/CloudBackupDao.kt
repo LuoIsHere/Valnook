@@ -27,6 +27,12 @@ interface CloudBackupDao {
     @Query("SELECT * FROM cloud_backup_attempts WHERE attempt_id=:attemptId")
     suspend fun attempt(attemptId: String): CloudBackupAttemptEntity?
 
+    @Query("SELECT * FROM cloud_backup_attempts WHERE cycle_id=:cycleId")
+    suspend fun attemptOfCycle(cycleId: String): CloudBackupAttemptEntity?
+
+    @Query("DELETE FROM cloud_backup_attempts WHERE attempt_id=:attemptId")
+    suspend fun deleteAttempt(attemptId: String)
+
     @Upsert
     suspend fun saveAttempt(value: CloudBackupAttemptEntity)
 

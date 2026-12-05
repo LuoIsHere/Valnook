@@ -68,6 +68,7 @@ class RoomBackupEncryptionService internal constructor(
 
     init {
         cloud.keySteps = { folder, inRun -> resumeIn(folder, interactive = false, inRun = inRun) }
+        cloud.keyResume = { resume(schedule = false) }
     }
 
     override val available: Boolean = true
@@ -132,6 +133,9 @@ class RoomBackupEncryptionService internal constructor(
                 if (keys.enabled) fail(EncryptionError.STATE_CHANGED)
                 requireNoWaitingKey()
                 val folder = folder()
+                // Offline, a connected folder's key file is unknown: it may be turned off, or another device's. Only
+                // with no folder connected is there nothing to read; the file then goes up when one is connected.
+                if (folder == null && cloud.folderConnected()) fail(EncryptionError.NETWORK)
                 val remote = folder?.let { network { read(it) } }
                 if (remote != null) {
                     val status = remote.file?.status ?: fail(EncryptionError.KEY_FILE_INVALID)
@@ -175,9 +179,9 @@ class RoomBackupEncryptionService internal constructor(
 
     override suspend fun changePassphrase(old: CharArray, new: CharArray) {
         requireStrong(new, old)
-        val base = startChange(old, new)
+        val (base, checked) = startChange(old, new)
         val updated = try {
-            open(base, BackupUnlock.Passphrase(old)).use { opened -> relock(base, opened, new) }
+            open(base, BackupUnlock.Passphrase(old), checked).use { opened -> relock(base, opened, new) }
         } finally {
             new.fill('\u0000')
         }
@@ -186,9 +190,9 @@ class RoomBackupEncryptionService internal constructor(
 
     override suspend fun resetPassphrase(recoveryKey: CharArray, new: CharArray) {
         requireStrong(new, recoveryKey)
-        val base = startChange(recoveryKey, new)
+        val (base, checked) = startChange(recoveryKey, new)
         val updated = try {
-            open(base, BackupUnlock.RecoveryKey(recoveryKey)).use { opened -> relock(base, opened, new) }
+            open(base, BackupUnlock.RecoveryKey(recoveryKey), checked).use { opened -> relock(base, opened, new) }
         } finally {
             new.fill('\u0000')
         }
@@ -196,9 +200,9 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     override suspend fun regenerateRecoveryKey(passphrase: CharArray): NewRecoveryKey {
-        val base = startChange(passphrase)
+        val (base, checked) = startChange(passphrase)
         RecoveryKey.generate().use { recovery ->
-            val updated = open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
+            val updated = open(base, BackupUnlock.Passphrase(passphrase), checked).use { opened ->
                 base.withRecoveryKey(recovery, opened.root, opened.wallet)
             }
             applyChange(base, updated, newRecoveryKey = true)
@@ -207,8 +211,8 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     override suspend fun disable(passphrase: CharArray) {
-        val base = startChange(passphrase, overCleanup = true)
-        val disabled = open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
+        val (base, checked) = startChange(passphrase, overCleanup = true)
+        val disabled = open(base, BackupUnlock.Passphrase(passphrase), checked).use { opened ->
             base.withStatus(KeyFileStatus.DISABLED, opened.root)
         }
         cloud.exclusive {
@@ -225,8 +229,8 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     override suspend fun keepEncrypting(passphrase: CharArray) {
-        val base = startChange(passphrase)
-        open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
+        val (base, checked) = startChange(passphrase)
+        open(base, BackupUnlock.Passphrase(passphrase), checked).use { opened ->
             cloud.exclusive {
                 requireBase(base)
                 val folder = requireFolder()
@@ -244,8 +248,8 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     override suspend fun disableHere(passphrase: CharArray) {
-        val base = startChange(passphrase, overCleanup = true)
-        open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
+        val (base, checked) = startChange(passphrase, overCleanup = true)
+        open(base, BackupUnlock.Passphrase(passphrase), checked).use { opened ->
             cloud.exclusive {
                 requireBase(base)
                 // The turned-off file is kept only once this device's key vouches for it.
@@ -305,9 +309,9 @@ class RoomBackupEncryptionService internal constructor(
 
     override suspend fun rotateRootKey(passphrase: CharArray, newPassphrase: CharArray): NewRecoveryKey {
         requireStrong(newPassphrase, passphrase)
-        val base = startChange(passphrase, newPassphrase)
+        val (base, checked) = startChange(passphrase, newPassphrase)
         try {
-            open(base, BackupUnlock.Passphrase(passphrase)).close()
+            open(base, BackupUnlock.Passphrase(passphrase), checked).close()
         } catch (error: Exception) {
             newPassphrase.fill('\u0000')
             throw error
@@ -385,12 +389,27 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     override suspend fun resumePending() {
-        cloud.exclusive {
-            val folder = runCatching { folder() }.getOrNull() ?: return@exclusive
-            tryNow { resumeIn(folder, interactive = false, inRun = false) }
+        resume(schedule = true)
+    }
+
+    /**
+     * Takes the unfinished steps on. True when one is still waiting because OneDrive could not be reached; with
+     * [schedule], background work is then asked for (background work itself passes false and is tried again instead).
+     */
+    private suspend fun resume(schedule: Boolean): Boolean {
+        val waiting = cloud.exclusive {
+            val folder = runCatching { folder() }.getOrNull()
+            if (folder == null) waitingForOneDrive().also { if (it && schedule) cloud.syncKeysLater() }
+            else tryNow(schedule) { resumeIn(folder, interactive = false, inRun = false) }
         }
         backUpForRotation()
+        return waiting
     }
+
+    /** A change saved here, or the key file of turning on, still has to reach the connected folder. */
+    private suspend fun waitingForOneDrive(): Boolean =
+        (keys.progress()?.operation in ONEDRIVE_STEPS || keys.cache()?.let { keys.enabled && !it.uploaded } == true) &&
+            cloud.folderConnected()
 
     /** A new root key waits for its first checked backup before the old backups go; ask for that backup now. */
     private suspend fun backUpForRotation() {
@@ -623,17 +642,28 @@ class RoomBackupEncryptionService internal constructor(
         throw EncryptionException(EncryptionError.NETWORK, cause = error)
     }
 
-    /** The OneDrive step now; when OneDrive cannot be reached it stays recorded for [resumePending]. */
-    private inline fun tryNow(block: () -> Unit) {
-        try {
+    /**
+     * The OneDrive step now; when OneDrive cannot be reached (offline, or a request fails) it stays recorded for
+     * [resumePending], which background work runs once the network is there ([schedule] asks for it). True when a
+     * step is left waiting for that. A step OneDrive was reached for and that is still left (a file the decision
+     * table settles in the next backup run) is not waiting: trying again in the background would change nothing.
+     */
+    private suspend inline fun tryNow(schedule: Boolean = true, block: () -> Unit): Boolean {
+        val reached = try {
             block()
+            cloud.online()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: EncryptionException) {
             if (error.error != EncryptionError.NETWORK) throw error
+            false
         } catch (error: Exception) {
             if (error !is DriveRequestException && error !is IOException && error !is CloudBackupException) throw error
+            false
         }
+        val waiting = !reached && waitingForOneDrive()
+        if (waiting && schedule) cloud.syncKeysLater()
+        return waiting
     }
 
     /** Turning on that lost to another device's change in OneDrive leaves this device as it was. */
@@ -648,12 +678,13 @@ class RoomBackupEncryptionService internal constructor(
 
     /**
      * The checks every change of a turned-on key starts with: on, and no earlier change still on its way (one more
-     * try first). Returns the key file the change builds on. Clears [secrets] when it fails.
+     * try first), then the folder's newer passphrase or recovery key taken up. Returns what the change builds on.
+     * Clears [secrets] when it fails.
      *
      * A rotation's cleanup ([KeyOperation.cleanup]) is given up when no folder is connected, as there is nothing to
      * clean then; with [overCleanup] (turning encryption off) it never holds the change up, since turning off ends it.
      */
-    private suspend fun startChange(vararg secrets: CharArray, overCleanup: Boolean = false): KeyFile {
+    private suspend fun startChange(vararg secrets: CharArray, overCleanup: Boolean = false): Base {
         try {
             settleWaitingKey()
             if (!keys.enabled) fail(EncryptionError.STATE_CHANGED)
@@ -663,10 +694,32 @@ class RoomBackupEncryptionService internal constructor(
             }
             if (pendingChange(overCleanup)) fail(EncryptionError.SYNCING)
             pushUnpushed()
-            return keys.cache()?.parsed() ?: fail(EncryptionError.KEY_FILE_INVALID)
+            val checked = followFolder()
+            return Base(keys.cache()?.parsed() ?: fail(EncryptionError.KEY_FILE_INVALID), checked)
         } catch (error: Throwable) {
             secrets.forEach { it.fill('\u0000') }
             throw error
+        }
+    }
+
+    /**
+     * The key file a change builds on. [checked] is false when a folder is connected but its key file could not be
+     * read just now: the copy here may then be older than the folder's.
+     */
+    private data class Base(val file: KeyFile, val checked: Boolean)
+
+    /**
+     * Takes up another device's newer passphrase or recovery key before a change builds on the copy here. Returns
+     * whether the copy here is known to be current: true with no folder connected, as it is the only one then.
+     */
+    private suspend fun followFolder(): Boolean {
+        if (!cloud.folderConnected()) return true
+        return try {
+            cloud.exclusive { cloud.followKeyFile() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -766,8 +819,14 @@ class RoomBackupEncryptionService internal constructor(
         }
     }
 
-    /** The root key and card key pair [file] locks, opened with [secret]; the secret is derived once and cleared. */
-    private suspend fun open(file: KeyFile, secret: BackupUnlock): Opened = withContext(Dispatchers.Default) {
+    /**
+     * The root key and card key pair [file] locks, opened with [secret]; the secret is derived once and cleared.
+     *
+     * A secret that does not open a file not [checked] against the folder is refused as [EncryptionError.NETWORK],
+     * not as wrong: it may be another device's new passphrase or recovery key, which the folder's file takes.
+     */
+    private suspend fun open(file: KeyFile, secret: BackupUnlock,
+        checked: Boolean = true): Opened = withContext(Dispatchers.Default) {
         try {
             when (secret) {
                 is BackupUnlock.Passphrase -> Passphrase.derive(secret.chars, file.kdf).use { openWith(file, it) }
@@ -775,7 +834,8 @@ class RoomBackupEncryptionService internal constructor(
                     ?: fail(EncryptionError.INVALID_RECOVERY_KEY)).use { openWith(file, it) }
             }
         } catch (error: WrongSecretException) {
-            throw EncryptionException(EncryptionError.WRONG_SECRET, cause = error)
+            throw EncryptionException(if (checked) EncryptionError.WRONG_SECRET else EncryptionError.NETWORK,
+                cause = error)
         } catch (error: KdfMemoryException) {
             throw EncryptionException(EncryptionError.NOT_ENOUGH_MEMORY, cause = error)
         } finally {
@@ -826,6 +886,12 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     private fun fail(error: EncryptionError): Nothing = throw EncryptionException(error)
+
+    private companion object {
+        /** Operations with a step left in OneDrive; ADOPT and SWITCH are settled on this device. */
+        val ONEDRIVE_STEPS = setOf(KeyOperation.CHANGE, KeyOperation.DISABLE, KeyOperation.ROTATE_WRITE,
+            KeyOperation.ROTATE_BACKUP, KeyOperation.ROTATE_DELETE)
+    }
 }
 
 /** The service for the real data's key store. */

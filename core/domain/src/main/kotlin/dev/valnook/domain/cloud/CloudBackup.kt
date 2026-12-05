@@ -180,6 +180,13 @@ interface BackupScheduler {
      * False when this scheduler cannot; the caller then runs the backup itself.
      */
     suspend fun runNow(cycleId: String): Boolean = false
+
+    /**
+     * Asks for background work that finishes key file steps OneDrive could not take just now, once the network is
+     * there. Asking again while it waits adds nothing. A scheduler without background work leaves them to the next
+     * backup or app start.
+     */
+    suspend fun syncKeysWhenOnline() {}
 }
 
 interface NetworkUtcClock {

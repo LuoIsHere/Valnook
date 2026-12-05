@@ -29,6 +29,8 @@ internal class FakeScheduler : BackupScheduler {
     var takesManual = false
     val manual = mutableListOf<String>()
     override suspend fun runNow(cycleId: String) = takesManual.also { if (it) manual += cycleId }
+    var keySyncs = 0
+    override suspend fun syncKeysWhenOnline() { keySyncs++ }
 }
 
 internal class FakeDrive : CloudDriveApi {

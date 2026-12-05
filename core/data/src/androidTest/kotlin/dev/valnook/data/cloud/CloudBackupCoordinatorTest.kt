@@ -661,6 +661,35 @@ class CloudBackupCoordinatorTest {
         assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
     }
 
+    @Test fun a_manual_backup_background_work_stopped_mid_upload_finishes_when_run_again() = runBlocking {
+        connect()
+        scheduler.takesManual = true
+        coordinator.manualBackup()
+        val cycle = scheduler.manual.single()
+        val uploading = kotlinx.coroutines.CompletableDeferred<Unit>()
+        drive.afterFirstUploadGate = { uploading.complete(Unit); kotlinx.coroutines.awaitCancellation() }
+        // WorkManager stops the work when the network goes, and runs it again, same cycle, when it is back.
+        val job = launch(kotlinx.coroutines.Dispatchers.IO) { coordinator.runManual(cycle) }
+        uploading.await()
+        job.cancel(); job.join()
+        drive.afterFirstUploadGate = null
+        coordinator.runManual(cycle)
+        assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
+        assertEquals(BackupAttemptState.SUCCEEDED.name, database.cloudBackup().latestAttempt()!!.state)
+        assertEquals("verified", drive.files.single().properties["verificationState"])
+        // Run once more after it finished (a kill before WorkManager saw the end), it backs up nothing twice.
+        val uploads = drive.uploadCalls
+        coordinator.runManual(cycle)
+        assertEquals(uploads, drive.uploadCalls)
+        assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
+        // A plain copy withdrawn for the key file (cancelled, no error) ends no cycle: run again, it backs up.
+        database.cloudBackup().saveAttempt(database.cloudBackup().latestAttempt()!!.copy(
+            state = BackupAttemptState.CANCELLED.name, error = null))
+        coordinator.runManual(cycle)
+        assertEquals(uploads + 1, drive.uploadCalls)
+        assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
+    }
+
     @Test fun offline_a_manual_backup_waits_for_the_network_without_background_work() = runBlocking {
         connect()
         scheduler.takesManual = true
@@ -743,6 +772,20 @@ class CloudBackupCoordinatorTest {
         coordinator.releaseStagedRestore(staged.localId)
         assertThrows(CloudBackupException::class.java) { coordinator.openStagedRestore(staged.localId) }
         Unit
+    }
+
+    @Test fun restore_downloads_a_killed_process_left_go_at_the_next_start() = runBlocking {
+        connect()
+        coordinator.manualBackup()
+        val uploaded = drive.files.single { it.properties["verificationState"] == "verified" }
+        // A preview the process never finished: a plain copy of the data left in the cache.
+        val left = coordinator.stageForRestore(uploaded.id)
+        // The next process makes its own coordinator first; one it then downloads is its own and stays.
+        val next = coordinatorFor(null)
+        val own = next.stageForRestore(uploaded.id)
+        assertThrows(CloudBackupException::class.java) { next.openStagedRestore(left.localId) }
+        next.openStagedRestore(own.localId).close()
+        next.releaseStagedRestore(own.localId)
     }
 
     @Test fun failed_upload_does_not_retry_old_cycle_but_next_cycle_can_run() = runBlocking {

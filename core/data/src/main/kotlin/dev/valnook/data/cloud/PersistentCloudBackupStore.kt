@@ -5,6 +5,7 @@ import dev.valnook.data.database.CloudBackupAttemptEntity
 import dev.valnook.data.database.CloudBackupIndexEntity
 import dev.valnook.data.database.CloudBackupStateEntity
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.domain.cloud.BackupAttemptState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,13 +45,29 @@ internal class PersistentCloudBackupStore(private val database: ValnookDatabase)
             }
         }
     suspend fun removeFromIndex(fileId: String) = mutex.withLock { database.cloudBackup().removeFromIndex(fileId) }
+    /**
+     * Records [value] as its cycle's attempt. A cycle makes one attempt; one an earlier run of the same cycle left
+     * behind gives way: WorkManager runs a cycle again after stopping it (no network, a kill). The run claiming has
+     * tried to reconcile that attempt first; a copy it could not check stays unverified in OneDrive and is trashed
+     * later like any other. False when another attempt holds the cycle all the same.
+     */
     suspend fun claim(value: CloudBackupAttemptEntity): Boolean = mutex.withLock {
         database.withTransaction {
-            val claimed = database.cloudBackup().claimAttempt(value) != -1L
-            if (claimed) database.cloudBackup().trimAttempts(32)
+            val dao = database.cloudBackup()
+            dao.attemptOfCycle(value.cycle_id)?.let { dao.deleteAttempt(it.attempt_id) }
+            val claimed = dao.claimAttempt(value) != -1L
+            if (claimed) dao.trimAttempts(32)
             claimed
         }
     }
+
+    /**
+     * Whether the cycle's attempt ended: the cycle is done, and running it again would back up twice. A plain backup
+     * withdrawn for the folder's key file (cancelled with no error) is no end: the cycle goes on to back up again.
+     */
+    suspend fun cycleFinished(cycleId: String): Boolean = database.cloudBackup().attemptOfCycle(cycleId)?.let {
+        it.finished_at_utc_ms != null && !(it.state == BackupAttemptState.CANCELLED.name && it.error == null)
+    } == true
     suspend fun saveAttempt(value: CloudBackupAttemptEntity) = mutex.withLock {
         database.cloudBackup().saveAttempt(value)
     }

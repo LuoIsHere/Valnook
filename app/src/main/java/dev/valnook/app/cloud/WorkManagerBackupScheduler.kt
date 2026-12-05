@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.valnook.data.cloud.CloudBackupCoordinator
@@ -49,10 +50,31 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
         return true
     }
 
+    /**
+     * One run finishes every key step left and asks to be tried again while OneDrive cannot be reached. A run going on
+     * now may have looked before this request's step was saved, so the new one follows it; one still waiting (perhaps
+     * backing off after failures) is replaced, so it runs as soon as there is a network.
+     */
+    override suspend fun syncKeysWhenOnline() {
+        val running = work.getWorkInfosForUniqueWorkFlow(KEY_SYNC_WORK_NAME).first()
+            .any { it.state == WorkInfo.State.RUNNING }
+        work.enqueueUniqueWork(KEY_SYNC_WORK_NAME,
+            if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<CloudBackupWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setInputData(Data.Builder().putBoolean(KEY_KEY_SYNC, true).build())
+                .addTag(KEY_SYNC_WORK_NAME)
+                .build())
+    }
+
     companion object {
         const val WORK_NAME = "valnook-onedrive-backup"
         const val MANUAL_WORK_NAME = "valnook-onedrive-manual"
+        const val KEY_SYNC_WORK_NAME = "valnook-onedrive-key-sync"
         const val KEY_MANUAL = "manual"
+        const val KEY_KEY_SYNC = "key_sync"
+        /** Retries back off, to some 4 hours apart; after these the next app start or backup run takes the steps on. */
+        const val KEY_SYNC_ATTEMPTS = 10
 
         /**
          * Expedited, so it starts at once and is not deferred like other background work; when the app's expedited
@@ -78,6 +100,17 @@ interface CloudBackupWorkerOwner { val cloudBackupCoordinator: CloudBackupCoordi
 class CloudBackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val owner = applicationContext as? CloudBackupWorkerOwner ?: return Result.failure()
+        if (inputData.getBoolean(WorkManagerBackupScheduler.KEY_KEY_SYNC, false)) {
+            val waiting = try {
+                owner.cloudBackupCoordinator.runKeySync()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                true
+            }
+            return if (waiting && runAttemptCount < WorkManagerBackupScheduler.KEY_SYNC_ATTEMPTS) Result.retry()
+                else Result.success()
+        }
         val cycle = inputData.getString(WorkManagerBackupScheduler.KEY_CYCLE) ?: return Result.failure()
         if (inputData.getBoolean(WorkManagerBackupScheduler.KEY_MANUAL, false)) {
             // The run records its own outcome; a manual backup is never tried again on its own.
