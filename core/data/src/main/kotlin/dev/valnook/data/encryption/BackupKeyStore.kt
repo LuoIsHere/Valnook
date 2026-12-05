@@ -321,7 +321,6 @@ class BackupKeyStore internal constructor(
         publish()
     }
 
-    /** Marks encryption on with [keyId]; the key in the root slot must already be that key. */
     /**
      * Switches to the root key [keyId] of a key replacement. Encryption stays on since the time it was turned on;
      * [nowMs] only when that is unknown.
