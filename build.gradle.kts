@@ -14,8 +14,8 @@ plugins {
 // One definition of what gets checked, used the same way on a developer's machine and in CI (.github/workflows/ci.yml).
 // The modules are found here rather than listed, so a new module is checked without touching anything else.
 //
-//   ./gradlew quickCheck    builds every module, runs every JVM unit test, compiles the device tests without running
-//                           them, and syntax-checks the web admin's scripts. Needs no device.
+//   ./gradlew quickCheck    builds every module, runs every JVM unit test and Android lint, compiles the device tests
+//                           without running them, and syntax-checks the web admin's scripts. Needs no device.
 //   ./gradlew deviceTests   runs the device tests of every module that has them, on the one device ANDROID_SERIAL
 //                           names. Instrumentation switches pass through, e.g.
 //                           -Pandroid.testInstrumentationRunnerArguments.shots=true
@@ -54,7 +54,7 @@ val checkWebAdminScripts = tasks.register<CheckWebAdminScripts>("checkWebAdminSc
 
 val quickCheck = tasks.register("quickCheck") {
     group = "verification"
-    description = "Build, JVM unit tests, device-test compilation and web admin script check; what CI runs."
+    description = "Build, JVM unit tests, lint, device-test compilation and web admin script check; what CI runs."
     dependsOn(checkWebAdminScripts)
 }
 /**
@@ -85,11 +85,18 @@ fun wire(project: Project, android: Boolean, hasDeviceTests: Boolean) {
     val path = project.path
     quickCheck.configure {
         if (android) {
-            dependsOn("$path:assembleDebug", "$path:testDebugUnitTest")
+            dependsOn("$path:assembleDebug", "$path:testDebugUnitTest", "$path:lintDebug")
             if (hasDeviceTests) dependsOn("$path:compileDebugAndroidTestKotlin")
         } else dependsOn("$path:assemble", "$path:test")
     }
     if (hasDeviceTests) deviceTests.configure { dependsOn("$path:connectedDebugAndroidTest") }
+    // Lint errors fail the check and warnings are only reported (build/reports/lint-results-debug.html). Test sources
+    // are left out: they are not shipped, and lint's Kotlin analysis has crashed on some of them.
+    if (android) project.extensions.getByType(com.android.build.api.dsl.CommonExtension::class.java).lint.apply {
+        abortOnError = true
+        warningsAsErrors = false
+        ignoreTestSources = true
+    }
     if (android) project.tasks.matching { it.name.startsWith("connected") && it.name.endsWith("AndroidTest") }
         .configureEach { dependsOn(checkDeviceSerial) }
 }

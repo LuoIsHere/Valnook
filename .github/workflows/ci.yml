@@ -1,4 +1,5 @@
-# Builds every module, runs the JVM unit tests, compiles the device tests and syntax-checks the web admin scripts:
+# Builds every module, runs the JVM unit tests and Android lint, compiles the device tests and syntax-checks the web
+# admin scripts:
 # the same `./gradlew quickCheck` that is run locally before a commit (defined in build.gradle.kts). Device tests,
 # signing and releases stay local.
 name: CI
@@ -48,5 +49,6 @@ jobs:
           name: test-reports
           path: |
             **/build/reports/tests/
+            **/build/reports/lint-results-*.html
             build/reports/webadmin-scripts.txt
           retention-days: 7

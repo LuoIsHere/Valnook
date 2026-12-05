@@ -80,10 +80,10 @@ enum class PickerOption { NO_ACCOUNT, EXTERNAL }
     } }
     val height = screen * fraction
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().clickable(MutableInteractionSource(), null, onClick = onDismiss)) {
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)) {
             // Opaque: nothing blurs behind a dialog, so the page under it would show through glass.
             Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(height)
-                .clickable(MutableInteractionSource(), null) {}.testTag("bill-account-picker"),
+                .clickable(remember { MutableInteractionSource() }, null) {}.testTag("bill-account-picker"),
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 // The lists run on behind the navigation bar (see listEnd); the keyboard lifts them above it.
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
