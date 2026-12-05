@@ -41,8 +41,7 @@ class AccountWalletRefreshTest {
         assertNull(wallet.observeCards().first().single().faceStyle)
         assertEquals("Geometry",wallet.observeCards().first().single().name)
         val before=wallet.observeCards().first()
-        // A face style this version cannot read is reported as a hash mismatch.
-        expectPortabilityError(PortabilityErrorCode.HASH_MISMATCH){restore(engine,rewrite(output.toByteArray(),legacy=false))}
+        expectPortabilityError(PortabilityErrorCode.INVALID_DATA){restore(engine,rewrite(output.toByteArray(),legacy=false))}
         assertEquals(before,wallet.observeCards().first())
     }
     private fun rewrite(bytes:ByteArray,legacy:Boolean):ByteArray=rewriteArchive(bytes){files,manifest->
