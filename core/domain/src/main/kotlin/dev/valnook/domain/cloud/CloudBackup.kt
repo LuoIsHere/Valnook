@@ -80,7 +80,7 @@ class CloudBackupException(
 
 data class CloudAuthorizationGrant(
     val accessToken: String,
-    val provider: CloudProvider = CloudProvider.GOOGLE_DRIVE,
+    val provider: CloudProvider = CloudProvider.ONEDRIVE,
     val accountReference: String? = null
 ) {
     override fun toString() = "CloudAuthorizationGrant(provider=$provider)"

@@ -38,6 +38,7 @@ internal class FakeScheduler : BackupScheduler {
 }
 
 internal class FakeDrive : CloudDriveApi {
+    override val provider = CloudProvider.ONEDRIVE
     val files = mutableListOf<RemoteBackupFile>()
     val contents = mutableMapOf<String, ByteArray>()
     val trashedIds = mutableListOf<String>()

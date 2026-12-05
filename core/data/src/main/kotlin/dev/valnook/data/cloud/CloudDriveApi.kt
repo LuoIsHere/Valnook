@@ -40,7 +40,7 @@ internal class KeyFileExists : IllegalStateException("A key file is already ther
 internal class KeyFileChanged : IllegalStateException("The key file changed")
 
 internal interface CloudDriveApi {
-    val provider: dev.valnook.domain.cloud.CloudProvider get() = dev.valnook.domain.cloud.CloudProvider.GOOGLE_DRIVE
+    val provider: dev.valnook.domain.cloud.CloudProvider
     /** Compare actual remote bytes, never trust an editable metadata verification flag. */
     suspend fun verify(accessToken: String, file: RemoteBackupFile, expectedSha256: String, expectedSize: Long) =
         verifyBytes(expectedSha256, expectedSize) { download(accessToken, file.id, it) }

@@ -268,6 +268,7 @@ class CloudImageSyncTest {
 
     /** A drive with a picture folder kept in memory; files are named and checked as OneDrive would. */
     private inner class PictureDrive : CloudDriveApi {
+        override val provider = CloudProvider.ONEDRIVE
         val files = mutableListOf<RemoteBackupFile>()
         private val contents = mutableMapOf<String, ByteArray>()
         val pictures = linkedMapOf<String, Pair<ByteArray, String>>()
