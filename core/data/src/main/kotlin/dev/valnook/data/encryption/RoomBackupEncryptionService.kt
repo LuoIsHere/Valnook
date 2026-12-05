@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -71,9 +72,14 @@ class RoomBackupEncryptionService internal constructor(
 
     override val available: Boolean = true
 
+    // The state reads the root key from the keystore: never on the collector's (main) thread.
     override fun observeState(): Flow<BackupEncryptionState> =
         combine(keys.summary, cloud.observeState()) { summary, cloudState -> state(summary, cloudState) }
-            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO).distinctUntilChanged()
+
+    override fun observeChangeDropped(): Flow<Boolean> = keys.summary.map { it.changeDropped }.distinctUntilChanged()
+
+    override suspend fun dismissChangeDropped() = withContext(Dispatchers.IO) { keys.dismissChangeDropped() }
 
     override fun observeRecoveryKeyUnconfirmed(): Flow<Boolean> =
         keys.summary.map { it.enabled && it.recoveryUnconfirmed }.distinctUntilChanged()
@@ -116,12 +122,15 @@ class RoomBackupEncryptionService internal constructor(
 
     override suspend fun enable(passphrase: CharArray, replaceDisabled: Boolean): NewRecoveryKey {
         requireStrong(passphrase)
+        try { settleWaitingKey() } catch (error: Throwable) { passphrase.fill('\u0000'); throw error }
         if (keys.enabled) { passphrase.fill('\u0000'); fail(EncryptionError.STATE_CHANGED) }
-        NewKey.generate().use { key ->
-            val kdf = newKdf()
+        // Cleared by the derivation; this covers a failure before it.
+        try { NewKey.generate() } catch (error: Throwable) { passphrase.fill('\u0000'); throw error }.use { key ->
+            val kdf = try { newKdf() } catch (error: Throwable) { passphrase.fill('\u0000'); throw error }
             // The slow derivation stays outside the run lock; the file is made under it, after the folder's file.
             derive(passphrase, kdf).use { passphraseKey -> cloud.exclusive {
                 if (keys.enabled) fail(EncryptionError.STATE_CHANGED)
+                requireNoWaitingKey()
                 val folder = folder()
                 val remote = folder?.let { network { read(it) } }
                 if (remote != null) {
@@ -143,8 +152,9 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     override suspend fun reenable(secret: BackupUnlock) {
+        try { settleWaitingKey() } catch (error: Throwable) { secret.clear(); throw error }
         if (keys.enabled) { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
-        val remote = cloud.exclusive { network { read(requireFolder()) } }
+        val remote = clearingOnFailure(secret) { cloud.exclusive { network { read(requireFolder()) } } }
         if (remote == null) { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
         val file = remote.file ?: run { secret.clear(); fail(EncryptionError.KEY_FILE_INVALID) }
         if (file.status != KeyFileStatus.DISABLED) { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
@@ -153,6 +163,7 @@ class RoomBackupEncryptionService internal constructor(
             val active = file.withStatus(KeyFileStatus.ACTIVE, opened.root)
             cloud.exclusive {
                 if (keys.enabled) fail(EncryptionError.STATE_CHANGED)
+                requireNoWaitingKey()
                 keys.turnOn(opened.root, file.keyId, CachedKeyFile(active.encode(), null, uploaded = false), clock.millis())
                 keys.saveProgress(KeyProgress(KeyOperation.CHANGE, active.encode(), remote.blob.eTag))
                 afterStep("reenable-local")
@@ -203,8 +214,9 @@ class RoomBackupEncryptionService internal constructor(
         cloud.exclusive {
             requireBase(base)
             val cache = keys.cache()
-            // Nothing in OneDrive to turn off, or no folder connected to turn it off in.
-            if (cache?.uploaded != true || !cloud.folderConnected()) { keys.clear(); return@exclusive }
+            // No folder connected to turn it off in. A connected one is checked by the step: it may hold this key's
+            // file even when this device has not written there.
+            if (cache == null || !cloud.folderConnected()) { keys.clear(); return@exclusive }
             keys.saveProgress(KeyProgress(KeyOperation.DISABLE, disabled.encode(), cache.eTag))
             afterStep("disable-local")
             tryNow { folder()?.let { pushDisable(it, interactive = true) } }
@@ -300,8 +312,9 @@ class RoomBackupEncryptionService internal constructor(
             newPassphrase.fill('\u0000')
             throw error
         }
-        NewKey.generate().use { key ->
-            val kdf = newKdf()
+        val key = try { NewKey.generate() } catch (error: Throwable) { newPassphrase.fill('\u0000'); throw error }
+        key.use { _ ->
+            val kdf = try { newKdf() } catch (error: Throwable) { newPassphrase.fill('\u0000'); throw error }
             val file = derive(newPassphrase, kdf).use {
                 KeyFile.create(key.root, key.keyId, kdf, it, key.recovery, key.wallet, after = base)
             }
@@ -335,7 +348,7 @@ class RoomBackupEncryptionService internal constructor(
             return
         }
         // The folder is encrypted with a key this device lacks: join it.
-        val remote = cloud.exclusive { network { read(requireFolder()) } }
+        val remote = clearingOnFailure(secret) { cloud.exclusive { network { read(requireFolder()) } } }
             ?: run { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
         val file = remote.file ?: run { secret.clear(); fail(EncryptionError.KEY_FILE_INVALID) }
         if (file.status != KeyFileStatus.ACTIVE || (keys.enabled && keys.keyId == file.keyId)) {
@@ -401,8 +414,8 @@ class RoomBackupEncryptionService internal constructor(
             KeyOperation.DISABLE -> pushDisable(folder, interactive)
             KeyOperation.ROTATE_WRITE, KeyOperation.ROTATE_BACKUP, KeyOperation.ROTATE_DELETE ->
                 rotate(folder, interactive, inRun)
-            // Settled around restores and at app start.
-            KeyOperation.ADOPT -> Unit
+            // Settled around restores, before key changes and at app start.
+            KeyOperation.ADOPT, KeyOperation.SWITCH -> Unit
         }
     }
 
@@ -414,25 +427,43 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     /**
-     * This device's key file never went up: uploads it to an empty folder. When the folder holds an earlier active
-     * file of the same key, signed by it (a change made while no folder was connected), writes this device's file
-     * over it, since the decision table would otherwise take the older locks back. Anything else is left to that table.
+     * This device's key file has not reached the folder connected now: uploads it to an empty folder, or writes it
+     * over the file it was made from while the folder still holds that one ([CachedKeyFile.base]; without a known base,
+     * an earlier revision of the same key, signed by it). That covers changes made while no folder was connected, a
+     * new key made then included: the old key's backups go once a backup with the new key is checked.
+     *
+     * Any other file of the same key, signed by it, is another device's change made meanwhile (turning encryption off
+     * included), and it wins: it is taken over at once, and a change made here is lost, so the user is told. Anything
+     * else is left to the decision table, and the change here can no longer go up there. Network failures are thrown.
      */
     private suspend fun pushLocalChange(folder: CloudBackupCoordinator.KeyFolder) {
         val cache = keys.cache()?.takeIf { keys.enabled && !it.uploaded } ?: return
         val local = cache.parsed() ?: return
         val remote = read(folder) ?: return createOwn(folder)
         val file = remote.file ?: return
-        if (file.keyId != local.keyId || file.status != KeyFileStatus.ACTIVE) return
         if (file.sameAs(local)) {
             keys.saveCache(CachedKeyFile(cache.bytes, remote.blob.eTag, uploaded = true))
             return
         }
-        val signed = keys.root()?.use { file.verify(it) } == true
-        if (!signed) return
+        val base = cache.base
+        // Only over an active file: one turned off since was changed by another device, even at the same revision.
+        val madeFrom = file.status == KeyFileStatus.ACTIVE && if (base != null) base.matches(file)
+            else file.keyId == local.keyId && file.revision < local.revision && signedHere(file)
+        if (!madeFrom) {
+            // An old file put back, another key's file or an unsigned one: the decision table pauses on it.
+            if (KeyDecisions.isOlder(file, keys.lastTaken()) || file.keyId != local.keyId || !signedHere(file)) return
+            if (cache.changedHere) keys.markChangeDropped()
+            keys.saveCache(CachedKeyFile(remote.blob.bytes, remote.blob.eTag, uploaded = true))
+            return
+        }
         val eTag = try { folder.replace(cache.bytes, remote.blob.eTag) } catch (_: KeyFileChanged) { return }
         keys.saveCache(CachedKeyFile(cache.bytes, eTag, uploaded = true))
+        if (file.keyId != local.keyId) {
+            keys.saveProgress(KeyProgress(KeyOperation.ROTATE_BACKUP, keyId = local.keyId.hex))
+        }
     }
+
+    private fun signedHere(file: KeyFile): Boolean = keys.root()?.use { file.verify(it) } == true
 
     /**
      * Writes the waiting file of a CHANGE, then makes it this device's. Written only over the version the change was
@@ -466,6 +497,8 @@ class RoomBackupEncryptionService internal constructor(
         val progress = keys.progress()?.takeIf { it.operation == KeyOperation.DISABLE } ?: return
         val target = progress.file ?: return drop(interactive)
         val remote = read(folder)
+        // Another key's file, or none: nothing of this device's to turn off there.
+        if (remote?.file != null && remote.file.keyId != keys.keyId) return keys.clear()
         if (remote != null && !remote.blob.bytes.contentEquals(target)) {
             if (!unchanged(remote.blob, progress)) return drop(interactive)
             try { folder.replace(target, remote.blob.eTag) } catch (_: KeyFileChanged) { return drop(interactive) }
@@ -513,6 +546,7 @@ class RoomBackupEncryptionService internal constructor(
                 rotate(folder, interactive, inRun)
             }
             KeyOperation.ROTATE_BACKUP -> {
+                if (!stillFolderKey(folder, newId)) return endRotation()
                 // Before a run decides, its own backup is still to come.
                 if (!folder.checkedHere(newId)) return
                 keys.saveProgress(KeyProgress(KeyOperation.ROTATE_DELETE, keyId = newId))
@@ -520,6 +554,7 @@ class RoomBackupEncryptionService internal constructor(
                 rotate(folder, interactive, inRun)
             }
             KeyOperation.ROTATE_DELETE -> {
+                if (!stillFolderKey(folder, newId)) return endRotation()
                 folder.trash(folder.backups().filter {
                     it.properties["encryption"] == "v1" && it.properties["keyId"] != newId
                 })
@@ -530,22 +565,43 @@ class RoomBackupEncryptionService internal constructor(
         }
     }
 
-    /** The folder's file is the one the change was made against: its version then, or this device's last file. */
+    /**
+     * Whether the folder's key file is still the active one of root key [keyId]. Once another device replaced or turned
+     * it off, the backups there are not this rotation's to delete: they may be the only ones of the newer key.
+     */
+    private suspend fun stillFolderKey(folder: CloudBackupCoordinator.KeyFolder, keyId: String): Boolean =
+        read(folder)?.file?.let { it.keyId.hex == keyId && it.status == KeyFileStatus.ACTIVE } == true
+
+    /**
+     * The folder's file is the one the change was made against: its version then, or the very file this device
+     * cached, which a change is always made from (the cache stays as it was until the change is written).
+     */
     private fun unchanged(remote: RemoteKeyFileBlob, progress: KeyProgress): Boolean {
         if (progress.baseETag != null && remote.eTag == progress.baseETag) return true
-        val cache = keys.cache() ?: return false
-        return cache.uploaded && remote.bytes.contentEquals(cache.bytes)
+        return keys.cache()?.bytes?.contentEquals(remote.bytes) == true
     }
 
-    /** Another device changed the key file first: this change is dropped, and the decision table takes over. */
+    /**
+     * Another device changed the key file first: this change is dropped, and the decision table takes over. The user
+     * is told now when here, and otherwise by a notice that stays until read: the change was reported done.
+     */
     private fun drop(interactive: Boolean) {
         val progress = keys.progress()
         if (progress?.operation == KeyOperation.ROTATE_WRITE) keys.deleteRoot(BackupKeyStore.NEXT_ROOT)
         keys.saveProgress(null)
         if (interactive) fail(EncryptionError.CHANGED_ELSEWHERE)
+        keys.markChangeDropped()
     }
 
     // --- Helpers ---
+
+    /** Runs [block]; when it fails, [secret] is cleared before the failure goes on. */
+    private inline fun <T> clearingOnFailure(secret: BackupUnlock, block: () -> T): T = try {
+        block()
+    } catch (error: Throwable) {
+        secret.clear()
+        throw error
+    }
 
     private class Remote(val blob: RemoteKeyFileBlob, val file: KeyFile?)
 
@@ -598,22 +654,56 @@ class RoomBackupEncryptionService internal constructor(
      * clean then; with [overCleanup] (turning encryption off) it never holds the change up, since turning off ends it.
      */
     private suspend fun startChange(vararg secrets: CharArray, overCleanup: Boolean = false): KeyFile {
-        fun failing(error: EncryptionError): Nothing {
+        try {
+            settleWaitingKey()
+            if (!keys.enabled) fail(EncryptionError.STATE_CHANGED)
+            if (pendingChange(overCleanup)) resumePending()
+            if (keys.progress()?.operation?.cleanup == true && !cloud.folderConnected()) {
+                cloud.exclusive { if (keys.progress()?.operation?.cleanup == true) endRotation() }
+            }
+            if (pendingChange(overCleanup)) fail(EncryptionError.SYNCING)
+            pushUnpushed()
+            return keys.cache()?.parsed() ?: fail(EncryptionError.KEY_FILE_INVALID)
+        } catch (error: Throwable) {
             secrets.forEach { it.fill('\u0000') }
-            fail(error)
+            throw error
         }
-        if (!keys.enabled) failing(EncryptionError.STATE_CHANGED)
-        if (pendingChange(overCleanup)) resumePending()
-        if (keys.progress()?.operation?.cleanup == true && !cloud.folderConnected()) {
-            cloud.exclusive { if (keys.progress()?.operation?.cleanup == true) endRotation() }
+    }
+
+    /**
+     * A key switch cut short, or a key a committed restore brought, is applied first: a change saved now would take
+     * its progress's place and lose it. One that cannot be applied yet is left waiting, and [requireNoWaitingKey]
+     * holds the change up.
+     */
+    private suspend fun settleWaitingKey() {
+        if (keys.progress()?.operation.let { it != KeyOperation.ADOPT && it != KeyOperation.SWITCH }) return
+        try {
+            cloud.exclusive { cloud.settleKeys(dropUncommitted = false) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
         }
-        if (pendingChange(overCleanup)) failing(EncryptionError.SYNCING)
-        return keys.cache()?.parsed() ?: failing(EncryptionError.KEY_FILE_INVALID)
+    }
+
+    /**
+     * A change made here while no folder was connected goes up before the next one, which then builds on what the
+     * folder holds: made on the old file, the next change would read the folder's file as another device's. Only a
+     * push that could not be tried holds the change up; one the folder can no longer take is the decision table's.
+     */
+    private suspend fun pushUnpushed() {
+        if (keys.cache()?.let { it.changedHere && !it.uploaded } != true || !cloud.folderConnected()) return
+        try {
+            cloud.exclusive { folder()?.let { pushLocalChange(it) } }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            fail(EncryptionError.SYNCING)
+        }
     }
 
     private fun pendingChange(overCleanup: Boolean = false): Boolean {
         val operation = keys.progress()?.operation ?: return false
-        return operation != KeyOperation.ADOPT && !(overCleanup && operation.cleanup)
+        return !(overCleanup && operation.cleanup)
     }
 
     /** The rotation is done, or its cleanup given up: the old key's slot and the progress go. */
@@ -624,7 +714,18 @@ class RoomBackupEncryptionService internal constructor(
 
     /** A backup run may have taken over new locks since [base] was read. */
     private fun requireBase(base: KeyFile) {
+        requireNoWaitingKey()
         if (!keys.enabled || keys.cache()?.parsed()?.sameAs(base) != true) fail(EncryptionError.CHANGED_ELSEWHERE)
+    }
+
+    /**
+     * Under the run lock, before a change is saved: a key a restore staged after the change was checked, or a key
+     * switch left waiting, would lose its progress and key to it.
+     */
+    private fun requireNoWaitingKey() {
+        if (keys.progress()?.operation.let { it == KeyOperation.ADOPT || it == KeyOperation.SWITCH }) {
+            fail(EncryptionError.SYNCING)
+        }
     }
 
     /** A CHANGE to [updated]: saved here, then written to OneDrive; with no folder connected, only here. */

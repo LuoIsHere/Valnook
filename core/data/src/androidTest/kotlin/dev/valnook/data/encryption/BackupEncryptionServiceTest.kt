@@ -56,106 +56,13 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
+
 /**
  * Backup encryption from turning on to rotating the key, on a fake OneDrive shared by simulated devices, including a
- * kill after every saved step. Made-up passphrases and cheap key derivation only.
+ * kill after every saved step.
  */
 @RunWith(AndroidJUnit4::class)
-class BackupEncryptionServiceTest {
-    private val context = ApplicationProvider.getApplicationContext<Context>()
-    private var drive = FakeDrive()
-    private val scheduler = FakeScheduler()
-    private val network = MutableNetwork(true)
-    private val networkClock = MutableNetworkClock(Instant.parse("2026-10-03T06:00:00Z").toEpochMilli())
-    private val clock = Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC)
-    private val build = AppBuildInfo("valnook", "0.0.20", 20, "20261204.1", "encryption-test", 10)
-    private val databases = mutableListOf<ValnookDatabase>()
-    private val keyNames = mutableListOf<String>()
-
-    private val first = "Synthetic pass one 1"
-    private val second = "Synthetic pass two 2"
-    private val third = "Synthetic pass three 3"
-
-    @After fun clean() {
-        databases.forEach { it.close() }
-        keyNames.forEach { name ->
-            BackupKeyStore.create(context, name, name).clear()
-            File(context.noBackupFilesDir, name).deleteRecursively()
-            context.deleteSharedPreferences(name)
-        }
-    }
-
-    /** One device: its database, key store, cloud backups and encryption service. [restarted] is the same storage. */
-    private inner class Device(
-        val db: ValnookDatabase = Room.inMemoryDatabaseBuilder(context, ValnookDatabase::class.java)
-            .addCallback(ValnookDatabase.seed).build().also { databases += it },
-        val keyName: String = "service-key-test-${UUID.randomUUID()}".also { keyNames += it },
-    ) {
-        val keys = BackupKeyStore.create(context, keyName, keyName)
-        val engine = RoomPortabilityEngine(context, db, clock, build, keys = keys)
-        val cloud = CloudBackupCoordinator(context, db, engine,
-            CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, drive, scheduler,
-            networkClock, network, keys = keys)
-        val service = RoomBackupEncryptionService(keys, cloud, Clock.systemUTC()) {
-            KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(16).also(SecureRandom()::nextBytes))
-        }
-
-        fun restarted() = Device(db, keyName)
-        suspend fun connect() = cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
-        suspend fun state() = service.observeState().first()
-        suspend fun pause() = cloud.observeState().first().pauseReason
-
-        /** Backs up and returns the new backup's id. */
-        suspend fun backUp(): String {
-            cloud.manualBackup()
-            assertEquals(BackupAttemptState.SUCCEEDED, cloud.observeState().first().attemptState)
-            return drive.files.last().id
-        }
-    }
-
-    private fun pass(text: String) = BackupUnlock.Passphrase(text.toCharArray())
-    private fun recovery(key: NewRecoveryKey) = BackupUnlock.RecoveryKey(key.text.toCharArray())
-    private fun remote() = KeyFile.parse(drive.keyFile!!.bytes)
-
-    /** Whether a device that holds no key opens backup [fileId] from OneDrive with [unlock]. */
-    private suspend fun opens(fileId: String, unlock: BackupUnlock): Boolean {
-        val reader = Device()
-        reader.connect()
-        val download = reader.cloud.stageForRestore(fileId)
-        try {
-            val staged = reader.cloud.openStagedRestore(download.localId).use {
-                reader.engine.prepareRestore(it, download.fileName, unlock, download.keyFile) {}
-            }
-            reader.engine.close(staged)
-            return true
-        } catch (error: PortabilityException) {
-            if (error.errorCode == PortabilityErrorCode.WRONG_SECRET) return false
-            throw error
-        } finally {
-            reader.cloud.releaseStagedRestore(download.localId)
-        }
-    }
-
-    private suspend fun expect(error: EncryptionError, block: suspend () -> Unit) {
-        try {
-            block()
-            fail("no $error")
-        } catch (thrown: EncryptionException) {
-            assertEquals(error, thrown.error)
-        }
-    }
-
-    private class Killed : RuntimeException("synthetic kill")
-
-    /** Runs [block] with the process "killed" right after step [point] is saved. */
-    private suspend fun killedAfter(device: Device, point: String, block: suspend () -> Unit) {
-        device.service.afterStep = { if (it == point) throw Killed() }
-        try {
-            block()
-        } catch (_: Killed) {
-        }
-        device.service.afterStep = {}
-    }
+internal class BackupEncryptionServiceTest : EncryptionTestBase() {
 
     @Test fun turn_on_change_every_secret_turn_off_and_on_again() = runBlocking {
         val device = Device()
@@ -389,27 +296,6 @@ class BackupEncryptionServiceTest {
         assertEquals("1", drive.files.single { it.id == freshBackup }.properties["formatVersion"])
     }
 
-    /** Previews backup [fileId] from OneDrive on [device] with [unlock]; the caller commits or closes it. */
-    private suspend fun preview(device: Device, fileId: String, unlock: BackupUnlock): StagedRestore {
-        val download = device.cloud.stageForRestore(fileId)
-        try {
-            return device.cloud.openStagedRestore(download.localId).use {
-                device.engine.prepareRestore(it, download.fileName, unlock, download.keyFile) {}
-            }
-        } finally {
-            device.cloud.releaseStagedRestore(download.localId)
-        }
-    }
-
-    private suspend fun expectRestore(error: PortabilityErrorCode, block: suspend () -> Unit) {
-        try {
-            block()
-            fail("no $error")
-        } catch (thrown: PortabilityException) {
-            assertEquals(error, thrown.errorCode)
-        }
-    }
-
     @Test fun a_cloud_restore_brings_back_a_key_this_device_lost() = runBlocking {
         val device = Device()
         device.connect()
@@ -464,17 +350,4 @@ class BackupEncryptionServiceTest {
         assertEquals(KeyOperation.CHANGE, other.keys.progress()!!.operation)
     }
 
-    private fun forgedDisabledFile(): ByteArray {
-        val kdf = KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(16).also(SecureRandom()::nextBytes))
-        RootKey.generate().use { root ->
-            RecoveryKey.generate().use { recovery ->
-                WalletKeyPair.generate().use { wallet ->
-                    val file = Passphrase.derive(third.toCharArray(), kdf).use {
-                        KeyFile.create(root, KeyId.generate(), kdf, it, recovery, wallet)
-                    }
-                    return file.withStatus(KeyFileStatus.DISABLED, root).encode()
-                }
-            }
-        }
-    }
 }

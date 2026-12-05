@@ -17,6 +17,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.*
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -128,6 +130,13 @@ internal interface PrivateRecords {
     fun keyLost(): Boolean = false
 }
 
+/**
+ * A record that can never be read again: damaged on disk, or its keystore key exists but can no longer be used. A read
+ * failing in any other way (a busy keystore) may pass later.
+ */
+internal class RecordLostException(cause: Throwable? = null) :
+    GeneralSecurityException("record can never be read", cause)
+
 private class MemoryPrivateRecords : PrivateRecords {
     private val values = mutableMapOf<String, ByteArray>()
     override fun read(name: String) = values[name]?.copyOf()
@@ -156,6 +165,14 @@ internal class EncryptedPrivateRecords(private val directory: File, private val 
                 .setKeySize(256).build())
         }.generateKey()
     }
+    /** The key for reading: one the keystore holds as something else is lost; a failure to hand it out may pass. */
+    private fun readKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val key = store.getKey(alias, null)
+        if (key is SecretKey) return key
+        if (key != null) throw RecordLostException()
+        error("Local encryption key unavailable")
+    }
     private fun file(name: String): AtomicFile {
         require(allowedName(name))
         return AtomicFile(File(directory, "$name.bin"))
@@ -165,12 +182,15 @@ internal class EncryptedPrivateRecords(private val directory: File, private val 
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return null
         return file.openRead().use { source ->
             val packed = source.readNBytes(8193)
-            check(packed.size in 29..8192)
-            check(packed[0] == 1.toByte())
+            if (packed.size !in 29..8192 || packed[0] != 1.toByte()) throw RecordLostException()
             // Authentication failure must propagate; never display unauthenticated or substituted plaintext.
             // 验证失败必须中止读取；禁止返回未认证数据、旧缓存或明文“兼容”结果。
             Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, packed.copyOfRange(1, 13)))
+                try {
+                    init(Cipher.DECRYPT_MODE, readKey(), GCMParameterSpec(128, packed.copyOfRange(1, 13)))
+                } catch (error: KeyPermanentlyInvalidatedException) {
+                    throw RecordLostException(error)
+                }
                 updateAAD(name.toByteArray(Charsets.UTF_8))
             }.doFinal(packed, 13, packed.size - 13)
         }

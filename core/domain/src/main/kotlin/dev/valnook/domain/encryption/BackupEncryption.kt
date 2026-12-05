@@ -134,6 +134,15 @@ interface BackupEncryptionService {
     /** The user typed the new recovery key back. */
     suspend fun confirmRecoveryKeySaved()
 
+    /**
+     * Whether a change made on this device (a new passphrase or recovery key, a new key, turning off) was dropped after
+     * it was reported done: it had not reached OneDrive yet, and another device changed the key file first. Stays
+     * until [dismissChangeDropped].
+     */
+    fun observeChangeDropped(): Flow<Boolean>
+
+    suspend fun dismissChangeDropped()
+
     /** The first rule a new passphrase breaks, or null. Cheap; for checking as the user types. */
     fun checkPassphrase(passphrase: CharArray): PassphraseIssue?
 
@@ -201,6 +210,8 @@ object UnavailableBackupEncryptionService : BackupEncryptionService {
     override fun observeState(): Flow<BackupEncryptionState> = flowOf(BackupEncryptionState.Off)
     override fun observeRecoveryKeyUnconfirmed(): Flow<Boolean> = flowOf(false)
     override suspend fun confirmRecoveryKeySaved() = Unit
+    override fun observeChangeDropped(): Flow<Boolean> = flowOf(false)
+    override suspend fun dismissChangeDropped() = Unit
     override fun checkPassphrase(passphrase: CharArray): PassphraseIssue? = null
     override suspend fun setupMode() = unavailable()
     override suspend fun enable(passphrase: CharArray, replaceDisabled: Boolean) = unavailable()

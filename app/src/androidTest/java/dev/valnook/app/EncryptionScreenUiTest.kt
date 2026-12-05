@@ -26,6 +26,7 @@ import dev.valnook.feature.encryption.EncryptionScreen
 import dev.valnook.feature.encryption.EncryptionViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,6 +84,9 @@ class EncryptionScreenUiTest {
             record("disableHere", passphrase)
             status.value = BackupEncryptionState.Off
         }
+        val dropped = MutableStateFlow(false)
+        override fun observeChangeDropped() = dropped
+        override suspend fun dismissChangeDropped() { dropped.value = false }
     }
 
     private fun onService(state: BackupEncryptionState = BackupEncryptionState.On(1L)) =
@@ -148,6 +152,15 @@ class EncryptionScreenUiTest {
         rule.onNodeWithTag("encryption-problem").assertDoesNotExist()
         rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_summary_on)).assertIsDisplayed()
         assertEquals(listOf("unlock:their passphrase"), service.calls)
+    }
+
+    @Test fun a_change_dropped_in_the_background_shows_until_read() {
+        val service = onService().apply { dropped.value = true }
+        show(service)
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.change_dropped_warning)).assertIsDisplayed()
+        rule.onNodeWithTag("change-dropped-ok").performScrollTo().performClick()
+        rule.onNodeWithTag("change-dropped").assertDoesNotExist()
+        assertFalse(service.dropped.value)
     }
 
     @Test fun turned_off_elsewhere_offers_both_choices() {

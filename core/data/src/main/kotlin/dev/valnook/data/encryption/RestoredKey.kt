@@ -20,7 +20,8 @@ class RestoredKey internal constructor(val root: RootKey, val file: KeyFile, val
          */
         fun checked(root: RootKey, keyFileBytes: ByteArray?, replaces: Boolean): RestoredKey? {
             val file = keyFileBytes?.let { runCatching { KeyFile.parse(it) }.getOrNull() } ?: return null
-            val fromBytes = RootKey.fromBytes(root.copyBytes())
+            val copy = root.copyBytes()
+            val fromBytes = try { RootKey.fromBytes(copy) } finally { copy.fill(0) }
             if (file.status != KeyFileStatus.ACTIVE || !file.verify(fromBytes)) {
                 fromBytes.close()
                 return null

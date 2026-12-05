@@ -56,6 +56,9 @@ class EncryptionViewModelTest {
             confirmations++
             unconfirmed.value = false
         }
+        val dropped = MutableStateFlow(false)
+        override fun observeChangeDropped() = dropped
+        override suspend fun dismissChangeDropped() { dropped.value = false }
         override fun checkPassphrase(passphrase: CharArray): PassphraseIssue? = when {
             passphrase.any { it !in ' '..'~' } -> PassphraseIssue.UNSUPPORTED_CHARACTER
             passphrase.size < 10 -> PassphraseIssue.TOO_SHORT
@@ -219,6 +222,17 @@ class EncryptionViewModelTest {
         assertEquals(EncryptionNotice.RECOVERY_KEY_REPLACED, vm.state.value.notice)
         assertEquals(1, service.confirmations)
         assertFalse(vm.state.value.recoveryUnconfirmed)
+    }
+
+    @Test fun a_dropped_change_shows_until_dismissed() {
+        val service = FakeService()
+        val vm = onVm(service)
+        assertFalse(vm.state.value.changeDropped)
+        service.dropped.value = true
+        assertTrue(vm.state.value.changeDropped)
+        vm.dismissChangeDropped()
+        assertFalse(service.dropped.value)
+        assertFalse(vm.state.value.changeDropped)
     }
 
     @Test fun rotating_keeps_its_new_key_through_the_syncing_state() {

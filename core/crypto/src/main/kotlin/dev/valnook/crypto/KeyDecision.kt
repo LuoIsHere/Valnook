@@ -8,8 +8,13 @@ package dev.valnook.crypto
  * @property keyId the id of this device's root key; set when [enabled].
  * @property root this device's root key; null when [enabled] but the keystore copy cannot be read.
  * @property cached the key file this device last wrote or adopted; null before the first one exists.
- * @property uploaded whether [cached] has reached the cloud once. A missing cloud file is only re-uploaded on its own
- *   before that; afterwards a missing file means someone deleted it, and the user decides.
+ * @property floor the revision of the key file this device last took from or wrote to the folder now connected (for a
+ *   change made here that has not gone up, of the file it was made from): a folder file of a lower revision is an old
+ *   one put back. Revisions only go up within one folder, so another folder's file is no floor here; null then.
+ * @property uploaded whether [cached] has reached the folder now connected. A missing cloud file is only re-uploaded on
+ *   its own before that; afterwards a missing file means someone deleted it, and the user decides.
+ * @property changing this device changed its key file (locks, status, a new key) and the change may not have reached
+ *   the folder yet.
  * @property disabling this device is turning encryption off and may already have written the disabled file.
  * @property rotatingTo this device is replacing its root key with the one of this id and may already have written its
  *   key file.
@@ -21,7 +26,9 @@ class LocalKeyState(
     val keyId: KeyId? = null,
     val root: RootKey? = null,
     val cached: KeyFile? = null,
+    val floor: Long? = cached?.revision,
     val uploaded: Boolean = false,
+    val changing: Boolean = false,
     val disabling: Boolean = false,
     val rotatingTo: KeyId? = null,
     val acknowledgedDisabled: KeyFile? = null,
@@ -79,7 +86,10 @@ sealed interface KeyDecision {
     /** Same root key, signed, new locks (another device changed a secret): cache [file], then back up encrypted. */
     class Adopt(val file: KeyFile) : KeyDecision
 
-    /** The cloud shows this device's own unfinished turn-off or rotation: finish it instead of backing up. */
+    /**
+     * This device's own unfinished change (new locks, turning off, rotation) decides what the cloud file means: the
+     * change step settles it first, then the run is tried again. Nothing is backed up meanwhile.
+     */
     data object FinishOwnOperation : KeyDecision
 
     class Pause(val reason: KeyPauseReason) : KeyDecision
@@ -155,7 +165,7 @@ object KeyDecisions {
 
     private fun decidePresent(local: LocalKeyState, root: RootKey, file: KeyFile): KeyDecision {
         // A directory's revisions only go up, across root keys too: a lower one is an old file put back.
-        if (isOlder(file, local.cached)) return KeyDecision.Pause(KeyPauseReason.TAMPERED)
+        if (isOlder(file, local.floor)) return KeyDecision.Pause(KeyPauseReason.TAMPERED)
         if (file.keyId != local.keyId) {
             // The rotation step checks this file against the new root key it holds.
             if (local.rotatingTo != null && file.keyId == local.rotatingTo) return KeyDecision.FinishOwnOperation
@@ -165,7 +175,12 @@ object KeyDecisions {
         if (local.disabling) return KeyDecision.FinishOwnOperation
         if (file.status == KeyFileStatus.DISABLED) return KeyDecision.Pause(KeyPauseReason.DISABLED_ELSEWHERE)
         val cached = local.cached
-        return if (cached != null && cached.sameAs(file)) KeyDecision.BackupEncrypted else KeyDecision.Adopt(file)
+        if (cached != null && cached.sameAs(file)) return KeyDecision.BackupEncrypted
+        // Taking the other file now would make this device's waiting change look like it was made against it, and
+        // write it over that file. The change step drops or writes it first. Without a cached file there is nothing
+        // of its own to write, and taking the file is the way out.
+        if (local.changing && cached != null) return KeyDecision.FinishOwnOperation
+        return KeyDecision.Adopt(file)
     }
 
     /**
@@ -173,7 +188,10 @@ object KeyDecisions {
      * not older: only devices holding the root key sign, so that is two of them that changed the file at once, and
      * the signed one in the folder wins like any other change.
      */
-    fun isOlder(file: KeyFile, cached: KeyFile?): Boolean = cached != null && file.revision < cached.revision
+    fun isOlder(file: KeyFile, cached: KeyFile?): Boolean = isOlder(file, cached?.revision)
+
+    /** [isOlder] against the revision [floor] of the file last taken; never older without one. */
+    fun isOlder(file: KeyFile, floor: Long?): Boolean = floor != null && file.revision < floor
 
     /** Before restoring an encrypted backup whose header names [archiveKeyId]. */
     fun forRestore(local: LocalKeyState, archiveKeyId: KeyId, source: RestoreSource): RestoreKeyDecision {

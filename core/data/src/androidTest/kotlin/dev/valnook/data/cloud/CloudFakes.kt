@@ -48,9 +48,20 @@ internal class FakeDrive : CloudDriveApi {
     val trashedUnverifiedIds = mutableListOf<String>()
     var failDownload: DriveRequestException? = null
     var afterFirstUploadGate: (suspend () -> Unit)? = null
-    var keyFile: RemoteKeyFileBlob? = null
+    private val keyFiles = mutableMapOf<String, RemoteKeyFileBlob>()
+    /** The key file of the folder connecting resolves to now. */
+    var keyFile: RemoteKeyFileBlob?
+        get() = keyFiles[folder.id]
+        set(value) { if (value == null) keyFiles.remove(folder.id) else keyFiles[folder.id] = value }
     private var keyVersion = 0
-    private val folder = RemoteBackupFolder("managed-folder", "Valnook_backup")
+    /** The folder connecting resolves to: another account's or a recreated one after [switchFolder]. */
+    var folder = RemoteBackupFolder("managed-folder", "Valnook_backup")
+        private set
+    fun switchFolder(id: String) { folder = RemoteBackupFolder(id, "Valnook_backup") }
+    /** Backups whose deletion OneDrive refuses for good, like a directory holding a file the user put there. */
+    val trashDenied = mutableSetOf<String>()
+    /** The next this many key file reads fail as if OneDrive could not be reached. */
+    var failKeyReads = 0
 
     override suspend fun serverUtcMs(accessToken: String): Long {
         serverUtcCalls++
@@ -97,6 +108,8 @@ internal class FakeDrive : CloudDriveApi {
     }
     override suspend fun trash(accessToken: String, fileId: String,
         beforeRemoteSideEffect: suspend () -> Unit) {
+        // Like OneDrive: the directory is checked before anything is deleted.
+        if (fileId in trashDenied) throw CloudBackupException(CloudBackupError.DRIVE_PERMISSION)
         beforeRemoteSideEffect()
         if (failTrash) throw DriveRequestException(503, false)
         trashedIds += fileId
@@ -105,6 +118,7 @@ internal class FakeDrive : CloudDriveApi {
     }
     override suspend fun trashUnverified(accessToken: String, fileId: String,
         beforeRemoteSideEffect: suspend () -> Unit) {
+        if (fileId in trashDenied) throw CloudBackupException(CloudBackupError.DRIVE_PERMISSION)
         beforeRemoteSideEffect()
         if (failTrashUnverified) throw DriveRequestException(503, false)
         val index = files.indexOfFirst { it.id == fileId }
@@ -115,29 +129,34 @@ internal class FakeDrive : CloudDriveApi {
     /** Key file requests fail as if OneDrive could not be reached. */
     var keyFileOffline = false
     var keyFileWrites = 0
+    /** Key file writes reach OneDrive but their reply is lost, so the caller cannot tell they went through. */
+    var loseKeyWriteReply = false
     private fun keyRequest() { if (keyFileOffline) throw DriveRequestException(503, false) }
     override suspend fun readKeyFile(accessToken: String, folderId: String): RemoteKeyFileBlob? {
-        keyRequest(); return keyFile
+        keyRequest()
+        if (failKeyReads > 0) { failKeyReads--; throw DriveRequestException(503, false) }
+        return keyFiles[folderId]
     }
     override suspend fun createKeyFile(accessToken: String, folderId: String, bytes: ByteArray,
         guard: suspend () -> Unit): String {
         guard(); keyRequest()
-        if (keyFile != null) throw KeyFileExists()
+        if (keyFiles[folderId] != null) throw KeyFileExists()
         keyFileWrites++
-        return "key-${++keyVersion}".also { keyFile = RemoteKeyFileBlob(bytes, it) }
+        return "key-${++keyVersion}".also { keyFiles[folderId] = RemoteKeyFileBlob(bytes, it); lostReply() }
     }
+    private fun lostReply() { if (loseKeyWriteReply) throw DriveRequestException(null, true) }
     override suspend fun replaceKeyFile(accessToken: String, folderId: String, bytes: ByteArray, eTag: String,
         guard: suspend () -> Unit): String {
         guard(); keyRequest()
-        if (keyFile?.eTag != eTag) throw KeyFileChanged()
+        if (keyFiles[folderId]?.eTag != eTag) throw KeyFileChanged()
         keyFileWrites++
-        return "key-${++keyVersion}".also { keyFile = RemoteKeyFileBlob(bytes, it) }
+        return "key-${++keyVersion}".also { keyFiles[folderId] = RemoteKeyFileBlob(bytes, it); lostReply() }
     }
     override suspend fun deleteKeyFile(accessToken: String, folderId: String, eTag: String,
         guard: suspend () -> Unit) {
         guard(); keyRequest()
-        if (keyFile != null && keyFile?.eTag != eTag) throw KeyFileChanged()
-        keyFile = null
+        if (keyFiles[folderId] != null && keyFiles[folderId]?.eTag != eTag) throw KeyFileChanged()
+        keyFiles.remove(folderId)
     }
     override suspend fun download(accessToken: String, fileId: String, output: OutputStream) {
         failDownload?.let { throw it }

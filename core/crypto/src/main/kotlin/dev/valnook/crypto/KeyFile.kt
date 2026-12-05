@@ -68,14 +68,27 @@ class KeyFile private constructor(
     /** This file with another [status], signed again with [root]. */
     fun withStatus(status: KeyFileStatus, root: RootKey): KeyFile = copy(root, status = status)
 
-    /** This file with new passphrase locks under [kdf] (a fresh salt), signed again with [root]. */
-    fun withPassphrase(key: PassphraseKey, kdf: KdfParams, root: RootKey, wallet: WalletKeyPair): KeyFile = copy(
-        root, kdf = kdf, passphraseRoot = KeyWrap.sealRoot(key, keyId, root),
-        passphraseWallet = wallet.lock(key, keyId))
+    /**
+     * This file with new passphrase locks under [kdf] (a fresh salt), signed again with [root]. [root] and [wallet]
+     * must be the ones this file locks: others would make a signed file whose locks open the wrong keys.
+     */
+    fun withPassphrase(key: PassphraseKey, kdf: KdfParams, root: RootKey, wallet: WalletKeyPair): KeyFile {
+        requireOwnKeys(root, wallet)
+        return copy(root, kdf = kdf, passphraseRoot = KeyWrap.sealRoot(key, keyId, root),
+            passphraseWallet = wallet.lock(key, keyId))
+    }
 
-    /** This file with new recovery key locks, signed again with [root]. */
-    fun withRecoveryKey(recovery: RecoveryKey, root: RootKey, wallet: WalletKeyPair): KeyFile = copy(
-        root, recoveryRoot = KeyWrap.sealRoot(recovery, keyId, root), recoveryWallet = wallet.lock(recovery, keyId))
+    /** This file with new recovery key locks, signed again with [root]; the same rule as [withPassphrase]. */
+    fun withRecoveryKey(recovery: RecoveryKey, root: RootKey, wallet: WalletKeyPair): KeyFile {
+        requireOwnKeys(root, wallet)
+        return copy(root, recoveryRoot = KeyWrap.sealRoot(recovery, keyId, root),
+            recoveryWallet = wallet.lock(recovery, keyId))
+    }
+
+    private fun requireOwnKeys(root: RootKey, wallet: WalletKeyPair) {
+        require(verify(root)) { "root key of another key file" }
+        require(wallet.publicKey.contentEquals(walletPublic)) { "card key pair of another key file" }
+    }
 
     internal fun walletLock(secret: WrappingSecret): ByteArray =
         (if (secret is RecoveryKey) recoveryWalletLock else passphraseWalletLock).copyOf()

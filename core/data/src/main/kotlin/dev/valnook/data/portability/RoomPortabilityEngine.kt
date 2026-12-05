@@ -259,7 +259,7 @@ class RoomPortabilityEngine(
         val after = (decision as RestoreKeyDecision.NeedSecret).afterUnlock
         val restored = if (after == AfterUnlock.KEEP_LOCAL) null
             else RestoredKey.checked(root, cloudKeyFile, replaces = after == AfterUnlock.ASK_OVERWRITE)
-                ?.takeIf { it.file.keyId == header.keyId }
+                ?.let { key -> key.takeIf { it.file.keyId == header.keyId } ?: null.also { key.close() } }
         if (restored != null && RestoredKeys.changePending(keys!!)) {
             restored.close()
             root.close()

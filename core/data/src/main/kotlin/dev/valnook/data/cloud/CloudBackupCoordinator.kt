@@ -8,9 +8,12 @@ import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.portability.BackupContract
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.domain.cloud.*
+import dev.valnook.domain.encryption.EncryptionError
+import dev.valnook.domain.encryption.EncryptionException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -36,6 +39,7 @@ import dev.valnook.crypto.KeyPauseReason
 import dev.valnook.crypto.RemoteKeyFile
 import dev.valnook.data.encryption.BackupKeyStore
 import dev.valnook.data.encryption.CachedKeyFile
+import dev.valnook.data.encryption.KeyOperation
 import dev.valnook.data.encryption.RestoredKeys
 import kotlinx.coroutines.withContext
 
@@ -114,13 +118,26 @@ class CloudBackupCoordinator internal constructor(
                 } == true
         }
 
-        /** Deletes [backup] from OneDrive, then refreshes the saved list. */
+        /**
+         * Deletes [backups] from OneDrive, each on its own, then refreshes the saved list. One OneDrive refuses for
+         * good (its directory holds a file the user put there, it changed meanwhile) is left where it is, so it never
+         * holds up the rest. Throws the first failure worth trying again (no network, a server error) once the others
+         * had their turn.
+         */
         suspend fun trash(backups: List<RemoteBackupFile>) {
+            var retry: Exception? = null
             backups.forEach { backup ->
-                if (backup.properties["verificationState"] == "verified") drive.trash(token, backup.id) {}
-                else drive.trashUnverified(token, backup.id) {}
+                try {
+                    if (backup.properties["verificationState"] == "verified") drive.trash(token, backup.id) {}
+                    else drive.trashUnverified(token, backup.id) {}
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (passing(error) && retry == null) retry = error
+                }
             }
             if (backups.isNotEmpty()) runCatching { refreshWithToken(token) }
+            retry?.let { throw it }
         }
     }
 
@@ -137,7 +154,29 @@ class CloudBackupCoordinator internal constructor(
         val state = store.state()
         if (state.provider != drive.provider.name || state.folder_id == null || state.account_reference == null ||
             !network.connected()) return null
+        keys?.connectedTo(state.folder_id)
         return KeyFolder(requireAccess(state.account_reference), state.folder_id)
+    }
+
+    /** A failure that may pass on another try: no network, a server error, a session to renew. */
+    private fun passing(error: Exception): Boolean = when (error) {
+        is IOException -> true
+        is DriveRequestException -> error.statusCode.let { it == null || it >= 500 || it in setOf(401, 408, 429) }
+        is CloudBackupException -> error.error in setOf(CloudBackupError.NO_NETWORK, CloudBackupError.RATE_LIMITED,
+            CloudBackupError.AUTH_REQUIRED, CloudBackupError.SESSION_EXPIRED)
+        else -> false
+    }
+
+    /**
+     * Finishes a key switch a failure or kill cut short, then applies a key that a committed restore brought, or drops
+     * one whose restore did not commit when [dropUncommitted] (only when no restore can be under way). The caller
+     * holds the run lock, or nothing else runs.
+     */
+    internal suspend fun settleKeys(dropUncommitted: Boolean) {
+        val keys = keys ?: return
+        keys.resumeSwitch(System.currentTimeMillis())
+        RestoredKeys.settle(keys, database.audit().maintenanceState().last_restore_attempt_id,
+            System.currentTimeMillis(), dropUncommitted)
     }
 
     /**
@@ -146,13 +185,16 @@ class CloudBackupCoordinator internal constructor(
      */
     internal var keySteps: (suspend (folder: KeyFolder, inRun: Boolean) -> Unit)? = null
 
-    private suspend fun runKeySteps(token: String, folderId: String) {
-        val steps = keySteps ?: return
-        try {
+    /** Runs [keySteps]; returns why they failed, null when they went through or there are none. */
+    private suspend fun runKeySteps(token: String, folderId: String): Exception? {
+        val steps = keySteps ?: return null
+        return try {
             steps(KeyFolder(token, folderId), true)
+            null
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            error
         }
     }
 
@@ -206,9 +248,13 @@ class CloudBackupCoordinator internal constructor(
      * and dropped when it did not; then the schedule is brought up to date.
      */
     suspend fun initialize() {
-        keys?.let {
-            RestoredKeys.settle(it, database.audit().maintenanceState().last_restore_attempt_id,
-                System.currentTimeMillis(), dropUncommitted = true)
+        try {
+            settleKeys(dropUncommitted = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The key stays waiting with its progress; the next backup run or start applies it. Failing here would
+            // end the process at every start.
         }
         reconcileSchedule()
     }
@@ -248,8 +294,10 @@ class CloudBackupCoordinator internal constructor(
             pending_banner_event_id = null,
             pending_banner_error = null,
             backups_refreshed_at_utc_ms = null,
+            pause_reason = withoutKeyPause(current.pause_reason),
             updated_at_ms = now
         ) }
+        keys?.connectedTo(folder.id)
         scheduler.cancel()
         refreshWithToken(grant.accessToken)
     }
@@ -525,6 +573,7 @@ class CloudBackupCoordinator internal constructor(
             pending_banner_event_id = null,
             pending_banner_error = null,
             backups_refreshed_at_utc_ms = null,
+            pause_reason = withoutKeyPause(current.pause_reason),
             updated_at_ms = now
         ) }
         scheduler.cancel()
@@ -953,9 +1002,11 @@ class CloudBackupCoordinator internal constructor(
         cycleId: String, automatic: Boolean): Boolean {
         val keys = keys ?: return true
         // A key a committed cloud restore brought, if a kill stopped it from being applied.
-        RestoredKeys.settle(keys, database.audit().maintenanceState().last_restore_attempt_id, now,
-            dropUncommitted = false)
-        runKeySteps(token, folderId)
+        settleKeys(dropUncommitted = false)
+        // A key switch whose key could not be read just now: neither the old state nor the new one is sure yet, and
+        // a device turning encryption on must not back up in the clear meanwhile.
+        if (keys.progress()?.operation == KeyOperation.SWITCH) retryLater(CloudBackupError.LOCAL_PREPARATION_FAILED)
+        val stepFailure = runKeySteps(token, folderId)
         try {
             // Twice at most: a file that appears between reading and creating it is read again.
             repeat(2) {
@@ -978,13 +1029,24 @@ class CloudBackupCoordinator internal constructor(
                         } catch (_: KeyFileExists) {
                         }
                     }
-                    // Finished by the encryption step that started it, which waits for this run to end.
-                    KeyDecision.FinishOwnOperation -> { releaseProgress(); return false }
-                    is KeyDecision.Pause -> return pauseForKey(decision.reason, now)
+                    // The key step that runs first in every run settles it; this run did not get it through.
+                    KeyDecision.FinishOwnOperation -> retryLater(stepFailure.let { failure ->
+                        if (failure is EncryptionException && failure.error == EncryptionError.KEY_STORE_UNAVAILABLE)
+                            CloudBackupError.LOCAL_PREPARATION_FAILED
+                        else failure?.let { earlyErrorKind(it, CloudBackupError.NO_NETWORK) }
+                            ?: CloudBackupError.NO_NETWORK
+                    })
+                    is KeyDecision.Pause -> {
+                        // A key that could not be read just now is no reason to stop automatic backups.
+                        if (decision.reason == KeyPauseReason.KEY_UNAVAILABLE && keys.enabled && !keys.rootLost()) {
+                            retryLater(CloudBackupError.LOCAL_PREPARATION_FAILED)
+                        }
+                        return pauseForKey(decision.reason, now)
+                    }
                 }
             }
-            releaseProgress()
-            return false
+            // The file kept appearing and going between reading and creating it.
+            retryLater(CloudBackupError.NO_NETWORK)
         } catch (error: DriveRequestException) {
             onCycleFinished(BackupAttemptState.FAILED, mapDrive(error, CloudBackupError.UPLOAD_FAILED).error, now,
                 automatic, false, false, generation, cycleId)
@@ -998,6 +1060,7 @@ class CloudBackupCoordinator internal constructor(
      */
     private suspend fun keyDecision(keys: BackupKeyStore, token: String,
         folderId: String): Pair<KeyDecision, RemoteKeyFileBlob?> {
+        keys.connectedTo(folderId)
         val blob = drive.readKeyFile(token, folderId)
         val remote = when {
             blob == null -> RemoteKeyFile.Absent
@@ -1044,6 +1107,20 @@ class CloudBackupCoordinator internal constructor(
             // A later refresh drops it from the list.
         }
         return withdrawn
+    }
+
+    /** A key pause belongs to the folder's key file: another connection reads its own file at its first run. */
+    private fun withoutKeyPause(pause: String): String =
+        if (pause in KEY_PAUSES) BackupPauseReason.NONE.name else pause
+
+    /**
+     * The run cannot go on now but should soon: this device's own key step did not get through, or its key could not
+     * be read just now. Thrown, so a scheduled run is kept and tried again and a manual one reports [error]; nothing
+     * pauses.
+     */
+    private suspend fun retryLater(error: CloudBackupError): Nothing {
+        releaseProgress()
+        throw CloudBackupException(error)
     }
 
     /** The key file allows backing up again: a key pause from an earlier run ends, and the run goes on. */

@@ -90,6 +90,14 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel) {
     if (state.plainUploads && status !is BackupEncryptionState.Off) {
         HintMessage(stringResource(R.string.plain_uploads_warning), Modifier.testTag("plain-uploads"), isError = true)
     }
+    if (state.changeDropped) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            HintMessage(stringResource(R.string.change_dropped_warning), Modifier.testTag("change-dropped"),
+                isError = true)
+            ValnookTextButton(stringResource(R.string.notice_ok), vm::dismissChangeDropped,
+                Modifier.testTag("change-dropped-ok"))
+        }
+    }
     if (state.recoveryUnconfirmed && status !is BackupEncryptionState.Off) {
         HintMessage(stringResource(R.string.recovery_unconfirmed_warning), Modifier.testTag("recovery-unconfirmed"),
             isError = true)

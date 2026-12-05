@@ -145,4 +145,26 @@ class KeyFileTest {
         assertIncompatible("{}")
         assertIncompatible(" ".repeat(KeyFile.MAX_SIZE + 1))
     }
+
+    @Test fun new_locks_take_only_the_keys_the_file_locks() {
+        val cheap = KeyFixtures.cheap
+        Passphrase.derive("Synthetic other pass, 2".toCharArray(), cheap).use { key ->
+            WalletKeyPair.generate().use { other ->
+                assertThrows { file.withPassphrase(key, cheap, root, other) }
+            }
+            RootKey.generate().use { other -> assertThrows { file.withPassphrase(key, cheap, other, wallet) } }
+            assertTrue(file.withPassphrase(key, cheap, root, wallet).verify(root))
+        }
+        RecoveryKey.generate().use { newRecovery ->
+            WalletKeyPair.generate().use { other -> assertThrows { file.withRecoveryKey(newRecovery, root, other) } }
+        }
+    }
+
+    private fun assertThrows(block: () -> Unit) {
+        try {
+            block()
+            throw AssertionError("accepted")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
 }

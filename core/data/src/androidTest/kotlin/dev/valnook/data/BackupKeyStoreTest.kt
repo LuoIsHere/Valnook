@@ -124,4 +124,15 @@ class BackupKeyStoreTest {
         store.turnOn(other, KeyId.generate(), CachedKeyFile(file.encode(), null, uploaded = false), 2L)
         assertArrayEquals(other.copyBytes(), store.root()!!.copyBytes())
     }
+
+    @Test fun a_damaged_key_record_counts_as_lost() {
+        store.turnOn(root, keyId, CachedKeyFile(file.encode(), null, uploaded = true), 1L)
+        val record = File(File(context.noBackupFilesDir, name), "${BackupKeyStore.ROOT}.bin")
+        val tampered = record.readBytes().also { it[20] = (it[20] + 1).toByte() }
+        for (damage in listOf(ByteArray(10), ByteArray(64) { 2 }, tampered)) {
+            record.writeBytes(damage)
+            assertNull(store.root())
+            assertTrue(store.rootLost())
+        }
+    }
 }

@@ -19,7 +19,10 @@ class KeyDecisionTest {
         root: RootKey? = this.root,
         disabling: Boolean = false,
         rotatingTo: KeyId? = null,
-    ) = LocalKeyState(true, keyId, root, cached, uploaded, disabling, rotatingTo)
+        floor: Long? = cached?.revision,
+        changing: Boolean = false,
+    ) = LocalKeyState(enabled = true, keyId = keyId, root = root, cached = cached, floor = floor, uploaded = uploaded,
+        changing = changing, disabling = disabling, rotatingTo = rotatingTo)
 
     private fun present(f: KeyFile) = RemoteKeyFile.Present(KeyFile.parse(f.encode()))
 
@@ -171,5 +174,26 @@ class KeyDecisionTest {
         assertEquals(AfterUnlock.KEEP_LOCAL, need(KeyDecisions.forRestore(on(), other, RestoreSource.LOCAL_FILE)))
         assertEquals(AfterUnlock.KEEP_LOCAL,
             need(KeyDecisions.forRestore(LocalKeyState.OFF, keyId, RestoreSource.LOCAL_FILE)))
+    }
+
+    @Test fun an_older_file_counts_as_put_back_only_in_the_folder_this_device_took_its_file_from() {
+        val changed = file.withStatus(KeyFileStatus.DISABLED, root).withStatus(KeyFileStatus.ACTIVE, root)
+        val otherFolders = KeyFixtures.newFile()
+        assertEquals(KeyPauseReason.TAMPERED, pause(KeyDecisions.decide(on(cached = changed), present(otherFolders))))
+        // Another folder, with its own revisions: its file of another key asks for that key.
+        assertEquals(KeyPauseReason.KEY_REQUIRED,
+            pause(KeyDecisions.decide(on(cached = changed, floor = null), present(otherFolders))))
+    }
+
+    @Test fun a_change_still_on_its_way_settles_before_another_file_is_taken() {
+        val relocked = file.withRecoveryKey(RecoveryKey.generate(), root, wallet)
+        assertTrue(KeyDecisions.decide(on(), present(relocked)) is KeyDecision.Adopt)
+        assertSame(KeyDecision.FinishOwnOperation, KeyDecisions.decide(on(changing = true), present(relocked)))
+        // Its own file, as it was, backs up as usual.
+        assertSame(KeyDecision.BackupEncrypted, KeyDecisions.decide(on(changing = true), present(file)))
+        // A file failing the signature still only pauses.
+        assertOnlyPauses(KeyDecisions.decide(on(changing = true), present(KeyFixtures.newFile(keyId = keyId))))
+        // Nothing cached to write: taking the folder's file is the way out, not waiting on it forever.
+        assertTrue(KeyDecisions.decide(on(cached = null, changing = true), present(relocked)) is KeyDecision.Adopt)
     }
 }

@@ -112,6 +112,7 @@
     <string name="problem_reupload_confirm">上传</string>
     <string name="plain_uploads_warning">有设备仍在上传未加密的备份。请把连接同一个 OneDrive 的所有设备升级到最新版本。</string>
     <string name="recovery_unconfirmed_warning">上一次生成的恢复密钥没有确认已保存。如果没有保存，请用“重新生成恢复密钥”生成新的。</string>
+    <string name="change_dropped_warning">另一台设备先修改了加密设置，这台设备上最近一次修改没有生效。如果仍需要，请检查设置后重新操作。</string>
 
     <string name="notice_passphrase_changed">口令已修改，其他设备会自动使用新口令。</string>
     <string name="notice_recovery_key_replaced">已换成新的恢复密钥，旧恢复密钥仍能打开以前的备份。</string>

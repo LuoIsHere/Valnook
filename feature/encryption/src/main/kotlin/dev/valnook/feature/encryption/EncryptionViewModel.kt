@@ -96,6 +96,8 @@ data class EncryptionUiState(
     val plainUploads: Boolean = false,
     /** The recovery key in use was made here and never typed back as saved (the app ended, or the page was left). */
     val recoveryUnconfirmed: Boolean = false,
+    /** A change made here was dropped after it was reported done; shown until dismissed. */
+    val changeDropped: Boolean = false,
 ) {
     /**
      * Whether back stays on the page: a step back inside a flow, or nothing while work runs. A shown recovery key is
@@ -134,6 +136,14 @@ class EncryptionViewModel(
             service.observeRecoveryKeyUnconfirmed().distinctUntilChanged()
                 .collect { unconfirmed -> mutable.update { it.copy(recoveryUnconfirmed = unconfirmed) } }
         }
+        viewModelScope.launch {
+            service.observeChangeDropped().distinctUntilChanged()
+                .collect { dropped -> mutable.update { it.copy(changeDropped = dropped) } }
+        }
+    }
+
+    fun dismissChangeDropped() {
+        viewModelScope.launch(NonCancellable) { runCatching { service.dismissChangeDropped() } }
     }
 
     fun startSetup() = act {

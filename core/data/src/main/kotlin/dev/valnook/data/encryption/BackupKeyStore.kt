@@ -8,6 +8,7 @@ import dev.valnook.crypto.LocalKeyState
 import dev.valnook.crypto.RootKey
 import dev.valnook.data.repository.EncryptedPrivateRecords
 import dev.valnook.data.repository.PrivateRecords
+import dev.valnook.data.repository.RecordLostException
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
@@ -18,10 +19,32 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import org.json.JSONObject
 
-/** The key file as this device last wrote or adopted it, with the OneDrive version it has there. */
-class CachedKeyFile(val bytes: ByteArray, val eTag: String?, val uploaded: Boolean) {
+/**
+ * The key file as this device last wrote or adopted it, with the OneDrive version it has there.
+ *
+ * Read back from [BackupKeyStore.cache], [uploaded] and [eTag] describe the folder connected now: a file that went up
+ * to another folder has not reached this one. [changedHere] tells a change made on this device that never went up to
+ * any folder; it is what a newer file in the folder throws away.
+ */
+class CachedKeyFile(
+    val bytes: ByteArray,
+    val eTag: String?,
+    val uploaded: Boolean,
+    val changedHere: Boolean = !uploaded,
+    /**
+     * For a file [changedHere]: the folder file the change was made from (its revision and key id), kept by
+     * [BackupKeyStore.saveCache] across further changes; null when unknown. The change goes up only while the folder
+     * still holds that file.
+     */
+    val base: KeyFileVersion? = null,
+) {
     /** Null when the cached bytes no longer parse; callers treat that like having no cache. */
     fun parsed(): KeyFile? = runCatching { KeyFile.parse(bytes) }.getOrNull()
+}
+
+/** One revision of one root key's key file. */
+data class KeyFileVersion(val revision: Long, val keyId: String) {
+    fun matches(file: KeyFile) = file.revision == revision && file.keyId.hex == keyId
 }
 
 /**
@@ -46,6 +69,12 @@ enum class KeyOperation(val cleanup: Boolean = false) {
 
     /** A restore brought another root key (in the next-root slot); it takes effect once that restore committed. */
     ADOPT,
+
+    /**
+     * [BackupKeyStore.turnOn] under way: the key waits in the next-root slot, [KeyProgress.file] is the key file to
+     * cache ([KeyProgress.baseETag] its OneDrive version, [KeyProgress.uploaded]). Finished at the next chance.
+     */
+    SWITCH,
 }
 
 /**
@@ -58,6 +87,8 @@ class KeyProgress(
     val baseETag: String? = null,
     val keyId: String? = null,
     val restoreMarker: String? = null,
+    /** For [KeyOperation.SWITCH]: whether the file to cache is in OneDrive. */
+    val uploaded: Boolean = false,
 )
 
 /** The non-secret summary screens follow. */
@@ -68,6 +99,8 @@ data class KeyStoreSummary(
     val uploaded: Boolean = false,
     /** See [BackupKeyStore.markRecoveryUnconfirmed]. */
     val recoveryUnconfirmed: Boolean = false,
+    /** See [BackupKeyStore.markChangeDropped]. */
+    val changeDropped: Boolean = false,
 )
 
 /**
@@ -129,17 +162,18 @@ class BackupKeyStore internal constructor(
     fun hasRoot(slot: String = ROOT): Boolean = synchronized(lock) { slot in records.names() }
 
     /**
-     * Whether the key in [slot] can never be read again: its keystore key is gone, the record fails its integrity
-     * check, or encryption is on with no key in [ROOT] at all (its record went with a lost keystore key). A read that
-     * failed for another reason (a busy keystore) is not a loss, and an empty [NEXT_ROOT] is just empty.
+     * Whether the key in [slot] can never be read again: its keystore key is gone or unusable, the record is damaged
+     * or fails its integrity check, or encryption is on with no key in [ROOT] at all (its record went with a lost
+     * keystore key). A read that failed for another reason (a busy keystore) is not a loss, and an empty [NEXT_ROOT]
+     * is just empty.
      */
     fun rootLost(slot: String = ROOT): Boolean = synchronized(lock) {
         if (!hasRoot(slot)) return slot == ROOT && enabled
         try {
-            records.read(slot)?.fill(0)
-            false
+            // Decrypted but not a root key: damaged before it was written, and no later read changes that.
+            records.read(slot)?.let { bytes -> (bytes.size != RootKey.SIZE).also { bytes.fill(0) } } ?: false
         } catch (error: Exception) {
-            error is AEADBadTagException || records.keyLost()
+            error is AEADBadTagException || error is RecordLostException || records.keyLost()
         }
     }
 
@@ -164,21 +198,66 @@ class BackupKeyStore internal constructor(
         saveRoot(root)
     }
 
+    /** The cached key file, its OneDrive state told for the folder connected now (see [CachedKeyFile]). */
     fun cache(): CachedKeyFile? = synchronized(lock) {
-        val json = readJson(CACHE_FILE) ?: return null
+        val (json, here) = cacheJson() ?: return null
         runCatching {
+            val changedHere = !json.getBoolean("uploaded")
+            val uploaded = !changedHere && here
             CachedKeyFile(json.getString("file").toByteArray(Charsets.UTF_8),
-                if (json.isNull("eTag")) null else json.getString("eTag"), json.getBoolean("uploaded"))
+                if (json.isNull("eTag") || !here) null else json.getString("eTag"), uploaded, changedHere,
+                json.base())
         }.getOrNull()
     }
 
+    /**
+     * Saves the key file. One that went up ([CachedKeyFile.uploaded]) belongs to the folder connected now. One changed
+     * here stays with the folder of the file it was made from, and keeps that file as its base: the cache it replaces,
+     * or that cache's base when it was a change made here too.
+     */
     fun saveCache(cache: CachedKeyFile?) = synchronized(lock) {
+        val previous = cacheJson()?.first
+        val folder = if (cache?.uploaded == true) currentFolder() else previous?.folder() ?: currentFolder()
+        val base = cache?.takeIf { it.changedHere }?.let { new ->
+            new.base ?: previous?.let { old ->
+                if (!old.getBoolean("uploaded")) old.base()
+                else runCatching { KeyFile.parse(old.getString("file").toByteArray(Charsets.UTF_8)) }.getOrNull()
+                    ?.let { KeyFileVersion(it.revision, it.keyId.hex) }
+            }
+        }
         writeJson(CACHE_FILE, cache?.let {
             JSONObject().put("file", it.bytes.toString(Charsets.UTF_8)).put("eTag", it.eTag ?: JSONObject.NULL)
-                .put("uploaded", it.uploaded)
+                .put("uploaded", !it.changedHere).put(FOLDER_FIELD, folder ?: JSONObject.NULL)
+                .put("baseRevision", base?.revision ?: JSONObject.NULL).put("baseKeyId", base?.keyId ?: JSONObject.NULL)
         })
         publish()
     }
+
+    private fun JSONObject.base(): KeyFileVersion? =
+        if (isNull("baseRevision") || isNull("baseKeyId")) null
+        else KeyFileVersion(getLong("baseRevision"), getString("baseKeyId"))
+
+    /** The cache as stored, and whether it belongs to the folder connected now. */
+    private fun cacheJson(): Pair<JSONObject, Boolean>? = readJson(CACHE_FILE)?.let { it to belongsHere(it.folder()) }
+
+    /**
+     * The OneDrive folder now connected, as the coordinator last said. Kept while disconnected, so connecting the same
+     * folder again finds everything as it was. Called before every decision on a folder's key file.
+     */
+    fun connectedTo(folderId: String) = synchronized(lock) {
+        if (currentFolder() == folderId) return
+        check(prefs.edit().putString(FOLDER, folderId).commit())
+        publish()
+    }
+
+    private fun currentFolder(): String? = prefs.getString(FOLDER, null)
+
+    /** Whether something saved for [folder] describes the folder now connected. Unknown on either side counts. */
+    private fun belongsHere(folder: String?): Boolean =
+        folder == null || currentFolder().let { it == null || it == folder }
+
+    private fun JSONObject.folder(): String? =
+        optString(FOLDER_FIELD).takeIf { has(FOLDER_FIELD) && !isNull(FOLDER_FIELD) }
 
     fun progress(): KeyProgress? = synchronized(lock) {
         val json = readJson(PROGRESS_FILE) ?: return null
@@ -187,7 +266,7 @@ class BackupKeyStore internal constructor(
             KeyProgress(
                 KeyOperation.valueOf(json.getString("operation")),
                 text("file")?.let { Base64.getDecoder().decode(it) },
-                text("baseETag"), text("keyId"), text("restoreMarker"))
+                text("baseETag"), text("keyId"), text("restoreMarker"), json.optBoolean("uploaded"))
         }.getOrNull()
     }
 
@@ -196,20 +275,50 @@ class BackupKeyStore internal constructor(
             JSONObject().put("operation", it.operation.name)
                 .put("file", it.file?.let { bytes -> Base64.getEncoder().encodeToString(bytes) } ?: JSONObject.NULL)
                 .put("baseETag", it.baseETag ?: JSONObject.NULL).put("keyId", it.keyId ?: JSONObject.NULL)
-                .put("restoreMarker", it.restoreMarker ?: JSONObject.NULL)
+                .put("restoreMarker", it.restoreMarker ?: JSONObject.NULL).put("uploaded", it.uploaded)
         })
         publish()
     }
 
     /**
-     * Turns encryption on with [root]: anything left from before goes first, then the key, the cache and last the
-     * preferences, so a process ended part way leaves encryption off.
+     * Turns encryption on with [root], also over a key in use. The key and what to cache are saved first as a
+     * [KeyOperation.SWITCH] (replacing any other progress, which the switch makes moot), then put in place. A failure
+     * or a kill part way leaves that progress, and [resumeSwitch] finishes it: never encryption off on a device that
+     * had it on (exports would go out in the clear), never on without its key.
      */
     fun turnOn(root: RootKey, keyId: KeyId, cache: CachedKeyFile, atMs: Long) = synchronized(lock) {
-        clearFiles()
+        saveRoot(root, NEXT_ROOT)
+        saveProgress(KeyProgress(KeyOperation.SWITCH, cache.bytes, cache.eTag, keyId.hex, uploaded = cache.uploaded))
+        finishSwitch(root, keyId, cache, atMs)
+    }
+
+    /** Finishes a [KeyOperation.SWITCH] a failure or kill cut short; one whose key is gone for good is given up. */
+    fun resumeSwitch(atMs: Long) = synchronized(lock) {
+        val progress = progress()?.takeIf { it.operation == KeyOperation.SWITCH } ?: return
+        val keyId = progress.keyId?.let { runCatching { KeyId.parse(it) }.getOrNull() }
+        val file = progress.file
+        val root = root(NEXT_ROOT)
+        if (root != null && keyId != null && file != null) {
+            root.use { finishSwitch(it, keyId, CachedKeyFile(file, progress.baseETag, progress.uploaded), atMs) }
+            return
+        }
+        root?.close()
+        if (keyId != null && file != null && hasRoot(NEXT_ROOT) && !rootLost(NEXT_ROOT)) return
+        records.delete(NEXT_ROOT)
+        saveProgress(null)
+    }
+
+    /**
+     * Repeatable: each step writes the same outcome again. The old cache stays until replaced, as the new one's base.
+     */
+    private fun finishSwitch(root: RootKey, keyId: KeyId, cache: CachedKeyFile, atMs: Long) {
+        AtomicFile(File(directory, ACKNOWLEDGED_FILE)).delete()
         saveRoot(root)
         saveCache(cache)
         setEnabled(keyId, atMs)
+        records.delete(NEXT_ROOT)
+        AtomicFile(File(directory, PROGRESS_FILE)).delete()
+        publish()
     }
 
     /** Marks encryption on with [keyId]; the key in the root slot must already be that key. */
@@ -232,7 +341,10 @@ class BackupKeyStore internal constructor(
      * directory (see [dev.valnook.crypto.LocalKeyState.acknowledgedDisabled]); null when it has none.
      */
     fun clear(acknowledgedDisabled: ByteArray? = null) = synchronized(lock) {
-        check(prefs.edit().clear().commit())
+        // The connected folder and a notice the user has yet to read are not encryption state.
+        val folder = currentFolder()
+        val dropped = prefs.getBoolean(CHANGE_DROPPED, false)
+        check(prefs.edit().clear().putString(FOLDER, folder).putBoolean(CHANGE_DROPPED, dropped).commit())
         clearFiles()
         records.destroyKey()
         acknowledgedDisabled?.let(::acknowledgeDisabled)
@@ -242,7 +354,8 @@ class BackupKeyStore internal constructor(
     /** While encryption is off: [file] is a turned-off key file this device checked or the user accepted. */
     fun acknowledgeDisabled(file: ByteArray) = synchronized(lock) {
         check(!enabled)
-        writeJson(ACKNOWLEDGED_FILE, JSONObject().put("file", file.toString(Charsets.UTF_8)))
+        writeJson(ACKNOWLEDGED_FILE, JSONObject().put("file", file.toString(Charsets.UTF_8))
+            .put(FOLDER_FIELD, currentFolder() ?: JSONObject.NULL))
     }
 
     /** Drops the file [acknowledgeDisabled] kept (see [dev.valnook.crypto.KeyDecisions.supersedesAcknowledged]). */
@@ -251,14 +364,24 @@ class BackupKeyStore internal constructor(
     }
 
     /**
-     * The key file this device last took for its folder: the cache while on, the acknowledged turned-off file while
-     * off. A folder file older than this is an old file put back ([dev.valnook.crypto.KeyDecisions.isOlder]).
+     * The revision of the key file this device last took from or wrote to the folder connected now: the cache while on
+     * (see [floor]), the acknowledged turned-off file while off. A folder file older than this is an old file put back
+     * ([dev.valnook.crypto.KeyDecisions.isOlder]); another folder has revisions of its own.
      */
-    fun lastTaken(): KeyFile? = synchronized(lock) { if (enabled) cache()?.parsed() else acknowledgedDisabled() }
+    fun lastTaken(): Long? = synchronized(lock) { if (enabled) floor() else acknowledgedDisabled()?.revision }
 
-    /** The file [acknowledgeDisabled] kept; null when there is none or it no longer parses. */
+    /**
+     * The revision below which the connected folder's file is an old one put back: the cached file's, or for a change
+     * made here that has not gone up, the file it was made from. Null for a cache of another folder.
+     */
+    private fun floor(): Long? {
+        val cache = cacheJson()?.takeIf { it.second }?.let { cache() } ?: return null
+        return if (cache.changedHere) cache.base?.revision else cache.parsed()?.revision
+    }
+
+    /** The file [acknowledgeDisabled] kept for the folder connected now; null when none is or it is unreadable. */
     fun acknowledgedDisabled(): KeyFile? = synchronized(lock) {
-        val json = readJson(ACKNOWLEDGED_FILE) ?: return null
+        val json = readJson(ACKNOWLEDGED_FILE)?.takeIf { belongsHere(it.folder()) } ?: return null
         runCatching { KeyFile.parse(json.getString("file").toByteArray(Charsets.UTF_8)) }.getOrNull()
     }
 
@@ -272,11 +395,28 @@ class BackupKeyStore internal constructor(
             keyId = keyId,
             root = root(),
             cached = cache?.parsed(),
+            floor = floor(),
             uploaded = cache?.uploaded == true,
+            changing = progress?.operation == KeyOperation.CHANGE || cache?.changedHere == true,
             disabling = progress?.operation == KeyOperation.DISABLE,
             rotatingTo = progress?.takeIf { it.operation == KeyOperation.ROTATE_WRITE }?.keyId
                 ?.let { runCatching { KeyId.parse(it) }.getOrNull() },
         )
+    }
+
+    /**
+     * A change made on this device was dropped without the user being there: another device changed the key file
+     * first. Kept until [dismissChangeDropped], so the user learns that a new passphrase, recovery key, key or turning
+     * off did not take effect.
+     */
+    fun markChangeDropped() = synchronized(lock) {
+        check(prefs.edit().putBoolean(CHANGE_DROPPED, true).commit())
+        publish()
+    }
+
+    fun dismissChangeDropped() = synchronized(lock) {
+        check(prefs.edit().remove(CHANGE_DROPPED).commit())
+        publish()
     }
 
     private fun clearFiles() {
@@ -315,7 +455,7 @@ class BackupKeyStore internal constructor(
 
     private fun publish() {
         summaryFlow.value = KeyStoreSummary(enabled, enabledAtMs, progress()?.operation, cache()?.uploaded == true,
-            recoveryUnconfirmed())
+            recoveryUnconfirmed(), prefs.getBoolean(CHANGE_DROPPED, false))
     }
 
     private fun readJson(name: String): JSONObject? {
@@ -353,6 +493,9 @@ class BackupKeyStore internal constructor(
         private const val KEY_ID = "key_id"
         private const val ENABLED_AT = "enabled_at_ms"
         private const val UNCONFIRMED_RECOVERY = "unconfirmed_recovery"
+        private const val CHANGE_DROPPED = "change_dropped"
+        private const val FOLDER = "folder_id"
+        private const val FOLDER_FIELD = "folder"
         private const val CACHE_FILE = "keyfile.json"
         private const val PROGRESS_FILE = "progress.json"
         private const val ACKNOWLEDGED_FILE = "disabled-keyfile.json"
