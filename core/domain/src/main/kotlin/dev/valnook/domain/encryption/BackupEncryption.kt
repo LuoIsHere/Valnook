@@ -11,6 +11,12 @@ enum class EncryptionProblem {
     /** Another device turned backup encryption off: turn it off here too, or keep encrypting. */
     DISABLED_ELSEWHERE,
 
+    /**
+     * Encryption is off here and the OneDrive folder holds a turned-off key file this device cannot check: confirm it
+     * with that folder's passphrase or recovery key, or back up without encryption anyway.
+     */
+    DISABLED_UNCONFIRMED,
+
     /** The key file in OneDrive was changed or cannot be read. Never repaired on its own. */
     KEY_TAMPERED,
 
@@ -146,6 +152,18 @@ interface BackupEncryptionService {
     suspend fun disableHere(passphrase: CharArray)
 
     /**
+     * After [EncryptionProblem.DISABLED_UNCONFIRMED]: checks the turned-off key file in OneDrive with its passphrase
+     * or recovery key; backups go on without encryption once it checks out.
+     */
+    suspend fun confirmDisabled(secret: BackupUnlock)
+
+    /**
+     * After [EncryptionProblem.DISABLED_UNCONFIRMED], when the user chooses so without a secret: backups go on without
+     * encryption while the folder holds this same turned-off key file.
+     */
+    suspend fun acceptDisabledUnchecked()
+
+    /**
      * A new root key, passphrase and recovery key. Once the first backup with the new key is checked, backups with the
      * old key are deleted from OneDrive; other devices ask for the new passphrase.
      */
@@ -176,6 +194,8 @@ object UnavailableBackupEncryptionService : BackupEncryptionService {
     override suspend fun disable(passphrase: CharArray) = unavailable()
     override suspend fun keepEncrypting(passphrase: CharArray) = unavailable()
     override suspend fun disableHere(passphrase: CharArray) = unavailable()
+    override suspend fun confirmDisabled(secret: BackupUnlock) = unavailable()
+    override suspend fun acceptDisabledUnchecked() = unavailable()
     override suspend fun rotateRootKey(passphrase: CharArray, newPassphrase: CharArray) = unavailable()
     override suspend fun unlock(secret: BackupUnlock) = unavailable()
     override suspend fun reuploadKeyFile() = unavailable()

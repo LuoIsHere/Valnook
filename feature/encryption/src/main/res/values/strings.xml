@@ -94,6 +94,12 @@
     <string name="problem_key_required">The backups in this OneDrive folder are encrypted by another device. Enter its passphrase or recovery key so this device can back up again.</string>
     <string name="problem_key_unavailable">The key saved on this device can\'t be read any more. Enter the passphrase or recovery key to restore it.</string>
     <string name="problem_disabled_elsewhere">Another device turned backup encryption off. Turn it off here too, or keep encrypting on every device. Both need the passphrase.</string>
+    <string name="problem_disabled_unconfirmed">Backup encryption is off on this device, and the OneDrive folder holds a key file saying encryption was turned off. This device cannot check that file by itself. Confirm it with the passphrase or recovery key of that folder.</string>
+    <string name="problem_confirm_disabled">Confirm</string>
+    <string name="problem_accept_disabled">Back up without checking</string>
+    <string name="problem_accept_disabled_title">Back up without encryption?</string>
+    <string name="problem_accept_disabled_body">Backups go to OneDrive unencrypted. If someone else changed the key file, backups that should be encrypted would be uploaded in the clear.</string>
+    <string name="problem_accept_disabled_confirm">Back up unencrypted</string>
     <string name="problem_key_tampered">The key file in OneDrive was changed or can\'t be read, so cloud backup is paused. Check the security of the Microsoft account, for example by changing its password.</string>
     <string name="problem_key_missing">The key file is gone from OneDrive, so cloud backup is paused. If you deleted it, upload this device\'s key file again.</string>
     <string name="problem_disable_here">Turn off here too</string>
@@ -111,4 +117,5 @@
     <string name="notice_unlocked">The key is open; backups go on as before.</string>
     <string name="notice_kept_encrypting">Encryption stays on, for the other devices too.</string>
     <string name="notice_key_file_uploaded">The key file was uploaded again.</string>
+    <string name="notice_disabled_confirmed">Backups go on without encryption.</string>
 </resources>

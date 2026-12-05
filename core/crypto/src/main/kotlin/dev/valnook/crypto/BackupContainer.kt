@@ -150,12 +150,16 @@ object BackupContainer {
     /**
      * Writes the header and [plain] encrypted under [root] to [out]. Leaves both streams open.
      * [root] must be the key that [header]'s locks hold.
+     *
+     * The last segment, which marks the end of the data, is written only after all of [plain] was read. When reading
+     * or writing fails, the stream is left unfinished, so what reached [out] fails decryption as cut short instead of
+     * passing as a complete archive of the data read so far.
      */
     fun encrypt(plain: InputStream, out: OutputStream, header: ContainerHeader, root: RootKey) {
         out.write(header.prefix)
-        streamingAead(root).newEncryptingStream(KeepOpenOutputStream(out), header.prefix).use { encrypting ->
-            plain.copyTo(encrypting, BUFFER_SIZE)
-        }
+        val encrypting = streamingAead(root).newEncryptingStream(KeepOpenOutputStream(out), header.prefix)
+        plain.copyTo(encrypting, BUFFER_SIZE)
+        encrypting.close()
         out.flush()
     }
 

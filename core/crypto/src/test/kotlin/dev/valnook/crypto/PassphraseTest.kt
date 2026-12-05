@@ -46,7 +46,7 @@ class PassphraseTest {
             try {
                 Passphrase.derive(text.toCharArray(), cheap)
                 throw AssertionError("derived from ${text.length} characters")
-            } catch (_: IllegalArgumentException) {
+            } catch (_: WrongSecretException) {
             }
         }
     }
@@ -88,7 +88,8 @@ class PassphraseTest {
 
     @Test fun parameters_in_range_are_accepted() {
         KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(16))
-        KdfParams(KdfParams.MAX_MEMORY_KIB, KdfParams.MAX_ITERATIONS, 1, ByteArray(16))
+        KdfParams(KdfParams.MAX_MEMORY_KIB, 4, 1, ByteArray(16))
+        KdfParams(KdfParams.MIN_MEMORY_KIB, KdfParams.MAX_ITERATIONS, 1, ByteArray(16))
         val generated = KdfParams.generate()
         assertEquals(64 * 1024, generated.memoryKib)
         assertEquals(3, generated.iterations)
@@ -102,6 +103,9 @@ class PassphraseTest {
             { KdfParams(KdfParams.MAX_MEMORY_KIB + 1, 3, 1, ByteArray(16)) },
             { KdfParams(65536, 0, 1, ByteArray(16)) },
             { KdfParams(65536, 11, 1, ByteArray(16)) },
+            // Each bound alone is met, but memory times iterations is over the cost cap.
+            { KdfParams(KdfParams.MAX_MEMORY_KIB, 5, 1, ByteArray(16)) },
+            { KdfParams(64 * 1024, 9, 1, ByteArray(16)) },
             { KdfParams(65536, 3, 2, ByteArray(16)) },
             { KdfParams(65536, 3, 0, ByteArray(16)) },
             { KdfParams(65536, 3, 1, ByteArray(15)) },

@@ -89,12 +89,7 @@ internal object ArchiveCrypto {
     fun unlock(header: ContainerHeader, unlock: BackupUnlock): RootKey = try {
         when (unlock) {
             is BackupUnlock.Passphrase -> try {
-                // Empty, too long or not printable ASCII can never be the passphrase.
-                try {
-                    BackupContainer.unlockWithPassphrase(header, unlock.chars)
-                } catch (_: IllegalArgumentException) {
-                    wrong()
-                }
+                BackupContainer.unlockWithPassphrase(header, unlock.chars)
             } finally {
                 unlock.chars.fill('\u0000')
             }
@@ -121,8 +116,6 @@ internal object ArchiveCrypto {
             when (unlock) {
                 is BackupUnlock.Passphrase -> try {
                     Passphrase.derive(unlock.chars, file.kdf).use { file.openRoot(it) }
-                } catch (_: IllegalArgumentException) {
-                    wrong()
                 } finally {
                     unlock.chars.fill('\u0000')
                 }

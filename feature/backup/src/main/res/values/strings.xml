@@ -175,6 +175,7 @@
     <string name="backup_encryption_needs_action">Needs attention</string>
     <string name="cloud_paused_key_required">Paused: the folder\'s passphrase is needed</string>
     <string name="cloud_paused_key_disabled_elsewhere">Paused: another device turned encryption off</string>
+    <string name="cloud_paused_key_disabled_unconfirmed">Paused: confirm that encryption was turned off for this folder</string>
     <string name="cloud_paused_key_tampered">Paused: the key file in OneDrive was changed</string>
     <string name="cloud_paused_key_missing">Paused: the key file is gone from OneDrive</string>
     <string name="cloud_paused_key_unavailable">Paused: the key on this device can\'t be read</string>

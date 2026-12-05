@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,11 +87,15 @@ class RecoveryKeyTest {
         assertEquals((0 until 11).toSet(), seen)
     }
 
-    @Test fun generated_keys_differ_and_close_clears_them() {
+    @Test fun generated_keys_differ_and_a_closed_key_cannot_be_used() {
         val key = RecoveryKey.generate()
         val before = key.id()
         assertTrue(before != RecoveryKey.generate().id())
         key.close()
-        assertArrayEquals(hkdfSha256(ByteArray(32), Labels.RECOVERY_ROOT), key.wrappingKey(WrapPurpose.ROOT))
+        assertThrows(IllegalStateException::class.java) { key.wrappingKey(WrapPurpose.ROOT) }
+        assertThrows(IllegalStateException::class.java) { key.groups() }
+        val passphrase = PassphraseKey(ByteArray(32) { 1 })
+        passphrase.close()
+        assertThrows(IllegalStateException::class.java) { KeyWrap.seal(passphrase, WrapPurpose.ROOT, KeyId.generate(), ByteArray(32)) }
     }
 }

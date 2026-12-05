@@ -12,13 +12,24 @@ const val CLOUD_BACKUP_RETENTION_COUNT = 5
 enum class CloudProvider { ONEDRIVE, GOOGLE_DRIVE }
 
 /**
- * Why cloud backups wait. The KEY_ reasons come from the backup key file in the cloud folder and wait for the user:
- * [KEY_REQUIRED] the folder is encrypted with a key this device lacks (enter its passphrase); [KEY_DISABLED_ELSEWHERE]
- * another device turned encryption off; [KEY_TAMPERED] the key file fails its signature check; [KEY_MISSING] the key
- * file this device uploaded is gone; [KEY_UNAVAILABLE] this device's own copy of the key cannot be read.
+ * Why cloud backups wait. The reasons with [fromKey] come from the backup key file in the cloud folder and wait for the
+ * user on the Encryption page: [KEY_REQUIRED] the folder is encrypted with a key this device lacks (enter its
+ * passphrase); [KEY_DISABLED_ELSEWHERE] another device turned encryption off; [KEY_DISABLED_UNCONFIRMED] encryption is
+ * off here and the folder holds a turned-off key file this device has not checked; [KEY_TAMPERED] the key file fails
+ * its signature check or is older than the one this device took; [KEY_MISSING] the key file this device uploaded is
+ * gone; [KEY_UNAVAILABLE] this device's own copy of the key cannot be read.
+ *
+ * Stored by name: never rename a value.
  */
-enum class BackupPauseReason {
-    NONE, AFTER_RESTORE, KEY_REQUIRED, KEY_DISABLED_ELSEWHERE, KEY_TAMPERED, KEY_MISSING, KEY_UNAVAILABLE
+enum class BackupPauseReason(val fromKey: Boolean = false) {
+    NONE,
+    AFTER_RESTORE,
+    KEY_REQUIRED(fromKey = true),
+    KEY_DISABLED_ELSEWHERE(fromKey = true),
+    KEY_DISABLED_UNCONFIRMED(fromKey = true),
+    KEY_TAMPERED(fromKey = true),
+    KEY_MISSING(fromKey = true),
+    KEY_UNAVAILABLE(fromKey = true),
 }
 
 enum class BackupAttemptState {

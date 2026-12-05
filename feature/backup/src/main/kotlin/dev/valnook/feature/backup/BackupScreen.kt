@@ -265,7 +265,7 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                     pauseLabel(state.cloud.pauseReason)?.let { Text(it, Modifier.testTag("cloud-pause-reason"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 } }
-                if (state.cloud.pauseReason in KEY_PAUSES && onEncryption != null) item {
+                if (state.cloud.pauseReason.fromKey && onEncryption != null) item {
                     PrimaryButton(onEncryption, modifier = Modifier.fillMaxWidth().testTag("cloud-open-encryption")) {
                         Text(stringResource(R.string.cloud_open_encryption))
                     }
@@ -494,14 +494,12 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
     else -> stringResource(R.string.backup_stage_working)
 }
 
-private val KEY_PAUSES = setOf(BackupPauseReason.KEY_REQUIRED, BackupPauseReason.KEY_DISABLED_ELSEWHERE,
-    BackupPauseReason.KEY_TAMPERED, BackupPauseReason.KEY_MISSING, BackupPauseReason.KEY_UNAVAILABLE)
-
 @Composable private fun pauseLabel(reason: BackupPauseReason): String? = when (reason) {
     BackupPauseReason.NONE -> null
     BackupPauseReason.AFTER_RESTORE -> stringResource(R.string.cloud_paused_after_restore)
     BackupPauseReason.KEY_REQUIRED -> stringResource(R.string.cloud_paused_key_required)
     BackupPauseReason.KEY_DISABLED_ELSEWHERE -> stringResource(R.string.cloud_paused_key_disabled_elsewhere)
+    BackupPauseReason.KEY_DISABLED_UNCONFIRMED -> stringResource(R.string.cloud_paused_key_disabled_unconfirmed)
     BackupPauseReason.KEY_TAMPERED -> stringResource(R.string.cloud_paused_key_tampered)
     BackupPauseReason.KEY_MISSING -> stringResource(R.string.cloud_paused_key_missing)
     BackupPauseReason.KEY_UNAVAILABLE -> stringResource(R.string.cloud_paused_key_unavailable)

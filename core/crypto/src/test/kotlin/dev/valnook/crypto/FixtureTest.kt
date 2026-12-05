@@ -49,6 +49,54 @@ class FixtureTest {
     }
 }
 
+/**
+ * Key files written by earlier versions must keep checking out: the signature covers the canonical body, so a change
+ * in how fields are written (a serializer upgrade, a reordered field) would make every existing key file look forged.
+ * The files in src/test/resources/fixtures/keyfile-v1 were made once by [FixtureGenerator] and are never regenerated
+ * for an unchanged format.
+ */
+class KeyFileFixtureTest {
+    private fun resource(name: String) =
+        checkNotNull(KeyFileFixtureTest::class.java.getResourceAsStream("/fixtures/keyfile-v1/$name")) { name }.readBytes()
+
+    private val secrets = formatJson.decodeFromString(
+        KeyFileFixtureSecrets.serializer(), resource("fixture.json").toString(Charsets.UTF_8))
+    private val bytes = resource(KeyFile.FILE_NAME)
+    private val file = KeyFile.parse(bytes)
+    private fun root() = RootKey.fromBytes(secrets.rootKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+
+    @Test fun the_key_file_reads_back_byte_for_byte_and_its_signature_checks_out() {
+        assertEquals(bytes.toString(Charsets.UTF_8), file.encode().toString(Charsets.UTF_8))
+        assertEquals(secrets.keyId, file.keyId.hex)
+        assertEquals(secrets.revision, file.revision)
+        assertEquals(KeyFileStatus.ACTIVE, file.status)
+        root().use { assertEquals(true, file.verify(it)) }
+    }
+
+    @Test fun the_key_file_opens_with_its_passphrase_and_its_recovery_key() {
+        val expected = root().use { it.copyBytes().toHex() }
+        Passphrase.derive(secrets.passphrase.toCharArray(), file.kdf).use { key ->
+            file.openRoot(key).use { assertEquals(expected, it.copyBytes().toHex()) }
+            WalletKeyPair.open(file, key).close()
+        }
+        RecoveryKey.parse(secrets.recoveryKey)!!.use { key ->
+            file.openRoot(key).use { assertEquals(expected, it.copyBytes().toHex()) }
+            WalletKeyPair.open(file, key).close()
+        }
+    }
+}
+
+/** Test-only values for the key file fixture; not secrets of any real key file. */
+@Serializable
+internal class KeyFileFixtureSecrets(
+    val passphrase: String,
+    val recoveryKey: String,
+    val rootKeyHex: String,
+    val keyId: String,
+    val revision: Long,
+    val note: String,
+)
+
 /** Test-only values for the fixture; not secrets of any real backup. */
 @Serializable
 internal class FixtureSecrets(
@@ -61,8 +109,9 @@ internal class FixtureSecrets(
 internal fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 
 /**
- * Writes the fixture files. Skipped unless VALNOOK_WRITE_FIXTURES=true; run it only when a new container version is
- * added (into a new fixtures directory), never to "fix" a failing [FixtureTest]:
+ * Writes the fixture files. Skipped unless VALNOOK_WRITE_FIXTURES names the set: `true` for the container, `keyfile`
+ * for the key file. Run it only when a new format version is added (into a new fixtures directory), never to "fix" a
+ * failing [FixtureTest] or [KeyFileFixtureTest]:
  * `VALNOOK_WRITE_FIXTURES=true ./gradlew :core:crypto:test --tests '*FixtureGenerator*' --rerun`
  *
  * The fixture uses the lowest Argon2 cost the format accepts so tests stay fast; the cost is read from the header like
@@ -96,6 +145,32 @@ class FixtureGenerator {
         File(dir, "fixture.json").writeText(
             kotlinx.serialization.json.Json { prettyPrint = true }
                 .encodeToString(FixtureSecrets.serializer(), secrets) + "\n")
+    }
+
+    @Test fun write_key_file_fixture() {
+        assumeTrue(System.getenv("VALNOOK_WRITE_FIXTURES") == "keyfile")
+        val dir = File("src/test/resources/fixtures/keyfile-v1").apply { mkdirs() }
+        val passphrase = " Key file fixture, v1! "
+        val kdf = KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(KdfParams.SALT_SIZE).also {
+            java.security.SecureRandom().nextBytes(it)
+        })
+        RootKey.generate().use { root ->
+            RecoveryKey.generate().use { recovery ->
+                WalletKeyPair.generate().use { wallet ->
+                    val keyId = KeyId.generate()
+                    val file = Passphrase.derive(passphrase.toCharArray(), kdf).use { key ->
+                        KeyFile.create(root, keyId, kdf, key, recovery, wallet)
+                    }
+                    File(dir, KeyFile.FILE_NAME).writeBytes(file.encode())
+                    val secrets = KeyFileFixtureSecrets(
+                        passphrase, recovery.formatted(), root.copyBytes().toHex(), keyId.hex, file.revision,
+                        "Synthetic test fixture for key file version 1. Not the secrets of any real key file.")
+                    File(dir, "fixture.json").writeText(
+                        kotlinx.serialization.json.Json { prettyPrint = true }
+                            .encodeToString(KeyFileFixtureSecrets.serializer(), secrets) + "\n")
+                }
+            }
+        }
     }
 
     /** A small ZIP shaped like a backup archive, with fixed entry times so its bytes do not depend on the clock. */

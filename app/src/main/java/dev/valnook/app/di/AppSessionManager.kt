@@ -503,6 +503,9 @@ class AppSessionManager @Inject internal constructor(
             checked(passphrase, newPassphrase) { delegate.rotateRootKey(passphrase, newPassphrase) }
         override suspend fun unlock(secret: dev.valnook.domain.encryption.BackupUnlock) =
             checked(secret.chars()) { delegate.unlock(secret) }
+        override suspend fun confirmDisabled(secret: dev.valnook.domain.encryption.BackupUnlock) =
+            checked(secret.chars()) { delegate.confirmDisabled(secret) }
+        override suspend fun acceptDisabledUnchecked() = checked { delegate.acceptDisabledUnchecked() }
         override suspend fun reuploadKeyFile() = checked { delegate.reuploadKeyFile() }
         override suspend fun resumePending() = delegate.resumePending()
     }

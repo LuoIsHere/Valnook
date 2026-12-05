@@ -94,6 +94,12 @@
     <string name="problem_key_required">这个 OneDrive 目录里的备份由另一台设备加密。输入它的口令或恢复密钥后，这台设备才能继续备份。</string>
     <string name="problem_key_unavailable">这台设备上保存的密钥已无法读取。输入口令或恢复密钥即可恢复。</string>
     <string name="problem_disabled_elsewhere">另一台设备关闭了备份加密。可以让这台设备也关闭，或者继续加密（所有设备都恢复加密），两种都需要输入口令。</string>
+    <string name="problem_disabled_unconfirmed">这台设备没有开启备份加密，而 OneDrive 文件夹中的密钥文件显示加密已关闭。这台设备无法自行核实该文件，请用该文件夹的口令或恢复密钥确认。</string>
+    <string name="problem_confirm_disabled">确认</string>
+    <string name="problem_accept_disabled">不核实，直接备份</string>
+    <string name="problem_accept_disabled_title">不加密备份？</string>
+    <string name="problem_accept_disabled_body">备份会以未加密的形式上传到 OneDrive。如果密钥文件是别人改动的，本应加密的备份就会以明文上传。</string>
+    <string name="problem_accept_disabled_confirm">不加密备份</string>
     <string name="problem_key_tampered">OneDrive 中的密钥文件被改动或无法读取，云备份已暂停。请检查微软账号的安全，例如修改账号密码。</string>
     <string name="problem_key_missing">OneDrive 中的密钥文件不见了，云备份已暂停。如果是你自己删除的，可以重新上传这台设备的密钥文件。</string>
     <string name="problem_disable_here">这台设备也关闭</string>
@@ -111,4 +117,5 @@
     <string name="notice_unlocked">密钥已解开，备份照常进行。</string>
     <string name="notice_kept_encrypting">已继续加密，其他设备也会恢复加密。</string>
     <string name="notice_key_file_uploaded">密钥文件已重新上传。</string>
+    <string name="notice_disabled_confirmed">备份将继续以不加密的形式进行。</string>
 </resources>

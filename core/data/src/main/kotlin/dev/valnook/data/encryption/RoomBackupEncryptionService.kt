@@ -1,6 +1,7 @@
 package dev.valnook.data.encryption
 
 import dev.valnook.crypto.KdfParams
+import dev.valnook.crypto.KeyDecisions
 import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.KeyFileStatus
 import dev.valnook.crypto.KeyId
@@ -86,6 +87,7 @@ class RoomBackupEncryptionService internal constructor(
     private fun problemOf(pause: BackupPauseReason): EncryptionProblem? = when (pause) {
         BackupPauseReason.KEY_REQUIRED -> EncryptionProblem.KEY_REQUIRED
         BackupPauseReason.KEY_DISABLED_ELSEWHERE -> EncryptionProblem.DISABLED_ELSEWHERE
+        BackupPauseReason.KEY_DISABLED_UNCONFIRMED -> EncryptionProblem.DISABLED_UNCONFIRMED
         BackupPauseReason.KEY_TAMPERED -> EncryptionProblem.KEY_TAMPERED
         BackupPauseReason.KEY_MISSING -> EncryptionProblem.KEY_MISSING
         BackupPauseReason.KEY_UNAVAILABLE -> EncryptionProblem.KEY_UNAVAILABLE
@@ -110,8 +112,8 @@ class RoomBackupEncryptionService internal constructor(
         if (keys.enabled) { passphrase.fill('\u0000'); fail(EncryptionError.STATE_CHANGED) }
         NewKey.generate().use { key ->
             val kdf = newKdf()
-            val file = derive(passphrase, kdf).use { KeyFile.create(key.root, key.keyId, kdf, it, key.recovery, key.wallet) }
-            cloud.exclusive {
+            // The slow derivation stays outside the run lock; the file is made under it, after the folder's file.
+            derive(passphrase, kdf).use { passphraseKey -> cloud.exclusive {
                 if (keys.enabled) fail(EncryptionError.STATE_CHANGED)
                 val folder = folder()
                 val remote = folder?.let { network { read(it) } }
@@ -120,11 +122,13 @@ class RoomBackupEncryptionService internal constructor(
                     // Another device encrypts this folder, or the user has not chosen to replace its old key file.
                     if (status != KeyFileStatus.DISABLED || !replaceDisabled) fail(EncryptionError.STATE_CHANGED)
                 }
+                val file = KeyFile.create(key.root, key.keyId, kdf, passphraseKey, key.recovery, key.wallet,
+                    after = remote?.file)
                 keys.turnOn(key.root, key.keyId, CachedKeyFile(file.encode(), null, uploaded = false), clock.millis())
                 if (remote != null) keys.saveProgress(KeyProgress(KeyOperation.CHANGE, file.encode(), remote.blob.eTag))
                 afterStep("enable-local")
                 if (folder != null) undoOnConflict { tryNow { if (remote != null) pushChange(folder, true) else createOwn(folder) } }
-            }
+            } }
             cloud.keyPauseResolved()
             return key.shown()
         }
@@ -136,6 +140,7 @@ class RoomBackupEncryptionService internal constructor(
         if (remote == null) { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
         val file = remote.file ?: run { secret.clear(); fail(EncryptionError.KEY_FILE_INVALID) }
         if (file.status != KeyFileStatus.DISABLED) { secret.clear(); fail(EncryptionError.STATE_CHANGED) }
+        if (KeyDecisions.isOlder(file, keys.lastTaken())) { secret.clear(); fail(EncryptionError.KEY_FILE_INVALID) }
         open(file, secret).use { opened ->
             val active = file.withStatus(KeyFileStatus.ACTIVE, opened.root)
             cloud.exclusive {
@@ -183,7 +188,7 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     override suspend fun disable(passphrase: CharArray) {
-        val base = startChange(passphrase)
+        val base = startChange(passphrase, overCleanup = true)
         val disabled = open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
             base.withStatus(KeyFileStatus.DISABLED, opened.root)
         }
@@ -208,7 +213,7 @@ class RoomBackupEncryptionService internal constructor(
                 val remote = network { read(folder) } ?: fail(EncryptionError.STATE_CHANGED)
                 val file = remote.file ?: fail(EncryptionError.KEY_FILE_INVALID)
                 if (file.keyId != base.keyId || file.status != KeyFileStatus.DISABLED) fail(EncryptionError.STATE_CHANGED)
-                if (!file.verify(opened.root)) fail(EncryptionError.KEY_FILE_INVALID)
+                if (!file.verify(opened.root) || KeyDecisions.isOlder(file, base)) fail(EncryptionError.KEY_FILE_INVALID)
                 keys.saveProgress(KeyProgress(KeyOperation.CHANGE,
                     file.withStatus(KeyFileStatus.ACTIVE, opened.root).encode(), remote.blob.eTag))
                 afterStep("keep-local")
@@ -219,13 +224,63 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     override suspend fun disableHere(passphrase: CharArray) {
-        val base = startChange(passphrase)
-        open(base, BackupUnlock.Passphrase(passphrase)).close()
-        cloud.exclusive {
-            requireBase(base)
-            keys.clear()
+        val base = startChange(passphrase, overCleanup = true)
+        open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
+            cloud.exclusive {
+                requireBase(base)
+                // The turned-off file is kept only once this device's key vouches for it.
+                val remote = network { read(requireFolder()) } ?: fail(EncryptionError.STATE_CHANGED)
+                val file = remote.file ?: fail(EncryptionError.KEY_FILE_INVALID)
+                if (file.keyId != base.keyId || file.status != KeyFileStatus.DISABLED) fail(EncryptionError.STATE_CHANGED)
+                if (!file.verify(opened.root) || KeyDecisions.isOlder(file, base)) {
+                    fail(EncryptionError.KEY_FILE_INVALID)
+                }
+                keys.clear(remote.blob.bytes)
+            }
         }
         cloud.keyPauseResolved()
+    }
+
+    override suspend fun confirmDisabled(secret: BackupUnlock) {
+        val (blob, file) = cloud.exclusive { disabledToConfirm(secret) }
+        open(file, secret).close()
+        cloud.exclusive {
+            // The file checked above, still the one in the folder.
+            val (now, _) = disabledToConfirm(null)
+            if (!now.bytes.contentEquals(blob.bytes)) fail(EncryptionError.CHANGED_ELSEWHERE)
+            keys.acknowledgeDisabled(blob.bytes)
+        }
+        cloud.keyPauseResolved()
+    }
+
+    override suspend fun acceptDisabledUnchecked() {
+        cloud.exclusive {
+            val (blob, _) = disabledToConfirm(null)
+            keys.acknowledgeDisabled(blob.bytes)
+        }
+        cloud.keyPauseResolved()
+    }
+
+    /**
+     * The folder's turned-off key file, as uploaded and parsed, for a device with encryption off. Clears [secret] when
+     * there is none, or it is older than the one this device took. The caller holds the run lock.
+     */
+    private suspend fun disabledToConfirm(secret: BackupUnlock?): Pair<RemoteKeyFileBlob, KeyFile> {
+        fun failing(error: EncryptionError): Nothing {
+            secret?.clear()
+            fail(error)
+        }
+        if (keys.enabled) failing(EncryptionError.STATE_CHANGED)
+        val remote = try {
+            network { read(requireFolder()) }
+        } catch (error: Exception) {
+            secret?.clear()
+            throw error
+        } ?: failing(EncryptionError.STATE_CHANGED)
+        val file = remote.file ?: failing(EncryptionError.KEY_FILE_INVALID)
+        if (file.status != KeyFileStatus.DISABLED) failing(EncryptionError.STATE_CHANGED)
+        if (KeyDecisions.isOlder(file, keys.lastTaken())) failing(EncryptionError.KEY_FILE_INVALID)
+        return remote.blob to file
     }
 
     override suspend fun rotateRootKey(passphrase: CharArray, newPassphrase: CharArray): NewRecoveryKey {
@@ -240,7 +295,7 @@ class RoomBackupEncryptionService internal constructor(
         NewKey.generate().use { key ->
             val kdf = newKdf()
             val file = derive(newPassphrase, kdf).use {
-                KeyFile.create(key.root, key.keyId, kdf, it, key.recovery, key.wallet)
+                KeyFile.create(key.root, key.keyId, kdf, it, key.recovery, key.wallet, after = base)
             }
             cloud.exclusive {
                 requireBase(base)
@@ -275,6 +330,7 @@ class RoomBackupEncryptionService internal constructor(
         if (file.status != KeyFileStatus.ACTIVE || (keys.enabled && keys.keyId == file.keyId)) {
             secret.clear(); fail(EncryptionError.STATE_CHANGED)
         }
+        if (KeyDecisions.isOlder(file, keys.lastTaken())) { secret.clear(); fail(EncryptionError.KEY_FILE_INVALID) }
         open(file, secret).use { opened ->
             cloud.exclusive {
                 keys.turnOn(opened.root, file.keyId, CachedKeyFile(remote.blob.bytes, remote.blob.eTag, uploaded = true),
@@ -404,7 +460,8 @@ class RoomBackupEncryptionService internal constructor(
             try { folder.replace(target, remote.blob.eTag) } catch (_: KeyFileChanged) { return drop(interactive) }
             afterStep("disable-written")
         }
-        keys.clear()
+        // This device wrote the turned-off file, so it keeps backing up in the clear into this folder.
+        keys.clear(acknowledgedDisabled = target.takeIf { remote != null })
     }
 
     /**
@@ -453,8 +510,7 @@ class RoomBackupEncryptionService internal constructor(
                     it.properties["encryption"] == "v1" && it.properties["keyId"] != newId
                 })
                 afterStep("rotate-deleted")
-                keys.deleteRoot(BackupKeyStore.NEXT_ROOT)
-                keys.saveProgress(null)
+                endRotation()
             }
             else -> Unit
         }
@@ -523,19 +579,34 @@ class RoomBackupEncryptionService internal constructor(
     /**
      * The checks every change of a turned-on key starts with: on, and no earlier change still on its way (one more
      * try first). Returns the key file the change builds on. Clears [secrets] when it fails.
+     *
+     * A rotation's cleanup ([KeyOperation.cleanup]) is given up when no folder is connected, as there is nothing to
+     * clean then; with [overCleanup] (turning encryption off) it never holds the change up, since turning off ends it.
      */
-    private suspend fun startChange(vararg secrets: CharArray): KeyFile {
+    private suspend fun startChange(vararg secrets: CharArray, overCleanup: Boolean = false): KeyFile {
         fun failing(error: EncryptionError): Nothing {
             secrets.forEach { it.fill('\u0000') }
             fail(error)
         }
         if (!keys.enabled) failing(EncryptionError.STATE_CHANGED)
-        if (pendingChange()) resumePending()
-        if (pendingChange()) failing(EncryptionError.SYNCING)
+        if (pendingChange(overCleanup)) resumePending()
+        if (keys.progress()?.operation?.cleanup == true && !cloud.folderConnected()) {
+            cloud.exclusive { if (keys.progress()?.operation?.cleanup == true) endRotation() }
+        }
+        if (pendingChange(overCleanup)) failing(EncryptionError.SYNCING)
         return keys.cache()?.parsed() ?: failing(EncryptionError.KEY_FILE_INVALID)
     }
 
-    private fun pendingChange() = keys.progress()?.operation.let { it != null && it != KeyOperation.ADOPT }
+    private fun pendingChange(overCleanup: Boolean = false): Boolean {
+        val operation = keys.progress()?.operation ?: return false
+        return operation != KeyOperation.ADOPT && !(overCleanup && operation.cleanup)
+    }
+
+    /** The rotation is done, or its cleanup given up: the old key's slot and the progress go. */
+    private fun endRotation() {
+        keys.deleteRoot(BackupKeyStore.NEXT_ROOT)
+        keys.saveProgress(null)
+    }
 
     /** A backup run may have taken over new locks since [base] was read. */
     private fun requireBase(base: KeyFile) {
@@ -580,15 +651,7 @@ class RoomBackupEncryptionService internal constructor(
     private suspend fun open(file: KeyFile, secret: BackupUnlock): Opened = withContext(Dispatchers.Default) {
         try {
             when (secret) {
-                is BackupUnlock.Passphrase -> {
-                    val key = try {
-                        Passphrase.derive(secret.chars, file.kdf)
-                    } catch (_: IllegalArgumentException) {
-                        // Empty, too long or not printable ASCII can never be the passphrase.
-                        fail(EncryptionError.WRONG_SECRET)
-                    }
-                    key.use { openWith(file, it) }
-                }
+                is BackupUnlock.Passphrase -> Passphrase.derive(secret.chars, file.kdf).use { openWith(file, it) }
                 is BackupUnlock.RecoveryKey -> (RecoveryKey.parse(CharBuffer.wrap(secret.chars))
                     ?: fail(EncryptionError.INVALID_RECOVERY_KEY)).use { openWith(file, it) }
             }

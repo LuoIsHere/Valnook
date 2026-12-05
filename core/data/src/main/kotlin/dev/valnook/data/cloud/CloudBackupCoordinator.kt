@@ -876,6 +876,7 @@ class CloudBackupCoordinator internal constructor(
                         .getOrDefault(RemoteKeyFile.Unreadable)
                 }
                 val local = keys.localState()
+                if (KeyDecisions.supersedesAcknowledged(local, remote)) keys.forgetAcknowledged()
                 val decision = try { KeyDecisions.decide(local, remote) } finally { local.root?.close() }
                 when (decision) {
                     KeyDecision.BackupPlain, KeyDecision.BackupEncrypted -> return keyCleared()
@@ -923,6 +924,7 @@ class CloudBackupCoordinator internal constructor(
         val pause = when (reason) {
             KeyPauseReason.KEY_REQUIRED -> BackupPauseReason.KEY_REQUIRED
             KeyPauseReason.DISABLED_ELSEWHERE -> BackupPauseReason.KEY_DISABLED_ELSEWHERE
+            KeyPauseReason.DISABLED_UNCONFIRMED -> BackupPauseReason.KEY_DISABLED_UNCONFIRMED
             KeyPauseReason.TAMPERED -> BackupPauseReason.KEY_TAMPERED
             KeyPauseReason.MISSING -> BackupPauseReason.KEY_MISSING
             KeyPauseReason.KEY_UNAVAILABLE -> BackupPauseReason.KEY_UNAVAILABLE
@@ -1405,9 +1407,7 @@ class CloudBackupCoordinator internal constructor(
     private companion object {
         val SAFE_ID = Regex("[0-9a-fA-F-]{36}")
         const val ENCRYPTION_V1 = "v1"
-        val KEY_PAUSES = setOf(BackupPauseReason.KEY_REQUIRED.name, BackupPauseReason.KEY_DISABLED_ELSEWHERE.name,
-            BackupPauseReason.KEY_TAMPERED.name, BackupPauseReason.KEY_MISSING.name,
-            BackupPauseReason.KEY_UNAVAILABLE.name)
+        val KEY_PAUSES = BackupPauseReason.entries.filter { it.fromKey }.map { it.name }.toSet()
         val FAILURE_STATES = setOf(BackupAttemptState.FAILED, BackupAttemptState.UNKNOWN_RESULT,
             BackupAttemptState.PREPARATION_FAILED)
         val PROGRESS_STATES = setOf(BackupAttemptState.PREPARING.name, BackupAttemptState.UPLOADING.name,

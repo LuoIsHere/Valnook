@@ -193,6 +193,25 @@ class BackupContainerTest {
         }
     }
 
+    @Test fun a_failed_read_while_encrypting_leaves_no_archive_that_opens() {
+        val plain = object : java.io.InputStream() {
+            var left = 200_000
+            override fun read(): Int = if (left-- > 0) 7 else throw IOException("disk gone")
+        }
+        val out = ByteArrayOutputStream()
+        try {
+            BackupContainer.encrypt(plain, out, header, root)
+            throw AssertionError("encrypt finished")
+        } catch (e: IOException) {
+            assertEquals("disk gone", e.message)
+        }
+        try {
+            BackupContainer.decrypt(ByteArrayInputStream(out.toByteArray()), ByteArrayOutputStream(), root)
+            throw AssertionError("the partial archive opened")
+        } catch (_: CorruptedDataException) {
+        }
+    }
+
     @Test fun streams_stay_open() {
         val out = object : ByteArrayOutputStream() {
             var closed = false

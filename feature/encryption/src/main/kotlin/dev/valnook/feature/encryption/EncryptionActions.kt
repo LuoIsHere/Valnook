@@ -128,6 +128,7 @@ internal fun ProblemSection(problem: EncryptionProblem, busy: Boolean, vm: Encry
     Text(stringResource(when (problem) {
         EncryptionProblem.KEY_REQUIRED -> R.string.problem_key_required
         EncryptionProblem.DISABLED_ELSEWHERE -> R.string.problem_disabled_elsewhere
+        EncryptionProblem.DISABLED_UNCONFIRMED -> R.string.problem_disabled_unconfirmed
         EncryptionProblem.KEY_TAMPERED -> R.string.problem_key_tampered
         EncryptionProblem.KEY_MISSING -> R.string.problem_key_missing
         EncryptionProblem.KEY_UNAVAILABLE -> R.string.problem_key_unavailable
@@ -135,6 +136,7 @@ internal fun ProblemSection(problem: EncryptionProblem, busy: Boolean, vm: Encry
     when (problem) {
         EncryptionProblem.KEY_REQUIRED, EncryptionProblem.KEY_UNAVAILABLE -> UnlockForm(busy, vm)
         EncryptionProblem.DISABLED_ELSEWHERE -> DisabledElsewhereForm(busy, vm)
+        EncryptionProblem.DISABLED_UNCONFIRMED -> DisabledUnconfirmedForm(busy, vm)
         EncryptionProblem.KEY_TAMPERED -> Unit
         EncryptionProblem.KEY_MISSING -> ReuploadButton(busy, vm)
     }
@@ -142,6 +144,18 @@ internal fun ProblemSection(problem: EncryptionProblem, busy: Boolean, vm: Encry
 
 @Composable
 private fun UnlockForm(busy: Boolean, vm: EncryptionViewModel) {
+    SecretUnlockForm(busy, stringResource(R.string.setup_unlock), "problem-unlock", vm::unlock)
+}
+
+/** A passphrase or recovery key, chosen by the user, handed to [onSubmit] as a [BackupUnlock]. */
+@Composable
+private fun SecretUnlockForm(
+    busy: Boolean,
+    submitLabel: String,
+    submitTag: String,
+    onSubmit: (BackupUnlock) -> Unit,
+    more: @Composable () -> Unit = {},
+) {
     val input = rememberSecretInput()
     var recovery by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { input.clear() } }
@@ -150,11 +164,35 @@ private fun UnlockForm(busy: Boolean, vm: EncryptionViewModel) {
         mode = if (recovery) SecretMode.RECOVERY_KEY else SecretMode.PASSPHRASE, enabled = !busy, tag = "secret-unlock")
     if (busy) Working(stringResource(R.string.setup_opening))
     Buttons {
-        PrimaryButton(stringResource(R.string.setup_unlock), {
+        more()
+        PrimaryButton(submitLabel, {
             val chars = input.chars()
-            vm.unlock(if (recovery) BackupUnlock.RecoveryKey(chars) else BackupUnlock.Passphrase(chars))
-        }, Modifier.testTag("problem-unlock"), enabled = !busy && !input.isEmpty)
+            onSubmit(if (recovery) BackupUnlock.RecoveryKey(chars) else BackupUnlock.Passphrase(chars))
+        }, Modifier.testTag(submitTag), enabled = !busy && !input.isEmpty)
     }
+}
+
+/**
+ * The folder holds a turned-off key file this device cannot check: confirm it with a secret, or, after a warning,
+ * back up without encryption anyway.
+ */
+@Composable
+private fun DisabledUnconfirmedForm(busy: Boolean, vm: EncryptionViewModel) {
+    var accepting by rememberSaveable { mutableStateOf(false) }
+    SecretUnlockForm(busy, stringResource(R.string.problem_confirm_disabled), "problem-confirm-disabled",
+        vm::confirmDisabled) {
+        SecondaryButton(stringResource(R.string.problem_accept_disabled), { accepting = true },
+            Modifier.testTag("problem-accept-disabled"), enabled = !busy)
+    }
+    if (accepting) ValnookDialog({ accepting = false }, confirmButton = {
+        ValnookTextButton(stringResource(R.string.problem_accept_disabled_confirm), {
+            accepting = false
+            vm.acceptDisabledUnchecked()
+        }, Modifier.testTag("problem-accept-disabled-confirm"))
+    }, dismissButton = {
+        ValnookTextButton(stringResource(R.string.setup_cancel), { accepting = false })
+    }, title = { Text(stringResource(R.string.problem_accept_disabled_title)) },
+        text = { Text(stringResource(R.string.problem_accept_disabled_body)) })
 }
 
 @Composable
@@ -198,4 +236,5 @@ internal fun noticeText(notice: EncryptionNotice): String = stringResource(when 
     EncryptionNotice.UNLOCKED -> R.string.notice_unlocked
     EncryptionNotice.KEPT_ENCRYPTING -> R.string.notice_kept_encrypting
     EncryptionNotice.KEY_FILE_UPLOADED -> R.string.notice_key_file_uploaded
+    EncryptionNotice.DISABLED_CONFIRMED -> R.string.notice_disabled_confirmed
 })

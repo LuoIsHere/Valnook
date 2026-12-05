@@ -13,6 +13,8 @@ package dev.valnook.crypto
  * @property disabling this device is turning encryption off and may already have written the disabled file.
  * @property rotatingTo this device is replacing its root key with the one of this id and may already have written its
  *   key file.
+ * @property acknowledgedDisabled when encryption is off: the turned-off key file this device wrote, or checked with
+ *   the root key or a secret, or the user accepted. Only that exact file lets an off device back up in the clear.
  */
 class LocalKeyState(
     val enabled: Boolean,
@@ -22,6 +24,7 @@ class LocalKeyState(
     val uploaded: Boolean = false,
     val disabling: Boolean = false,
     val rotatingTo: KeyId? = null,
+    val acknowledgedDisabled: KeyFile? = null,
 ) {
     companion object {
         val OFF = LocalKeyState(enabled = false)
@@ -45,6 +48,12 @@ enum class KeyPauseReason {
 
     /** Another device turned encryption off: the user chooses to follow or to keep encrypting. */
     DISABLED_ELSEWHERE,
+
+    /**
+     * Encryption is off here and the directory holds a turned-off key file this device cannot check: the user confirms
+     * it with the passphrase or recovery key, or chooses to back up in the clear anyway.
+     */
+    DISABLED_UNCONFIRMED,
 
     /** The cloud key file is not signed by this device's root key or cannot be read. Never repaired on its own. */
     TAMPERED,
@@ -100,8 +109,9 @@ enum class RestoreSource { CLOUD, LOCAL_FILE }
 
 /**
  * The rules for how a device uses the cloud key file. Pure functions so every row is tested. The overriding rule:
- * content that does not pass the signature check can only make the device pause. It never turns encryption off, never
- * replaces the root key and never deletes the device's key.
+ * content that this device has not checked can only make it pause. It never turns encryption off, never makes an off
+ * device upload in the clear into an encrypted directory, never replaces the root key, never takes back older locks
+ * and never deletes the device's key.
  */
 object KeyDecisions {
 
@@ -110,10 +120,14 @@ object KeyDecisions {
         if (!local.enabled) {
             return when (remote) {
                 RemoteKeyFile.Absent -> KeyDecision.BackupPlain
-                // Not verifiable without the root key, but plain is already this device's state: no downgrade.
-                is RemoteKeyFile.Present ->
-                    if (remote.file.status == KeyFileStatus.DISABLED) KeyDecision.BackupPlain
-                    else KeyDecision.Pause(KeyPauseReason.KEY_REQUIRED)
+                // An off device cannot check a signature, so only the very file it accepted before counts: anyone
+                // able to write to the folder could otherwise turn a paused device into a plain uploader.
+                is RemoteKeyFile.Present -> when {
+                    isOlder(remote.file, local.acknowledgedDisabled) -> KeyDecision.Pause(KeyPauseReason.TAMPERED)
+                    remote.file.status != KeyFileStatus.DISABLED -> KeyDecision.Pause(KeyPauseReason.KEY_REQUIRED)
+                    local.acknowledgedDisabled?.sameAs(remote.file) == true -> KeyDecision.BackupPlain
+                    else -> KeyDecision.Pause(KeyPauseReason.DISABLED_UNCONFIRMED)
+                }
                 // Maybe another device's newer file: uploading plain archives into it could be a downgrade.
                 RemoteKeyFile.Unreadable -> KeyDecision.Pause(KeyPauseReason.TAMPERED)
             }
@@ -127,7 +141,21 @@ object KeyDecisions {
         }
     }
 
+    /**
+     * Whether [remote] ends an off device's acceptance of its turned-off file: the folder now holds a newer or another
+     * file of the same age, so the accepted one no longer describes it. The acceptance is then forgotten, and putting
+     * the old file back later asks for confirmation again instead of passing as the accepted one. An off device cannot
+     * check the newer file, so it does not raise the floor of [isOlder] with it.
+     */
+    fun supersedesAcknowledged(local: LocalKeyState, remote: RemoteKeyFile): Boolean {
+        val acknowledged = local.acknowledgedDisabled ?: return false
+        if (local.enabled || remote !is RemoteKeyFile.Present) return false
+        return !isOlder(remote.file, acknowledged) && !acknowledged.sameAs(remote.file)
+    }
+
     private fun decidePresent(local: LocalKeyState, root: RootKey, file: KeyFile): KeyDecision {
+        // A directory's revisions only go up, across root keys too: a lower one is an old file put back.
+        if (isOlder(file, local.cached)) return KeyDecision.Pause(KeyPauseReason.TAMPERED)
         if (file.keyId != local.keyId) {
             // The rotation step checks this file against the new root key it holds.
             if (local.rotatingTo != null && file.keyId == local.rotatingTo) return KeyDecision.FinishOwnOperation
@@ -139,6 +167,13 @@ object KeyDecisions {
         val cached = local.cached
         return if (cached != null && cached.sameAs(file)) KeyDecision.BackupEncrypted else KeyDecision.Adopt(file)
     }
+
+    /**
+     * True when [file] comes before [cached], the key file this device last took. Same revision with other content is
+     * not older: only devices holding the root key sign, so that is two of them that changed the file at once, and
+     * the signed one in the folder wins like any other change.
+     */
+    fun isOlder(file: KeyFile, cached: KeyFile?): Boolean = cached != null && file.revision < cached.revision
 
     /** Before restoring an encrypted backup whose header names [archiveKeyId]. */
     fun forRestore(local: LocalKeyState, archiveKeyId: KeyId, source: RestoreSource): RestoreKeyDecision {

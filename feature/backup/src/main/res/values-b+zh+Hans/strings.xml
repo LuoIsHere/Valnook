@@ -170,6 +170,7 @@
     <string name="backup_encryption_needs_action">需要处理</string>
     <string name="cloud_paused_key_required">已暂停：需要输入这个目录的口令</string>
     <string name="cloud_paused_key_disabled_elsewhere">已暂停：另一台设备关闭了加密</string>
+    <string name="cloud_paused_key_disabled_unconfirmed">已暂停：请确认此文件夹已关闭加密</string>
     <string name="cloud_paused_key_tampered">已暂停：OneDrive 中的密钥文件被改动</string>
     <string name="cloud_paused_key_missing">已暂停：OneDrive 中的密钥文件不见了</string>
     <string name="cloud_paused_key_unavailable">已暂停：本机的密钥无法读取</string>

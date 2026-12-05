@@ -12,16 +12,19 @@ import org.bouncycastle.crypto.params.Argon2Parameters
  * normalised or case-folded, so the same keys give the same bytes on any keyboard, system or command-line tool.
  *
  * Deriving is deliberately slow (about a second and [KdfParams.memoryKib] of Java heap with the defaults); run it off
- * the main thread.
+ * the main thread. It throws [KdfMemoryException] when the heap cannot hold the memory the parameters ask for.
  */
 object Passphrase {
     /**
-     * @throws IllegalArgumentException if [passphrase] is empty, too long or has a character outside 0x20..0x7E.
-     *   Input fields reject those before this is called; the policy's other rules apply only when setting one.
+     * @throws WrongSecretException if [passphrase] is empty, too long or has a character outside 0x20..0x7E: no
+     *   passphrase that can be set looks like that, so it cannot open any lock. The policy's other rules apply only
+     *   when setting one ([PassphrasePolicy.check]).
+     * @throws KdfMemoryException when there is not enough memory for [params].
      */
     fun derive(passphrase: CharArray, params: KdfParams): PassphraseKey {
-        require(passphrase.size in 1..PassphrasePolicy.MAX_LENGTH) { "Passphrase length out of range" }
-        require(passphrase.all(::isAllowed)) { "Passphrase has a character outside printable ASCII" }
+        if (passphrase.size !in 1..PassphrasePolicy.MAX_LENGTH || !passphrase.all(::isAllowed)) {
+            throw WrongSecretException()
+        }
         val bytes = ByteArray(passphrase.size) { passphrase[it].code.toByte() }
         try {
             return PassphraseKey(argon2id(bytes, params.salt, params.memoryKib, params.iterations, params.parallelism))
@@ -80,9 +83,11 @@ object PassphrasePolicy {
 }
 
 /**
- * Argon2id parameters stored next to each lock. Values read from a file are bounded so that an edited file cannot make
- * the app run out of memory or spin: memory [MIN_MEMORY_KIB]..[MAX_MEMORY_KIB], iterations 1..[MAX_ITERATIONS],
- * parallelism exactly 1 and a [SALT_SIZE]-byte salt. Anything else throws [IncompatibleFormatException].
+ * Argon2id parameters stored next to each lock. They are read before anything is authenticated, so they are bounded:
+ * an edited file must not make the app run out of memory or spin. Memory [MIN_MEMORY_KIB]..[MAX_MEMORY_KIB], iterations
+ * 1..[MAX_ITERATIONS], memory times iterations at most [MAX_COST_KIB], parallelism exactly 1 and a [SALT_SIZE]-byte
+ * salt. Anything else throws [IncompatibleFormatException]. The upper bounds leave room above the defaults for a later
+ * raise; lowering them would lock out files made with values that are allowed today.
  */
 class KdfParams(val memoryKib: Int, val iterations: Int, val parallelism: Int, salt: ByteArray) {
     private val saltBytes = salt.copyOf()
@@ -91,6 +96,7 @@ class KdfParams(val memoryKib: Int, val iterations: Int, val parallelism: Int, s
     init {
         if (memoryKib !in MIN_MEMORY_KIB..MAX_MEMORY_KIB) throw IncompatibleFormatException("Argon2 memory out of range")
         if (iterations !in 1..MAX_ITERATIONS) throw IncompatibleFormatException("Argon2 iterations out of range")
+        if (memoryKib.toLong() * iterations > MAX_COST_KIB) throw IncompatibleFormatException("Argon2 cost out of range")
         if (parallelism != 1) throw IncompatibleFormatException("Argon2 parallelism must be 1")
         if (saltBytes.size != SALT_SIZE) throw IncompatibleFormatException("Argon2 salt must be $SALT_SIZE bytes")
     }
@@ -104,8 +110,11 @@ class KdfParams(val memoryKib: Int, val iterations: Int, val parallelism: Int, s
         const val ALGORITHM = "argon2id"
         const val SALT_SIZE = 16
         const val MIN_MEMORY_KIB = 19 * 1024
-        const val MAX_MEMORY_KIB = 256 * 1024
+        const val MAX_MEMORY_KIB = 128 * 1024
         const val MAX_ITERATIONS = 10
+
+        /** Memory times iterations, in KiB: four times the cost of 128 MiB with one pass, about 2.7 times the default. */
+        const val MAX_COST_KIB = 4L * MAX_MEMORY_KIB
         const val DEFAULT_MEMORY_KIB = 64 * 1024
         const val DEFAULT_ITERATIONS = 3
 
@@ -116,15 +125,18 @@ class KdfParams(val memoryKib: Int, val iterations: Int, val parallelism: Int, s
 }
 
 /** The 32-byte Argon2id output for one passphrase and salt. Only ever used through HKDF, never as a key itself. */
-class PassphraseKey internal constructor(private val bytes: ByteArray) : WrappingSecret() {
+class PassphraseKey private constructor(private val bytes: SecretBytes) : WrappingSecret() {
+    /** Takes over [bytes] and clears the array passed in. */
+    internal constructor(bytes: ByteArray) : this(SecretBytes.taking(bytes))
+
     override fun label(purpose: WrapPurpose) = when (purpose) {
         WrapPurpose.ROOT -> Labels.PASSPHRASE_ROOT
         WrapPurpose.WALLET -> Labels.PASSPHRASE_WALLET
     }
 
-    override fun wrappingKey(purpose: WrapPurpose) = hkdfSha256(bytes, label(purpose))
+    override fun wrappingKey(purpose: WrapPurpose) = bytes.read { hkdfSha256(it, label(purpose)) }
 
-    override fun close() = bytes.fill(0)
+    override fun close() = bytes.close()
 }
 
 /** Argon2id version 0x13 (RFC 9106). [secret] and [additional] are unused by the format and exist for test vectors. */
@@ -151,6 +163,9 @@ internal fun argon2id(
         val out = ByteArray(size)
         Argon2BytesGenerator().apply { init(parameters) }.generateBytes(password, out)
         return out
+    } catch (_: OutOfMemoryError) {
+        // The memory blocks are unreachable once the generator is gone, so the app can carry on after this.
+        throw KdfMemoryException()
     } finally {
         parameters.clear()
     }

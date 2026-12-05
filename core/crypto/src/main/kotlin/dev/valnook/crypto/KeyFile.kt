@@ -12,9 +12,12 @@ enum class KeyFileStatus(internal val text: String) { ACTIVE("active"), DISABLED
  * The key file of one backup directory, `valnook-key.json`: the root key's id, the locks that open it, the wallet key
  * pair and a signature. Format, fixed by the backup format:
  *
- * - UTF-8 JSON, at most [MAX_SIZE] bytes, with exactly the fields formatVersion (1), keyId, status ("active" or
- *   "disabled"), kdf, passphraseRoot, recoveryRoot, walletPublicKey, passphraseWallet, recoveryWallet and mac. Binary
- *   values are standard Base64;
+ * - UTF-8 JSON, at most [MAX_SIZE] bytes, with exactly the fields formatVersion (1), revision, keyId, status
+ *   ("active" or "disabled"), kdf, passphraseRoot, recoveryRoot, walletPublicKey, passphraseWallet, recoveryWallet and
+ *   mac. Binary values are standard Base64;
+ * - revision: 1 for a directory's first file and one more for every file written after it, a new root key's included,
+ *   so a directory's revisions only go up. Devices refuse a file whose revision is below the one they last took, which
+ *   stops an old, validly signed file from being put back (for example to bring back a replaced recovery key);
  * - mac = HMAC-SHA256 under the root key's [Labels.KEYFILE_MAC] key over the canonical body: the other fields in the
  *   order above as compact JSON (no whitespace), exactly as [encode] writes them.
  *
@@ -22,6 +25,7 @@ enum class KeyFileStatus(internal val text: String) { ACTIVE("active"), DISABLED
  * not to swap the root key, not to accept new locks. A parsed file is not trusted until [verify] passes.
  */
 class KeyFile private constructor(
+    val revision: Long,
     val keyId: KeyId,
     val status: KeyFileStatus,
     val kdf: KdfParams,
@@ -78,6 +82,7 @@ class KeyFile private constructor(
 
     private fun rootLock(secret: WrappingSecret) = if (secret is RecoveryKey) recoveryRootLock else passphraseRootLock
 
+    /** Every change is a new revision. */
     private fun copy(
         root: RootKey,
         status: KeyFileStatus = this.status,
@@ -86,17 +91,18 @@ class KeyFile private constructor(
         recoveryRoot: ByteArray = recoveryRootLock,
         passphraseWallet: ByteArray = passphraseWalletLock,
         recoveryWallet: ByteArray = recoveryWalletLock,
-    ) = signed(root, keyId, status, kdf, passphraseRoot, recoveryRoot, walletPublic, passphraseWallet, recoveryWallet)
+    ) = signed(root, nextRevision(revision), keyId, status, kdf, passphraseRoot, recoveryRoot, walletPublic,
+        passphraseWallet, recoveryWallet)
 
     private fun json(mac: String) = FileJson(
-        VERSION, keyId.hex, status.text, KdfJson.of(kdf), encodeBase64(passphraseRootLock),
+        VERSION, revision, keyId.hex, status.text, KdfJson.of(kdf), encodeBase64(passphraseRootLock),
         encodeBase64(recoveryRootLock), encodeBase64(walletPublic), encodeBase64(passphraseWalletLock),
         encodeBase64(recoveryWalletLock), mac)
 
     private fun canonicalBody(): ByteArray {
         val full = json("")
         val body = BodyJson(
-            full.formatVersion, full.keyId, full.status, full.kdf, full.passphraseRoot, full.recoveryRoot,
+            full.formatVersion, full.revision, full.keyId, full.status, full.kdf, full.passphraseRoot, full.recoveryRoot,
             full.walletPublicKey, full.passphraseWallet, full.recoveryWallet)
         return formatJson.encodeToString(BodyJson.serializer(), body).toByteArray(Charsets.UTF_8)
     }
@@ -107,9 +113,14 @@ class KeyFile private constructor(
         const val FILE_NAME = "valnook-key.json"
         private const val MAC_SIZE = 32
 
+        /** The revision of a directory's first key file. */
+        const val FIRST_REVISION = 1L
+
         /**
          * A new key file for [root]: locks it and the wallet private key with [passphrase] (derived with [kdf]) and
-         * [recovery], and signs the result.
+         * [recovery], and signs the result. [after] is the file it replaces in its directory, if any (another root
+         * key's, when the key is replaced or encryption is turned on again with a new key): the new file continues its
+         * revisions.
          */
         fun create(
             root: RootKey,
@@ -119,8 +130,9 @@ class KeyFile private constructor(
             recovery: RecoveryKey,
             wallet: WalletKeyPair,
             status: KeyFileStatus = KeyFileStatus.ACTIVE,
+            after: KeyFile? = null,
         ): KeyFile = signed(
-            root, keyId, status, kdf, KeyWrap.sealRoot(passphrase, keyId, root), KeyWrap.sealRoot(recovery, keyId, root),
+            root, after?.let { nextRevision(it.revision) } ?: FIRST_REVISION, keyId, status, kdf, KeyWrap.sealRoot(passphrase, keyId, root), KeyWrap.sealRoot(recovery, keyId, root),
             wallet.publicKey, wallet.lock(passphrase, keyId), wallet.lock(recovery, keyId))
 
         /**
@@ -139,8 +151,12 @@ class KeyFile private constructor(
                 }
                 val status = KeyFileStatus.entries.firstOrNull { it.text == json.status }
                     ?: throw IncompatibleFormatException("Unknown key file status")
+                if (json.revision !in FIRST_REVISION..MAX_REVISION) {
+                    throw IncompatibleFormatException("Key file revision out of range")
+                }
                 val lockSize = KeyWrap.ROOT_LOCK_SIZE
                 KeyFile(
+                    json.revision,
                     KeyId.parse(json.keyId),
                     status,
                     json.kdf.toParams(),
@@ -154,8 +170,17 @@ class KeyFile private constructor(
             }
         }
 
+        /** Below 2^53, so every JSON reader keeps the number exact. */
+        private const val MAX_REVISION = (1L shl 53) - 1
+
+        private fun nextRevision(revision: Long): Long {
+            if (revision >= MAX_REVISION) throw IncompatibleFormatException("Key file revision out of range")
+            return revision + 1
+        }
+
         private fun signed(
             root: RootKey,
+            revision: Long,
             keyId: KeyId,
             status: KeyFileStatus,
             kdf: KdfParams,
@@ -166,10 +191,10 @@ class KeyFile private constructor(
             recoveryWallet: ByteArray,
         ): KeyFile {
             val unsigned = KeyFile(
-                keyId, status, kdf, passphraseRoot, recoveryRoot, walletPublic, passphraseWallet, recoveryWallet,
-                ByteArray(MAC_SIZE))
+                revision, keyId, status, kdf, passphraseRoot, recoveryRoot, walletPublic, passphraseWallet,
+                recoveryWallet, ByteArray(MAC_SIZE))
             return KeyFile(
-                keyId, status, kdf, passphraseRoot, recoveryRoot, walletPublic, passphraseWallet, recoveryWallet,
+                revision, keyId, status, kdf, passphraseRoot, recoveryRoot, walletPublic, passphraseWallet, recoveryWallet,
                 sign(root, unsigned.body))
         }
 
@@ -191,6 +216,7 @@ class KeyFile private constructor(
 @Serializable
 private class BodyJson(
     val formatVersion: Int,
+    val revision: Long,
     val keyId: String,
     val status: String,
     val kdf: KdfJson,
@@ -204,6 +230,7 @@ private class BodyJson(
 @Serializable
 private class FileJson(
     val formatVersion: Int,
+    val revision: Long,
     val keyId: String,
     val status: String,
     val kdf: KdfJson,

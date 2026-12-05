@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class RootKeyTest {
@@ -28,11 +29,13 @@ class RootKeyTest {
         assertNotEquals(archive.toHex(), RootKey.fromBytes(bytes(32, 0x12)).derive(Labels.ARCHIVE).toHex())
     }
 
-    @Test fun generated_keys_are_random_and_close_clears_them() {
+    @Test fun generated_keys_are_random_and_a_closed_key_cannot_be_used() {
         val first = RootKey.generate()
         assertNotEquals(first.copyBytes().toHex(), RootKey.generate().copyBytes().toHex())
         first.close()
-        assertArrayEquals(ByteArray(32), first.copyBytes())
+        first.close()
+        assertThrows(IllegalStateException::class.java) { first.copyBytes() }
+        assertThrows(IllegalStateException::class.java) { first.derive(Labels.ARCHIVE) }
     }
 
     @Test(expected = IncompatibleFormatException::class)

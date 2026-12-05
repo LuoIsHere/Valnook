@@ -5,8 +5,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.crypto.KdfParams
+import dev.valnook.crypto.KeyId
 import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.KeyFileStatus
+import dev.valnook.crypto.Passphrase
+import dev.valnook.crypto.RecoveryKey
+import dev.valnook.crypto.RootKey
+import dev.valnook.crypto.WalletKeyPair
+import dev.valnook.data.cloud.RemoteKeyFileBlob
 import dev.valnook.data.cloud.CloudBackupCoordinator
 import dev.valnook.data.cloud.FakeDrive
 import dev.valnook.data.cloud.FakeScheduler
@@ -306,6 +312,64 @@ class BackupEncryptionServiceTest {
             assertTrue(point, drive.files.single { it.id == old }.trashed)
             val newer = drive.files.last { !it.trashed }
             assertTrue(point, opens(newer.id, pass(second)))
+        }
+    }
+
+    @Test fun a_turned_off_key_file_is_followed_only_once_checked() = runBlocking {
+        val one = Device()
+        one.connect()
+        one.service.enable(first.toCharArray())
+        one.service.disable(first.toCharArray())
+        val turnedOff = drive.keyFile!!.bytes
+
+        // A device that never encrypted cannot tell this file from a forged one: it uploads nothing until asked.
+        val plain = Device()
+        plain.connect()
+        plain.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_DISABLED_UNCONFIRMED, plain.pause())
+        assertEquals(BackupEncryptionState.NeedsAction(EncryptionProblem.DISABLED_UNCONFIRMED), plain.state())
+        assertTrue(drive.files.isEmpty())
+        expect(EncryptionError.WRONG_SECRET) { plain.service.confirmDisabled(pass(second)) }
+        plain.service.confirmDisabled(pass(first))
+        val plainBackup = plain.backUp()
+        assertEquals("1", drive.files.single { it.id == plainBackup }.properties["formatVersion"])
+
+        // Turned on again: the accepted file no longer describes the folder. Putting it back later is not followed
+        // silently; it has to be confirmed again.
+        one.service.reenable(pass(first))
+        plain.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_REQUIRED, plain.pause())
+        assertNull(plain.keys.acknowledgedDisabled())
+        drive.keyFile = RemoteKeyFileBlob(turnedOff, "replayed")
+        val before = drive.files.size
+        plain.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_DISABLED_UNCONFIRMED, plain.pause())
+        assertEquals(before, drive.files.size)
+
+        // A "turned off" file made with a key of someone else's: the folder's passphrase does not confirm it, and
+        // only an explicit choice backs up without checking.
+        drive.keyFile = RemoteKeyFileBlob(forgedDisabledFile(), "forged")
+        val fresh = Device()
+        fresh.connect()
+        fresh.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_DISABLED_UNCONFIRMED, fresh.pause())
+        expect(EncryptionError.WRONG_SECRET) { fresh.service.confirmDisabled(pass(first)) }
+        fresh.service.acceptDisabledUnchecked()
+        val freshBackup = fresh.backUp()
+        assertEquals("1", drive.files.single { it.id == freshBackup }.properties["formatVersion"])
+    }
+
+    private fun forgedDisabledFile(): ByteArray {
+        val kdf = KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(16).also(SecureRandom()::nextBytes))
+        RootKey.generate().use { root ->
+            RecoveryKey.generate().use { recovery ->
+                WalletKeyPair.generate().use { wallet ->
+                    val file = Passphrase.derive(third.toCharArray(), kdf).use {
+                        KeyFile.create(root, KeyId.generate(), kdf, it, recovery, wallet)
+                    }
+                    return file.withStatus(KeyFileStatus.DISABLED, root).encode()
+                }
+            }
         }
     }
 }

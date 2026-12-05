@@ -7,27 +7,28 @@ import java.security.SecureRandom
  * The root key: 32 random bytes that every backup key is derived from. It never leaves the device in the clear; the
  * key file and archive headers carry it only inside locks (see [KeyWrap]).
  *
- * Holds its own copy of the bytes; [close] overwrites them. Not thread-safe once closed.
+ * Holds its own copy of the bytes; [close] overwrites them, and any use after that throws [IllegalStateException].
  */
-class RootKey private constructor(private val bytes: ByteArray) : AutoCloseable {
+class RootKey private constructor(private val bytes: SecretBytes) : AutoCloseable {
 
     /** A 32-byte key for [label], one of [Labels] that names a root-key purpose. */
-    fun derive(label: String): ByteArray = hkdfSha256(bytes, label)
+    fun derive(label: String): ByteArray = bytes.read { hkdfSha256(it, label) }
 
     /** A copy of the raw bytes, for the device's keystore copy and for locking. The caller clears it after use. */
-    fun copyBytes(): ByteArray = bytes.copyOf()
+    fun copyBytes(): ByteArray = bytes.copy()
 
-    override fun close() = bytes.fill(0)
+    override fun close() = bytes.close()
 
     companion object {
         const val SIZE = 32
 
-        fun generate(random: SecureRandom = SecureRandom()): RootKey = RootKey(ByteArray(SIZE).also(random::nextBytes))
+        fun generate(random: SecureRandom = SecureRandom()): RootKey =
+            RootKey(SecretBytes.taking(ByteArray(SIZE).also(random::nextBytes)))
 
         /** Takes a copy of [bytes]; the caller still owns and clears its array. */
         fun fromBytes(bytes: ByteArray): RootKey {
             if (bytes.size != SIZE) throw IncompatibleFormatException("Root key must be $SIZE bytes")
-            return RootKey(bytes.copyOf())
+            return RootKey(SecretBytes(bytes))
         }
     }
 }

@@ -16,7 +16,10 @@ internal object KeyFixtures {
         keyId: KeyId = KeyId.generate(),
         recovery: RecoveryKey = RecoveryKey.generate(),
         wallet: WalletKeyPair = WalletKeyPair.generate(),
-    ): KeyFile = Passphrase.derive(passphrase, cheap).use { KeyFile.create(root, keyId, cheap, it, recovery, wallet) }
+        after: KeyFile? = null,
+    ): KeyFile = Passphrase.derive(passphrase, cheap).use {
+        KeyFile.create(root, keyId, cheap, it, recovery, wallet, after = after)
+    }
 }
 
 class KeyFileTest {
@@ -79,6 +82,7 @@ class KeyFileTest {
             json.replace(field(json, "passphraseRoot"), field(otherJson, "passphraseRoot")),
             json.replace(field(json, "recoveryWallet"), field(otherJson, "recoveryWallet")),
             json.replace("\"iterations\":1", "\"iterations\":2"),
+            json.replace("\"revision\":1", "\"revision\":7"),
         )
         for (edited in edits) {
             assertTrue(edited != json)
@@ -134,6 +138,9 @@ class KeyFileTest {
         assertIncompatible(json.dropLast(1) + ",\"extra\":1}")
         assertIncompatible(json.replace(Regex(",\"mac\":\"[^\"]*\""), ""))
         assertIncompatible(json.replace("\"memoryKib\":19456", "\"memoryKib\":1048576"))
+        assertIncompatible(json.replace("\"revision\":1", "\"revision\":0"))
+        assertIncompatible(json.replace("\"revision\":1", "\"revision\":9007199254740992"))
+        assertIncompatible(json.replace(Regex("\"revision\":1,"), ""))
         assertIncompatible(json.replace(encodeBase64(file.walletPublicKey), encodeBase64(ByteArray(31))))
         assertIncompatible("{}")
         assertIncompatible(" ".repeat(KeyFile.MAX_SIZE + 1))

@@ -1,0 +1,8 @@
+{
+    "passphrase": " Key file fixture, v1! ",
+    "recoveryKey": "1XGBQ-J55WN-YMVJ9-QJ6T4-83H9E-R3R60-QC403-75V9G-QGVT2-3WWGF-AZ1AR",
+    "rootKeyHex": "d1357c35ae793019bfa43d8d030a1f2bc70bd2a78b5c9664d3e94d3989ec7356",
+    "keyId": "4e05ef697b3e31cfb8136176dd4d1228",
+    "revision": 1,
+    "note": "Synthetic test fixture for key file version 1. Not the secrets of any real key file."
+}

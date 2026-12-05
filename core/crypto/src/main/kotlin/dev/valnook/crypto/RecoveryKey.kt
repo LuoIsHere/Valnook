@@ -11,10 +11,17 @@ import java.security.SecureRandom
  * Base32 (alphabet [ALPHABET], most significant bit first, the last 3 bits zero), giving [LENGTH] characters shown as
  * [GROUPS] groups of [GROUP_LENGTH].
  */
-class RecoveryKey private constructor(private val bytes: ByteArray) : WrappingSecret() {
+class RecoveryKey private constructor(private val bytes: SecretBytes) : WrappingSecret() {
 
     /** The [GROUPS] groups of [GROUP_LENGTH] characters, in order. */
-    fun groups(): List<String> = encode(bytes + checksum(bytes)).chunked(GROUP_LENGTH)
+    fun groups(): List<String> = bytes.read { key ->
+        val data = key + checksum(key)
+        try {
+            encode(data).chunked(GROUP_LENGTH)
+        } finally {
+            data.fill(0)
+        }
+    }
 
     /** The groups joined with "-", the form shown and copied. */
     fun formatted(): String = groups().joinToString("-")
@@ -24,9 +31,9 @@ class RecoveryKey private constructor(private val bytes: ByteArray) : WrappingSe
         WrapPurpose.WALLET -> Labels.RECOVERY_WALLET
     }
 
-    override fun wrappingKey(purpose: WrapPurpose) = hkdfSha256(bytes, label(purpose))
+    override fun wrappingKey(purpose: WrapPurpose) = bytes.read { hkdfSha256(it, label(purpose)) }
 
-    override fun close() = bytes.fill(0)
+    override fun close() = bytes.close()
 
     companion object {
         const val SIZE = 32
@@ -36,12 +43,13 @@ class RecoveryKey private constructor(private val bytes: ByteArray) : WrappingSe
         const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
         private const val CHECKSUM_SIZE = 2
 
-        fun generate(random: SecureRandom = SecureRandom()) = RecoveryKey(ByteArray(SIZE).also(random::nextBytes))
+        fun generate(random: SecureRandom = SecureRandom()) =
+            RecoveryKey(SecretBytes.taking(ByteArray(SIZE).also(random::nextBytes)))
 
         /** Fixed keys for tests; real keys come only from [generate] or [parse]. */
         internal fun fromBytes(bytes: ByteArray): RecoveryKey {
             require(bytes.size == SIZE)
-            return RecoveryKey(bytes.copyOf())
+            return RecoveryKey(SecretBytes(bytes))
         }
 
         /**
@@ -67,7 +75,8 @@ class RecoveryKey private constructor(private val bytes: ByteArray) : WrappingSe
             val key = decoded.copyOfRange(0, SIZE)
             val ok = MessageDigest.isEqual(checksum(key), decoded.copyOfRange(SIZE, SIZE + CHECKSUM_SIZE))
             decoded.fill(0)
-            return if (ok) RecoveryKey(key) else null.also { key.fill(0) }
+            symbols.setLength(0)
+            return if (ok) RecoveryKey(SecretBytes.taking(key)) else null.also { key.fill(0) }
         }
 
         /** [count] distinct group indexes in ascending order, for asking the user to type those groups back. */

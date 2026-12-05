@@ -1,6 +1,7 @@
 package dev.valnook.crypto
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,10 +33,62 @@ class KeyDecisionTest {
     @Test fun encryption_off() {
         val off = LocalKeyState.OFF
         assertSame(KeyDecision.BackupPlain, KeyDecisions.decide(off, RemoteKeyFile.Absent))
-        assertSame(KeyDecision.BackupPlain,
-            KeyDecisions.decide(off, present(file.withStatus(KeyFileStatus.DISABLED, root))))
         assertEquals(KeyPauseReason.KEY_REQUIRED, pause(KeyDecisions.decide(off, present(file))))
         assertEquals(KeyPauseReason.TAMPERED, pause(KeyDecisions.decide(off, RemoteKeyFile.Unreadable)))
+    }
+
+    @Test fun an_off_device_backs_up_in_the_clear_only_into_the_turned_off_file_it_accepted() {
+        val disabled = file.withStatus(KeyFileStatus.DISABLED, root)
+        val accepted = LocalKeyState(enabled = false, acknowledgedDisabled = KeyFile.parse(disabled.encode()))
+        assertSame(KeyDecision.BackupPlain, KeyDecisions.decide(accepted, present(disabled)))
+        // Without having accepted it, or with another one in the folder (anyone with access could put a forged,
+        // unsigned one there), the device waits for the user instead of uploading in the clear.
+        assertEquals(KeyPauseReason.DISABLED_UNCONFIRMED, pause(KeyDecisions.decide(LocalKeyState.OFF, present(disabled))))
+        val forged = KeyFixtures.newFile(RootKey.generate(), keyId).withStatus(KeyFileStatus.DISABLED, RootKey.generate())
+        assertEquals(KeyPauseReason.DISABLED_UNCONFIRMED, pause(KeyDecisions.decide(accepted, present(forged))))
+        // An active file older than the accepted one is an old file put back.
+        assertEquals(KeyPauseReason.TAMPERED, pause(KeyDecisions.decide(accepted, present(file))))
+    }
+
+    @Test fun a_newer_file_ends_the_acceptance_of_a_turned_off_one() {
+        val disabled = file.withStatus(KeyFileStatus.DISABLED, root)
+        val accepted = LocalKeyState(enabled = false, acknowledgedDisabled = disabled)
+        val reenabled = disabled.withStatus(KeyFileStatus.ACTIVE, root)
+        assertTrue(KeyDecisions.supersedesAcknowledged(accepted, present(reenabled)))
+        // Another file of the same age as well; the accepted file itself, an older one or none do not.
+        val sameAge = KeyFixtures.newFile(after = file)
+        assertEquals(disabled.revision, sameAge.revision)
+        assertTrue(KeyDecisions.supersedesAcknowledged(accepted, present(sameAge)))
+        assertFalse(KeyDecisions.supersedesAcknowledged(accepted, present(KeyFile.parse(disabled.encode()))))
+        assertFalse(KeyDecisions.supersedesAcknowledged(accepted, present(file)))
+        assertFalse(KeyDecisions.supersedesAcknowledged(accepted, RemoteKeyFile.Absent))
+        assertFalse(KeyDecisions.supersedesAcknowledged(LocalKeyState.OFF, present(reenabled)))
+    }
+
+    @Test fun revisions_only_go_up() {
+        assertEquals(1L, file.revision)
+        val changed = file.withStatus(KeyFileStatus.DISABLED, root).withStatus(KeyFileStatus.ACTIVE, root)
+        assertEquals(3L, changed.revision)
+        val rotated = KeyFixtures.newFile(after = changed)
+        assertEquals(4L, rotated.revision)
+        // An old, validly signed file put back after a newer one was taken: never adopted, and never the reason for
+        // joining another key either.
+        assertEquals(KeyPauseReason.TAMPERED, pause(KeyDecisions.decide(on(cached = changed), present(file))))
+        val oldForeign = KeyFixtures.newFile()
+        assertEquals(KeyPauseReason.TAMPERED, pause(KeyDecisions.decide(on(cached = changed), present(oldForeign))))
+        // The same revision with other content is two devices changing at once: the signed one in the folder wins.
+        val sibling = WalletKeyPair.open(file, recovery).use { pair ->
+            Passphrase.derive("Another synthetic pass".toCharArray(), KeyFixtures.cheap).use {
+                file.withPassphrase(it, KeyFixtures.cheap, root, pair)
+            }
+        }
+        val other = WalletKeyPair.open(file, recovery).use { pair ->
+            Passphrase.derive("Yet another synthetic".toCharArray(), KeyFixtures.cheap).use {
+                file.withPassphrase(it, KeyFixtures.cheap, root, pair)
+            }
+        }
+        assertEquals(sibling.revision, other.revision)
+        assertTrue(KeyDecisions.decide(on(cached = sibling), present(other)) is KeyDecision.Adopt)
     }
 
     @Test fun encryption_on_with_a_matching_or_updated_file() {

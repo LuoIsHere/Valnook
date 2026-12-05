@@ -77,6 +77,9 @@ enum class EncryptionNotice {
     UNLOCKED,
     KEPT_ENCRYPTING,
     KEY_FILE_UPLOADED,
+
+    /** The folder's turned-off key file was confirmed or accepted: backups go on without encryption. */
+    DISABLED_CONFIRMED,
 }
 
 data class EncryptionUiState(
@@ -271,6 +274,18 @@ class EncryptionViewModel(
     fun disableHere(passphrase: CharArray) = problemAct({ passphrase.fill('\u0000') }) {
         service.disableHere(passphrase)
         EncryptionNotice.DISABLED
+    }
+
+    /** The folder's turned-off key file, checked with its passphrase or recovery key. */
+    fun confirmDisabled(secret: BackupUnlock) = problemAct({ secret.clear() }) {
+        service.confirmDisabled(secret)
+        EncryptionNotice.DISABLED_CONFIRMED
+    }
+
+    /** The user backs up without encryption into the folder's turned-off key file without checking it. */
+    fun acceptDisabledUnchecked() = problemAct({}) {
+        service.acceptDisabledUnchecked()
+        EncryptionNotice.DISABLED_CONFIRMED
     }
 
     fun reuploadKeyFile() = problemAct({}) {

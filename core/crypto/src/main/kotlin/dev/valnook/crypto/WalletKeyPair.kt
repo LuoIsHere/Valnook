@@ -9,17 +9,18 @@ import java.security.InvalidKeyException
  * private key sits there only locked by the passphrase and by the recovery key. The device's keystore copy of the root
  * key can never open it, so an unlocked phone alone does not reveal card backs.
  *
- * Holds its own copy of the private key; [close] overwrites it.
+ * Holds its own copy of the private key; [close] overwrites it, and any use after that throws [IllegalStateException].
  */
-class WalletKeyPair private constructor(publicKey: ByteArray, private val privateKey: ByteArray) : AutoCloseable {
+class WalletKeyPair private constructor(publicKey: ByteArray, private val privateKey: SecretBytes) : AutoCloseable {
     private val public = publicKey.copyOf()
 
     val publicKey: ByteArray get() = public.copyOf()
 
     /** Locks the private key for the key file. */
-    fun lock(secret: WrappingSecret, keyId: KeyId): ByteArray = KeyWrap.seal(secret, WrapPurpose.WALLET, keyId, privateKey)
+    fun lock(secret: WrappingSecret, keyId: KeyId): ByteArray =
+        privateKey.read { KeyWrap.seal(secret, WrapPurpose.WALLET, keyId, it) }
 
-    override fun close() = privateKey.fill(0)
+    override fun close() = privateKey.close()
 
     companion object {
         const val KEY_SIZE = 32
@@ -27,7 +28,7 @@ class WalletKeyPair private constructor(publicKey: ByteArray, private val privat
         fun generate(): WalletKeyPair {
             val private = X25519.generatePrivateKey()
             try {
-                return WalletKeyPair(X25519.publicFromPrivate(private), private.copyOf())
+                return WalletKeyPair(X25519.publicFromPrivate(private), SecretBytes(private))
             } finally {
                 private.fill(0)
             }
@@ -49,7 +50,7 @@ class WalletKeyPair private constructor(publicKey: ByteArray, private val privat
                     throw CorruptedDataException(e)
                 }
                 if (!public.contentEquals(file.walletPublicKey)) throw CorruptedDataException()
-                return WalletKeyPair(public, private.copyOf())
+                return WalletKeyPair(public, SecretBytes(private))
             } finally {
                 private.fill(0)
             }

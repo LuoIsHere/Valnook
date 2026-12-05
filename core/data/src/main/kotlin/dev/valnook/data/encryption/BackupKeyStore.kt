@@ -21,8 +21,11 @@ class CachedKeyFile(val bytes: ByteArray, val eTag: String?, val uploaded: Boole
     fun parsed(): KeyFile? = runCatching { KeyFile.parse(bytes) }.getOrNull()
 }
 
-/** The steps of a change that is saved here but not finished in OneDrive. */
-enum class KeyOperation {
+/**
+ * The steps of a change that is saved here but not finished in OneDrive. [cleanup] steps only tidy up after a change
+ * that is already in effect; they do not stop the user from turning encryption off.
+ */
+enum class KeyOperation(val cleanup: Boolean = false) {
     /** [KeyProgress.file] replaces the key file (new locks or status); then it becomes the cache. */
     CHANGE,
 
@@ -33,10 +36,10 @@ enum class KeyOperation {
     ROTATE_WRITE,
 
     /** Rotation: the new key is in use here; waiting for the first checked backup with it. */
-    ROTATE_BACKUP,
+    ROTATE_BACKUP(cleanup = true),
 
     /** Rotation: deleting the backups made with older keys. */
-    ROTATE_DELETE,
+    ROTATE_DELETE(cleanup = true),
 
     /** A restore brought another root key (in the next-root slot); it takes effect once that restore committed. */
     ADOPT,
@@ -176,17 +179,45 @@ class BackupKeyStore internal constructor(
         publish()
     }
 
-    /** Turns encryption off here: the preferences first, then the files, then the keystore key. */
-    fun clear() = synchronized(lock) {
+    /**
+     * Turns encryption off here: the preferences first, then the files, then the keystore key. [acknowledgedDisabled]
+     * is the turned-off key file this device wrote or checked, kept so it can keep backing up in the clear into that
+     * directory (see [dev.valnook.crypto.LocalKeyState.acknowledgedDisabled]); null when it has none.
+     */
+    fun clear(acknowledgedDisabled: ByteArray? = null) = synchronized(lock) {
         check(prefs.edit().clear().commit())
         clearFiles()
         records.destroyKey()
+        acknowledgedDisabled?.let(::acknowledgeDisabled)
         publish()
+    }
+
+    /** While encryption is off: [file] is a turned-off key file this device checked or the user accepted. */
+    fun acknowledgeDisabled(file: ByteArray) = synchronized(lock) {
+        check(!enabled)
+        writeJson(ACKNOWLEDGED_FILE, JSONObject().put("file", file.toString(Charsets.UTF_8)))
+    }
+
+    /** Drops the file [acknowledgeDisabled] kept (see [dev.valnook.crypto.KeyDecisions.supersedesAcknowledged]). */
+    fun forgetAcknowledged() = synchronized(lock) {
+        AtomicFile(File(directory, ACKNOWLEDGED_FILE)).delete()
+    }
+
+    /**
+     * The key file this device last took for its folder: the cache while on, the acknowledged turned-off file while
+     * off. A folder file older than this is an old file put back ([dev.valnook.crypto.KeyDecisions.isOlder]).
+     */
+    fun lastTaken(): KeyFile? = synchronized(lock) { if (enabled) cache()?.parsed() else acknowledgedDisabled() }
+
+    /** The file [acknowledgeDisabled] kept; null when there is none or it no longer parses. */
+    fun acknowledgedDisabled(): KeyFile? = synchronized(lock) {
+        val json = readJson(ACKNOWLEDGED_FILE) ?: return null
+        runCatching { KeyFile.parse(json.getString("file").toByteArray(Charsets.UTF_8)) }.getOrNull()
     }
 
     /** What [dev.valnook.crypto.KeyDecisions] needs. The root key is the caller's to close. */
     fun localState(): LocalKeyState = synchronized(lock) {
-        if (!enabled) return LocalKeyState.OFF
+        if (!enabled) return LocalKeyState(enabled = false, acknowledgedDisabled = acknowledgedDisabled())
         val cache = cache()
         val progress = progress()
         LocalKeyState(
@@ -205,6 +236,7 @@ class BackupKeyStore internal constructor(
         records.names().forEach { records.delete(it) }
         AtomicFile(File(directory, CACHE_FILE)).delete()
         AtomicFile(File(directory, PROGRESS_FILE)).delete()
+        AtomicFile(File(directory, ACKNOWLEDGED_FILE)).delete()
     }
 
     private fun publish() {
@@ -247,6 +279,7 @@ class BackupKeyStore internal constructor(
         private const val ENABLED_AT = "enabled_at_ms"
         private const val CACHE_FILE = "keyfile.json"
         private const val PROGRESS_FILE = "progress.json"
+        private const val ACKNOWLEDGED_FILE = "disabled-keyfile.json"
 
         /** The real store; [directoryName] and [preferencesName] change only in tests. */
         fun create(
