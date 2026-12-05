@@ -10,7 +10,6 @@ import dev.valnook.data.database.FxRateEntity
 import dev.valnook.data.database.FxRateHistoryEntity
 import dev.valnook.data.database.SettingsEntity
 import dev.valnook.data.database.ValnookDatabase
-import dev.valnook.data.portability.AppBuildInfo
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.repository.RoomStatistics
@@ -131,7 +130,7 @@ class FxRateLookupDataTest {
     }
 
     private suspend fun summarySheet(): String {
-        val engine = RoomPortabilityEngine(context, db, clock, AppBuildInfo("valnook", "0.0.18", 18, "t", "t", 22))
+        val engine = RoomPortabilityEngine(context, db, clock, testBuild())
         val output = ByteArrayOutputStream()
         engine.exportWorkbook(UUID.randomUUID().toString(), AppLanguage.ZH_HANS, false, output) {}
         ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->

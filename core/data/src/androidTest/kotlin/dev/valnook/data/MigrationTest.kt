@@ -21,6 +21,58 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 class MigrationTest {
     @get:Rule val helper=MigrationTestHelper(InstrumentationRegistry.getInstrumentation(),
         ValnookDatabase::class.java,emptyList(),FrameworkSQLiteOpenHelperFactory())
+    private val context=ApplicationProvider.getApplicationContext<android.content.Context>()
+    @Test fun v1_to_v2_turns_cash_movements_into_entries_and_adds_the_currency_catalog() {
+        val name = "migration-v1-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name, 1).apply {
+                execSQL("INSERT INTO currencies VALUES ('CNY',2)")
+                execSQL("INSERT INTO savings_accounts VALUES (1,'Bank','',1,1)")
+                execSQL("INSERT INTO cash_balances VALUES (1,'CNY',4000,3,90)")
+                execSQL("INSERT INTO asset_types VALUES (1,'Fund','fund',1,1)")
+                execSQL("INSERT INTO investments VALUES (1,1,1,'Fund A','FA','CNY',0,100000000,1000000000,1,1,1,1)")
+                listOf("set", "trade", "open").forEach {
+                    execSQL("INSERT INTO operations VALUES ('$it','fixture','fingerprint',NULL,NULL,10)")
+                }
+                execSQL("""INSERT INTO investment_trades VALUES
+                    (1,1,'trade','BUY',100000000,1000000000,1000,'CNY',1,50,60)""")
+                execSQL("""INSERT INTO term_deposits VALUES
+                    (1,1,'CNY',2000,250000000,100,200,'SIMPLE',1,'HALF_UP',14,'OPEN',1,NULL,'open',NULL,NULL,70,70)""")
+                execSQL("INSERT INTO cash_movements VALUES (1,'set',1,'CNY','SET',7000,0,7000,30)")
+                execSQL("INSERT INTO cash_movements VALUES (2,'trade',1,'CNY','TRADE',-1000,7000,6000,60)")
+                execSQL("INSERT INTO cash_movements VALUES (3,'open',1,'CNY','TERM_OPEN',-2000,6000,4000,70)")
+                close()
+            }
+            helper.runMigrationsAndValidate(name, 2, true, MIGRATION_1_2).apply {
+                query("""SELECT id,original_operation_id,source_kind,source_id,delta_minor,occurred_at_ms,revision,
+                    is_deleted FROM cash_entries ORDER BY id""").use {
+                    assertTrue(it.moveToNext()); assertEquals("set", it.getString(1))
+                    assertEquals("CASH_SET", it.getString(2))
+                    assertTrue(it.isNull(3)); assertEquals(7000L, it.getLong(4)); assertEquals(30L, it.getLong(5))
+                    assertTrue(it.moveToNext()); assertEquals("TRADE", it.getString(2)); assertEquals(1L, it.getLong(3))
+                    assertEquals(-1000L, it.getLong(4)); assertEquals(50L, it.getLong(5))
+                    assertTrue(it.moveToNext()); assertEquals("TERM_OPEN", it.getString(2))
+                    assertEquals(1L, it.getLong(3)); assertEquals(-2000L, it.getLong(4))
+                    assertEquals(1L, it.getLong(6)); assertEquals(0L, it.getLong(7))
+                    assertFalse(it.moveToNext())
+                }
+                query("SELECT revision,is_deleted,updated_at_ms FROM investment_trades WHERE id=1").use {
+                    assertTrue(it.moveToFirst()); assertEquals(1L, it.getLong(0))
+                    assertEquals(0L, it.getLong(1)); assertEquals(60L, it.getLong(2))
+                }
+                query("SELECT balance_minor,revision FROM cash_balances").use {
+                    assertTrue(it.moveToFirst()); assertEquals(4000L, it.getLong(0)); assertEquals(3L, it.getLong(1))
+                }
+                query("SELECT fraction_digits FROM currencies WHERE code IN ('CNY','JPY','KWD') ORDER BY code").use {
+                    assertTrue(it.moveToNext()); assertEquals(2, it.getInt(0))
+                    assertTrue(it.moveToNext()); assertEquals(0, it.getInt(0))
+                    assertTrue(it.moveToNext()); assertEquals(3, it.getInt(0))
+                }
+                query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+                close()
+            }
+        } finally { context.deleteDatabase(name) }
+    }
     @Test fun v16_to_v17_preserves_cards_and_adds_only_empty_local_identity() {
         val context=ApplicationProvider.getApplicationContext<android.content.Context>()
         val name="migration-private-${UUID.randomUUID()}.db"
@@ -400,6 +452,140 @@ class MigrationTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun v11_to_v12_preserves_previous_order_and_financial_values() {
+        val name = "ordering-migration-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name, 11).apply {
+                execSQL("INSERT INTO currencies VALUES ('CNY',2)")
+                execSQL("INSERT INTO savings_accounts VALUES (7,'First','note',10,20,4)")
+                execSQL("INSERT INTO savings_accounts VALUES (9,'Second','',11,21,5)")
+                execSQL("INSERT INTO cash_accounts VALUES (7,'CNY',-123,3,20,2,'Z','',1,10)")
+                execSQL("INSERT INTO cash_accounts VALUES (7,'CNY',456,4,20,3,'A','',1,10)")
+                execSQL("INSERT INTO cash_accounts VALUES (9,'CNY',789,5,21,4,'B','',1,11)")
+                close()
+            }
+            helper.runMigrationsAndValidate(name, 12, true, MIGRATION_11_12).apply {
+                query("SELECT id,revision FROM savings_accounts ORDER BY display_order,id").use {
+                    assertTrue(it.moveToNext()); assertEquals(7L, it.getLong(0)); assertEquals(4L, it.getLong(1))
+                    assertTrue(it.moveToNext()); assertEquals(9L, it.getLong(0))
+                }
+                query("SELECT id,balance_minor,revision FROM cash_accounts WHERE savings_account_id=7 ORDER BY display_order,id").use {
+                    assertTrue(it.moveToNext()); assertEquals(3L, it.getLong(0)); assertEquals(456L, it.getLong(1))
+                    assertTrue(it.moveToNext()); assertEquals(2L, it.getLong(0)); assertEquals(-123L, it.getLong(1)); assertEquals(3L, it.getLong(2))
+                }
+                query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+                close()
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+    @Test fun v12_to_v13_preserves_accounts_cash_revisions_and_adds_default_icon() {
+        val name = "icon-migration-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name, 12).apply {
+                execSQL("INSERT INTO currencies VALUES ('CNY',2)")
+                execSQL("INSERT INTO savings_accounts VALUES (7,'Bank','note',10,20,4,2)")
+                execSQL("INSERT INTO cash_accounts VALUES (7,'CNY',-12345,3,20,2,'Cash','',1,10,0)")
+                close()
+            }
+            helper.runMigrationsAndValidate(name, 13, true, MIGRATION_12_13).apply {
+                query("SELECT name,revision,display_order,icon_type,icon_value FROM savings_accounts WHERE id=7").use {
+                    assertTrue(it.moveToFirst()); assertEquals("Bank", it.getString(0)); assertEquals(4L, it.getLong(1))
+                    assertEquals(2L, it.getLong(2)); assertEquals("SYMBOL", it.getString(3)); assertEquals("account_balance", it.getString(4))
+                }
+                query("SELECT balance_minor,revision FROM cash_accounts WHERE id=2").use {
+                    assertTrue(it.moveToFirst()); assertEquals(-12345L, it.getLong(0)); assertEquals(3L, it.getLong(1))
+                }
+                close()
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+    @Test fun v13_to_v14_keeps_the_legacy_connection_and_invalidates_every_old_schedule() {
+        val name = "migration-cloud-provider-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name, 13).apply {
+                execSQL("""INSERT INTO cloud_backup_state VALUES
+                    (1,'synthetic-account','Synthetic account','legacy-folder',3,1,24,'NONE',7,123,'cycle',
+                    'UPLOADING',NULL,100,90,0,'banner','AUTH_REQUIRED',NULL,1)""")
+                close()
+            }
+            helper.runMigrationsAndValidate(name, 14, true, MIGRATION_13_14).apply {
+                query("SELECT provider,account_reference,automatic_enabled,connection_generation,schedule_generation,next_due_at_utc_ms,attempt_state FROM cloud_backup_state").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals("GOOGLE_DRIVE", it.getString(0)); assertEquals("synthetic-account", it.getString(1))
+                    assertEquals(0, it.getInt(2)); assertEquals(4L, it.getLong(3)); assertEquals(8L, it.getLong(4))
+                    assertTrue(it.isNull(5)); assertEquals("CANCELLED", it.getString(6))
+                }
+                close()
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+    @Test fun v17_to_v18_preserves_front_and_private_identity() {
+        val name="face-migration-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name,17).apply {
+                execSQL("INSERT INTO wallet_cards VALUES (4,'Card',NULL,NULL,3,100,200,2,0)")
+                execSQL("INSERT INTO local_wallet_identity VALUES (4,'private-token')");close()
+            }
+            helper.runMigrationsAndValidate(name,18,true,MIGRATION_17_18).apply {
+                query("SELECT name,display_order,revision,face_style FROM wallet_cards WHERE id=4").use {
+                    assertTrue(it.moveToFirst());assertEquals("Card",it.getString(0));assertEquals(3,it.getInt(1));assertEquals(2,it.getInt(2));assertTrue(it.isNull(3))
+                }
+                query("SELECT token FROM local_wallet_identity WHERE card_id=4").use{assertTrue(it.moveToFirst());assertEquals("private-token",it.getString(0))}
+                query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())};close()
+            }
+        } finally {context.deleteDatabase(name)}
+    }
+    @Test fun v18_to_v19_rebooks_purchases_at_unrounded_notional() {
+        val name = "migration-cost-rule-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name, 18).apply {
+                execSQL("INSERT INTO currencies VALUES ('CNY',2)")
+                execSQL("INSERT INTO savings_accounts(id,name,note,created_at_ms,updated_at_ms) VALUES (1,'账户','',1,1)")
+                execSQL("INSERT INTO asset_types VALUES (1,'基金','基金',1,1)")
+                (1..3).forEach {
+                    execSQL("INSERT INTO instruments VALUES ($it,1,'标的$it','S$it','CNY',6929400,1,1,1,1,1,1)")
+                }
+                // Holding: 2.309 x 69.294 settled as 160.00, plus 1 x 10.005 settled as 10.01 with a 0.10 fee.
+                execSQL("""INSERT INTO investments VALUES
+                    (1,1,1,0,330900000,7,1,1,NULL,0,'170.11','0',1,4,'HOLDING',20),
+                    (2,1,2,0,0,3,1,1,NULL,0,'0','0',1,4,'CLOSED',40),
+                    (3,1,3,0,0,1,1,1,NULL,0,'0','0',1,4,'PENDING',0)""")
+                listOf("b1", "d1", "f1", "b2", "s2").forEach {
+                    execSQL("INSERT INTO operations VALUES ('$it','TRADE','fixture','INVESTMENT_TRADE',1,1)")
+                }
+                execSQL("""INSERT INTO investment_trades VALUES
+                    (1,1,'b1','BUY',230900000,6929400000,16000,'CNY',0,NULL,10,1,1,0,1,0),
+                    (2,1,'d1','BUY',100000000,100000000,100,'CNY',0,NULL,5,1,2,1,1,0),
+                    (3,1,'f1','BUY',100000000,1000500000,1001,'CNY',0,NULL,20,1,1,0,1,10),
+                    (4,2,'b2','BUY',230900000,6929400000,16000,'CNY',0,NULL,30,1,1,0,1,0),
+                    (5,2,'s2','SELL',230900000,6929400000,16000,'CNY',0,NULL,40,1,1,0,1,0)""")
+                close()
+            }
+            helper.runMigrationsAndValidate(name, 19, true, MIGRATION_18_19).apply {
+                query("""SELECT id,remaining_cost,realized_profit,chronology_valid,algorithm_version,
+                    holding_quantity_e8,revision,position_state FROM investments ORDER BY id""").use {
+                    assertTrue(it.moveToNext())
+                    assertEquals("170.104846", it.getString(1)); assertEquals("0", it.getString(2))
+                    assertEquals(1, it.getInt(3)); assertEquals(5, it.getInt(4))
+                    assertEquals(330900000L, it.getLong(5)); assertEquals(7L, it.getLong(6))
+                    assertEquals("HOLDING", it.getString(7))
+                    assertTrue(it.moveToNext())
+                    assertEquals("0", it.getString(1)); assertEquals("0.000154", it.getString(2))
+                    assertEquals(5, it.getInt(4)); assertEquals("CLOSED", it.getString(7))
+                    assertTrue(it.moveToNext())
+                    assertEquals("0", it.getString(1)); assertEquals("0", it.getString(2))
+                    assertEquals(5, it.getInt(4)); assertEquals("PENDING", it.getString(7))
+                    assertFalse(it.moveToNext())
+                }
+                query("SELECT amount_minor FROM investment_trades ORDER BY id").use {
+                    val amounts = generateSequence { if (it.moveToNext()) it.getLong(0) else null }.toList()
+                    assertEquals(listOf(16000L, 100L, 1001L, 16000L, 16000L), amounts)
+                }
+                query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+                close()
+            }
+        } finally { context.deleteDatabase(name) }
+    }
     @Test fun v19_to_v20_puts_every_account_in_the_default_group_and_keeps_order() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val name = "migration-groups-${UUID.randomUUID()}.db"

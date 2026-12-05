@@ -9,7 +9,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dev.valnook.data.database.ValnookDatabase
-import dev.valnook.data.portability.AppBuildInfo
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
@@ -125,7 +124,7 @@ class BackupPerformanceTest {
             .addCallback(ValnookDatabase.seed).build().also { it.openHelper.writableDatabase }
 
     private fun engine(database: ValnookDatabase) = RoomPortabilityEngine(context, database, clock,
-        AppBuildInfo("valnook", "0.0.5", 5, "20261003.2", "20261003.2", 9))
+        testBuild())
 
     private suspend fun seed(database: ValnookDatabase, count: Int) = database.withTransaction {
         val raw = database.openHelper.writableDatabase

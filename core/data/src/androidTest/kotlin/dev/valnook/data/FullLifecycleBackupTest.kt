@@ -5,7 +5,6 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.data.database.ValnookDatabase
-import dev.valnook.data.portability.AppBuildInfo
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.transaction.RoomFinancialCommands
@@ -175,7 +174,7 @@ class FullLifecycleBackupTest {
     }
 
     private fun engine(database: ValnookDatabase) = RoomPortabilityEngine(context, database, clock,
-        AppBuildInfo("valnook", "0.0.5", 5, "20261003.4", "20261003.4", 10))
+        testBuild())
 
     private fun id(): String = UUID.randomUUID().toString()
     private fun e(value: String): Long = R.parse_e8(value)

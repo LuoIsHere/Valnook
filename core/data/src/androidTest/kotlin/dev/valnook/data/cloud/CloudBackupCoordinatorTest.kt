@@ -1,5 +1,6 @@
 package dev.valnook.data.cloud
 
+import dev.valnook.data.testBuild
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +20,7 @@ import dev.valnook.data.encryption.CachedKeyFile
 import dev.valnook.data.encryption.RestoredKeys
 import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.portability.RestoreKeyChange
+import dev.valnook.data.database.DATABASE_SCHEMA_VERSION
 import dev.valnook.data.portability.AppBuildInfo
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.domain.cloud.*
@@ -55,7 +57,7 @@ class CloudBackupCoordinatorTest {
         network = MutableNetwork(true)
         val portability = RoomPortabilityEngine(context, database,
             Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC),
-            AppBuildInfo("valnook", "0.0.5", 5, "20261003.4", "20261003.4", 10))
+            testBuild())
         coordinator = CloudBackupCoordinator(context, database, portability,
             CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, drive,
             scheduler, networkClock, network)
@@ -77,7 +79,7 @@ class CloudBackupCoordinatorTest {
     private val kdf = KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(16) { 3 })
     private val passphrase = "Synthetic cloud pass, 1"
     private val clock = Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC)
-    private val build = AppBuildInfo("valnook", "0.0.5", 5, "20261003.4", "20261003.4", 10)
+    private val build = testBuild()
 
     private class DeviceKey(val store: BackupKeyStore, val root: RootKey, val keyId: KeyId,
         val wallet: WalletKeyPair, val file: KeyFile)
@@ -376,7 +378,7 @@ class CloudBackupCoordinatorTest {
     @Test fun drive_https_time_allows_backup_when_platform_network_clock_has_no_cache() = runBlocking {
         val portability = RoomPortabilityEngine(context, database,
             Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC),
-            AppBuildInfo("valnook", "0.0.5", 5, "20261003.4", "20261003.4", 10))
+            testBuild())
         val fallback = CloudBackupCoordinator(context, database, portability,
             CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, drive,
             scheduler, object : NetworkUtcClock {
@@ -467,7 +469,7 @@ class CloudBackupCoordinatorTest {
         // The token refresh fails on a network blip after the schedule was set.
         val offline = CloudBackupCoordinator(context, database,
             RoomPortabilityEngine(context, database, Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC),
-                AppBuildInfo("valnook", "0.0.5", 5, "20261003.4", "20261003.4", 10)),
+                testBuild()),
             CloudAccessProvider { CloudAccessResult.Unavailable }, drive, scheduler, networkClock, network)
 
         val shouldRetry = offline.executeScheduled(scheduled.cycleId, scheduled.data, scheduled.connection, scheduled.schedule)
@@ -881,7 +883,7 @@ class CloudBackupCoordinatorTest {
         var timeAvailable = true
         val untimed = CloudBackupCoordinator(context, database, RoomPortabilityEngine(context, database,
             Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC),
-            AppBuildInfo("valnook", "0.0.5", 5, "20261003.4", "20261003.4", 10)),
+            testBuild()),
             CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, object : CloudDriveApi by drive {
                 override suspend fun serverUtcMs(accessToken: String): Long? = null
                 override suspend fun upload(accessToken: String, folderId: String, localFile: File, fileName: String,
@@ -905,7 +907,7 @@ class CloudBackupCoordinatorTest {
         try {
             val secondPortability = RoomPortabilityEngine(context, secondDatabase,
                 Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC),
-                AppBuildInfo("valnook", "0.0.5", 5, "20261003.4", "20261003.4", 10))
+                testBuild())
             val second = CloudBackupCoordinator(context, secondDatabase, secondPortability,
                 CloudAccessProvider { CloudAccessResult.Granted("second-synthetic-token") }, drive,
                 FakeScheduler(), networkClock, network)
@@ -938,7 +940,7 @@ class CloudBackupCoordinatorTest {
         assertEquals(1, saved.backups.size)
         assertTrue(saved.backupsRefreshedAtUtc != null)
         val lists = drive.listCalls
-        val restarted = coordinatorForBuild(10)
+        val restarted = coordinatorForBuild(DATABASE_SCHEMA_VERSION)
         assertEquals(saved.backups, restarted.observeState().first().backups)
         assertEquals(saved.backupsRefreshedAtUtc, restarted.observeState().first().backupsRefreshedAtUtc)
         assertEquals(lists, drive.listCalls)
@@ -992,7 +994,7 @@ class CloudBackupCoordinatorTest {
         // The connection changes between asking for the list and saving it.
         val racing = CloudBackupCoordinator(context, database,
             RoomPortabilityEngine(context, database, Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC),
-                AppBuildInfo("valnook", "0.0.5", 5, "20261003.4", "20261003.4", 10)),
+                testBuild()),
             CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, object : CloudDriveApi by drive {
                 override suspend fun listPage(accessToken: String, folderId: String, pageToken: String?): RemoteBackupPage {
                     if (!reconnected) {

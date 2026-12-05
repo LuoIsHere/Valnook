@@ -11,6 +11,7 @@ import dev.valnook.data.portability.*
 import dev.valnook.data.repository.*
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.model.*
+import dev.valnook.domain.portability.PortabilityErrorCode
 import dev.valnook.domain.repository.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -53,9 +54,9 @@ class WalletDataTest {
         val second=wallet.save(null,null,"Second",null,image.key)
         val cards=wallet.observeCards().first();assertEquals("First",cards.first().name)
         wallet.reorder(listOf(first,second),listOf(second,first))
-        assertTrue(runCatching{wallet.reorder(listOf(first,second),listOf(second,first))}.isFailure)
+        expectDomainError(ErrorCode.STALE_RECORD){wallet.reorder(listOf(first,second),listOf(second,first))}
         wallet.save(first,1,"Edited",null,image.key)
-        assertTrue(runCatching{wallet.save(first,1,"Stale",null,null)}.isFailure)
+        expectDomainError(ErrorCode.STALE_RECORD){wallet.save(first,1,"Stale",null,null)}
         wallet.delete(first,2);assertNotNull(wallet.image(image.key));wallet.delete(second,1);assertNotNull(wallet.image(image.key))
         assertTrue(wallet.observeCards().first().isEmpty())
     }
@@ -73,10 +74,10 @@ class WalletDataTest {
         wallet.save(card,2,"Back",null,first.key,first)
         assertEquals("Daily",wallet.observeFaces().first().single{it.key==first.key}.label)
         val generation=db.audit().generation()
-        assertEquals(ErrorCode.WALLET_FACE_IN_USE,(runCatching{wallet.deleteFace(first.key)}.exceptionOrNull() as DomainException).code)
+        expectDomainError(ErrorCode.WALLET_FACE_IN_USE){wallet.deleteFace(first.key)}
         assertEquals(generation,db.audit().generation())
         wallet.deleteFace(second.key);assertNull(wallet.image(second.key));assertTrue(db.audit().generation()>generation)
-        assertEquals(ErrorCode.NOT_FOUND,(runCatching{wallet.deleteFace(second.key)}.exceptionOrNull() as DomainException).code)
+        expectDomainError(ErrorCode.NOT_FOUND){wallet.deleteFace(second.key)}
         wallet.delete(card,3)
         faces=wallet.observeFaces().first().associateBy{it.key}
         assertEquals(setOf(first.key),faces.keys);assertFalse(faces.getValue(first.key).inUse)
@@ -84,20 +85,20 @@ class WalletDataTest {
     }
     @Test fun uploads_are_named_validated_unique_and_capped_at_fifty()=runBlocking {
         val upload=image()
-        assertTrue(runCatching{wallet.addFace("   ",upload)}.isFailure)
-        assertTrue(runCatching{wallet.addFace("Bad",upload.copy(key="0".repeat(64)))}.isFailure)
+        expectFailure<IllegalArgumentException>{wallet.addFace("   ",upload)}
+        expectDomainError(ErrorCode.FORMAT){wallet.addFace("Bad",upload.copy(key="0".repeat(64)))}
         assertTrue(wallet.observeFaces().first().isEmpty())
         wallet.addFace(" Travel ",upload)
         val face=wallet.observeFaces().first().single();assertEquals("Travel",face.label);assertFalse(face.inUse)
-        assertEquals(ErrorCode.WALLET_FACE_DUPLICATE,(runCatching{wallet.addFace("Again",upload)}.exceptionOrNull() as DomainException).code)
+        expectDomainError(ErrorCode.WALLET_FACE_DUPLICATE){wallet.addFace("Again",upload)}
         // Applying a library face to a card needs no image bytes.
         val card=wallet.save(null,null,"Card",null,upload.key)
         assertEquals(listOf("Card"),wallet.observeFaces().first().single().cardNames)
         repeat(WalletRules.MAX_FACES-1){wallet.addFace("Face $it",image(color=0xff000000.toInt() or (it*4999+1),start=200))}
         assertEquals(WalletRules.MAX_FACES,wallet.observeFaces().first().size)
         val extra=image(color=0xff123456.toInt(),start=200)
-        assertEquals(ErrorCode.WALLET_FACE_LIBRARY_FULL,(runCatching{wallet.addFace("Extra",extra)}.exceptionOrNull() as DomainException).code)
-        assertEquals(ErrorCode.WALLET_FACE_LIBRARY_FULL,(runCatching{wallet.save(card,1,"Card",null,extra.key,extra)}.exceptionOrNull() as DomainException).code)
+        expectDomainError(ErrorCode.WALLET_FACE_LIBRARY_FULL){wallet.addFace("Extra",extra)}
+        expectDomainError(ErrorCode.WALLET_FACE_LIBRARY_FULL){wallet.save(card,1,"Card",null,extra.key,extra)}
         assertEquals(upload.key,wallet.observeCards().first().single().imageKey)
         // A full library still lets cards switch between the faces it holds.
         val held=wallet.observeFaces().first().first{!it.inUse}.key
@@ -119,7 +120,7 @@ class WalletDataTest {
         val first=wallet.save(null,null,"Linked",cash.id,image.key,image);val second=wallet.save(null,null,"Collection",null,null)
         wallet.reorder(listOf(first,second),listOf(second,first))
         val unused=image(color=0xff336699.toInt());wallet.addFace("Spare",unused)
-        val engine=RoomPortabilityEngine(ApplicationProvider.getApplicationContext(),db,clock,AppBuildInfo("valnook","0.0.13",13,"20261008.2","20261008.2",16))
+        val engine=RoomPortabilityEngine(ApplicationProvider.getApplicationContext(),db,clock,testBuild())
         val out=ByteArrayOutputStream();engine.createBackup(UUID.randomUUID().toString(),out){}
         wallet.delete(first,1);wallet.deleteFace(unused.key)
         val staged=engine.prepareRestore(ByteArrayInputStream(out.toByteArray()),"wallet.val_backup"){}
@@ -131,7 +132,7 @@ class WalletDataTest {
         assertEquals("Linked",faces.getValue(image.key).label);assertEquals(listOf("Linked"),faces.getValue(image.key).cardNames)
         assertEquals(12345L,RoomOverview(db).snapshot().cash.single().balance_minor)
         val corrupt=out.toByteArray().copyOf(out.size()/2)
-        assertTrue(runCatching{engine.prepareRestore(ByteArrayInputStream(corrupt),"broken.val_backup") {}}.isFailure)
+        expectPortabilityError(PortabilityErrorCode.INVALID_ARCHIVE){engine.prepareRestore(ByteArrayInputStream(corrupt),"broken.val_backup") {}}
         assertEquals(restored,wallet.observeCards().first())
     }
     // Enough same-millisecond rows for several pages; the card limit has its own test.

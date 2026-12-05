@@ -1,5 +1,6 @@
 package dev.valnook.data.cloud
 
+import dev.valnook.data.testBuild
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.domain.cloud.*
@@ -55,7 +56,7 @@ class OneDriveRestApiTest {
         val database = dev.valnook.data.database.ValnookDatabase.inMemory(context)
         val target = dev.valnook.data.database.ValnookDatabase.inMemory(context)
         val clock = java.time.Clock.systemUTC()
-        val info = dev.valnook.data.portability.AppBuildInfo("valnook", "0.0.9", 9, "20261007.1", "synthetic", 14)
+        val info = testBuild()
         val engine = dev.valnook.data.portability.RoomPortabilityEngine(context, database, clock, info)
         val targetEngine = dev.valnook.data.portability.RoomPortabilityEngine(context, target, clock, info)
         val server = FakeGraph()

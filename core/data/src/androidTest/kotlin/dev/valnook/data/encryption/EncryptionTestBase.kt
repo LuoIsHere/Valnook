@@ -1,5 +1,6 @@
 package dev.valnook.data.encryption
 
+import dev.valnook.data.testBuild
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -20,7 +21,6 @@ import dev.valnook.data.cloud.FakeScheduler
 import dev.valnook.data.cloud.MutableNetwork
 import dev.valnook.data.cloud.MutableNetworkClock
 import dev.valnook.data.database.ValnookDatabase
-import dev.valnook.data.portability.AppBuildInfo
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.domain.cloud.BackupAttemptState
 import dev.valnook.domain.cloud.BackupPauseReason
@@ -66,7 +66,7 @@ internal abstract class EncryptionTestBase {
     protected val network = MutableNetwork(true)
     protected val networkClock = MutableNetworkClock(Instant.parse("2026-10-03T06:00:00Z").toEpochMilli())
     protected val clock = Clock.fixed(Instant.parse("2026-10-03T06:00:00Z"), ZoneOffset.UTC)
-    protected val build = AppBuildInfo("valnook", "0.0.20", 20, "20261204.1", "encryption-test", 10)
+    protected val build = testBuild()
     protected val databases = mutableListOf<ValnookDatabase>()
     protected val keyNames = mutableListOf<String>()
 

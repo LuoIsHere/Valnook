@@ -9,6 +9,8 @@ import dev.valnook.data.database.*
 import dev.valnook.data.portability.*
 import dev.valnook.data.repository.*
 import dev.valnook.domain.model.AppLanguage
+import dev.valnook.domain.model.ErrorCode
+import dev.valnook.domain.portability.PortabilityErrorCode
 import dev.valnook.domain.repository.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -72,12 +74,12 @@ class WalletPrivateDataTest {
         val first=path.readBytes();assertFalse(first.toString(Charsets.UTF_8).contains(fixture.number))
         assertEquals(saved,LocalWalletPrivateRepository(context,db,directoryName=directoryName).read(id))
         val again=vault.save(id,saved);assertFalse(first.contentEquals(path.readBytes()))
-        assertEquals(again,vault.read(id));assertTrue(runCatching{vault.save(id,saved)}.isFailure)
+        assertEquals(again,vault.read(id));expectDomainError(ErrorCode.STALE_RECORD){vault.save(id,saved)}
         wallet.save(id,1,"Renamed",null,null)
         assertEquals(again,vault.read(id))
         assertEquals(0,db.audit().generation().compareTo(3L)) // create + rename only; private writes do not audit.
     }
-    @Test fun independent_crypto_verification_proves_aes256_gcm_nonexportable_key_and_card_binding()=runBlocking {
+    @Test fun independent_crypto_verification_proves_aes256_gcm_nonexportable_key_and_card_binding(): Unit = runBlocking {
         val id=card();val saved=vault.save(id,fixture)
         val token=db.walletPrivateIdentity().token(id)!!
         val file=File(context.noBackupFilesDir,"$directoryName/$token.bin")
@@ -105,24 +107,25 @@ class WalletPrivateDataTest {
             assertEquals(1L,input.readLong());assertFalse(input.readBoolean());assertEquals(fixture.holder,input.readUTF())
             assertEquals(0,input.available())
         } } finally { plaintext.fill(0) }
-        val wrong=runCatching{decrypt(UUID.randomUUID().toString())}.exceptionOrNull()
-        assertTrue("Wrong card must fail authentication",wrong is javax.crypto.AEADBadTagException)
+        // Wrong card must fail authentication.
+        expectFailure<javax.crypto.AEADBadTagException>{decrypt(UUID.randomUUID().toString())}
         vault.save(id,saved)
         assertFalse("Each save needs a fresh GCM IV",encrypted.copyOfRange(1,13).contentEquals(file.readBytes().copyOfRange(1,13)))
         val second=card();vault.save(second,fixture)
         val secondToken=db.walletPrivateIdentity().token(second)!!
         File(context.noBackupFilesDir,"$directoryName/$secondToken.bin").writeBytes(encrypted)
-        assertTrue("Swapped card files must fail authentication",runCatching{vault.read(second)}.isFailure)
+        // Swapped card files must fail authentication.
+        expectFailure<javax.crypto.AEADBadTagException>{vault.read(second)}
     }
     @Test fun corrupted_ciphertext_and_missing_key_fail_closed_without_plaintext_fallback()=runBlocking {
         val id=card();vault.save(id,fixture)
         val token=db.walletPrivateIdentity().token(id)!!;val file=File(context.noBackupFilesDir,"$directoryName/$token.bin")
         val original=file.readBytes();file.writeBytes(original.copyOf().apply{this[lastIndex]=(this[lastIndex].toInt() xor 1).toByte()})
-        assertTrue(runCatching{vault.read(id)}.isFailure)
+        expectFailure<javax.crypto.AEADBadTagException>{vault.read(id)}
         file.writeBytes(original)
         java.security.KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry("${context.packageName}.$directoryName")}
-        assertTrue(runCatching{vault.read(id)}.isFailure)
-        assertTrue(runCatching{vault.save(id,fixture)}.isFailure)
+        expectFailure<IllegalStateException>{vault.read(id)}
+        expectFailure<IllegalStateException>{vault.save(id,fixture)}
         assertArrayEquals(original,file.readBytes())
     }
     /** Replaces a card's ciphertext with [write]'s plaintext, encrypted the way an older app version stored it. */
@@ -147,12 +150,12 @@ class WalletPrivateDataTest {
         }
         val legacy=vault.read(id)
         assertTrue(legacy.showNumberSpacing);assertEquals("OLD-CVV",legacy.cvv1);assertEquals("",legacy.holder)
-        assertTrue(runCatching{vault.save(id,legacy)}.isFailure)
+        expectFailure<IllegalArgumentException>{vault.save(id,legacy)}
         val updated=vault.save(id,legacy.copy(cvv1="0004",showNumberSpacing=false))
         assertEquals(updated,LocalWalletPrivateRepository(context,db,directoryName=directoryName).read(id))
         assertFalse(updated.showNumberSpacing);assertEquals("0004",updated.cvv1)
     }
-    @Test fun version_two_records_read_without_a_holder_and_save_one_as_version_three()=runBlocking {
+    @Test fun version_two_records_read_without_a_holder_and_save_one_as_version_three(): Unit = runBlocking {
         val id=card();val saved=vault.save(id,fixture)
         writeLegacyRecord(id) {
             writeInt(2);writeUTF(saved.number);writeUTF(saved.expiry);writeUTF(saved.cvv1);writeUTF(saved.cvv2)
@@ -163,7 +166,7 @@ class WalletPrivateDataTest {
         val updated=vault.save(id,legacy.copy(holder="LI LEI"))
         assertEquals(updated,LocalWalletPrivateRepository(context,db,directoryName=directoryName).read(id))
         assertEquals("LI LEI",updated.holder)
-        assertTrue(runCatching{vault.save(id,updated.copy(holder="A".repeat(27)))}.isFailure)
+        expectFailure<IllegalArgumentException>{vault.save(id,updated.copy(holder="A".repeat(27)))}
     }
     @Test fun backup_and_workbook_exclude_values_colors_identity_and_ciphertext()=runBlocking {
         val id=card();vault.save(id,fixture);vault.dismissWarning()
@@ -192,17 +195,17 @@ class WalletPrivateDataTest {
     @Test fun corrupt_archive_and_injected_restore_rollback_preserve_original_private_data()=runBlocking {
         val id=card();val saved=vault.save(id,fixture);val token=db.walletPrivateIdentity().token(id)
         val engine=engine();val out=ByteArrayOutputStream();engine.createBackup(UUID.randomUUID().toString(),out){}
-        assertTrue(runCatching{engine.prepareRestore(ByteArrayInputStream(out.toByteArray().copyOf(40)),"broken") {}}.isFailure)
+        expectPortabilityError(PortabilityErrorCode.INVALID_ARCHIVE){engine.prepareRestore(ByteArrayInputStream(out.toByteArray().copyOf(40)),"broken") {}}
         val staged=engine.prepareRestore(ByteArrayInputStream(out.toByteArray()),"private-test.val_backup"){}
         try {
             val importer=RestoreImporter(db,clock){point->if(point==RestorePoint.AFTER_CANDIDATE_COPY)error("Injected rollback")}
-            assertTrue(runCatching{importer.commit(staged,staged.generationAtPreview)}.isFailure)
+            expectFailure<IllegalStateException>{importer.commit(staged,staged.generationAtPreview)}
         }finally{engine.close(staged)}
         assertEquals(token,db.walletPrivateIdentity().token(id));assertEquals(saved,vault.read(id))
     }
     @Test fun deletion_and_clear_revoke_links_and_cleanup_orphans_and_preferences()=runBlocking {
         val id=card();val second=card();vault.save(id,fixture);val saved=vault.save(second,fixture);vault.dismissWarning()
-        wallet.delete(id,1);assertNull(db.walletPrivateIdentity().token(id));assertTrue(runCatching{vault.read(id)}.isFailure)
+        wallet.delete(id,1);assertNull(db.walletPrivateIdentity().token(id));expectFailure<IllegalStateException>{vault.read(id)}
         vault.cleanup();assertEquals(saved,vault.read(second));assertTrue(vault.warningDismissed())
         RoomDataMaintenance(db).clearBusinessData();vault.cleanup(clearPreferences=true)
         assertTrue(db.walletPrivateIdentity().tokens().isEmpty());assertFalse(vault.warningDismissed())
@@ -213,7 +216,7 @@ class WalletPrivateDataTest {
         val id=card();vault.save(id,fixture);vault.dismissWarning()
         assertTrue(LocalWalletPrivateRepository(context,db,directoryName=directoryName).warningDismissed())
         db.audit().setMaintenance(true,clock.millis())
-        assertTrue(runCatching{vault.read(id)}.isFailure);assertTrue(runCatching{vault.save(id,fixture)}.isFailure)
+        expectFailure<IllegalStateException>{vault.read(id)};expectFailure<IllegalStateException>{vault.save(id,fixture)}
         db.audit().setMaintenance(false,clock.millis())
         assertEquals(fixture.copy(revision=1),vault.read(id))
     }

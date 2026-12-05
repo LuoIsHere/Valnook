@@ -3,10 +3,7 @@ package dev.valnook.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
-import androidx.room.testing.MigrationTestHelper
-import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.data.database.*
 import dev.valnook.data.portability.*
 import dev.valnook.data.repository.RoomOverview
@@ -23,8 +20,6 @@ import java.time.Clock
 import java.util.UUID
 
 class AccountIconDatabaseTest {
-    @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(),
-        ValnookDatabase::class.java, emptyList(), FrameworkSQLiteOpenHelperFactory())
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val databases = mutableListOf<ValnookDatabase>()
     private val clock = Clock.systemUTC()
@@ -39,29 +34,7 @@ class AccountIconDatabaseTest {
     private fun count(db: ValnookDatabase) = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM account_icon_images")
         .use { it.moveToFirst(); it.getInt(0) }
     private fun engine(db: ValnookDatabase) = RoomPortabilityEngine(context, db, clock,
-        AppBuildInfo("valnook", "0.08", 8, "20261005.2", "icons-test", 13))
-
-    @Test fun migration_preserves_accounts_cash_revisions_and_adds_default_icon() {
-        val name = "icon-migration-${operation()}.db"
-        try {
-            helper.createDatabase(name, 12).apply {
-                execSQL("INSERT INTO currencies VALUES ('CNY',2)")
-                execSQL("INSERT INTO savings_accounts VALUES (7,'Bank','note',10,20,4,2)")
-                execSQL("INSERT INTO cash_accounts VALUES (7,'CNY',-12345,3,20,2,'Cash','',1,10,0)")
-                close()
-            }
-            helper.runMigrationsAndValidate(name, 13, true, MIGRATION_12_13).apply {
-                query("SELECT name,revision,display_order,icon_type,icon_value FROM savings_accounts WHERE id=7").use {
-                    assertTrue(it.moveToFirst()); assertEquals("Bank", it.getString(0)); assertEquals(4L, it.getLong(1))
-                    assertEquals(2L, it.getLong(2)); assertEquals("SYMBOL", it.getString(3)); assertEquals("account_balance", it.getString(4))
-                }
-                query("SELECT balance_minor,revision FROM cash_accounts WHERE id=2").use {
-                    assertTrue(it.moveToFirst()); assertEquals(-12345L, it.getLong(0)); assertEquals(3L, it.getLong(1))
-                }
-                close()
-            }
-        } finally { context.deleteDatabase(name) }
-    }
+        testBuild())
 
     @Test fun old_save_requests_preserve_image_and_retries_deduplicate() = runBlocking {
         val db = db(); val commands = RoomFinancialCommands(db, clock)
@@ -157,30 +130,15 @@ class AccountIconDatabaseTest {
             RoomFinancialCommands(source, clock).execute(SaveAccount(operation(), null, null, "Bank", "", emptyList(),
                 AccountIconChange(AccountIcon(AccountIconType.IMAGE, key), bytes)))
             val archive = ByteArrayOutputStream(); engine(source).createBackup(operation(), archive) {}
-            val files = linkedMapOf<String, ByteArray>()
-            java.util.zip.ZipInputStream(ByteArrayInputStream(archive.toByteArray())).use { zip ->
-                while (true) { val entry = zip.nextEntry ?: break; files[entry.name] = zip.readBytes() }
-            }
             val path = if (corrupt) "data/account_icon_images.jsonl" else "data/accounts.jsonl"
-            files[path] = (org.json.JSONObject(files.getValue(path).toString(Charsets.UTF_8).trim()).apply {
-                if (corrupt) put("data", "AQID") else put("icon_value", "a".repeat(64))
-            }.toString() + "\n").toByteArray()
-            val manifest = org.json.JSONObject(files.getValue("manifest.json").toString(Charsets.UTF_8))
-            val rows = manifest.getJSONArray("files")
-            repeat(rows.length()) { index -> rows.getJSONObject(index).let { row ->
-                if (row.getString("path") == path) {
-                    row.put("uncompressedBytes", files.getValue(path).size)
-                    row.put("sha256", AccountIconImages.digest(files.getValue(path)))
+            val altered = rewriteArchive(archive.toByteArray()) { files, _ ->
+                files.rewriteJsonl(path) { row ->
+                    if (corrupt) row.put("data", "AQID") else row.put("icon_value", "a".repeat(64))
                 }
-            } }
-            files["manifest.json"] = manifest.toString().toByteArray()
-            val altered = ByteArrayOutputStream()
-            java.util.zip.ZipOutputStream(altered).use { zip -> files.forEach { (name, data) ->
-                zip.putNextEntry(java.util.zip.ZipEntry(name)); zip.write(data); zip.closeEntry()
-            } }
+            }
             val targetEngine = engine(db())
             try {
-                val staged = targetEngine.prepareRestore(ByteArrayInputStream(altered.toByteArray()), "bad-icons.val_backup") {}
+                val staged = targetEngine.prepareRestore(ByteArrayInputStream(altered), "bad-icons.val_backup") {}
                 targetEngine.close(staged); fail("Invalid icon assets must fail before restore commit")
             } catch (error: PortabilityException) {
                 assertEquals(dev.valnook.domain.portability.PortabilityErrorCode.INVALID_DATA, error.errorCode)

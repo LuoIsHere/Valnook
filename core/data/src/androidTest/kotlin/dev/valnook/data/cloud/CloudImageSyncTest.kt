@@ -1,5 +1,6 @@
 package dev.valnook.data.cloud
 
+import dev.valnook.data.testBuild
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,7 +10,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.image.BillImageStore
-import dev.valnook.data.portability.AppBuildInfo
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.transaction.RoomFinancialCommands
@@ -59,7 +59,7 @@ class CloudImageSyncTest {
         commands = RoomFinancialCommands(database, clock, store)
         drive = PictureDrive()
         val portability = RoomPortabilityEngine(context, database, clock,
-            AppBuildInfo("valnook", "0.0.19", 1904, "20261114.1", "20261114.1", 27))
+            testBuild())
         coordinator = CloudBackupCoordinator(context, database, portability,
             CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, drive,
             object : BackupScheduler {
@@ -109,7 +109,7 @@ class CloudImageSyncTest {
     @Test fun pictures_wait_until_the_onedrive_notice_is_read_while_the_data_backs_up() = runBlocking {
         context.getSharedPreferences("valnook_cloud_images", 0).edit().clear().commit()
         val unread = CloudBackupCoordinator(context, database, RoomPortabilityEngine(context, database, clock,
-            AppBuildInfo("valnook", "0.0.19", 1904, "20261114.1", "20261114.1", 27)),
+            testBuild()),
             CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, drive,
             object : BackupScheduler {
                 override suspend fun replace(nextDueAtUtcMs: Long, referenceUtcMs: Long, cycleId: String, dataGeneration: Long,

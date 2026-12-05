@@ -42,7 +42,6 @@ import java.util.UUID
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.flow.first
@@ -393,18 +392,11 @@ class BackupPortabilityTest {
         source.openHelper.writableDatabase.execSQL("UPDATE statistics_state SET rule_version=2 WHERE id=1")
         val output = ByteArrayOutputStream()
         engine(source).createBackup(testOperationId(), output) {}
-        val files = linkedMapOf<String, ByteArray>()
-        ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip -> while (true) {
-            val entry = zip.nextEntry ?: break
-            files[entry.name] = zip.readBytes()
-        } }
-        val manifest = JSONObject(files.getValue("manifest.json").toString(Charsets.UTF_8))
-        manifest.getJSONObject("rules").put("historicalValuation", 2)
-        files["manifest.json"] = manifest.toString().toByteArray()
-        assertTrue(files.getValue("data/valuation_baselines.jsonl").toString(Charsets.UTF_8).contains("\"ruleVersion\":\"2\""))
-        val previousRule = ByteArrayOutputStream().also { bytes -> ZipOutputStream(bytes).use { zip ->
-            files.forEach { (name, value) -> zip.putNextEntry(ZipEntry(name)); zip.write(value); zip.closeEntry() }
-        } }.toByteArray()
+        val previousRule = rewriteArchive(output.toByteArray()) { files, manifest ->
+            manifest.getJSONObject("rules").put("historicalValuation", 2)
+            assertTrue(files.getValue("data/valuation_baselines.jsonl").toString(Charsets.UTF_8)
+                .contains("\"ruleVersion\":\"2\""))
+        }
 
         val target = database("statistics-rule-v2-target")
         val targetEngine = engine(target)
@@ -494,7 +486,8 @@ class BackupPortabilityTest {
         "SELECT maintenance_in_progress FROM local_maintenance_state WHERE id=1").use { it.moveToFirst(); it.getInt(0) }
 
     @Test fun compatibility_uses_numeric_versions_and_rejects_unknown_required_features() {
-        val reader = buildInfo()
+        // An old reader, so that archives of later versions exist to be refused.
+        val reader = AppBuildInfo("valnook", "0.0.5", 5, "20261003.2", "20261003.2", 9)
         CompatibilityRules.validate(manifest(reader.copy(appVersion = "0.0.4", appVersionCode = 4,
             internalBuildRevision = "20261003.1", databaseSchemaVersion = 8)), reader)
         expect(PortabilityErrorCode.INCOMPATIBLE_VERSION) {
@@ -591,35 +584,14 @@ class BackupPortabilityTest {
         val child = independent(second, "Child")
         val output = ByteArrayOutputStream()
         engine(source).createBackup(UUID.randomUUID().toString(), output) {}
-        val files = linkedMapOf<String, ByteArray>()
-        ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip -> while (true) {
-            val entry = zip.nextEntry ?: break
-            files[entry.name] = zip.readBytes()
-        } }
-        val profiles = files.getValue("data/credit_account_profiles.jsonl").toString(Charsets.UTF_8)
-            .lineSequence().filter(String::isNotBlank).map { line -> JSONObject(line).also { row ->
+        val invalidPackage = rewriteArchive(output.toByteArray()) { files, _ ->
+            files.rewriteJsonl("data/credit_account_profiles.jsonl") { row ->
                 if (row.getLong("account_id") == child) {
                     row.put("credit_limit_minor", JSONObject.NULL)
                     row.put("limit_source_account_id", root.toString())
                 }
-            }.toString() }.joinToString("\n", postfix = "\n").toByteArray()
-        files["data/credit_account_profiles.jsonl"] = profiles
-        val manifest = JSONObject(files.getValue("manifest.json").toString(Charsets.UTF_8))
-        val manifestFiles = manifest.getJSONArray("files")
-        repeat(manifestFiles.length()) { index ->
-            val row = manifestFiles.getJSONObject(index)
-            if (row.getString("path") == "data/credit_account_profiles.jsonl") {
-                row.put("uncompressedBytes", profiles.size)
-                row.put("sha256", MessageDigest.getInstance("SHA-256").digest(profiles)
-                    .joinToString("") { "%02x".format(it) })
             }
         }
-        files["manifest.json"] = manifest.toString().toByteArray()
-        val invalidPackage = ByteArrayOutputStream().also { bytes -> ZipOutputStream(bytes).use { zip ->
-            files.forEach { (name, value) ->
-                zip.putNextEntry(ZipEntry(name)); zip.write(value); zip.closeEntry()
-            }
-        } }.toByteArray()
 
         val target = database("cross-parent-target")
         RoomFinancialCommands(target, clock).testAccount("keep")
@@ -666,7 +638,7 @@ class BackupPortabilityTest {
         return db
     }
 
-    private fun buildInfo() = AppBuildInfo("valnook", "0.0.5", 5, "20261003.2", "20261003.2", 9)
+    private fun buildInfo() = testBuild()
 
     private fun engine(database: ValnookDatabase) = RoomPortabilityEngine(context, database, clock, buildInfo())
 
@@ -975,41 +947,21 @@ class BackupPortabilityTest {
     private fun rewriteFxRows(bytes: ByteArray, change: (List<String>) -> List<String>): ByteArray =
         rewriteRows(bytes, "data/fx_rate_history.jsonl", change)
 
-    private fun rewriteRows(bytes: ByteArray, path: String, change: (List<String>) -> List<String>): ByteArray {
-        val files = linkedMapOf<String, ByteArray>()
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip -> while (true) {
-            val entry = zip.nextEntry ?: break
-            files[entry.name] = zip.readBytes()
-        } }
-        val lines = change(files.getValue(path).toString(Charsets.UTF_8).lines().filter { it.isNotBlank() })
-        files[path] = lines.joinToString("") { it + "\n" }.toByteArray()
-        val totals = JSONObject(files.getValue("verification/snapshot_totals.json").toString(Charsets.UTF_8))
-        totals.getJSONObject("recordCounts").put(path, lines.size.toString())
-        files["verification/snapshot_totals.json"] = totals.toString().toByteArray()
-        val manifest = JSONObject(files.getValue("manifest.json").toString(Charsets.UTF_8))
-        val rows = manifest.getJSONArray("files")
-        repeat(rows.length()) { index ->
-            val row = rows.getJSONObject(index)
-            val name = row.getString("path")
-            if (name == path || name == "verification/snapshot_totals.json") {
-                val value = files.getValue(name)
-                if (name == path) row.put("recordCount", lines.size)
-                row.put("uncompressedBytes", value.size)
-                row.put("sha256", MessageDigest.getInstance("SHA-256").digest(value).joinToString("") { "%02x".format(it) })
+    private fun rewriteRows(bytes: ByteArray, path: String, change: (List<String>) -> List<String>): ByteArray =
+        rewriteArchive(bytes) { files, manifest ->
+            val lines = change(files.getValue(path).toString(Charsets.UTF_8).lines().filter { it.isNotBlank() })
+            files[path] = lines.joinToString("") { it + "\n" }.toByteArray()
+            val totals = JSONObject(files.getValue("verification/snapshot_totals.json").toString(Charsets.UTF_8))
+            totals.getJSONObject("recordCounts").put(path, lines.size.toString())
+            files["verification/snapshot_totals.json"] = totals.toString().toByteArray()
+            val rows = manifest.getJSONArray("files")
+            repeat(rows.length()) { index ->
+                val row = rows.getJSONObject(index)
+                if (row.getString("path") == path) row.put("recordCount", lines.size)
             }
         }
-        files["manifest.json"] = manifest.toString().toByteArray()
-        return ByteArrayOutputStream().also { output -> ZipOutputStream(output).use { zip ->
-            files.forEach { (name, value) -> zip.putNextEntry(ZipEntry(name)); zip.write(value); zip.closeEntry() }
-        } }.toByteArray()
-    }
 
-    private fun downgradeToLegacySchema(bytes: ByteArray, version: Int = 1): ByteArray {
-        val files = linkedMapOf<String, ByteArray>()
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip -> while (true) {
-            val entry = zip.nextEntry ?: break
-            files[entry.name] = zip.readBytes()
-        } }
+    private fun downgradeToLegacySchema(bytes: ByteArray, version: Int = 1): ByteArray = rewriteArchive(bytes) { files, manifest ->
         if (version < 6) { files.remove("data/wallet_cards.jsonl"); files.remove("data/wallet_card_images.jsonl") }
         if (version < 8) files.remove("data/account_groups.jsonl")
         if (version < 10) files.remove("data/fx_rate_history.jsonl")
@@ -1047,7 +999,6 @@ class BackupPortabilityTest {
         if(version < 4) totals.getJSONObject("recordCounts").remove("data/account_icon_images.jsonl")
         if (version == 1) totals.getJSONObject("recordCounts").remove("data/credit_account_profiles.jsonl")
         files["verification/snapshot_totals.json"] = totals.toString().toByteArray()
-        val manifest = JSONObject(files.getValue("manifest.json").toString(Charsets.UTF_8))
         manifest.put("dataSchemaVersion", version)
         manifest.put("requiredFeatures", JSONArray(listOf("audit-v1", "overwrite-restore-v1", "portable-model-v1") +
             (if (version >= 2) listOf("credit-accounts-v1") else emptyList()) +
@@ -1062,27 +1013,11 @@ class BackupPortabilityTest {
             (if (version >= 11) listOf("bills-v1") else emptyList()) +
             (if (version >= 13) listOf("bill-images-v1") else emptyList()) +
             (if (version >= 14) listOf("ai-settings-v1") else emptyList())))
+        // Files the older version did not have leave the manifest too.
         val fileRows = manifest.getJSONArray("files")
-        val rebuilt = JSONArray()
-        repeat(fileRows.length()) { index ->
-            val row = fileRows.getJSONObject(index)
-            val path = row.getString("path")
-            if (path in files) {
-                if (path in setOf("verification/snapshot_totals.json", "data/accounts.jsonl", "data/cash_accounts.jsonl", "data/wallet_card_images.jsonl",
-                        "data/ai_settings.jsonl", "data/credit_account_profiles.jsonl")) {
-                    val value = files.getValue(path)
-                    row.put("uncompressedBytes", value.size)
-                    row.put("sha256", MessageDigest.getInstance("SHA-256").digest(value)
-                        .joinToString("") { "%02x".format(it) })
-                }
-                rebuilt.put(row)
-            }
-        }
-        manifest.put("files", rebuilt)
-        files["manifest.json"] = manifest.toString().toByteArray()
-        return ByteArrayOutputStream().also { output -> ZipOutputStream(output).use { zip ->
-            files.forEach { (name, value) -> zip.putNextEntry(ZipEntry(name)); zip.write(value); zip.closeEntry() }
-        } }.toByteArray()
+        val kept = JSONArray()
+        repeat(fileRows.length()) { index -> fileRows.getJSONObject(index).let { if (it.getString("path") in files) kept.put(it) } }
+        manifest.put("files", kept)
     }
 }
 

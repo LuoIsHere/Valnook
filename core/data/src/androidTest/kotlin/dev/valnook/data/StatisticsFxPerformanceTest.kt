@@ -12,7 +12,6 @@ import dev.valnook.data.database.CashEntity
 import dev.valnook.data.database.FxRateEntity
 import dev.valnook.data.database.SettingsEntity
 import dev.valnook.data.database.ValnookDatabase
-import dev.valnook.data.portability.AppBuildInfo
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.repository.RoomStatistics
 import dev.valnook.domain.model.Currency
@@ -68,7 +67,7 @@ class StatisticsFxPerformanceTest {
 
     private suspend fun backupBytes(db: ValnookDatabase): Int {
         val output = ByteArrayOutputStream()
-        RoomPortabilityEngine(context, db, clock, AppBuildInfo("valnook", "0.0.18", 18, "20261031.1", "20261031.1", 22))
+        RoomPortabilityEngine(context, db, clock, testBuild())
             .createBackup(UUID.randomUUID().toString(), output) {}
         return output.size()
     }

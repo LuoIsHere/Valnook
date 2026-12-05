@@ -3,13 +3,9 @@ package dev.valnook.data
 import kotlinx.coroutines.flow.first
 import android.content.Context
 import androidx.room.Room
-import androidx.room.testing.MigrationTestHelper
-import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.data.database.*
-import dev.valnook.data.portability.AppBuildInfo
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.repository.RoomAccountGroupWriter
 import dev.valnook.data.repository.RoomOverview
@@ -27,8 +23,6 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class AccountOrderingDatabaseTest {
-    @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(),
-        ValnookDatabase::class.java, emptyList(), FrameworkSQLiteOpenHelperFactory())
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val clock = Clock.systemUTC()
     private val databases = mutableListOf<ValnookDatabase>()
@@ -41,33 +35,6 @@ class AccountOrderingDatabaseTest {
         .query("SELECT COUNT(*) FROM $table").use { it.moveToFirst(); it.getLong(0) }
     private suspend fun expectError(code: ErrorCode, action: suspend () -> Unit) {
         try { action(); fail("Expected $code") } catch (error: DomainException) { assertEquals(code, error.code) }
-    }
-
-    @Test fun v11_migration_preserves_previous_order_and_financial_values() {
-        val name = "ordering-migration-${operation()}.db"
-        try {
-            helper.createDatabase(name, 11).apply {
-                execSQL("INSERT INTO currencies VALUES ('CNY',2)")
-                execSQL("INSERT INTO savings_accounts VALUES (7,'First','note',10,20,4)")
-                execSQL("INSERT INTO savings_accounts VALUES (9,'Second','',11,21,5)")
-                execSQL("INSERT INTO cash_accounts VALUES (7,'CNY',-123,3,20,2,'Z','',1,10)")
-                execSQL("INSERT INTO cash_accounts VALUES (7,'CNY',456,4,20,3,'A','',1,10)")
-                execSQL("INSERT INTO cash_accounts VALUES (9,'CNY',789,5,21,4,'B','',1,11)")
-                close()
-            }
-            helper.runMigrationsAndValidate(name, 12, true, MIGRATION_11_12).apply {
-                query("SELECT id,revision FROM savings_accounts ORDER BY display_order,id").use {
-                    assertTrue(it.moveToNext()); assertEquals(7L, it.getLong(0)); assertEquals(4L, it.getLong(1))
-                    assertTrue(it.moveToNext()); assertEquals(9L, it.getLong(0))
-                }
-                query("SELECT id,balance_minor,revision FROM cash_accounts WHERE savings_account_id=7 ORDER BY display_order,id").use {
-                    assertTrue(it.moveToNext()); assertEquals(3L, it.getLong(0)); assertEquals(456L, it.getLong(1))
-                    assertTrue(it.moveToNext()); assertEquals(2L, it.getLong(0)); assertEquals(-123L, it.getLong(1)); assertEquals(3L, it.getLong(2))
-                }
-                query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
-                close()
-            }
-        } finally { context.deleteDatabase(name) }
     }
 
     private suspend fun order(db: ValnookDatabase) = RoomOverview(db).snapshot().accounts.map { it.id }
@@ -218,7 +185,7 @@ class AccountOrderingDatabaseTest {
         val cash = source.overview().allCash().filter { it.savings_account_id == first }
         cash.reversed().forEachIndexed { index, row -> source.cash().setDisplayOrder(first, row.id, index.toLong()) }
         val target = database()
-        val build = AppBuildInfo("valnook", "0.0.7", 7, "20261005.1", "20261005.1", 12)
+        val build = testBuild()
         val sourceEngine = RoomPortabilityEngine(context, source, clock, build)
         val targetEngine = RoomPortabilityEngine(context, target, clock, build)
         val bytes = ByteArrayOutputStream()
