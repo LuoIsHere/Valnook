@@ -690,6 +690,19 @@ class CloudBackupCoordinatorTest {
         assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
     }
 
+    @Test fun a_backup_a_killed_process_left_in_progress_shows_cancelled_and_starts_again_on_a_tap() = runBlocking {
+        connect()
+        scheduler.takesManual = true
+        val dao = database.cloudBackup()
+        dao.saveState(dao.state().copy(attempt_state = BackupAttemptState.UPLOADING.name))
+        // The next start: nothing runs in this process, so the backup is not shown going on for minutes.
+        coordinator.initialize()
+        assertEquals(BackupAttemptState.CANCELLED, coordinator.observeState().first().attemptState)
+        // The work the killed process left still waits for the system; a tap replaces it to start now.
+        coordinator.manualBackup()
+        assertEquals(1, scheduler.replaced)
+    }
+
     @Test fun offline_a_manual_backup_waits_for_the_network_without_background_work() = runBlocking {
         connect()
         scheduler.takesManual = true

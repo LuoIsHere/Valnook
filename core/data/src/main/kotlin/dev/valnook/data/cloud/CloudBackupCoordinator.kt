@@ -263,9 +263,12 @@ class CloudBackupCoordinator internal constructor(
 
     /**
      * At app start, before anything else runs: a key a cloud restore brought is applied when that restore committed,
-     * and dropped when it did not; then the schedule is brought up to date.
+     * and dropped when it did not; then the schedule is brought up to date. A backup shown in progress with no run in
+     * this process was cut short by the end of the last one: it shows as cancelled, like any other cut short, until
+     * its work runs again.
      */
     suspend fun initialize() {
+        if (!cycleRunning.get()) releaseProgress()
         try {
             settleKeys(dropUncommitted = true)
         } catch (cancelled: CancellationException) {
@@ -609,7 +612,9 @@ class CloudBackupCoordinator internal constructor(
     override suspend fun manualBackup() {
         requireConnection()
         val cycleId = UUID.randomUUID().toString()
-        if (!network.connected() || !scheduler.runNow(cycleId)) executeCycle(cycleId, automatic = false, expected = null)
+        if (!network.connected() || !scheduler.runNow(cycleId, replace = !cycleRunning.get())) {
+            executeCycle(cycleId, automatic = false, expected = null)
+        }
     }
 
     /**

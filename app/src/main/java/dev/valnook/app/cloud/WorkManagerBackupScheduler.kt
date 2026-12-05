@@ -44,9 +44,13 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
     }
     override suspend fun cancel() { work.cancelUniqueWork(WORK_NAME) }
 
-    /** A manual backup already waiting or running is kept; tapping again does not start a second one. */
-    override suspend fun runNow(cycleId: String): Boolean {
-        work.enqueueUniqueWork(MANUAL_WORK_NAME, ExistingWorkPolicy.KEEP, manualRequest(cycleId))
+    /**
+     * A manual backup already waiting or running is kept, so tapping again does not start a second one; unless none
+     * runs ([replace]), when one waiting is replaced and the backup starts now.
+     */
+    override suspend fun runNow(cycleId: String, replace: Boolean): Boolean {
+        work.enqueueUniqueWork(MANUAL_WORK_NAME, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+            manualRequest(cycleId))
         return true
     }
 

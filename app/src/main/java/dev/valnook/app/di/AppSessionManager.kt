@@ -85,12 +85,19 @@ class AppSessionManager @Inject internal constructor(
                 val dayAgo = System.currentTimeMillis() - 24L * 60 * 60 * 1000
                 java.io.File(context.cacheDir, "bill_camera").listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
             }
-            // Staging left by a process that died during a restore or an export: plain copies of the data, never
-            // used again. Not while a preview waits for confirmation or a file job runs.
-            runCatching { writeMutex.withLock {
-                if (pendingRestore == null && activeFileJob == null)
-                    java.io.File(context.cacheDir, "valnook-portability").listFiles()?.forEach { it.deleteRecursively() }
-            } }
+            // Staging left by a process that died during a restore, an export or a cloud backup: plain copies of the
+            // data, never used again. Only what is older than this process: a cloud backup background work started
+            // meanwhile writes its snapshot here without the write lock. Not while a preview waits for confirmation
+            // or a file job runs.
+            runCatching {
+                val started = System.currentTimeMillis() -
+                    (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime())
+                writeMutex.withLock {
+                    if (pendingRestore == null && activeFileJob == null)
+                        java.io.File(context.cacheDir, "valnook-portability").listFiles()
+                            ?.filter { it.lastModified() < started }?.forEach { it.deleteRecursively() }
+                }
+            }
         }
     }
     fun observeCloudState() = cloudCoordinator.observeState()

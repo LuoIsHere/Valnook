@@ -177,9 +177,11 @@ interface BackupScheduler {
 
     /**
      * Starts manual backup [cycleId] as background work that goes on when the user leaves the app, and returns true.
-     * False when this scheduler cannot; the caller then runs the backup itself.
+     * False when this scheduler cannot; the caller then runs the backup itself. With [replace], a manual backup still
+     * waiting is replaced instead of kept: the caller knows none runs now (one a killed process left waits for the
+     * system to start it again, which can take minutes).
      */
-    suspend fun runNow(cycleId: String): Boolean = false
+    suspend fun runNow(cycleId: String, replace: Boolean): Boolean = false
 
     /**
      * Asks for background work that finishes key file steps OneDrive could not take just now, once the network is

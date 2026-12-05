@@ -28,7 +28,11 @@ internal class FakeScheduler : BackupScheduler {
     /** When true, manual backups are handed over here instead of running in the caller. */
     var takesManual = false
     val manual = mutableListOf<String>()
-    override suspend fun runNow(cycleId: String) = takesManual.also { if (it) manual += cycleId }
+    var replaced = 0
+    override suspend fun runNow(cycleId: String, replace: Boolean) = takesManual.also {
+        if (it) manual += cycleId
+        if (it && replace) replaced++
+    }
     var keySyncs = 0
     override suspend fun syncKeysWhenOnline() { keySyncs++ }
 }
