@@ -5,6 +5,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +19,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,8 +33,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.HintMessage
 import dev.valnook.designsystem.PrimaryButton
@@ -41,12 +44,12 @@ import dev.valnook.designsystem.SecretField
 import dev.valnook.designsystem.SecretMode
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.ValnookTextButton
-import dev.valnook.designsystem.ValnookTextField
-import dev.valnook.designsystem.rememberSecretInput
 import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
+import java.util.UUID
+import kotlinx.coroutines.delay
 
 /** Turning encryption on, one [SetupStep] at a time. */
 @Composable
@@ -110,9 +113,7 @@ private fun Intro(mode: EncryptionSetupMode, vm: EncryptionViewModel) {
 
 @Composable
 private fun NewPassphrase(setup: SetupState, busy: Boolean, vm: EncryptionViewModel) {
-    val passphrase = rememberSecretInput()
-    val again = rememberSecretInput()
-    DisposableEffect(Unit) { onDispose { passphrase.clear(); again.clear() } }
+    val (passphrase, again) = rememberFormSecrets(vm, 2)
     StepTitle(stringResource(R.string.setup_passphrase_title))
     if (setup.newKey) HintMessage(stringResource(R.string.setup_new_key_note))
     SecretField(passphrase, stringResource(R.string.setup_passphrase), enabled = !busy,
@@ -133,13 +134,13 @@ private fun NewPassphrase(setup: SetupState, busy: Boolean, vm: EncryptionViewMo
 
 @Composable
 private fun ExistingSecret(mode: EncryptionSetupMode, busy: Boolean, vm: EncryptionViewModel) {
-    val input = rememberSecretInput()
+    val (input) = rememberFormSecrets(vm, 1)
     var recovery by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { input.clear() } }
     StepTitle(stringResource(R.string.setup_secret_title))
     SecretKindChoice(recovery, enabled = !busy) { recovery = it; input.clear() }
     SecretField(input, stringResource(if (recovery) R.string.secret_kind_recovery_key else R.string.secret_kind_passphrase),
-        mode = if (recovery) SecretMode.RECOVERY_KEY else SecretMode.PASSPHRASE, enabled = !busy, tag = "secret-existing")
+        mode = if (recovery) SecretMode.RECOVERY_KEY else SecretMode.PASSPHRASE, enabled = !busy, tag = "secret-existing",
+        onChange = vm::secretEdited)
     if (busy) Working(stringResource(R.string.setup_opening))
     if (mode == EncryptionSetupMode.REENABLE) {
         ValnookTextButton(stringResource(R.string.setup_use_new_key), vm::useNewKey, Modifier.testTag("setup-use-new-key"),
@@ -169,6 +170,22 @@ internal fun SecretKindChoice(recovery: Boolean, enabled: Boolean, onChange: (Bo
 internal fun ShowKey(key: NewRecoveryKey, vm: EncryptionViewModel) {
     val context = LocalContext.current
     var copied by remember { mutableStateOf<Boolean?>(null) }
+    // A copy that is still on the clipboard goes a minute after copying, and when this step is left.
+    val clip = remember { SensitiveClip(context) }
+    var copies by remember { mutableIntStateOf(0) }
+    DisposableEffect(clip) { onDispose { clip.clear() } }
+    // Each copy starts its own minute. In the background the clipboard cannot be read, so a copy whose minute ran out
+    // there goes when the app is back.
+    LaunchedEffect(copies) {
+        if (copies > 0) {
+            delay(SensitiveClip.KEEP_MS)
+            clip.clearIfDue()
+        }
+    }
+    LifecycleResumeEffect(clip) {
+        clip.clearIfDue()
+        onPauseOrDispose {}
+    }
     StepTitle(stringResource(R.string.setup_key_title))
     Text(stringResource(R.string.setup_key_body), style = MaterialTheme.typography.bodyMedium)
     RecoveryKeyGroups(key)
@@ -178,7 +195,7 @@ internal fun ShowKey(key: NewRecoveryKey, vm: EncryptionViewModel) {
         null -> Unit
     }
     Buttons {
-        SecondaryButton(stringResource(R.string.setup_key_copy), { copied = copySensitive(context, key.text) },
+        SecondaryButton(stringResource(R.string.setup_key_copy), { copied = clip.copy(key.text); copies++ },
             Modifier.testTag("setup-key-copy"))
         PrimaryButton(stringResource(R.string.setup_key_saved), vm::keySaved, Modifier.testTag("setup-key-saved"))
     }
@@ -207,31 +224,67 @@ internal fun RecoveryKeyGroups(key: NewRecoveryKey) {
 
 @Composable
 internal fun CheckKey(key: NewRecoveryKey, failed: Boolean, vm: EncryptionViewModel) {
-    val answers = remember { key.checkGroups.map { mutableStateOf("") } }
+    // Typed like any secret: hidden, kept out of saved state and of the keyboard's learning.
+    val answers = rememberFormSecrets(vm, key.checkGroups.size)
     StepTitle(stringResource(R.string.setup_check_title))
     Text(stringResource(R.string.setup_check_body, key.checkGroups[0] + 1, key.checkGroups[1] + 1),
         style = MaterialTheme.typography.bodyMedium)
     key.checkGroups.forEachIndexed { position, group ->
-        var answer by answers[position]
-        ValnookTextField(answer, { answer = it }, label = stringResource(R.string.setup_check_group, group + 1),
-            keyboardType = KeyboardType.Password, autoCorrect = false, monospace = true, tag = "check-group-$position",
-            isError = failed)
+        SecretField(answers[position], stringResource(R.string.setup_check_group, group + 1),
+            mode = SecretMode.RECOVERY_KEY, isError = failed, tag = "check-group-$position")
     }
     if (failed) HintMessage(stringResource(R.string.setup_check_failed), Modifier.testTag("setup-check-failed"), isError = true)
     Buttons {
         SecondaryButton(stringResource(R.string.setup_check_show_again), vm::back, Modifier.testTag("setup-show-again"))
-        PrimaryButton(stringResource(R.string.setup_check_done), { vm.checkKey(answers.map { it.value }) },
-            Modifier.testTag("setup-check-done"), enabled = answers.all { it.value.isNotBlank() })
+        PrimaryButton(stringResource(R.string.setup_check_done), { vm.checkKey(answers.map { it.chars() }) },
+            Modifier.testTag("setup-check-done"), enabled = answers.none { it.isEmpty })
     }
 }
 
-/** Copies [text] marked as sensitive, so the system hides it in the clipboard preview. Only on a tap. */
-internal fun copySensitive(context: Context, text: String): Boolean = try {
-    val clip = ClipData.newPlainText("Valnook", text)
-    clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-    true
-} catch (_: Exception) {
-    false
+/**
+ * Copies text marked as sensitive, so the system hides it in the clipboard preview, and takes it off the clipboard
+ * again on [clear] while it is still this copy there. Each copy gets its own label to tell it from anything copied
+ * since. Only on a tap.
+ */
+internal class SensitiveClip(context: Context) {
+    private val clipboard = context.getSystemService(ClipboardManager::class.java)
+    private var label: String? = null
+    private var copiedAt = 0L
+
+    fun copy(text: String): Boolean = try {
+        val own = "Valnook ${UUID.randomUUID()}"
+        val clip = ClipData.newPlainText(own, text)
+        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        clipboard.setPrimaryClip(clip)
+        label = own
+        copiedAt = SystemClock.elapsedRealtime()
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    /** [clear] once the last copy has been there for [KEEP_MS]. */
+    fun clearIfDue() {
+        if (label != null && SystemClock.elapsedRealtime() - copiedAt >= KEEP_MS) clear()
+    }
+
+    /**
+     * Clears the clipboard when it still holds the last copy; something copied since stays. While the app is in the
+     * background the clipboard reads as empty, so the copy is kept in mind for a later call.
+     */
+    fun clear() {
+        val own = label ?: return
+        try {
+            val current = clipboard.primaryClipDescription ?: return
+            if (current.label == own) clipboard.clearPrimaryClip()
+        } catch (_: Exception) {
+            return
+        }
+        label = null
+    }
+
+    companion object {
+        const val KEEP_MS = 60_000L
+    }
 }
 

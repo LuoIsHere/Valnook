@@ -58,11 +58,12 @@ fun rememberSecretInput(): SecretInput = remember { SecretInput() }
 @Composable
 fun SecretField(input: SecretInput, label: String, modifier: Modifier = Modifier,
     mode: SecretMode = SecretMode.PASSPHRASE, enabled: Boolean = true, error: String? = null,
-    supporting: String? = null, tag: String = "secret-$label", onChange: () -> Unit = {}) {
+    isError: Boolean = error != null, supporting: String? = null, tag: String = "secret-$label",
+    onChange: () -> Unit = {}) {
     var shown by remember { mutableStateOf(false) }
     InterceptPlatformTextInput(NoPersonalizedLearning) {
         ValnookTextField(input.text, { input.text = it; onChange() }, modifier, label = label, enabled = enabled,
-            error = error, supporting = supporting, password = !shown, keyboardType = KeyboardType.Password,
+            error = error, isError = isError, supporting = supporting, password = !shown, keyboardType = KeyboardType.Password,
             autoCorrect = false, monospace = mode == SecretMode.RECOVERY_KEY, tag = tag, trailing = {
                 IconButton({ shown = !shown }, Modifier.size(40.dp), enabled = enabled) {
                     FaIcon(if (shown) FaIcons.eyeSlash else FaIcons.eye,

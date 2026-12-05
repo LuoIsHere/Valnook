@@ -364,6 +364,13 @@ private fun SessionRoot(
         }
         if (unsaved) leavePrompt = true else pop()
     }
+    // The toolbar's arrow goes the way of the system back, so a page's own BackHandler (a step back inside a flow, or
+    // staying put while work runs) applies to both. [back] is reached through NavDisplay's handler, or directly when
+    // no handler is enabled.
+    val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val toolbarBack: () -> Unit = {
+        if (backDispatcher?.hasEnabledCallbacks() == true) backDispatcher.onBackPressed() else back()
+    }
     val walletCurrent = current == WalletKey || current == HiddenWalletKey
     val walletDetail = walletCurrent && walletToolbar?.detail == true
     val walletNavigationHidden = walletCurrent && walletToolbar?.navigationHidden == true
@@ -491,7 +498,7 @@ private fun SessionRoot(
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent,
                 scrolledContainerColor = Color.Transparent), expandedHeight = barHeight, navigationIcon = {
                 if (walletDetail) BackButton(stringResource(R.string.nav_back), { walletToolbar?.back?.invoke() })
-                else if (!current.isRoot()) BackButton(stringResource(R.string.nav_back), back)
+                else if (!current.isRoot()) BackButton(stringResource(R.string.nav_back), toolbarBack)
             }, actions = {
                 RootTopBarActions(current, walletDetail, walletToolbar, navigationToolbar, fxToolbar, toolbars, open,
                     onDeleteAccount = { account, cash -> deleteTarget = account to cash },

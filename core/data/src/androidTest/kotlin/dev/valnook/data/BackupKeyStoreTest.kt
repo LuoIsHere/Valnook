@@ -85,9 +85,30 @@ class BackupKeyStoreTest {
         val local = reopened.localState()
         assertTrue(local.enabled)
         assertNull(local.root)
+        assertTrue(reopened.rootLost())
         // Entering the passphrase later saves the key again under a new keystore key.
         reopened.resetRoot(root)
         assertArrayEquals(root.copyBytes(), reopened.root()!!.copyBytes())
+        assertFalse(reopened.rootLost())
+    }
+
+    @Test fun a_key_saves_into_any_slot_after_the_keystore_key_was_lost() {
+        store.turnOn(root, keyId, CachedKeyFile(file.encode(), null, uploaded = true), 1L)
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("${context.packageName}.$name") }
+        val reopened = BackupKeyStore.create(context, name, name)
+        // A restore that brings a key stages it in the next slot: the unreadable records go first.
+        val restored = RootKey.generate()
+        reopened.saveRoot(restored, BackupKeyStore.NEXT_ROOT)
+        assertArrayEquals(restored.copyBytes(), reopened.root(BackupKeyStore.NEXT_ROOT)!!.copyBytes())
+        assertFalse(reopened.hasRoot())
+        assertFalse(reopened.rootLost(BackupKeyStore.NEXT_ROOT))
+        // Encryption is on with nothing left in the root slot: that key is lost, and the passphrase can put it back.
+        assertTrue(reopened.rootLost())
+        reopened.deleteRoot(BackupKeyStore.NEXT_ROOT)
+        assertFalse(reopened.rootLost(BackupKeyStore.NEXT_ROOT))
+        // With encryption off an empty slot is just empty.
+        reopened.clear()
+        assertFalse(reopened.rootLost())
     }
 
     @Test fun cleared_and_turned_on_again() {

@@ -37,11 +37,25 @@ class RestoredKey internal constructor(val root: RootKey, val file: KeyFile, val
  */
 internal object RestoredKeys {
 
-    /** Before the commit: the key waits in [BackupKeyStore.NEXT_ROOT]. */
+    /**
+     * Whether another change of this device's key is still on its way (a new passphrase, turning off, replacing the
+     * key). Taking over a restored key then would throw that change away, so the restore waits until it is done.
+     */
+    fun changePending(keys: BackupKeyStore): Boolean =
+        keys.progress()?.let { it.operation != KeyOperation.ADOPT } == true
+
+    /** Before the commit: the key waits in [BackupKeyStore.NEXT_ROOT]. The caller checked [changePending]. */
     fun stage(keys: BackupKeyStore, key: RestoredKey, lastRestoreId: String?) {
+        check(!changePending(keys))
         keys.saveRoot(key.root, BackupKeyStore.NEXT_ROOT)
-        keys.saveProgress(KeyProgress(KeyOperation.ADOPT, file = key.file.encode(), keyId = key.file.keyId.hex,
-            restoreMarker = lastRestoreId))
+        try {
+            keys.saveProgress(KeyProgress(KeyOperation.ADOPT, file = key.file.encode(), keyId = key.file.keyId.hex,
+                restoreMarker = lastRestoreId))
+        } catch (error: Exception) {
+            // Without its progress nothing would ever settle or drop the waiting key.
+            runCatching { keys.deleteRoot(BackupKeyStore.NEXT_ROOT) }.exceptionOrNull()?.let(error::addSuppressed)
+            throw error
+        }
     }
 
     /**
@@ -61,6 +75,8 @@ internal object RestoredKeys {
                 return
             }
             root?.close()
+            // A key that could not be read just now is applied by a later call; only one that is gone is dropped.
+            if (file != null && keys.hasRoot(BackupKeyStore.NEXT_ROOT) && !keys.rootLost(BackupKeyStore.NEXT_ROOT)) return
         }
         keys.deleteRoot(BackupKeyStore.NEXT_ROOT)
         keys.saveProgress(null)

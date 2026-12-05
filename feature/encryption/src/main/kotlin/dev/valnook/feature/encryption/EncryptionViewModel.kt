@@ -13,12 +13,14 @@ import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
 import dev.valnook.domain.encryption.PassphraseIssue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The steps of turning encryption on, in the order they are shown. */
 enum class SetupStep {
@@ -92,7 +94,17 @@ data class EncryptionUiState(
     val notice: EncryptionNotice? = null,
     /** A device connected to the same OneDrive still uploads backups that are not encrypted. */
     val plainUploads: Boolean = false,
-)
+    /** The recovery key in use was made here and never typed back as saved (the app ended, or the page was left). */
+    val recoveryUnconfirmed: Boolean = false,
+) {
+    /**
+     * Whether back stays on the page: a step back inside a flow, or nothing while work runs. A shown recovery key is
+     * already in use, so back leaves the page there, and [recoveryUnconfirmed] keeps asking for it to be saved.
+     */
+    val backStaysOnPage: Boolean
+        get() = busy || action?.let { it.step != ActionStep.SHOW_KEY }
+            ?: setup?.let { it.step != SetupStep.SHOW_KEY } ?: false
+}
 
 class EncryptionViewModel(
     private val service: BackupEncryptionService,
@@ -117,6 +129,10 @@ class EncryptionViewModel(
         viewModelScope.launch {
             cloud.observeState().map { it.plainBackupsSinceEncryption }.distinctUntilChanged()
                 .collect { plain -> mutable.update { it.copy(plainUploads = plain) } }
+        }
+        viewModelScope.launch {
+            service.observeRecoveryKeyUnconfirmed().distinctUntilChanged()
+                .collect { unconfirmed -> mutable.update { it.copy(recoveryUnconfirmed = unconfirmed) } }
         }
     }
 
@@ -188,7 +204,7 @@ class EncryptionViewModel(
             if (setup != null && !same) updateSetup(SetupStep.PASSPHRASE) { it.copy(mismatch = true) }
             return
         }
-        act {
+        act(passphrase) {
             val key = service.enable(passphrase, replaceDisabled = setup.newKey)
             updateSetup(SetupStep.PASSPHRASE) { it.copy(step = SetupStep.SHOW_KEY, key = key, issue = null) }
         }
@@ -201,7 +217,7 @@ class EncryptionViewModel(
             secret.clear()
             return
         }
-        act {
+        act(secret.chars()) {
             if (setup.mode == EncryptionSetupMode.REENABLE) service.reenable(secret) else service.unlock(secret)
             finishSetup()
         }
@@ -220,7 +236,7 @@ class EncryptionViewModel(
             if (action != null && !same) updateAction(ActionStep.FORM) { it.copy(mismatch = true) }
             return
         }
-        act {
+        act(current, passphrase) {
             when (action.kind) {
                 ActionKind.CHANGE_PASSPHRASE -> {
                     service.changePassphrase(current, passphrase)
@@ -247,7 +263,7 @@ class EncryptionViewModel(
             passphrase.fill('\u0000')
             return
         }
-        act {
+        act(passphrase) {
             if (action.kind == ActionKind.DISABLE) {
                 service.disable(passphrase)
                 finishAction(EncryptionNotice.DISABLED)
@@ -259,36 +275,36 @@ class EncryptionViewModel(
     }
 
     /** For a key this device lacks or cannot read any more; the receiver clears [secret]. */
-    fun unlock(secret: BackupUnlock) = problemAct({ secret.clear() }) {
+    fun unlock(secret: BackupUnlock) = problemAct(secret.chars()) {
         service.unlock(secret)
         EncryptionNotice.UNLOCKED
     }
 
     /** Another device turned encryption off: turn it back on for every device. */
-    fun keepEncrypting(passphrase: CharArray) = problemAct({ passphrase.fill('\u0000') }) {
+    fun keepEncrypting(passphrase: CharArray) = problemAct(passphrase) {
         service.keepEncrypting(passphrase)
         EncryptionNotice.KEPT_ENCRYPTING
     }
 
     /** Another device turned encryption off: turn it off here as well. */
-    fun disableHere(passphrase: CharArray) = problemAct({ passphrase.fill('\u0000') }) {
+    fun disableHere(passphrase: CharArray) = problemAct(passphrase) {
         service.disableHere(passphrase)
         EncryptionNotice.DISABLED
     }
 
     /** The folder's turned-off key file, checked with its passphrase or recovery key. */
-    fun confirmDisabled(secret: BackupUnlock) = problemAct({ secret.clear() }) {
+    fun confirmDisabled(secret: BackupUnlock) = problemAct(secret.chars()) {
         service.confirmDisabled(secret)
         EncryptionNotice.DISABLED_CONFIRMED
     }
 
     /** The user backs up without encryption into the folder's turned-off key file without checking it. */
-    fun acceptDisabledUnchecked() = problemAct({}) {
+    fun acceptDisabledUnchecked() = problemAct {
         service.acceptDisabledUnchecked()
         EncryptionNotice.DISABLED_CONFIRMED
     }
 
-    fun reuploadKeyFile() = problemAct({}) {
+    fun reuploadKeyFile() = problemAct {
         service.reuploadKeyFile()
         EncryptionNotice.KEY_FILE_UPLOADED
     }
@@ -298,20 +314,50 @@ class EncryptionViewModel(
         updateAction(ActionStep.SHOW_KEY) { it.copy(step = ActionStep.CHECK_KEY, checkFailed = false) }
     }
 
-    /** The groups typed back, in the order of [NewRecoveryKey.checkGroups]; case, spaces and dashes do not matter. */
-    fun checkKey(answers: List<String>) {
+    /**
+     * The groups typed back, in the order of [NewRecoveryKey.checkGroups]; case, spaces and dashes do not matter.
+     * Clears every array.
+     */
+    fun checkKey(answers: List<CharArray>) = try {
+        check(answers)
+    } finally {
+        answers.forEach { it.fill('\u0000') }
+    }
+
+    private fun check(answers: List<CharArray>) {
         val action = state.value.action?.takeIf { it.step == ActionStep.CHECK_KEY }
         if (action != null) {
             val key = action.key ?: return
             if (!matches(key, answers)) updateAction(ActionStep.CHECK_KEY) { it.copy(checkFailed = true) }
-            else finishAction(if (action.kind == ActionKind.ROTATE_KEY) EncryptionNotice.KEY_ROTATED
-                else EncryptionNotice.RECOVERY_KEY_REPLACED)
+            else {
+                recoveryKeySaved()
+                finishAction(if (action.kind == ActionKind.ROTATE_KEY) EncryptionNotice.KEY_ROTATED
+                    else EncryptionNotice.RECOVERY_KEY_REPLACED)
+            }
             return
         }
         val setup = state.value.setup?.takeIf { it.step == SetupStep.CHECK_KEY } ?: return
         val key = setup.key ?: return
-        if (matches(key, answers)) finishSetup() else updateSetup(SetupStep.CHECK_KEY) { it.copy(checkFailed = true) }
+        if (matches(key, answers)) {
+            recoveryKeySaved()
+            finishSetup()
+        } else updateSetup(SetupStep.CHECK_KEY) { it.copy(checkFailed = true) }
     }
+
+    /** Recorded even when the page is left right after: the warning must not come back for a key that was saved. */
+    private fun recoveryKeySaved() {
+        viewModelScope.launch(NonCancellable) { runCatching { service.confirmRecoveryKeySaved() } }
+    }
+
+    /** The form's inputs were made again, empty: marks about what was typed before no longer apply. */
+    fun inputsCleared() = mutable.update { current ->
+        current.copy(error = null,
+            setup = current.setup?.copy(issue = null, mismatch = false, checkFailed = false),
+            action = current.action?.copy(issue = null, mismatch = false, checkFailed = false))
+    }
+
+    /** A secret is being typed again: an error about the one sent before no longer applies. */
+    fun secretEdited() = mutable.update { if (it.error == null) it else it.copy(error = null) }
 
     fun dismissNotice() = mutable.update { it.copy(notice = null) }
     fun dismissError() = mutable.update { it.copy(error = null) }
@@ -322,14 +368,14 @@ class EncryptionViewModel(
     private fun finishSetup() = mutable.update { it.copy(setup = null, notice = EncryptionNotice.LOCAL_EXPORTS_PLAIN) }
     private fun finishAction(notice: EncryptionNotice) = mutable.update { it.copy(action = null, notice = notice) }
 
-    /** An action on the status page itself, outside the setup and action flows; [discard] clears its input. */
-    private fun problemAct(discard: () -> Unit, block: suspend () -> EncryptionNotice) {
+    /** An action on the status page itself, outside the setup and action flows; [secrets] are its input. */
+    private fun problemAct(vararg secrets: CharArray, block: suspend () -> EncryptionNotice) {
         val current = state.value
         if (current.busy || current.setup != null || current.action != null) {
-            discard()
+            secrets.forEach { it.fill('\u0000') }
             return
         }
-        act {
+        act(*secrets) {
             val notice = block()
             mutable.update { it.copy(notice = notice) }
         }
@@ -345,12 +391,20 @@ class EncryptionViewModel(
         current.copy(action = change(action), error = null)
     }
 
-    private fun act(block: suspend () -> Unit) {
-        if (state.value.busy) return
+    /**
+     * Runs one service call. [secrets] are cleared once it ends, however it ends, and when it is refused for a call
+     * already running. The call is not cancelled with the page: a key change stopped half way would leave a key that
+     * was never shown or a change that is half saved.
+     */
+    private fun act(vararg secrets: CharArray, block: suspend () -> Unit) {
+        if (state.value.busy) {
+            secrets.forEach { it.fill('\u0000') }
+            return
+        }
         mutable.update { it.copy(busy = true, error = null, notice = null) }
         viewModelScope.launch {
             try {
-                block()
+                withContext(NonCancellable) { block() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: EncryptionException) {
@@ -363,6 +417,7 @@ class EncryptionViewModel(
             } catch (_: Exception) {
                 mutable.update { it.copy(error = EncryptionError.INTERNAL) }
             } finally {
+                secrets.forEach { it.fill('\u0000') }
                 mutable.update { it.copy(busy = false) }
             }
         }
@@ -371,14 +426,29 @@ class EncryptionViewModel(
     private companion object {
         val NEW_PASSPHRASE = setOf(ActionKind.CHANGE_PASSPHRASE, ActionKind.RESET_PASSPHRASE, ActionKind.ROTATE_KEY)
 
-        fun normalize(text: String) = text.filterNot { it == '-' || it.isWhitespace() }.uppercase()
+        /** Whether [answer] is [group], ignoring case, dashes and spaces. Compares in place: no copy of it is made. */
+        fun sameGroup(answer: CharArray, group: String): Boolean {
+            fun skipped(c: Char) = c == '-' || c.isWhitespace()
+            var i = 0
+            var j = 0
+            while (true) {
+                while (i < answer.size && skipped(answer[i])) i++
+                while (j < group.length && skipped(group[j])) j++
+                if (i == answer.size || j == group.length) return i == answer.size && j == group.length
+                if (answer[i].uppercaseChar() != group[j].uppercaseChar()) return false
+                i++
+                j++
+            }
+        }
 
-        fun matches(key: NewRecoveryKey, answers: List<String>) = answers.size == key.checkGroups.size &&
-            key.checkGroups.zip(answers).all { (index, answer) -> normalize(answer) == normalize(key.groups[index]) }
+        fun matches(key: NewRecoveryKey, answers: List<CharArray>) = answers.size == key.checkGroups.size &&
+            key.checkGroups.zip(answers).all { (index, answer) -> sameGroup(answer, key.groups[index]) }
 
-        fun BackupUnlock.clear() = when (this) {
-            is BackupUnlock.Passphrase -> chars.fill('\u0000')
-            is BackupUnlock.RecoveryKey -> chars.fill('\u0000')
+        fun BackupUnlock.clear() = chars().fill('\u0000')
+
+        fun BackupUnlock.chars(): CharArray = when (this) {
+            is BackupUnlock.Passphrase -> chars
+            is BackupUnlock.RecoveryKey -> chars
         }
     }
 }

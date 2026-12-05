@@ -69,6 +69,8 @@
     <string name="error_network">Couldn\'t reach OneDrive.</string>
     <string name="error_key_file_invalid">The key file in OneDrive is not valid.</string>
     <string name="error_incompatible">Made by a newer version of Valnook. Update the app first.</string>
+    <string name="error_key_store_unavailable">The key on this device could not be read just now. Try again in a moment.</string>
+    <string name="error_not_enough_memory">This device does not have enough free memory to open the key. Close other apps and try again.</string>
     <string name="error_demo_restricted">Not available with demo data.</string>
     <string name="error_web_admin_active">Stop the web admin first.</string>
     <string name="error_internal">Something went wrong.</string>
@@ -109,6 +111,7 @@
     <string name="problem_reupload_body">This device\'s key file is uploaded to OneDrive and backups go on as before.</string>
     <string name="problem_reupload_confirm">Upload</string>
     <string name="plain_uploads_warning">A device still uploads backups that are not encrypted. Update Valnook on every device connected to the same OneDrive.</string>
+    <string name="recovery_unconfirmed_warning">The last recovery key was never confirmed as saved. If you did not keep it, create one with \"New recovery key\".</string>
 
     <string name="notice_passphrase_changed">Passphrase changed. Other devices use the new one on their own.</string>
     <string name="notice_recovery_key_replaced">The recovery key was replaced. The old one still opens backups made before.</string>

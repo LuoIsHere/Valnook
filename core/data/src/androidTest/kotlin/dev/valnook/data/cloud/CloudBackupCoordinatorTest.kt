@@ -198,6 +198,67 @@ class CloudBackupCoordinatorTest {
         assertEquals(0, drive.uploadCalls)
     }
 
+    @Test fun a_plain_backup_is_withdrawn_when_another_device_turns_encryption_on_meanwhile() = runBlocking {
+        val cloud = coordinatorFor(keyStore())
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        drive.afterFirstUploadGate = {
+            drive.afterFirstUploadGate = null
+            val other = RootKey.generate()
+            drive.keyFile = RemoteKeyFileBlob(newKeyFile(other, KeyId.generate(), WalletKeyPair.generate()).encode(),
+                "k1")
+        }
+        cloud.manualBackup()
+        val state = cloud.observeState().first()
+        assertEquals(1, drive.uploadCalls)
+        assertTrue(drive.files.single().trashed)
+        assertTrue(state.backups.isEmpty())
+        assertEquals(BackupPauseReason.KEY_REQUIRED, state.pauseReason)
+        assertEquals(BackupAttemptState.CANCELLED.name, database.cloudBackup().latestAttempt()!!.state)
+    }
+
+    @Test fun a_withdrawal_that_could_not_be_checked_is_done_by_the_next_run() = runBlocking {
+        val cloud = coordinatorFor(keyStore())
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        drive.afterFirstUploadGate = {
+            drive.afterFirstUploadGate = null
+            val other = RootKey.generate()
+            drive.keyFile = RemoteKeyFileBlob(newKeyFile(other, KeyId.generate(), WalletKeyPair.generate()).encode(),
+                "k1")
+            drive.keyFileOffline = true
+        }
+        cloud.manualBackup()
+        assertEquals(BackupAttemptState.UNKNOWN_RESULT, cloud.observeState().first().attemptState)
+        assertFalse(drive.files.single().trashed)
+
+        drive.keyFileOffline = false
+        cloud.manualBackup()
+        assertTrue(drive.files.single().trashed)
+        assertEquals(1, drive.uploadCalls)
+        assertEquals(BackupPauseReason.KEY_REQUIRED, cloud.observeState().first().pauseReason)
+    }
+
+    @Test fun a_backup_waits_for_a_key_change_instead_of_being_dropped() = runBlocking {
+        connect()
+        val holding = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val change = launch(kotlinx.coroutines.Dispatchers.IO) {
+            coordinator.exclusive { holding.complete(Unit); release.await() }
+        }
+        holding.await()
+        // Runs here until it waits for the lock, so the run is known to be queued, not yet to start.
+        val run = launch(kotlinx.coroutines.Dispatchers.IO, kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            coordinator.runManual("synthetic-waiting")
+        }
+        assertTrue(run.isActive)
+        // A second tap meanwhile ends at once instead of queueing another run.
+        coordinator.runManual("synthetic-second-tap")
+        assertEquals(0, drive.uploadCalls)
+        release.complete(Unit)
+        change.join(); run.join()
+        assertEquals(1, drive.uploadCalls)
+        assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
+    }
+
     @Test fun new_locks_from_another_device_are_taken_over() = runBlocking {
         val device = deviceKey(uploaded = true)
         val changed = Passphrase.derive("Synthetic cloud pass, 2".toCharArray(), kdf).use {

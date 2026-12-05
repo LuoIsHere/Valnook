@@ -24,6 +24,9 @@ interface CloudBackupDao {
     @Query("SELECT * FROM cloud_backup_attempts ORDER BY started_at_utc_ms DESC, attempt_id DESC LIMIT 1")
     suspend fun latestAttempt(): CloudBackupAttemptEntity?
 
+    @Query("SELECT * FROM cloud_backup_attempts WHERE attempt_id=:attemptId")
+    suspend fun attempt(attemptId: String): CloudBackupAttemptEntity?
+
     @Upsert
     suspend fun saveAttempt(value: CloudBackupAttemptEntity)
 

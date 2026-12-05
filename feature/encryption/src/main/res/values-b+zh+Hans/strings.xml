@@ -69,6 +69,8 @@
     <string name="error_network">无法连接 OneDrive。</string>
     <string name="error_key_file_invalid">OneDrive 中的密钥文件无效。</string>
     <string name="error_incompatible">由更新版本的 Valnook 创建，请先升级应用。</string>
+    <string name="error_key_store_unavailable">暂时无法读取本机的密钥，请稍后再试。</string>
+    <string name="error_not_enough_memory">本机可用内存不足，无法打开密钥。请关闭其他应用后再试。</string>
     <string name="error_demo_restricted">演示数据不能使用加密。</string>
     <string name="error_web_admin_active">请先停止网页端管理。</string>
     <string name="error_internal">操作失败。</string>
@@ -109,6 +111,7 @@
     <string name="problem_reupload_body">会把这台设备的密钥文件上传到 OneDrive，之后备份照常进行。</string>
     <string name="problem_reupload_confirm">上传</string>
     <string name="plain_uploads_warning">有设备仍在上传未加密的备份。请把连接同一个 OneDrive 的所有设备升级到最新版本。</string>
+    <string name="recovery_unconfirmed_warning">上一次生成的恢复密钥没有确认已保存。如果没有保存，请用“重新生成恢复密钥”生成新的。</string>
 
     <string name="notice_passphrase_changed">口令已修改，其他设备会自动使用新口令。</string>
     <string name="notice_recovery_key_replaced">已换成新的恢复密钥，旧恢复密钥仍能打开以前的备份。</string>

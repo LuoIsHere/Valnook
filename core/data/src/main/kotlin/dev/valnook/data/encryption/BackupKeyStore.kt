@@ -9,10 +9,13 @@ import dev.valnook.crypto.RootKey
 import dev.valnook.data.repository.EncryptedPrivateRecords
 import dev.valnook.data.repository.PrivateRecords
 import java.io.File
+import java.security.MessageDigest
 import java.util.Base64
+import javax.crypto.AEADBadTagException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import org.json.JSONObject
 
 /** The key file as this device last wrote or adopted it, with the OneDrive version it has there. */
@@ -63,6 +66,8 @@ data class KeyStoreSummary(
     val enabledAtMs: Long = 0,
     val operation: KeyOperation? = null,
     val uploaded: Boolean = false,
+    /** See [BackupKeyStore.markRecoveryUnconfirmed]. */
+    val recoveryUnconfirmed: Boolean = false,
 )
 
 /**
@@ -75,8 +80,8 @@ data class KeyStoreSummary(
  *   scheduled backups run while the phone is locked), in the slots "root" and "next-root";
  * - the key file cache and the progress of a change: plain JSON beside it. The key file holds only locks and is signed.
  *
- * Not for demo data. Methods are synchronous file and keystore work: call them off the main thread. Callers serialize
- * changes (the backup run lock); reads are safe at any time.
+ * Not for demo data. Methods are synchronous file and keystore work: call them off the main thread. Every change is
+ * made while holding [changes]; reads are safe at any time.
  */
 class BackupKeyStore internal constructor(
     context: Context,
@@ -89,6 +94,12 @@ class BackupKeyStore internal constructor(
     private val summaryFlow = MutableStateFlow(KeyStoreSummary())
     val summary: StateFlow<KeyStoreSummary> = summaryFlow.asStateFlow()
 
+    /**
+     * Held by whatever changes or relies on this device's key state across several steps: a backup run, a key
+     * operation, and a restore that brings a key. Not reentrant.
+     */
+    val changes = Mutex()
+
     init {
         publish()
     }
@@ -97,7 +108,10 @@ class BackupKeyStore internal constructor(
     val keyId: KeyId? get() = prefs.getString(KEY_ID, null)?.let { runCatching { KeyId.parse(it) }.getOrNull() }
     val enabledAtMs: Long get() = prefs.getLong(ENABLED_AT, 0)
 
-    /** The root key in [slot]; null when there is none or it cannot be read (the keystore key is gone). */
+    /**
+     * The root key in [slot]; null when there is none or it cannot be read right now. [rootLost] tells whether it will
+     * never be readable again; only then may a caller give it up.
+     */
     fun root(slot: String = ROOT): RootKey? = synchronized(lock) {
         val bytes = try {
             records.read(slot)
@@ -111,14 +125,39 @@ class BackupKeyStore internal constructor(
         }
     }
 
-    fun saveRoot(root: RootKey, slot: String = ROOT) = synchronized(lock) { records.write(slot, root.copyBytes()) }
+    /** Whether a key is saved in [slot], readable or not. */
+    fun hasRoot(slot: String = ROOT): Boolean = synchronized(lock) { slot in records.names() }
+
+    /**
+     * Whether the key in [slot] can never be read again: its keystore key is gone, the record fails its integrity
+     * check, or encryption is on with no key in [ROOT] at all (its record went with a lost keystore key). A read that
+     * failed for another reason (a busy keystore) is not a loss, and an empty [NEXT_ROOT] is just empty.
+     */
+    fun rootLost(slot: String = ROOT): Boolean = synchronized(lock) {
+        if (!hasRoot(slot)) return slot == ROOT && enabled
+        try {
+            records.read(slot)?.fill(0)
+            false
+        } catch (error: Exception) {
+            error is AEADBadTagException || records.keyLost()
+        }
+    }
+
+    /**
+     * Saves [root] in [slot]. Records whose keystore key is gone are dropped first: they can never be read again, and
+     * a new keystore key is never made while they are left.
+     */
+    fun saveRoot(root: RootKey, slot: String = ROOT) = synchronized(lock) {
+        if (records.keyLost()) {
+            records.names().forEach { records.delete(it) }
+            records.destroyKey()
+        }
+        records.write(slot, root.copyBytes())
+    }
 
     fun deleteRoot(slot: String) = synchronized(lock) { records.delete(slot) }
 
-    /**
-     * Saves [root] as the only key after the keystore key was lost: the unreadable records and the old alias go first,
-     * since a new keystore key is never made while records of the old one are left.
-     */
+    /** Saves [root] as the only key after [rootLost]: every record of the lost keystore key goes first. */
     fun resetRoot(root: RootKey) = synchronized(lock) {
         records.names().forEach { records.delete(it) }
         records.destroyKey()
@@ -174,6 +213,14 @@ class BackupKeyStore internal constructor(
     }
 
     /** Marks encryption on with [keyId]; the key in the root slot must already be that key. */
+    /**
+     * Switches to the root key [keyId] of a key replacement. Encryption stays on since the time it was turned on;
+     * [nowMs] only when that is unknown.
+     */
+    fun switchKey(keyId: KeyId, nowMs: Long) = synchronized(lock) {
+        setEnabled(keyId, enabledAtMs.takeIf { enabled && it > 0 } ?: nowMs)
+    }
+
     fun setEnabled(keyId: KeyId, atMs: Long) = synchronized(lock) {
         check(prefs.edit().putBoolean(ENABLED, true).putString(KEY_ID, keyId.hex).putLong(ENABLED_AT, atMs).commit())
         publish()
@@ -239,8 +286,36 @@ class BackupKeyStore internal constructor(
         AtomicFile(File(directory, ACKNOWLEDGED_FILE)).delete()
     }
 
+    /**
+     * Marks the recovery key that [file] locks as shown to the user but not yet typed back, before [file] is saved
+     * here. The mark holds the fingerprint of that lock (public, like the whole key file), so it counts only while
+     * this device's key file, or the change on its way, still has that recovery key: a newer recovery key made
+     * anywhere, joining another key or turning encryption off ends it without anyone clearing it.
+     */
+    fun markRecoveryUnconfirmed(file: KeyFile) = synchronized(lock) {
+        check(prefs.edit().putString(UNCONFIRMED_RECOVERY, recoveryFingerprint(file)).commit())
+        publish()
+    }
+
+    /** The user typed the recovery key back: the mark from [markRecoveryUnconfirmed] goes. */
+    fun confirmRecovery() = synchronized(lock) {
+        check(prefs.edit().remove(UNCONFIRMED_RECOVERY).commit())
+        publish()
+    }
+
+    private fun recoveryUnconfirmed(): Boolean {
+        val mark = prefs.getString(UNCONFIRMED_RECOVERY, null) ?: return false
+        return listOfNotNull(cache()?.bytes, progress()?.file)
+            .mapNotNull { runCatching { KeyFile.parse(it) }.getOrNull() }
+            .any { recoveryFingerprint(it) == mark }
+    }
+
+    private fun recoveryFingerprint(file: KeyFile): String =
+        MessageDigest.getInstance("SHA-256").digest(file.recoveryRoot).joinToString("") { "%02x".format(it) }
+
     private fun publish() {
-        summaryFlow.value = KeyStoreSummary(enabled, enabledAtMs, progress()?.operation, cache()?.uploaded == true)
+        summaryFlow.value = KeyStoreSummary(enabled, enabledAtMs, progress()?.operation, cache()?.uploaded == true,
+            recoveryUnconfirmed())
     }
 
     private fun readJson(name: String): JSONObject? {
@@ -277,6 +352,7 @@ class BackupKeyStore internal constructor(
         private const val ENABLED = "enabled"
         private const val KEY_ID = "key_id"
         private const val ENABLED_AT = "enabled_at_ms"
+        private const val UNCONFIRMED_RECOVERY = "unconfirmed_recovery"
         private const val CACHE_FILE = "keyfile.json"
         private const val PROGRESS_FILE = "progress.json"
         private const val ACKNOWLEDGED_FILE = "disabled-keyfile.json"

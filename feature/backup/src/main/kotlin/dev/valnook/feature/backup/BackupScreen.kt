@@ -221,7 +221,7 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
         state.restoreResult?.let { result -> item(key = "feedback-restored") { Text(stringResource(R.string.backup_restored,
             backupTimeText(result.committedAtUtc)), color = MaterialTheme.colorScheme.primary) } }
         state.error?.let { item(key = "feedback-error") { HintMessage(errorLabel(it), Modifier.testTag("backup-error"), isError = true) } }
-        if (state.error == PortabilityErrorCode.ENCRYPTION_KEY_UNAVAILABLE && onEncryption != null) item(key = "feedback-encryption") {
+        if (state.error in ENCRYPTION_ERRORS && onEncryption != null) item(key = "feedback-encryption") {
             TextButton(onEncryption, Modifier.testTag("backup-open-encryption")) { Text(stringResource(R.string.cloud_open_encryption)) }
         }
         if (!demoMode) {
@@ -374,7 +374,7 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
             })
     }
     state.secretPrompt?.let { prompt -> RestoreSecretDialog(prompt, state.busy, vm) }
-    if (state.keyReplacePrompt) ValnookDialog(vm::declineKeyReplace, confirmButton = {
+    if (state.keyReplacePrompt) ValnookDialog(vm::dismissKeyReplace, confirmButton = {
         TextButton(vm::confirmKeyReplace, Modifier.testTag("backup-key-replace-confirm")) {
             Text(stringResource(R.string.backup_key_replace_confirm))
         }
@@ -572,9 +572,14 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
     PortabilityErrorCode.LIMIT_EXCEEDED, PortabilityErrorCode.WORKBOOK_LIMIT -> stringResource(R.string.backup_error_limit)
     PortabilityErrorCode.STORAGE_FULL -> stringResource(R.string.backup_error_space)
     PortabilityErrorCode.ENCRYPTION_KEY_UNAVAILABLE -> stringResource(R.string.backup_error_key_unavailable)
+    PortabilityErrorCode.ENCRYPTION_CHANGE_PENDING -> stringResource(R.string.backup_error_encryption_change_pending)
     PortabilityErrorCode.WRONG_SECRET -> stringResource(R.string.backup_error_wrong_secret)
     else -> stringResource(R.string.backup_error_generic)
 }
+
+/** Errors the Encryption page deals with; the message links to it. */
+private val ENCRYPTION_ERRORS =
+    setOf(PortabilityErrorCode.ENCRYPTION_KEY_UNAVAILABLE, PortabilityErrorCode.ENCRYPTION_CHANGE_PENDING)
 
 private val FAILED_ATTEMPTS = setOf(BackupAttemptState.FAILED, BackupAttemptState.PREPARATION_FAILED,
     BackupAttemptState.UNKNOWN_RESULT)

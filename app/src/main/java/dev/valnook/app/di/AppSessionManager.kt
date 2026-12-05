@@ -465,6 +465,8 @@ class AppSessionManager @Inject internal constructor(
         override val available: Boolean = true
         override fun observeState() = delegate.observeState()
         override fun checkPassphrase(passphrase: CharArray) = delegate.checkPassphrase(passphrase)
+        override fun observeRecoveryKeyUnconfirmed() = delegate.observeRecoveryKeyUnconfirmed()
+        override suspend fun confirmRecoveryKeySaved() = delegate.confirmRecoveryKeySaved()
         private fun check() {
             if (writeOwner !is WriteOwner.Mobile) throw dev.valnook.domain.encryption.EncryptionException(
                 dev.valnook.domain.encryption.EncryptionError.WEB_ADMIN_ACTIVE)

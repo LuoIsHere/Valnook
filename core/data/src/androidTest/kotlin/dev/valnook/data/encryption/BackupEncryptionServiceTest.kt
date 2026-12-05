@@ -13,6 +13,8 @@ import dev.valnook.crypto.RecoveryKey
 import dev.valnook.crypto.RootKey
 import dev.valnook.crypto.WalletKeyPair
 import dev.valnook.data.cloud.RemoteKeyFileBlob
+import dev.valnook.data.portability.StagedRestore
+import java.security.KeyStore
 import dev.valnook.data.cloud.CloudBackupCoordinator
 import dev.valnook.data.cloud.FakeDrive
 import dev.valnook.data.cloud.FakeScheduler
@@ -87,7 +89,7 @@ class BackupEncryptionServiceTest {
     private inner class Device(
         val db: ValnookDatabase = Room.inMemoryDatabaseBuilder(context, ValnookDatabase::class.java)
             .addCallback(ValnookDatabase.seed).build().also { databases += it },
-        private val keyName: String = "service-key-test-${UUID.randomUUID()}".also { keyNames += it },
+        val keyName: String = "service-key-test-${UUID.randomUUID()}".also { keyNames += it },
     ) {
         val keys = BackupKeyStore.create(context, keyName, keyName)
         val engine = RoomPortabilityEngine(context, db, clock, build, keys = keys)
@@ -291,6 +293,34 @@ class BackupEncryptionServiceTest {
         assertEquals(BackupPauseReason.NONE, other.pause())
     }
 
+    @Test fun old_backups_stay_until_this_device_checked_a_backup_with_the_new_key() = runBlocking {
+        val device = Device()
+        device.connect()
+        device.service.enable(first.toCharArray())
+        val old = device.backUp()
+        val enabledAt = device.keys.enabledAtMs
+        // The backup the new key asks for goes to background work, which has not run yet.
+        scheduler.takesManual = true
+        device.service.rotateRootKey(first.toCharArray(), second.toCharArray())
+        assertEquals(KeyOperation.ROTATE_BACKUP, device.keys.progress()?.operation)
+        // Encryption stays on since it was first turned on.
+        assertEquals(enabledAt, device.keys.enabledAtMs)
+
+        // A backup only labelled as checked with the new key, which this device never uploaded.
+        val newId = device.keys.keyId!!.hex
+        drive.files += drive.files.single { it.id == old }.let { real ->
+            real.copy(id = "forged", properties = real.properties + mapOf("keyId" to newId,
+                "attemptId" to UUID.randomUUID().toString()))
+        }
+        device.service.resumePending()
+        assertEquals(KeyOperation.ROTATE_BACKUP, device.keys.progress()?.operation)
+        assertFalse(drive.files.single { it.id == old }.trashed)
+
+        device.cloud.runManual(scheduler.manual.last())
+        assertNull(device.keys.progress())
+        assertTrue(drive.files.single { it.id == old }.trashed)
+    }
+
     @Test fun replacing_the_key_settles_after_a_kill_at_any_step() = runBlocking {
         for (point in listOf("rotate-local", "rotate-written", "rotate-switched", "rotate-backed-up", "rotate-deleted")) {
             drive = FakeDrive()
@@ -357,6 +387,81 @@ class BackupEncryptionServiceTest {
         fresh.service.acceptDisabledUnchecked()
         val freshBackup = fresh.backUp()
         assertEquals("1", drive.files.single { it.id == freshBackup }.properties["formatVersion"])
+    }
+
+    /** Previews backup [fileId] from OneDrive on [device] with [unlock]; the caller commits or closes it. */
+    private suspend fun preview(device: Device, fileId: String, unlock: BackupUnlock): StagedRestore {
+        val download = device.cloud.stageForRestore(fileId)
+        try {
+            return device.cloud.openStagedRestore(download.localId).use {
+                device.engine.prepareRestore(it, download.fileName, unlock, download.keyFile) {}
+            }
+        } finally {
+            device.cloud.releaseStagedRestore(download.localId)
+        }
+    }
+
+    private suspend fun expectRestore(error: PortabilityErrorCode, block: suspend () -> Unit) {
+        try {
+            block()
+            fail("no $error")
+        } catch (thrown: PortabilityException) {
+            assertEquals(error, thrown.errorCode)
+        }
+    }
+
+    @Test fun a_cloud_restore_brings_back_a_key_this_device_lost() = runBlocking {
+        val device = Device()
+        device.connect()
+        device.service.enable(first.toCharArray())
+        val keyId = device.keys.keyId
+        val backup = device.backUp()
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("${context.packageName}.${device.keyName}") }
+
+        val again = device.restarted()
+        assertTrue(again.keys.rootLost())
+        val staged = preview(again, backup, pass(first))
+        try {
+            again.engine.commitRestore(staged) {}
+        } finally {
+            again.engine.close(staged)
+        }
+        assertEquals(keyId, again.keys.keyId)
+        assertTrue(again.state() is BackupEncryptionState.On)
+        val after = again.backUp()
+        assertEquals(keyId!!.hex, drive.files.single { it.id == after }.properties["keyId"])
+    }
+
+    @Test fun a_restore_that_brings_a_key_waits_for_this_devices_own_changes() = runBlocking {
+        val one = Device()
+        one.connect()
+        one.service.enable(first.toCharArray())
+        val backup = one.backUp()
+
+        // Encryption off here at the preview: the key would simply be taken. Turned on with another key before the
+        // commit, the replacement was never confirmed.
+        val other = Device()
+        other.connect()
+        val unasked = preview(other, backup, pass(first))
+        try {
+            other.keys.turnOn(RootKey.generate(), KeyId.generate(), other.keys.cache() ?: CachedKeyFile(
+                drive.keyFile!!.bytes, null, uploaded = false), 1L)
+            expectRestore(PortabilityErrorCode.STALE_PREVIEW) { other.engine.commitRestore(unasked) {} }
+        } finally {
+            other.engine.close(unasked)
+        }
+        // A change of this device's key still on its way: neither the preview nor the commit takes the key over.
+        other.keys.saveProgress(KeyProgress(KeyOperation.CHANGE, other.keys.cache()!!.bytes))
+        expectRestore(PortabilityErrorCode.ENCRYPTION_CHANGE_PENDING) { preview(other, backup, pass(first)) }
+        other.keys.saveProgress(null)
+        val staged = preview(other, backup, pass(first))
+        try {
+            other.keys.saveProgress(KeyProgress(KeyOperation.CHANGE, other.keys.cache()!!.bytes))
+            expectRestore(PortabilityErrorCode.ENCRYPTION_CHANGE_PENDING) { other.engine.commitRestore(staged) {} }
+        } finally {
+            other.engine.close(staged)
+        }
+        assertEquals(KeyOperation.CHANGE, other.keys.progress()!!.operation)
     }
 
     private fun forgedDisabledFile(): ByteArray {

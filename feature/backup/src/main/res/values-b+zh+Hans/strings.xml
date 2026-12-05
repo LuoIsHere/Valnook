@@ -188,5 +188,6 @@
     <string name="backup_key_replace_body">这个备份用另一把主密钥加密。恢复后，这台设备会改用它的主密钥和口令加密之后的所有备份，不再使用现在的密钥。选择“取消”则保留本机密钥，不恢复。</string>
     <string name="backup_key_replace_confirm">继续</string>
     <string name="backup_error_key_unavailable">本机的加密密钥无法读取，没有保存任何文件。请到“加密”页处理。</string>
+    <string name="backup_error_encryption_change_pending">备份加密的改动还没同步到 OneDrive，同步完成后再试。</string>
     <string name="backup_error_wrong_secret">口令或恢复密钥不正确。</string>
 </resources>

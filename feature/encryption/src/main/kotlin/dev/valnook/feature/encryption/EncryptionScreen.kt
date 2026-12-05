@@ -12,7 +12,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -21,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.HintMessage
 import dev.valnook.designsystem.PrimaryButton
+import dev.valnook.designsystem.SecretInput
 import dev.valnook.designsystem.SecureWindow
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.StatusTag
@@ -42,7 +46,7 @@ fun EncryptionScreen(vm: EncryptionViewModel) {
     SecureWindow()
     val setup = state.setup
     val action = state.action
-    BackHandler(setup != null || action != null) { vm.back() }
+    BackHandler(state.backStaysOnPage) { vm.back() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pageContentPadding()),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
         when {
@@ -86,6 +90,10 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel) {
     if (state.plainUploads && status !is BackupEncryptionState.Off) {
         HintMessage(stringResource(R.string.plain_uploads_warning), Modifier.testTag("plain-uploads"), isError = true)
     }
+    if (state.recoveryUnconfirmed && status !is BackupEncryptionState.Off) {
+        HintMessage(stringResource(R.string.recovery_unconfirmed_warning), Modifier.testTag("recovery-unconfirmed"),
+            isError = true)
+    }
     state.notice?.takeIf { it != EncryptionNotice.LOCAL_EXPORTS_PLAIN }?.let {
         HintMessage(noticeText(it), Modifier.testTag("encryption-done"))
     }
@@ -97,6 +105,19 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel) {
         is BackupEncryptionState.NeedsAction -> ProblemSection(status.problem, state.busy, vm)
     }
     state.error?.let { HintMessage(errorText(it), Modifier.testTag("encryption-error"), isError = true) }
+}
+
+/**
+ * The secret inputs of one form. Typed text never outlives the form's composition (a rotation, leaving the step),
+ * so marks [vm] holds about earlier text (a broken rule, a mismatch, a failed check, a wrong secret) go when the
+ * form is made again, and the text is cleared when the form goes. A new [key] starts the form over.
+ */
+@Composable
+internal fun rememberFormSecrets(vm: EncryptionViewModel, count: Int, key: Any = Unit): List<SecretInput> {
+    val inputs = remember(key) { List(count) { SecretInput() } }
+    LaunchedEffect(key) { vm.inputsCleared() }
+    DisposableEffect(key) { onDispose { inputs.forEach { it.clear() } } }
+    return inputs
 }
 
 /** The state in a word or two, for the settings entry and this page's status row. */
@@ -129,6 +150,8 @@ internal fun errorText(error: EncryptionError): String = stringResource(when (er
     EncryptionError.NETWORK -> R.string.error_network
     EncryptionError.KEY_FILE_INVALID -> R.string.error_key_file_invalid
     EncryptionError.INCOMPATIBLE -> R.string.error_incompatible
+    EncryptionError.KEY_STORE_UNAVAILABLE -> R.string.error_key_store_unavailable
+    EncryptionError.NOT_ENOUGH_MEMORY -> R.string.error_not_enough_memory
     EncryptionError.DEMO_RESTRICTED -> R.string.error_demo_restricted
     EncryptionError.WEB_ADMIN_ACTIVE -> R.string.error_web_admin_active
     EncryptionError.INTERNAL -> R.string.error_internal

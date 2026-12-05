@@ -102,6 +102,8 @@ enum class PortabilityErrorCode {
     WRONG_SECRET,
     /** Backup encryption is on, but this device's key cannot be read: nothing is exported in the clear. */
     ENCRYPTION_KEY_UNAVAILABLE,
+    /** A change of backup encryption is still on its way to OneDrive; a restore that brings a key waits for it. */
+    ENCRYPTION_CHANGE_PENDING,
     INTERNAL
 }
 

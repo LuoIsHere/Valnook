@@ -97,6 +97,12 @@ enum class EncryptionError {
 
     /** Made by a newer app version. */
     INCOMPATIBLE,
+
+    /** This device's copy of the key could not be read just now (not lost); nothing was changed. Try again. */
+    KEY_STORE_UNAVAILABLE,
+
+    /** The key derivation needs more memory than this device can give right now. */
+    NOT_ENOUGH_MEMORY,
     DEMO_RESTRICTED,
     WEB_ADMIN_ACTIVE,
     INTERNAL,
@@ -118,6 +124,15 @@ class EncryptionException(
 interface BackupEncryptionService {
     val available: Boolean
     fun observeState(): Flow<BackupEncryptionState>
+
+    /**
+     * Whether the recovery key in use was made on this device and never typed back as saved: the app ended or the
+     * page was left while it was shown. Ends by itself once another recovery key is in use.
+     */
+    fun observeRecoveryKeyUnconfirmed(): Flow<Boolean>
+
+    /** The user typed the new recovery key back. */
+    suspend fun confirmRecoveryKeySaved()
 
     /** The first rule a new passphrase breaks, or null. Cheap; for checking as the user types. */
     fun checkPassphrase(passphrase: CharArray): PassphraseIssue?
@@ -184,6 +199,8 @@ object UnavailableBackupEncryptionService : BackupEncryptionService {
     override val available = false
     private fun unavailable(): Nothing = throw EncryptionException(EncryptionError.DEMO_RESTRICTED)
     override fun observeState(): Flow<BackupEncryptionState> = flowOf(BackupEncryptionState.Off)
+    override fun observeRecoveryKeyUnconfirmed(): Flow<Boolean> = flowOf(false)
+    override suspend fun confirmRecoveryKeySaved() = Unit
     override fun checkPassphrase(passphrase: CharArray): PassphraseIssue? = null
     override suspend fun setupMode() = unavailable()
     override suspend fun enable(passphrase: CharArray, replaceDisabled: Boolean) = unavailable()

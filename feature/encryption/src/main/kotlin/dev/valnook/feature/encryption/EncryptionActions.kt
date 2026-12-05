@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,7 +23,6 @@ import dev.valnook.designsystem.SecretMode
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTextButton
-import dev.valnook.designsystem.rememberSecretInput
 import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.EncryptionProblem
@@ -63,10 +61,7 @@ internal fun ActionFlow(action: ActionState, busy: Boolean, error: EncryptionErr
 
 @Composable
 private fun ActionForm(action: ActionState, busy: Boolean, vm: EncryptionViewModel) {
-    val current = rememberSecretInput()
-    val passphrase = rememberSecretInput()
-    val again = rememberSecretInput()
-    DisposableEffect(action.kind) { onDispose { current.clear(); passphrase.clear(); again.clear() } }
+    val (current, passphrase, again) = rememberFormSecrets(vm, 3, action.kind)
     val kind = action.kind
     StepTitle(stringResource(when (kind) {
         ActionKind.CHANGE_PASSPHRASE -> R.string.action_change_passphrase
@@ -83,7 +78,8 @@ private fun ActionForm(action: ActionState, busy: Boolean, vm: EncryptionViewMod
     }
     val reset = kind == ActionKind.RESET_PASSPHRASE
     SecretField(current, stringResource(if (reset) R.string.secret_kind_recovery_key else R.string.action_current_passphrase),
-        mode = if (reset) SecretMode.RECOVERY_KEY else SecretMode.PASSPHRASE, enabled = !busy, tag = "secret-current")
+        mode = if (reset) SecretMode.RECOVERY_KEY else SecretMode.PASSPHRASE, enabled = !busy, tag = "secret-current",
+        onChange = vm::secretEdited)
     if (kind == ActionKind.CHANGE_PASSPHRASE) {
         ValnookTextButton(stringResource(R.string.action_forgot_passphrase), vm::forgotPassphrase,
             Modifier.testTag("action-forgot"), enabled = !busy)
@@ -144,24 +140,25 @@ internal fun ProblemSection(problem: EncryptionProblem, busy: Boolean, vm: Encry
 
 @Composable
 private fun UnlockForm(busy: Boolean, vm: EncryptionViewModel) {
-    SecretUnlockForm(busy, stringResource(R.string.setup_unlock), "problem-unlock", vm::unlock)
+    SecretUnlockForm(vm, busy, stringResource(R.string.setup_unlock), "problem-unlock", vm::unlock)
 }
 
 /** A passphrase or recovery key, chosen by the user, handed to [onSubmit] as a [BackupUnlock]. */
 @Composable
 private fun SecretUnlockForm(
+    vm: EncryptionViewModel,
     busy: Boolean,
     submitLabel: String,
     submitTag: String,
     onSubmit: (BackupUnlock) -> Unit,
     more: @Composable () -> Unit = {},
 ) {
-    val input = rememberSecretInput()
+    val (input) = rememberFormSecrets(vm, 1)
     var recovery by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { input.clear() } }
     SecretKindChoice(recovery, enabled = !busy) { recovery = it; input.clear() }
     SecretField(input, stringResource(if (recovery) R.string.secret_kind_recovery_key else R.string.secret_kind_passphrase),
-        mode = if (recovery) SecretMode.RECOVERY_KEY else SecretMode.PASSPHRASE, enabled = !busy, tag = "secret-unlock")
+        mode = if (recovery) SecretMode.RECOVERY_KEY else SecretMode.PASSPHRASE, enabled = !busy, tag = "secret-unlock",
+        onChange = vm::secretEdited)
     if (busy) Working(stringResource(R.string.setup_opening))
     Buttons {
         more()
@@ -179,7 +176,7 @@ private fun SecretUnlockForm(
 @Composable
 private fun DisabledUnconfirmedForm(busy: Boolean, vm: EncryptionViewModel) {
     var accepting by rememberSaveable { mutableStateOf(false) }
-    SecretUnlockForm(busy, stringResource(R.string.problem_confirm_disabled), "problem-confirm-disabled",
+    SecretUnlockForm(vm, busy, stringResource(R.string.problem_confirm_disabled), "problem-confirm-disabled",
         vm::confirmDisabled) {
         SecondaryButton(stringResource(R.string.problem_accept_disabled), { accepting = true },
             Modifier.testTag("problem-accept-disabled"), enabled = !busy)
@@ -197,9 +194,9 @@ private fun DisabledUnconfirmedForm(busy: Boolean, vm: EncryptionViewModel) {
 
 @Composable
 private fun DisabledElsewhereForm(busy: Boolean, vm: EncryptionViewModel) {
-    val input = rememberSecretInput()
-    DisposableEffect(Unit) { onDispose { input.clear() } }
-    SecretField(input, stringResource(R.string.action_current_passphrase), enabled = !busy, tag = "secret-unlock")
+    val (input) = rememberFormSecrets(vm, 1)
+    SecretField(input, stringResource(R.string.action_current_passphrase), enabled = !busy, tag = "secret-unlock",
+        onChange = vm::secretEdited)
     if (busy) Working(stringResource(R.string.action_working))
     Buttons {
         SecondaryButton(stringResource(R.string.problem_disable_here), { vm.disableHere(input.chars()) },

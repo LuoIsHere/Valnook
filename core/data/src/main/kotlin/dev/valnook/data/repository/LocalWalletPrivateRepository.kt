@@ -120,6 +120,12 @@ internal interface PrivateRecords {
     fun names(): Set<String>
     fun delete(name: String)
     fun destroyKey()
+
+    /**
+     * True when records exist but the key that wrote them is gone for good (the keystore entry was removed, as after
+     * a lock screen reset on some devices), so they can never be read again. False while a failed read may still pass.
+     */
+    fun keyLost(): Boolean = false
 }
 
 private class MemoryPrivateRecords : PrivateRecords {
@@ -188,6 +194,8 @@ internal class EncryptedPrivateRecords(private val directory: File, private val 
     }.toSet()
     override fun delete(name: String) { file(name).delete() }
     override fun destroyKey() { KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) } }
+    override fun keyLost(): Boolean =
+        names().isNotEmpty() && !KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias(alias)
 }
 
 private fun walletRecordName(name: String): Boolean =

@@ -46,9 +46,16 @@ class EncryptionViewModelTest {
         var enableGate: CompletableDeferred<Unit>? = null
         var enableError: EncryptionException? = null
         var secretError: EncryptionError? = null
+        val unconfirmed = MutableStateFlow(false)
+        var confirmations = 0
 
         override val available = true
         override fun observeState() = status
+        override fun observeRecoveryKeyUnconfirmed() = unconfirmed
+        override suspend fun confirmRecoveryKeySaved() {
+            confirmations++
+            unconfirmed.value = false
+        }
         override fun checkPassphrase(passphrase: CharArray): PassphraseIssue? = when {
             passphrase.any { it !in ' '..'~' } -> PassphraseIssue.UNSUPPORTED_CHARACTER
             passphrase.size < 10 -> PassphraseIssue.TOO_SHORT
@@ -127,6 +134,19 @@ class EncryptionViewModelTest {
 
     private fun chars(text: String) = text.toCharArray()
 
+    @Test fun back_stays_on_the_page_except_on_a_shown_recovery_key() {
+        assertFalse(EncryptionUiState().backStaysOnPage)
+        assertTrue(EncryptionUiState(busy = true).backStaysOnPage)
+        val setup = SetupState(EncryptionSetupMode.NEW)
+        assertTrue(EncryptionUiState(setup = setup).backStaysOnPage)
+        assertTrue(EncryptionUiState(setup = setup.copy(step = SetupStep.CHECK_KEY)).backStaysOnPage)
+        // The key is in use already: back leaves, and the page warns until it is confirmed.
+        assertFalse(EncryptionUiState(setup = setup.copy(step = SetupStep.SHOW_KEY)).backStaysOnPage)
+        assertFalse(EncryptionUiState(action = ActionState(ActionKind.ROTATE_KEY, ActionStep.SHOW_KEY)).backStaysOnPage)
+        assertTrue(EncryptionUiState(action = ActionState(ActionKind.ROTATE_KEY, ActionStep.SHOW_KEY),
+            busy = true).backStaysOnPage)
+    }
+
     @Test fun changing_the_passphrase_needs_the_current_one_and_two_matching_new_ones() {
         val service = FakeService()
         val vm = onVm(service)
@@ -184,11 +204,21 @@ class EncryptionViewModelTest {
         vm.back()
         assertEquals(ActionStep.SHOW_KEY, vm.state.value.action?.step)
         vm.keySaved()
-        vm.checkKey(listOf("wrong", "wrong"))
+        service.unconfirmed.value = true
+        assertTrue(vm.state.value.recoveryUnconfirmed)
+        val typed = listOf("wrong", "wrong").map { it.toCharArray() }
+        vm.checkKey(typed)
         assertTrue(vm.state.value.action!!.checkFailed)
-        vm.checkKey(listOf(service.key.groups[2], service.key.groups[7]))
+        assertTrue(typed.all { answer -> answer.all { it == 0.toChar() } })
+        assertEquals(0, service.confirmations)
+        // Made again (a rotation): the empty fields no longer show the failed check.
+        vm.inputsCleared()
+        assertFalse(vm.state.value.action!!.checkFailed)
+        vm.checkKey(listOf(service.key.groups[2], service.key.groups[7]).map { it.toCharArray() })
         assertNull(vm.state.value.action)
         assertEquals(EncryptionNotice.RECOVERY_KEY_REPLACED, vm.state.value.notice)
+        assertEquals(1, service.confirmations)
+        assertFalse(vm.state.value.recoveryUnconfirmed)
     }
 
     @Test fun rotating_keeps_its_new_key_through_the_syncing_state() {
@@ -200,7 +230,7 @@ class EncryptionViewModelTest {
         assertEquals(ActionStep.SHOW_KEY, vm.state.value.action?.step)
         assertEquals(service.key, vm.state.value.action?.key)
         vm.keySaved()
-        vm.checkKey(listOf(service.key.groups[2], service.key.groups[7]))
+        vm.checkKey(listOf(service.key.groups[2], service.key.groups[7]).map { it.toCharArray() })
         assertEquals(EncryptionNotice.KEY_ROTATED, vm.state.value.notice)
     }
 
@@ -296,14 +326,14 @@ class EncryptionViewModelTest {
         vm.keySaved()
         assertEquals(SetupStep.CHECK_KEY, vm.state.value.setup?.step)
 
-        vm.checkKey(listOf(service.key.groups[2], service.key.groups[6]))
+        vm.checkKey(listOf(service.key.groups[2], service.key.groups[6]).map { it.toCharArray() })
         assertTrue(vm.state.value.setup!!.checkFailed)
         vm.back()
         assertEquals(SetupStep.SHOW_KEY, vm.state.value.setup?.step)
         assertFalse(vm.state.value.setup!!.checkFailed)
         vm.keySaved()
 
-        vm.checkKey(listOf(" ${service.key.groups[2].lowercase()} ", "-${service.key.groups[7]}"))
+        vm.checkKey(listOf(" ${service.key.groups[2].lowercase()} ", "-${service.key.groups[7]}").map { it.toCharArray() })
         assertNull(vm.state.value.setup)
         assertEquals(EncryptionNotice.LOCAL_EXPORTS_PLAIN, vm.state.value.notice)
         vm.dismissNotice()

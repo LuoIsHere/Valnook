@@ -55,4 +55,5 @@ internal class PersistentCloudBackupStore(private val database: ValnookDatabase)
         database.cloudBackup().saveAttempt(value)
     }
     suspend fun latestAttempt() = database.cloudBackup().latestAttempt()
+    suspend fun attempt(attemptId: String) = database.cloudBackup().attempt(attemptId)
 }

@@ -193,5 +193,6 @@
     <string name="backup_key_replace_body">This backup was encrypted with another key. After the restore, this device uses that key and its passphrase for every later backup, and stops using the key it has now. Cancel to keep this device\'s key and not restore.</string>
     <string name="backup_key_replace_confirm">Continue</string>
     <string name="backup_error_key_unavailable">The encryption key on this device can\'t be read, so nothing was saved. Fix it on the Encryption page.</string>
+    <string name="backup_error_encryption_change_pending">A backup encryption change is still on its way to OneDrive. Try again once it is done.</string>
     <string name="backup_error_wrong_secret">The passphrase or recovery key is wrong.</string>
 </resources>

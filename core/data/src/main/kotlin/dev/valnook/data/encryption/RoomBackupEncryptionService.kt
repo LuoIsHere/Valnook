@@ -12,6 +12,7 @@ import dev.valnook.crypto.RecoveryKey
 import dev.valnook.crypto.RootKey
 import dev.valnook.crypto.WalletKeyPair
 import dev.valnook.crypto.WrappingSecret
+import dev.valnook.crypto.KdfMemoryException
 import dev.valnook.crypto.WrongSecretException
 import dev.valnook.data.cloud.CloudBackupCoordinator
 import dev.valnook.data.cloud.DriveRequestException
@@ -39,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
@@ -72,6 +74,11 @@ class RoomBackupEncryptionService internal constructor(
     override fun observeState(): Flow<BackupEncryptionState> =
         combine(keys.summary, cloud.observeState()) { summary, cloudState -> state(summary, cloudState) }
             .distinctUntilChanged()
+
+    override fun observeRecoveryKeyUnconfirmed(): Flow<Boolean> =
+        keys.summary.map { it.enabled && it.recoveryUnconfirmed }.distinctUntilChanged()
+
+    override suspend fun confirmRecoveryKeySaved() = withContext(Dispatchers.IO) { keys.confirmRecovery() }
 
     private fun state(summary: KeyStoreSummary, cloudState: CloudBackupRuntimeState): BackupEncryptionState {
         problemOf(cloudState.pauseReason)?.let { return BackupEncryptionState.NeedsAction(it) }
@@ -124,6 +131,7 @@ class RoomBackupEncryptionService internal constructor(
                 }
                 val file = KeyFile.create(key.root, key.keyId, kdf, passphraseKey, key.recovery, key.wallet,
                     after = remote?.file)
+                keys.markRecoveryUnconfirmed(file)
                 keys.turnOn(key.root, key.keyId, CachedKeyFile(file.encode(), null, uploaded = false), clock.millis())
                 if (remote != null) keys.saveProgress(KeyProgress(KeyOperation.CHANGE, file.encode(), remote.blob.eTag))
                 afterStep("enable-local")
@@ -182,7 +190,7 @@ class RoomBackupEncryptionService internal constructor(
             val updated = open(base, BackupUnlock.Passphrase(passphrase)).use { opened ->
                 base.withRecoveryKey(recovery, opened.root, opened.wallet)
             }
-            applyChange(base, updated)
+            applyChange(base, updated, newRecoveryKey = true)
             return NewRecoveryKey(recovery.groups(), RecoveryKey.randomGroups())
         }
     }
@@ -299,6 +307,7 @@ class RoomBackupEncryptionService internal constructor(
             }
             cloud.exclusive {
                 requireBase(base)
+                keys.markRecoveryUnconfirmed(file)
                 if (!cloud.folderConnected()) {
                     // No OneDrive: nothing there to replace or delete.
                     keys.turnOn(key.root, key.keyId, CachedKeyFile(file.encode(), null, uploaded = false), clock.millis())
@@ -317,6 +326,8 @@ class RoomBackupEncryptionService internal constructor(
 
     override suspend fun unlock(secret: BackupUnlock) {
         if (keys.enabled && keys.root()?.also { it.close() } == null) {
+            // Only a copy that is gone for good is replaced; one that could not be read just now is left alone.
+            if (!keys.rootLost()) { secret.clear(); fail(EncryptionError.KEY_STORE_UNAVAILABLE) }
             // This device's copy is lost: the cached key file still holds the locks.
             val file = keys.cache()?.parsed() ?: run { secret.clear(); fail(EncryptionError.KEY_FILE_INVALID) }
             open(file, secret).use { opened -> cloud.exclusive { keys.resetRoot(opened.root) } }
@@ -486,21 +497,24 @@ class RoomBackupEncryptionService internal constructor(
                     }
                 }
                 afterStep("rotate-written")
-                // Repeatable: the new key stays in its slot until the end.
-                val root = keys.root(BackupKeyStore.NEXT_ROOT) ?: return drop(interactive)
+                // Repeatable: the new key stays in its slot until the end. The folder holds the new file now, so a key
+                // that could not be read just now is tried again later rather than given up.
+                val root = keys.root(BackupKeyStore.NEXT_ROOT) ?: run {
+                    if (keys.hasRoot(BackupKeyStore.NEXT_ROOT) && !keys.rootLost(BackupKeyStore.NEXT_ROOT)) {
+                        fail(EncryptionError.KEY_STORE_UNAVAILABLE)
+                    }
+                    return drop(interactive)
+                }
                 root.use { keys.saveRoot(it) }
                 keys.saveCache(CachedKeyFile(target, eTag, uploaded = true))
-                keys.setEnabled(KeyId.parse(newId), clock.millis())
+                keys.switchKey(KeyId.parse(newId), clock.millis())
                 keys.saveProgress(KeyProgress(KeyOperation.ROTATE_BACKUP, keyId = newId))
                 afterStep("rotate-switched")
                 rotate(folder, interactive, inRun)
             }
             KeyOperation.ROTATE_BACKUP -> {
-                val backedUp = folder.backups().any {
-                    it.properties["verificationState"] == "verified" && it.properties["keyId"] == newId
-                }
                 // Before a run decides, its own backup is still to come.
-                if (!backedUp) return
+                if (!folder.checkedHere(newId)) return
                 keys.saveProgress(KeyProgress(KeyOperation.ROTATE_DELETE, keyId = newId))
                 afterStep("rotate-backed-up")
                 rotate(folder, interactive, inRun)
@@ -614,9 +628,11 @@ class RoomBackupEncryptionService internal constructor(
     }
 
     /** A CHANGE to [updated]: saved here, then written to OneDrive; with no folder connected, only here. */
-    private suspend fun applyChange(base: KeyFile, updated: KeyFile) {
+    /** [newRecoveryKey]: [updated] holds a recovery key the user has yet to confirm having saved. */
+    private suspend fun applyChange(base: KeyFile, updated: KeyFile, newRecoveryKey: Boolean = false) {
         cloud.exclusive {
             requireBase(base)
+            if (newRecoveryKey) keys.markRecoveryUnconfirmed(updated)
             if (!cloud.folderConnected()) {
                 keys.saveCache(CachedKeyFile(updated.encode(), null, uploaded = false))
                 return@exclusive
@@ -642,6 +658,8 @@ class RoomBackupEncryptionService internal constructor(
     private suspend fun derive(passphrase: CharArray, kdf: KdfParams): PassphraseKey = withContext(Dispatchers.Default) {
         try {
             Passphrase.derive(passphrase, kdf)
+        } catch (error: KdfMemoryException) {
+            throw EncryptionException(EncryptionError.NOT_ENOUGH_MEMORY, cause = error)
         } finally {
             passphrase.fill('\u0000')
         }
@@ -657,6 +675,8 @@ class RoomBackupEncryptionService internal constructor(
             }
         } catch (error: WrongSecretException) {
             throw EncryptionException(EncryptionError.WRONG_SECRET, cause = error)
+        } catch (error: KdfMemoryException) {
+            throw EncryptionException(EncryptionError.NOT_ENOUGH_MEMORY, cause = error)
         } finally {
             secret.clear()
         }

@@ -339,6 +339,14 @@ class BackupViewModel(
         requestChallenge()
     }
 
+    /**
+     * The question closed without an answer (tapped outside, or back): the preview stays, and confirming the
+     * restore asks again.
+     */
+    fun dismissKeyReplace() {
+        mutable.value = state.value.copy(keyReplacePrompt = false)
+    }
+
     /** Keeping this device's key means not restoring this backup. */
     fun declineKeyReplace() {
         mutable.value = state.value.copy(keyReplacePrompt = false)

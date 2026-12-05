@@ -23,6 +23,7 @@ import dev.valnook.domain.portability.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -207,7 +208,7 @@ class RoomPortabilityEngine(
             val head = packageFile.inputStream().use { it.readNBytes(BackupContainer.SNIFF_SIZE) }
             if (BackupContainer.sniff(head) != ContainerKind.ENCRYPTED) {
                 unlock?.clear()
-                return archiveReader.stage(packageFile, sha256, sourceName, generation())
+                return archiveReader.stage(packageFile, sha256, sourceName, generation()).alsoDropPackage()
             }
             val header = ArchiveCrypto.readHeader(packageFile)
             val plain = File(inputDir, "candidate-plain.val_backup")
@@ -221,7 +222,7 @@ class RoomPortabilityEngine(
                     withContext(Dispatchers.IO) { ArchiveCrypto.decryptToFile(packageFile, root, plain) }
                 }
                 packageFile.delete()
-                return archiveReader.stage(plain, sha256, sourceName, generation())
+                return archiveReader.stage(plain, sha256, sourceName, generation()).alsoDropPackage()
                     .copy(encryptedKeyId = header.keyId.hex, restoredKey = restored)
             } catch (error: Throwable) {
                 restored?.close()
@@ -259,6 +260,11 @@ class RoomPortabilityEngine(
         val restored = if (after == AfterUnlock.KEEP_LOCAL) null
             else RestoredKey.checked(root, cloudKeyFile, replaces = after == AfterUnlock.ASK_OVERWRITE)
                 ?.takeIf { it.file.keyId == header.keyId }
+        if (restored != null && RestoredKeys.changePending(keys!!)) {
+            restored.close()
+            root.close()
+            throw PortabilityException(PortabilityErrorCode.ENCRYPTION_CHANGE_PENDING)
+        }
         return root to restored
     }
 
@@ -285,6 +291,12 @@ class RoomPortabilityEngine(
         }
     }
 
+    /**
+     * The archive copy (for an encrypted backup, its plaintext) is read in full once staged; it does not wait beside
+     * the extracted files while the preview is open.
+     */
+    private fun StagedRestore.alsoDropPackage(): StagedRestore = also { packageFile.delete() }
+
     private fun BackupUnlock.clear() = when (this) {
         is BackupUnlock.Passphrase -> chars.fill('\u0000')
         is BackupUnlock.RecoveryKey -> chars.fill('\u0000')
@@ -292,22 +304,66 @@ class RoomPortabilityEngine(
 
     /**
      * Commits [staged]. A key the restore brings ([StagedRestore.restoredKey]) waits beside the current one during the
-     * commit and becomes this device's key right after it; a kill in between is settled at the next app start.
+     * commit and becomes this device's key right after it; a kill in between is settled at the next app start. That
+     * commit holds [BackupKeyStore.changes], so no backup run or key operation sees the key change half way.
      */
     suspend fun commitRestore(staged: StagedRestore, progress: (PortabilityProgress) -> Unit): RestoreResult {
         progress(PortabilityProgress(PortabilityStage.RESTORING, staged.totalRecordCount))
-        val restored = staged.restoredKey?.takeIf { keys != null }
-        restored?.let { RestoredKeys.stage(keys!!, it, db.audit().maintenanceState().last_restore_attempt_id) }
-        val commit = try {
-            importer.commit(staged, staged.generationAtPreview)
-        } finally {
-            if (restored != null) withContext(NonCancellable) {
-                RestoredKeys.settle(keys!!, db.audit().maintenanceState().last_restore_attempt_id,
-                    clock.millis(), dropUncommitted = true)
-            }
-        }
+        val keys = keys
+        val restored = staged.restoredKey
+        val commit = if (keys == null || restored == null) importer.commit(staged, staged.generationAtPreview)
+            else keys.changes.withLock { commitTakingKey(keys, staged, restored) }
         progress(PortabilityProgress(PortabilityStage.COMPLETE, staged.totalRecordCount))
         return RestoreResult(commit.attemptId, commit.datasetGeneration, commit.committedAtUtc)
+    }
+
+    private suspend fun commitTakingKey(keys: BackupKeyStore, staged: StagedRestore,
+        restored: RestoredKey): RestoreCommit {
+        if (RestoredKeys.changePending(keys)) throw PortabilityException(PortabilityErrorCode.ENCRYPTION_CHANGE_PENDING)
+        if (!stillTakes(keys, restored)) return importer.commit(staged, staged.generationAtPreview)
+        try {
+            RestoredKeys.stage(keys, restored, db.audit().maintenanceState().last_restore_attempt_id)
+        } catch (error: Exception) {
+            throw PortabilityException(PortabilityErrorCode.ENCRYPTION_KEY_UNAVAILABLE, error)
+        }
+        var failure: Throwable? = null
+        try {
+            return importer.commit(staged, staged.generationAtPreview)
+        } catch (error: Throwable) {
+            failure = error
+            throw error
+        } finally {
+            withContext(NonCancellable) {
+                try {
+                    RestoredKeys.settle(keys, db.audit().maintenanceState().last_restore_attempt_id,
+                        clock.millis(), dropUncommitted = true)
+                } catch (error: Exception) {
+                    // Settled again at the next backup run or app start; the commit's own outcome stands.
+                    failure?.addSuppressed(error)
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether [restored] is still to become this device's key, decided again now: this device may have turned
+     * encryption on or off, or taken another key, since the preview. A replacement the user was not asked about is a
+     * stale preview.
+     */
+    private fun stillTakes(keys: BackupKeyStore, restored: RestoredKey): Boolean {
+        val local = keys.localState()
+        val decision = try {
+            KeyDecisions.forRestore(local, restored.file.keyId, RestoreSource.CLOUD)
+        } finally {
+            local.root?.close()
+        }
+        if (decision !is RestoreKeyDecision.NeedSecret) return false
+        return when (decision.afterUnlock) {
+            AfterUnlock.KEEP_LOCAL -> false
+            AfterUnlock.SAVE -> true
+            AfterUnlock.ASK_OVERWRITE ->
+                if (restored.replaces) true else throw PortabilityException(PortabilityErrorCode.STALE_PREVIEW)
+        }
     }
 
     fun close(staged: StagedRestore) {

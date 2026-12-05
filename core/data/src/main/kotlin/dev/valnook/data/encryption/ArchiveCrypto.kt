@@ -4,6 +4,7 @@ import dev.valnook.crypto.BackupContainer
 import dev.valnook.crypto.ContainerHeader
 import dev.valnook.crypto.CorruptedDataException
 import dev.valnook.crypto.IncompatibleFormatException
+import dev.valnook.crypto.KdfMemoryException
 import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.Passphrase
 import dev.valnook.crypto.RecoveryKey
@@ -57,8 +58,13 @@ internal object ArchiveCrypto {
             out.fd.sync()
         }
         val check = MessageDigest.getInstance("SHA-256")
-        FileInputStream(target).use { input ->
-            BackupContainer.decrypt(input, DigestStream(check), key.root)
+        try {
+            FileInputStream(target).use { input ->
+                BackupContainer.decrypt(input, DigestStream(check), key.root)
+            }
+        } catch (error: CorruptedDataException) {
+            // The archive just written does not open: the same outcome as a wrong checksum.
+            throw PortabilityException(PortabilityErrorCode.HASH_MISMATCH, error)
         }
         if (hex(check.digest()) != plainSha256) throw PortabilityException(PortabilityErrorCode.HASH_MISMATCH)
         return sha256(target)
@@ -71,13 +77,7 @@ internal object ArchiveCrypto {
      *   [PortabilityErrorCode.INVALID_ARCHIVE] for a cut or damaged one.
      */
     fun readHeader(file: File): ContainerHeader = FileInputStream(file).use { input ->
-        try {
-            BackupContainer.readHeader(input)
-        } catch (error: IncompatibleFormatException) {
-            throw PortabilityException(PortabilityErrorCode.INCOMPATIBLE_VERSION, error)
-        } catch (error: CorruptedDataException) {
-            throw PortabilityException(PortabilityErrorCode.INVALID_ARCHIVE, error)
-        }
+        mapped { BackupContainer.readHeader(input) }
     }
 
     /**
@@ -86,7 +86,7 @@ internal object ArchiveCrypto {
      * @throws PortabilityException [PortabilityErrorCode.WRONG_SECRET] when it does not open, or is not a recovery
      *   key at all.
      */
-    fun unlock(header: ContainerHeader, unlock: BackupUnlock): RootKey = try {
+    fun unlock(header: ContainerHeader, unlock: BackupUnlock): RootKey = mapped {
         when (unlock) {
             is BackupUnlock.Passphrase -> try {
                 BackupContainer.unlockWithPassphrase(header, unlock.chars)
@@ -100,8 +100,6 @@ internal object ArchiveCrypto {
                 unlock.chars.fill('\u0000')
             }
         }
-    } catch (error: WrongSecretException) {
-        throw PortabilityException(PortabilityErrorCode.WRONG_SECRET, error)
     }
 
     /**
@@ -112,7 +110,7 @@ internal object ArchiveCrypto {
      *   for the key it opens.
      */
     fun unlock(file: KeyFile, unlock: BackupUnlock): RootKey {
-        val root = try {
+        val root = mapped {
             when (unlock) {
                 is BackupUnlock.Passphrase -> try {
                     Passphrase.derive(unlock.chars, file.kdf).use { file.openRoot(it) }
@@ -125,12 +123,10 @@ internal object ArchiveCrypto {
                     unlock.chars.fill('\u0000')
                 }
             }
-        } catch (error: WrongSecretException) {
-            throw PortabilityException(PortabilityErrorCode.WRONG_SECRET, error)
         }
         if (!file.verify(root)) {
             root.close()
-            wrong()
+            throw PortabilityException(PortabilityErrorCode.WRONG_SECRET)
         }
         return root
     }
@@ -142,14 +138,13 @@ internal object ArchiveCrypto {
     fun decryptToFile(source: File, root: RootKey, target: File): Pair<String, ContainerHeader> {
         val digest = MessageDigest.getInstance("SHA-256")
         val header = try {
-            FileInputStream(source).use { input ->
-                FileOutputStream(target).use { out ->
-                    BackupContainer.decrypt(input, TeeDigestStream(out, digest), root)
+            mapped {
+                FileInputStream(source).use { input ->
+                    FileOutputStream(target).use { out ->
+                        BackupContainer.decrypt(input, TeeDigestStream(out, digest), root)
+                    }
                 }
             }
-        } catch (error: CorruptedDataException) {
-            target.delete()
-            throw PortabilityException(PortabilityErrorCode.INVALID_ARCHIVE, error)
         } catch (error: Exception) {
             target.delete()
             throw error
@@ -168,6 +163,23 @@ internal object ArchiveCrypto {
             }
         }
         return hex(digest.digest())
+    }
+
+    /**
+     * Runs [block] with the crypto module's exceptions turned into the codes portability callers show. Errors of the
+     * streams themselves pass unchanged.
+     */
+    private inline fun <T> mapped(block: () -> T): T = try {
+        block()
+    } catch (error: WrongSecretException) {
+        throw PortabilityException(PortabilityErrorCode.WRONG_SECRET, error)
+    } catch (error: IncompatibleFormatException) {
+        throw PortabilityException(PortabilityErrorCode.INCOMPATIBLE_VERSION, error)
+    } catch (error: CorruptedDataException) {
+        throw PortabilityException(PortabilityErrorCode.INVALID_ARCHIVE, error)
+    } catch (error: KdfMemoryException) {
+        // The backup asks for more memory than this device can give.
+        throw PortabilityException(PortabilityErrorCode.LIMIT_EXCEEDED, error)
     }
 
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
