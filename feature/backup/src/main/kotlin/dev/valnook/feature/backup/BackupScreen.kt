@@ -207,7 +207,8 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                 style = MaterialTheme.typography.titleLarge) }
             item(key = "feedback-challenge-input") { GlassTextField(state.confirmation, vm::updateConfirmation,
                 stringResource(R.string.backup_confirmation_input), Modifier.fillMaxWidth(),
-                enabled = !state.busy, keyboardType = KeyboardType.Number) }
+                // The code mixes letters and digits; the field turns letters upper case.
+                enabled = !state.busy, keyboardType = KeyboardType.Ascii) }
             item(key = "feedback-challenge-actions") { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 TextButton(vm::cancelRestore, enabled = !state.busy, modifier = Modifier.testTag("backup-cancel-restore")) {
                     Text(stringResource(R.string.backup_cancel)) }
