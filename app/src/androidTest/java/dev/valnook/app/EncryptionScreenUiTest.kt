@@ -3,7 +3,9 @@ package dev.valnook.app
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,6 +27,7 @@ import dev.valnook.domain.encryption.UnavailableBackupEncryptionService
 import dev.valnook.feature.encryption.EncryptionScreen
 import dev.valnook.feature.encryption.EncryptionViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import android.view.WindowManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,7 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class EncryptionScreenUiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val text = InstrumentationRegistry.getInstrumentation().targetContext.resources
     private fun string(id: Int) = text.getString(id)
@@ -244,5 +247,21 @@ class EncryptionScreenUiTest {
         rule.onNodeWithTag("secret-passphrase").performTextReplacement("plain ascii words")
         rule.onNodeWithTag("secret-passphrase-again").performTextReplacement("plain ascii words")
         rule.onNodeWithTag("setup-turn-on").assertIsEnabled()
+    }
+
+    /**
+     * Recovery keys and passphrases show on this page: screenshots and the recents preview stay blank while it is
+     * open.
+     */
+    @Test fun the_page_blocks_screenshots_only_while_it_is_open() {
+        val vm = EncryptionViewModel(onService())
+        val open = mutableStateOf(true)
+        rule.setContent { ValnookTheme { if (open.value) EncryptionScreen(vm) } }
+        fun secure() = rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+        rule.waitForIdle()
+        assertTrue(secure())
+        open.value = false
+        rule.waitForIdle()
+        assertFalse(secure())
     }
 }

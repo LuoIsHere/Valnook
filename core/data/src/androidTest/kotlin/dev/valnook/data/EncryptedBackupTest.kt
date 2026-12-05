@@ -203,4 +203,29 @@ class EncryptedBackupTest {
         val plain = ByteArrayOutputStream().also { BackupContainer.decrypt(ByteArrayInputStream(encrypted), it, byPassphrase) }
         assertEquals(secrets.getString("plainSha256"), sha256(plain.toByteArray()))
     }
+
+    /**
+     * The fixed key file fixture, checked with this device's Tink build: its signature, and the root key and the card
+     * key pair it locks, opened with its passphrase and with its recovery key.
+     */
+    @Test fun the_key_file_fixture_checks_out_on_the_device() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val bytes = assets.open("keyfile-v1/${KeyFile.FILE_NAME}").use { it.readBytes() }
+        val secrets = JSONObject(assets.open("keyfile-v1/fixture.json").use { it.readBytes() }.toString(Charsets.UTF_8))
+        val file = KeyFile.parse(bytes)
+        assertEquals(secrets.getString("keyId"), file.keyId.hex)
+        val expected = secrets.getString("rootKeyHex")
+        fun RootKey.hex() = copyBytes().joinToString("") { "%02x".format(it) }
+        RootKey.fromBytes(expected.chunked(2).map { it.toInt(16).toByte() }.toByteArray()).use {
+            assertTrue(file.verify(it))
+        }
+        Passphrase.derive(secrets.getString("passphrase").toCharArray(), file.kdf).use { key ->
+            file.openRoot(key).use { assertEquals(expected, it.hex()) }
+            WalletKeyPair.open(file, key).close()
+        }
+        RecoveryKey.parse(secrets.getString("recoveryKey"))!!.use { key ->
+            file.openRoot(key).use { assertEquals(expected, it.hex()) }
+            WalletKeyPair.open(file, key).close()
+        }
+    }
 }
