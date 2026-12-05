@@ -89,6 +89,8 @@ internal class RestoreImporter(
         // Rows that point at another row of their own table go first, as each deletion is checked on its own.
         db.execSQL("DELETE FROM bill_attachments")
         db.execSQL("DELETE FROM bill_entries WHERE parent_id IS NOT NULL")
+        // Every bill goes before any category: bills point at subcategories as well as top-level ones.
+        db.execSQL("DELETE FROM bill_entries")
         db.execSQL("DELETE FROM bill_categories WHERE parent_id IS NOT NULL")
         listOf(
             "wallet_cards", "wallet_card_images", "audit_event_accounts", "audit_events", "audit_metadata", "statistics_cache",

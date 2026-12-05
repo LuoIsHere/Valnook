@@ -246,6 +246,33 @@ class BackupPortabilityTest {
         assertEquals("DIVIDEND", target.trades().replayTrades(position).single { it.quantity_e8 == 0L }.direction)
     }
 
+    @Test fun bills_with_subcategories_on_both_sides_restore() = runBlocking {
+        suspend fun ValnookDatabase.billWithSubcategory(amount: Long) {
+            val commands = RoomFinancialCommands(this, clock)
+            val account = commands.execute(SaveAccount(testOperationId(), null, null, "Synthetic Bank", "",
+                listOf(CashBalanceChange("CNY", 100_000, null, name = "Synthetic cash")))).id
+            val cash = RoomOverview(this).snapshot().cash.single { it.account_id == account }.id
+            fun category(key: String) = openHelper.readableDatabase
+                .query("SELECT id FROM bill_categories WHERE builtin_key=?", arrayOf(key)).use { it.moveToFirst(); it.getLong(0) }
+            commands.execute(SaveBill(testOperationId(), null, null, dev.valnook.domain.model.BillDraft(
+                dev.valnook.domain.model.BillType.EXPENSE, clock.millis(), amount, "CNY", 0, cash, amount,
+                categoryId = category("food"), subCategoryId = category("food.lunch"), note = "Synthetic lunch")))
+        }
+        val source = database("subcategory-source")
+        source.billWithSubcategory(2_500)
+        val output = ByteArrayOutputStream()
+        engine(source).createBackup(UUID.randomUUID().toString(), output) {}
+        val target = database("subcategory-target")
+        target.billWithSubcategory(7_000)
+        val targetEngine = engine(target)
+        val staged = targetEngine.prepareRestore(ByteArrayInputStream(output.toByteArray()), "subcategory.val_backup") {}
+        try { targetEngine.commitRestore(staged) {} } finally { targetEngine.close(staged) }
+        val amounts = target.openHelper.readableDatabase
+            .query("SELECT amount_minor FROM bill_entries WHERE sub_category_id IS NOT NULL").use {
+                generateSequence { if (it.moveToNext()) it.getLong(0) else null }.toList() }
+        assertEquals(listOf(2_500L), amounts)
+    }
+
     @Test fun a_deleted_balance_adjustment_stays_deleted_after_a_restore() = runBlocking {
         val source = database("cash-delete-source")
         val commands = RoomFinancialCommands(source, clock)
