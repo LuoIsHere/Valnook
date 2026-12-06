@@ -1,5 +1,7 @@
 package dev.valnook.feature.investments
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dev.valnook.domain.repository.*
 import dev.valnook.domain.model.*
 import dev.valnook.domain.money.DecimalRules as R
@@ -26,6 +28,12 @@ class InvestmentsViewModelTest {
     }
     @Before fun prepare(){Dispatchers.setMain(dispatcher)}
     @After fun close(){Dispatchers.resetMain()}
+    /**
+     * Ends the view model's work and waits for it, before the test ends. The instrument page is built on
+     * Dispatchers.Default; a build still stopping after the test would resume on the main dispatcher once it is
+     * reset, and that error would fail whichever test runs next.
+     */
+    private suspend fun ViewModel.end()=viewModelScope.coroutineContext.job.cancelAndJoin()
     private val instrument=Instrument(1,"资产","QQQ",1,"类型",Currency.of("CNY"),10000000,true,1,0)
     private val instruments=object:InstrumentRepository {
         override fun observeInstruments()=flowOf(listOf(instrument))
@@ -111,6 +119,7 @@ class InvestmentsViewModelTest {
         assertEquals(0,java.math.BigDecimal("30").compareTo(totals.realized))
         assertEquals(0,java.math.BigDecimal("12.5").compareTo(totals.unrealizedPercent))
         assertEquals("106.6666666667",totals.average!!.toPlainString())
+        vm.end()
     }
     @Test fun instrument_page_reads_the_snapshot_once_and_shows_a_failed_read()=runTest(dispatcher) {
         var reads=0
@@ -131,6 +140,8 @@ class InvestmentsViewModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)){broken.state.collect()}
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)){broken.trades.collect()}
         assertEquals(InstrumentDetailState.Failed,broken.state.first{it!=InstrumentDetailState.Loading})
+        vm.end()
+        broken.end()
     }
     @Test fun instrument_trades_page_all_accounts_or_one_and_stop_when_hidden()=runTest(dispatcher) {
         var active=0
