@@ -94,3 +94,9 @@ internal object WalletCopySections {
             main.getBoolean("showNumberSpacing"), main.getString("holder")).validated(legacyCvv = true)
     }
 }
+
+/** A card back whose primary record can never be read again, with its copy when it has a readable one. */
+class LostWalletBack internal constructor(val cardId: Long, internal val token: String, val copy: WalletCopy?)
+
+/** A card back opened from its copy, to be written back as the primary of the card [token] links to. */
+internal class RestoredBack(val token: String, val cardId: Long, val content: WalletPrivateContent)

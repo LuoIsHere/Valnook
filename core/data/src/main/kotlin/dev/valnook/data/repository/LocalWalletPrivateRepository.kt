@@ -136,6 +136,61 @@ class LocalWalletPrivateRepository(
     }
 
     /**
+     * The card backs whose primary can never be read again: the device key behind them is gone, or the record is
+     * damaged or missing. Each comes with its copy, when it has a readable one, to bring it back from.
+     *
+     * @throws Exception when that cannot be told just now (the keystore failed in another way).
+     */
+    suspend fun lostBacks(): List<LostWalletBack> = withContext(Dispatchers.IO) { mutex.withLock { lostBacksLocked() } }
+
+    private suspend fun lostBacksLocked(): List<LostWalletBack> {
+        val keyLost = records.keyLost()
+        return db.walletPrivateIdentity().all().filter { keyLost || primaryLost(it.token) }.map { identity ->
+            val copy = copies?.let { runCatching { it.read(identity.token) }.getOrNull() }
+            LostWalletBack(identity.card_id, identity.token, copy)
+        }
+    }
+
+    /** Whether the primary [token] names can never be read: missing, damaged, or its key unusable for good. */
+    private fun primaryLost(token: String): Boolean {
+        val bytes = try {
+            records.read(token)
+        } catch (error: Exception) {
+            if (error is RecordLostException || error is AEADBadTagException) return true
+            throw error
+        }
+        bytes?.fill(0)
+        return bytes == null
+    }
+
+    /**
+     * Writes [backs], opened from their copies, back as primaries, each read back and compared. Only backs still lost
+     * and still linked to the same card are written, so a primary that reads again is never replaced by its copy.
+     * When the device key is gone, every record goes first, as none can be read and a new key is made only for an
+     * empty store; lost backs not among [backs] keep their copies for a later try. Repeatable after a failure or a
+     * kill part way: what is not written back yet still counts as lost. Returns how many were written.
+     */
+    internal suspend fun restoreBacks(backs: List<RestoredBack>): Int = withContext(Dispatchers.IO + NonCancellable) {
+        mutex.withLock {
+            check(!db.audit().maintenanceState().maintenance_in_progress) { "Maintenance in progress" }
+            val lost = lostBacksLocked().associate { it.token to it.cardId }
+            val todo = backs.filter { lost[it.token] == it.cardId }
+            if (todo.isEmpty()) return@withLock 0
+            if (records.keyLost()) {
+                records.names().forEach(records::delete)
+                records.destroyKey()
+            }
+            for (back in todo) {
+                records.write(back.token, encode(back.content))
+                check(decode(requireNotNull(records.read(back.token))) == back.content) { "Card back not restored" }
+            }
+            // Copies of the backs written back may be sealed to an older key: the next refresh checks them all.
+            copiesCurrentFor = null
+            todo.size
+        }
+    }
+
+    /**
      * Deletes copies no card links to any more, or all of them once backup encryption is off, and then the key files
      * no copy left is sealed to. Holds mutex.
      */
