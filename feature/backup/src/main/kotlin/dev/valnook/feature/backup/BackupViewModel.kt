@@ -189,8 +189,8 @@ class BackupViewModel(
     }
 
     /**
-     * Reads the waiting backup again with [unlock], whose characters are cleared. A wrong secret keeps the prompt
-     * open; any other failure closes it.
+     * Reads the waiting backup again with [unlock], whose characters are cleared as soon as that read ends, before
+     * the screen shows its outcome. A wrong secret keeps the prompt open; any other failure closes it.
      */
     fun submitSecret(unlock: BackupUnlock) {
         val retry = retryWithSecret
@@ -202,7 +202,7 @@ class BackupViewModel(
             mutable.value = state.value.copy(busy = true, error = null, cloudError = null)
             fun close() { retryWithSecret = null }
             try {
-                val preview = retry(unlock)
+                val preview = try { retry(unlock) } finally { unlock.clear() }
                 close()
                 mutable.value = state.value.copy(busy = false, stage = null, secretPrompt = null, preview = preview,
                     selectedCloudBackupId = null, completedFile = null, challenge = null, restoreResult = null)
@@ -223,8 +223,6 @@ class BackupViewModel(
                 close()
                 mutable.value = state.value.copy(busy = false, stage = null, secretPrompt = null,
                     error = PortabilityErrorCode.INTERNAL)
-            } finally {
-                unlock.clear()
             }
         }
     }
