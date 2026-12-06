@@ -346,25 +346,43 @@ class BackupKeyStore internal constructor(
      * Turns encryption off here: the preferences first, then the files, then the keystore key. [acknowledgedDisabled]
      * is the turned-off key file this device wrote or checked, kept so it can keep backing up in the clear into that
      * directory (see [dev.valnook.crypto.LocalKeyState.acknowledgedDisabled]); null when it has none.
+     *
+     * Image keys retired before, and [retire] for the folder connected now, outlive the root key: all of them are
+     * saved before anything goes, and the keystore key that protects them stays while there are any. Throws before
+     * changing anything while the retired keys cannot be read just now.
      */
     fun clear(acknowledgedDisabled: ByteArray? = null, retire: List<ImageKey> = emptyList()) = synchronized(lock) {
         // The connected folder and a notice the user has yet to read are not encryption state.
         val folder = currentFolder()
         val dropped = prefs.getBoolean(CHANGE_DROPPED, false)
-        // Image keys retired before, and [retire] for the folder connected now, outlive the keystore key.
-        val kept = readRetired().orEmpty()
+        val kept = retiredToKeep()
         try {
-            check(prefs.edit().clear().putString(FOLDER, folder).putBoolean(CHANGE_DROPPED, dropped).commit())
-            clearFiles()
-            records.destroyKey()
             val added = retire.filter { key -> kept.none { it.key.id == key.id } }
             val retired = kept + added.map { RetiredKey(folder, it) }
-            if (retired.isNotEmpty()) writeRetired(retired)
+            // Written first, so a process ended part way through never leaves them only in memory.
+            if (added.isNotEmpty()) writeRetired(retired)
+            check(prefs.edit().clear().putString(FOLDER, folder).putBoolean(CHANGE_DROPPED, dropped).commit())
+            clearFiles(keepRetired = retired.isNotEmpty())
+            // Records left without their keystore key would count as lost (see PrivateRecords.keyLost).
+            if (retired.isEmpty()) records.destroyKey()
         } finally {
             kept.forEach { it.key.close() }
         }
         acknowledgedDisabled?.let(::acknowledgeDisabled)
         publish()
+    }
+
+    /**
+     * The retired keys [clear] keeps: none when there are none or they can never be read again (damaged, or their
+     * keystore key gone for good). Throws while they cannot be read just now, so they are never cleared away unread.
+     */
+    private fun retiredToKeep(): List<RetiredKey> {
+        val bytes = try {
+            records.read(RETIRED_IMAGE_KEYS)
+        } catch (error: Exception) {
+            if (error is AEADBadTagException || error is RecordLostException || records.keyLost()) null else throw error
+        } ?: return emptyList()
+        return parseRetired(bytes).orEmpty()
     }
 
     /** An image key of a key file this device turned off while connected to [folder]. */
@@ -429,6 +447,11 @@ class BackupKeyStore internal constructor(
     /** The retired keys; null when there are none, they cannot be read right now, or the record is damaged. */
     private fun readRetired(): List<RetiredKey>? {
         val bytes = try { records.read(RETIRED_IMAGE_KEYS) } catch (_: Exception) { null } ?: return null
+        return parseRetired(bytes)
+    }
+
+    /** The retired keys in [bytes], which it clears; null when the record is damaged. */
+    private fun parseRetired(bytes: ByteArray): List<RetiredKey>? {
         val keys = mutableListOf<RetiredKey>()
         try {
             if (bytes.isEmpty() || bytes[0] != RETIRED_VERSION) return null
@@ -525,11 +548,15 @@ class BackupKeyStore internal constructor(
         publish()
     }
 
-    private fun clearFiles() {
-        records.names().forEach { records.delete(it) }
-        AtomicFile(File(directory, CACHE_FILE)).delete()
+    /**
+     * The step in progress and the cached file go first: left behind by a process ended part way through, they would
+     * run that step again once encryption is off here, and its clean-up would undo a confirmation made since.
+     */
+    private fun clearFiles(keepRetired: Boolean) {
         AtomicFile(File(directory, PROGRESS_FILE)).delete()
+        AtomicFile(File(directory, CACHE_FILE)).delete()
         AtomicFile(File(directory, ACKNOWLEDGED_FILE)).delete()
+        records.names().filter { !keepRetired || it != RETIRED_IMAGE_KEYS }.forEach { records.delete(it) }
     }
 
     /**

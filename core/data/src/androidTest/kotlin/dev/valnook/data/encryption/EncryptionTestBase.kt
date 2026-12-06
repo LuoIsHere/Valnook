@@ -209,14 +209,16 @@ internal abstract class EncryptionTestBase {
 }
 
 /**
- * [PrivateRecords] whose reads or writes throw [failReads] or [failWrites] while set; reads of [failOnly] only, writes
- * of [failWritesOnly] only.
+ * [PrivateRecords] whose reads, writes or deletes throw [failReads], [failWrites] or [failDeletes] while set; reads of
+ * [failOnly] only, writes of [failWritesOnly] only, deletes of [failDeletesOnly] only.
  */
 internal class FlakyRecords(private val inner: PrivateRecords) : PrivateRecords {
     var failReads: Exception? = null
     var failOnly: String? = null
     var failWrites: Exception? = null
     var failWritesOnly: String? = null
+    var failDeletes: Exception? = null
+    var failDeletesOnly: String? = null
     override fun read(name: String): ByteArray? {
         failReads?.takeIf { failOnly == null || failOnly == name }?.let { throw it }
         return inner.read(name)
@@ -226,7 +228,10 @@ internal class FlakyRecords(private val inner: PrivateRecords) : PrivateRecords 
         inner.write(name, bytes)
     }
     override fun names(): Set<String> = inner.names()
-    override fun delete(name: String) = inner.delete(name)
+    override fun delete(name: String) {
+        failDeletes?.takeIf { failDeletesOnly == null || failDeletesOnly == name }?.let { throw it }
+        inner.delete(name)
+    }
     override fun destroyKey() = inner.destroyKey()
     override fun keyLost(): Boolean = inner.keyLost()
 }

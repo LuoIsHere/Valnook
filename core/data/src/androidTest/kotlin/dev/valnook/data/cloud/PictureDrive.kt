@@ -32,6 +32,8 @@ internal class PictureDrive(private val now: () -> Long) : CloudDriveApi {
     var beforePictureUpload: (ImagePool, String) -> Unit = { _, _ -> }
     /** Called before each picture or list deletion with the pool and name; a test throws there to act as a kill. */
     var beforeDelete: (ImagePool, String) -> Unit = { _, _ -> }
+    /** Deleting a file that is not there fails with 404, as OneDrive answers. */
+    var missingDeleteFails = false
     private var uploads = 0
     val folder = RemoteBackupFolder("managed-folder", "Valnook_backup")
     private fun stamp() = Instant.ofEpochMilli(now()).toString()
@@ -145,11 +147,12 @@ internal class PictureDrive(private val now: () -> Long) : CloudDriveApi {
         beforeRemoteSideEffect: suspend () -> Unit) {
         val target = pool(pool)
         beforeDelete(pool, file.name)
-        when {
-            pool.isPicture(file.name) -> target.pictures.remove(file.name)
-            pool.backupOf(file.name) != null -> target.lists.remove(file.name)
+        val gone = when {
+            pool.isPicture(file.name) -> target.pictures.remove(file.name) == null
+            pool.backupOf(file.name) != null -> target.lists.remove(file.name) == null
             else -> error("not a pool file: ${file.name}")
         }
+        if (gone && missingDeleteFails) throw DriveRequestException(404, false)
     }
     override suspend fun writeImageList(accessToken: String, imageFolder: String, pool: ImagePool, backupId: String,
         bytes: ByteArray, beforeRemoteSideEffect: suspend () -> Unit) {

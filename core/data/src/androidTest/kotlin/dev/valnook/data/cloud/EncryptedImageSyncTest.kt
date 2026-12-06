@@ -16,11 +16,13 @@ import dev.valnook.crypto.Passphrase
 import dev.valnook.crypto.RootKey
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.encryption.BackupKeyStore
+import dev.valnook.data.encryption.FlakyRecords
 import dev.valnook.data.encryption.KeyOperation
 import dev.valnook.data.encryption.RoomBackupEncryptionService
 import dev.valnook.data.image.BillImageStore
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.repository.EncryptedPrivateRecords
+import dev.valnook.data.repository.RecordLostException
 import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.testBuild
 import dev.valnook.data.transaction.RoomFinancialCommands
@@ -34,6 +36,8 @@ import dev.valnook.domain.cloud.CloudImageProblem
 import dev.valnook.domain.cloud.CloudImageStatus
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.encryption.EncryptionError
+import dev.valnook.domain.encryption.EncryptionException
 import dev.valnook.domain.model.BillDraft
 import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillImageRules
@@ -101,10 +105,10 @@ class EncryptedImageSyncTest {
     private inner class Device {
         val db: ValnookDatabase = Room.inMemoryDatabaseBuilder(context, ValnookDatabase::class.java)
             .addCallback(ValnookDatabase.seed).build().also { databases += it }
-        private val keyName = "picture-key-test-${UUID.randomUUID()}".also { keyNames += it }
-        val keys = BackupKeyStore(context, File(context.noBackupFilesDir, keyName),
-            EncryptedPrivateRecords(File(context.noBackupFilesDir, keyName), "${context.packageName}.$keyName",
-                { BackupKeyStore.isRecordName(it) }), keyName)
+        val keyName = "picture-key-test-${UUID.randomUUID()}".also { keyNames += it }
+        val records = FlakyRecords(EncryptedPrivateRecords(File(context.noBackupFilesDir, keyName),
+            "${context.packageName}.$keyName", { BackupKeyStore.isRecordName(it) }))
+        val keys = BackupKeyStore(context, File(context.noBackupFilesDir, keyName), records, keyName)
         val store = BillImageStore(File(context.cacheDir, "encrypted-pictures-${UUID.randomUUID()}").also { dirs += it },
             db, clock)
         private val commands = RoomFinancialCommands(db, clock, store)
@@ -737,5 +741,149 @@ class EncryptedImageSyncTest {
         assertEquals(1, drive.pictures.size)
         assertTrue(a.keys.retiredIds().isEmpty())
         assertEquals(1, a.cloud.fetchImages(keys))
+    }
+
+    @Test fun turning_encryption_off_waits_while_its_image_keys_cannot_be_kept_and_loses_none() = runBlocking {
+        val (a, keys) = encryptedWithPictures(10, 40)
+        val pool = a.pool()
+        a.records.failWrites = IllegalStateException("synthetic keystore failure")
+        a.records.failWritesOnly = "retired-image-keys"
+        val error = runCatching { a.service.disable(first.toCharArray()) }.exceptionOrNull()
+        assertEquals(EncryptionError.KEY_STORE_UNAVAILABLE, (error as EncryptionException).error)
+        // Nothing went here: the root key stays, and the step is left to finish.
+        assertTrue(a.keys.enabled)
+        assertNotNull(a.keys.root()?.also { it.close() })
+        assertEquals(KeyOperation.DISABLE, a.keys.progress()?.operation)
+        a.records.failWrites = null
+        a.service.resumePending()
+        assertFalse(a.keys.enabled)
+        assertEquals(setOf(pool.keyId), a.keys.retiredIds())
+        a.backUp()
+        assertEquals(2, drive.pictures.size)
+        assertEquals(2, a.cloud.fetchImages(keys))
+    }
+
+    @Test fun turning_encryption_off_cut_short_after_the_settings_went_keeps_the_image_keys() = runBlocking {
+        val (a, keys) = encryptedWithPictures(10, 40)
+        val pool = a.pool()
+        // The process ends while the records go, after the settings were cleared.
+        a.records.failDeletes = IllegalStateException("synthetic process end")
+        a.records.failDeletesOnly = "root"
+        val error = runCatching { a.service.disable(first.toCharArray()) }.exceptionOrNull()
+        assertEquals(EncryptionError.KEY_STORE_UNAVAILABLE, (error as EncryptionException).error)
+        a.records.failDeletes = null
+        // Read again as when the app starts: off, with the image keys kept for this folder and no step left over.
+        val restarted = BackupKeyStore.create(context, a.keyName, a.keyName)
+        assertFalse(restarted.enabled)
+        assertFalse(restarted.rootLost())
+        assertNull(restarted.progress())
+        assertEquals(setOf(pool.keyId), restarted.retiredIds())
+        // The turned-off file was not marked as checked yet, so backups wait for one confirmation, then go on.
+        a.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_DISABLED_UNCONFIRMED, a.cloud.observeState().first().pauseReason)
+        a.service.confirmDisabled(BackupUnlock.Passphrase(first.toCharArray()))
+        a.backUp()
+        assertEquals(BackupPauseReason.NONE, a.cloud.observeState().first().pauseReason)
+        assertEquals(2, drive.pictures.size)
+        assertFalse(pool.path in drive.pools)
+        assertEquals(2, a.cloud.fetchImages(keys))
+    }
+
+    @Test fun image_keys_kept_from_turning_off_are_never_cleared_away_unread() = runBlocking {
+        val (a, _) = encryptedWithPictures(10)
+        val pool = a.pool()
+        a.service.disable(first.toCharArray())
+        assertEquals(setOf(pool.keyId), a.keys.retiredIds())
+        a.records.failOnly = "retired-image-keys"
+        a.records.failReads = IllegalStateException("synthetic busy keystore")
+        assertTrue(runCatching { a.keys.clear() }.isFailure)
+        a.records.failReads = null
+        assertEquals(setOf(pool.keyId), a.keys.retiredIds())
+        // Keys that can never be read again are nothing to keep.
+        a.records.failReads = RecordLostException()
+        a.keys.clear()
+        a.records.failReads = null
+        assertTrue(a.keys.retiredIds().isEmpty())
+    }
+
+    @Test fun turning_encryption_on_with_a_new_passphrase_during_the_move_back_keeps_pictures_readable_everywhere() =
+        runBlocking {
+        val (a, keys) = encryptedWithPictures(10, 40, 70)
+        val old = a.pool()
+        a.service.disable(first.toCharArray())
+        a.cloud.migrationUploads = 1
+        a.backUp()
+        assertEquals(1, drive.pictures.size)
+        // A new key file takes the turned-off one's place, and the generation kept here goes into it.
+        a.service.enable(second.toCharArray(), replaceDisabled = true)
+        assertEquals(old.keyId, KeyFile.parse(drive.keyFile!!.bytes).imageKeyIds.first())
+        a.cloud.migrationUploads = 50
+        a.backUp()
+        assertTrue(a.keys.retiredIds().isEmpty())
+        assertTrue(drive.pictures.isEmpty())
+        assertEquals(2, drive.pool(old).pictures.size)
+        assertEquals(1, drive.pool(a.pool()).pictures.size)
+        // A device that joins with the new passphrase reads them all, the old generation's too.
+        val b = device()
+        b.service.unlock(BackupUnlock.Passphrase(second.toCharArray()))
+        assertEquals(3, b.cloud.fetchImages(keys))
+    }
+
+    @Test fun a_move_back_over_several_runs_also_moves_pictures_only_another_devices_backup_names() = runBlocking {
+        val (a, _) = encryptedWithPictures(10)
+        val pool = a.pool()
+        val b = device()
+        b.service.unlock(BackupUnlock.Passphrase(first.toCharArray()))
+        val theirs = b.stored(40, 70, 100)
+        b.bill(theirs)
+        b.backUp()
+        assertEquals(4, drive.pool(pool).pictures.size)
+        a.service.disable(first.toCharArray())
+        a.cloud.migrationUploads = 1
+        // The first run moves the lists; after it, only the moved lists tell the other device's pictures.
+        repeat(4) { a.backUp() }
+        assertEquals(4, drive.pictures.size)
+        assertFalse(pool.path in drive.pools)
+        assertTrue(a.keys.retiredIds().isEmpty())
+        assertEquals(0, a.status().toMove)
+        assertEquals(3, a.cloud.fetchImages(theirs.map { it.key }))
+    }
+
+    @Test fun a_connection_ended_during_a_move_leaves_no_count_behind() = runBlocking {
+        val (a, _) = encryptedWithPictures(10, 40, 70)
+        val pool = a.pool()
+        a.service.disable(first.toCharArray())
+        var once = true
+        drive.beforeDelete = { at, name ->
+            if (once && at == pool && at.isPicture(name)) {
+                once = false
+                runBlocking { a.cloud.disconnect() }
+            }
+        }
+        a.cloud.manualBackup()
+        drive.beforeDelete = { _, _ -> }
+        assertFalse(once)
+        assertEquals(0, a.status().toMove)
+        assertNull(a.status().move)
+        assertEquals(0, Device().status().toMove)
+    }
+
+    @Test fun a_picture_another_device_moved_first_does_not_stop_the_move() = runBlocking {
+        val (a, keys) = encryptedWithPictures(10, 40, 70)
+        val pool = a.pool()
+        a.service.disable(first.toCharArray())
+        drive.missingDeleteFails = true
+        var once = true
+        drive.beforeDelete = { at, name ->
+            if (once && at == pool && at.isPicture(name)) {
+                once = false
+                drive.pool(pool).pictures.remove(name)
+            }
+        }
+        a.backUp()
+        assertFalse(once)
+        assertEquals(3, drive.pictures.size)
+        assertFalse(pool.path in drive.pools)
+        assertEquals(3, a.cloud.fetchImages(keys))
     }
 }

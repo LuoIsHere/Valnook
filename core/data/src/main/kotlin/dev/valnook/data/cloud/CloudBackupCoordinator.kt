@@ -517,7 +517,7 @@ class CloudBackupCoordinator internal constructor(
                             }
                             if (uploaded.size != sealed.size.toLong() ||
                                 (uploaded.quickXor != null && uploaded.quickXor != QuickXorHash.of(sealed))) {
-                                runCatching { drive.deleteImageFile(token, target, uploaded) {} }
+                                deleteBadUpload(token, target, uploaded)
                                 throw CloudBackupException(CloudBackupError.VERIFY_FAILED)
                             }
                             listed.first { it.pool == target }.add(uploaded)
@@ -536,9 +536,12 @@ class CloudBackupCoordinator internal constructor(
                     } catch (_: Exception) {
                         // Every picture is still in one pool or the other; the next run goes on from there.
                     }
-                    // Damaged copies stay where they are and are never moved, so they are not counted as waiting.
-                    recordMove(sources.sumOf { it.files.size } - damaged.size,
-                        if (pools.encrypting) CloudImageMove.ENCRYPT else CloudImageMove.DECRYPT)
+                    // Damaged copies stay where they are and are never moved, so they are not counted as waiting. A
+                    // connection ended during the run took its count with it (see disconnect).
+                    if (isGenerationCurrent(generation, cycleId, automatic)) {
+                        recordMove(sources.sumOf { it.files.size } - damaged.size,
+                            if (pools.encrypting) CloudImageMove.ENCRYPT else CloudImageMove.DECRYPT)
+                    }
                     try {
                         cleanImages(token, folderId, pools, listed, generation, cycleId, automatic)
                         finishRetired(token, pools, listed) { assertGeneration(generation, cycleId, automatic) }
@@ -587,23 +590,35 @@ class CloudBackupCoordinator internal constructor(
         val named = mutableSetOf<String>()
         trustedNow(token)?.let { now ->
             val backups = listManaged(token, folderId).mapNotNull { it.properties["backupId"] }.toSet()
+            fun kept(id: String, file: RemoteImageFile) = id in backups || runCatching {
+                now - Instant.parse(file.createdTime).toEpochMilli() < ImagePool.GRACE_MS
+            }.getOrDefault(true)
+            val merged = mutableSetOf<String>()
             for (source in sources) {
                 for ((id, file) in listAllLists(token, source.folder, source.pool)) {
                     if (imageStop) return
-                    val recent = runCatching {
-                        now - Instant.parse(file.createdTime).toEpochMilli() < ImagePool.GRACE_MS
-                    }.getOrDefault(true)
-                    if (id !in backups && !recent) continue
+                    if (!kept(id, file)) continue
                     val images = drive.readImageList(token, source.folder, source.pool, id)
                         ?.let { pools.decodeList(source.pool, it, id) } ?: continue
-                    named += images
                     val there = drive.readImageList(token, target.folder, target.pool, id)
                         ?.let { pools.decodeList(target.pool, it, id) }.orEmpty()
+                    named += images + there
+                    merged += id
                     if (!there.containsAll(images)) {
                         drive.writeImageList(token, target.folder, target.pool, id,
                             pools.encodeList(target.pool, id, there + images), guard)
                     }
-                    drive.deleteImageFile(token, source.pool, file, guard)
+                    deleteMoved(token, source.pool, file, guard)
+                }
+            }
+            // A list moved by an earlier run is in the target now, and the pictures it names that are still in an
+            // encrypted source can only be told by the names it gives.
+            if (sources.any { it.pool is ImagePool.Encrypted }) {
+                for ((id, file) in listAllLists(token, target.folder, target.pool)) {
+                    if (imageStop) return
+                    if (id in merged || !kept(id, file)) continue
+                    drive.readImageList(token, target.folder, target.pool, id)
+                        ?.let { pools.decodeList(target.pool, it, id) }?.let { named += it }
                 }
             }
         }
@@ -618,9 +633,9 @@ class CloudBackupCoordinator internal constructor(
         try {
             for ((source, image, file) in work) {
                 if (imageStop || uploads >= migrationUploads || steps >= migrationSteps) break
+                guard()
                 imageProgress.update { it.copy(moving = steps to work.size, toMove = work.size - steps, move = way) }
                 steps++
-                guard()
                 val plainSize = file.size - pools.storedSize(source.pool, 0)
                 val safe = found.any { (pool, files) ->
                     (pool == target.pool || (pools.encrypting && pool is ImagePool.Encrypted)) &&
@@ -638,18 +653,40 @@ class CloudBackupCoordinator internal constructor(
                         sealed, guard)
                     if (uploaded.size != sealed.size.toLong() ||
                         (uploaded.quickXor != null && uploaded.quickXor != QuickXorHash.of(sealed))) {
-                        runCatching { drive.deleteImageFile(token, target.pool, uploaded) {} }
+                        deleteBadUpload(token, target.pool, uploaded)
                         throw CloudBackupException(CloudBackupError.VERIFY_FAILED)
                     }
                     target.add(uploaded)
                     recordUploaded(target.pool, image, uploaded)
                     uploads++
                 }
-                drive.deleteImageFile(token, source.pool, file, guard)
+                deleteMoved(token, source.pool, file, guard)
                 source.remove(file)
             }
         } finally {
             imageProgress.update { it.copy(moving = null) }
+        }
+    }
+
+    /**
+     * Deletes [file] from the pool it was moved out of. Already gone counts as done: another device moving the same
+     * pool at the same time may have deleted it first.
+     */
+    private suspend fun deleteMoved(token: String, pool: ImagePool, file: RemoteImageFile, guard: suspend () -> Unit) {
+        try {
+            drive.deleteImageFile(token, pool, file, guard)
+        } catch (error: DriveRequestException) {
+            if (error.statusCode != 404) throw error
+        }
+    }
+
+    /** Best effort: an upload that failed its check goes again; its own failure is not the one to report. */
+    private suspend fun deleteBadUpload(token: String, pool: ImagePool, file: RemoteImageFile) {
+        try {
+            drive.deleteImageFile(token, pool, file) {}
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
         }
     }
 

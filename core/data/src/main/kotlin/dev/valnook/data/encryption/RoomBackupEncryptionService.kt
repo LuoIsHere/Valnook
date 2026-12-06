@@ -144,8 +144,15 @@ class RoomBackupEncryptionService internal constructor(
                     // Another device encrypts this folder, or the user has not chosen to replace its old key file.
                     if (status != KeyFileStatus.DISABLED || !replaceDisabled) fail(EncryptionError.STATE_CHANGED)
                 }
-                val file = KeyFile.create(key.root, key.keyId, kdf, passphraseKey, key.recovery, key.wallet,
-                    after = remote?.file)
+                // Image keys kept here from turning encryption off in this folder go into the new file: pictures still
+                // sealed with them then stay readable on every device that joins it, not only on this one.
+                val kept = folder?.let { keys.retiredImageKeys(it.folderId) }.orEmpty()
+                val file = try {
+                    KeyFile.create(key.root, key.keyId, kdf, passphraseKey, key.recovery, key.wallet,
+                        after = remote?.file, imageKeys = kept)
+                } finally {
+                    kept.forEach { it.close() }
+                }
                 keys.markRecoveryUnconfirmed(file)
                 keys.turnOn(key.root, key.keyId, CachedKeyFile(file.encode(), null, uploaded = false), clock.millis())
                 if (remote != null) keys.saveProgress(KeyProgress(KeyOperation.CHANGE, file.encode(), remote.blob.eTag))
@@ -223,7 +230,7 @@ class RoomBackupEncryptionService internal constructor(
             // No folder connected to turn it off in. A connected one is checked by the step: it may hold this key's
             // file even when this device has not written there.
             if (cache == null || !cloud.folderConnected()) {
-                retiring().use { keys.clear(retire = it.keys) }
+                retiring().use { forgetKey(retire = it.keys) }
                 return@exclusive
             }
             keys.saveProgress(KeyProgress(KeyOperation.DISABLE, disabled.encode(), cache.eTag))
@@ -260,7 +267,7 @@ class RoomBackupEncryptionService internal constructor(
                 val remote = network { read(requireFolder()) } ?: fail(EncryptionError.STATE_CHANGED)
                 // Kept as accepted: this key vouches for its own turned-off file; another key's the user accepts here.
                 turnedOff(remote, base, opened.root)
-                keys.clear(remote.blob.bytes)
+                forgetKey(remote.blob.bytes)
             }
         }
         cloud.keyPauseResolved()
@@ -578,15 +585,27 @@ class RoomBackupEncryptionService internal constructor(
         retiring().use { retired ->
             val remote = read(folder)
             // Another key's file, or none: nothing of this device's to turn off there.
-            if (remote?.file != null && remote.file.keyId != keys.keyId) return keys.clear(retire = retired.keys)
+            if (remote?.file != null && remote.file.keyId != keys.keyId) return forgetKey(retire = retired.keys)
             if (remote != null && !remote.blob.bytes.contentEquals(target)) {
                 if (!unchanged(remote.blob, progress)) return drop(interactive)
                 try { folder.replace(target, remote.blob.eTag) } catch (_: KeyFileChanged) { return drop(interactive) }
                 afterStep("disable-written")
             }
             // This device wrote the turned-off file, so it keeps backing up in the clear into this folder.
-            keys.clear(acknowledgedDisabled = target.takeIf { remote != null }, retire = retired.keys)
+            forgetKey(acknowledgedDisabled = target.takeIf { remote != null }, retire = retired.keys)
         }
+    }
+
+    /**
+     * Turns encryption off here ([BackupKeyStore.clear]). Fails with [EncryptionError.KEY_STORE_UNAVAILABLE] when that
+     * cannot be done just now, as while the image keys it keeps cannot be read; the step is tried again later.
+     */
+    private fun forgetKey(acknowledgedDisabled: ByteArray? = null, retire: List<ImageKey> = emptyList()) = try {
+        keys.clear(acknowledgedDisabled, retire)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        fail(EncryptionError.KEY_STORE_UNAVAILABLE)
     }
 
     /** Image keys opened for [BackupKeyStore.clear] to keep; closed after it. */
