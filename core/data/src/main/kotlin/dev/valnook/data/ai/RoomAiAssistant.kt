@@ -93,15 +93,15 @@ class RoomAiAssistant(
     }
 
     override suspend fun send(conversationId: Long?, text: String, pictures: List<BillImage>, thinking: Boolean?,
-        onStored: (Long, Long) -> Unit): Long {
+        allowQueries: Boolean, onStored: (Long, Long) -> Unit): Long {
         check(service.observeFeatures().first().chatEntry)
-        return sendMessage(conversationId, text, pictures, shared = false, thinking, onStored)
+        return sendMessage(conversationId, text, pictures, shared = false, thinking, allowQueries, onStored)
     }
 
     override suspend fun sendShared(conversationId: Long?, text: String, pictures: List<BillImage>,
         onStored: (Long, Long) -> Unit): Long {
         check(service.observeFeatures().first().shareAllows(pictures.isNotEmpty()))
-        return sendMessage(conversationId, text, pictures, shared = true, null, onStored)
+        return sendMessage(conversationId, text, pictures, shared = true, null, allowQueries = false, onStored)
     }
 
     /** Whether AI reads this kind of share: text by one switch, pictures by the other. */
@@ -109,7 +109,7 @@ class RoomAiAssistant(
 
     /** Stores the message first, so the page has it at once; what the request is built from is read after. */
     private suspend fun sendMessage(conversationId: Long?, text: String, pictures: List<BillImage>, shared: Boolean,
-        thinking: Boolean?, onStored: (Long, Long) -> Unit): Long {
+        thinking: Boolean?, allowQueries: Boolean, onStored: (Long, Long) -> Unit): Long {
         val now = clock.millis()
         val thumbs = pictures.map { this.pictures.thumbnail(it.key) ?: ByteArray(0) }
         val (id, messageId) = chatDb.withTransaction {
@@ -124,11 +124,11 @@ class RoomAiAssistant(
             id to messageId
         }
         onStored(id, messageId)
-        answer(id, context(), thinking)
+        answer(id, context(), thinking, allowQueries)
         return id
     }
 
-    override suspend fun retry(conversationId: Long, thinking: Boolean?) {
+    override suspend fun retry(conversationId: Long, thinking: Boolean?, allowQueries: Boolean) {
         val messages = dao.messages(conversationId)
         val last = messages.lastOrNull { it.kind == AiMessageKind.USER.name } ?: return
         // Only an unanswered message is sent again: everything after it is an error or a cancel.
@@ -137,11 +137,14 @@ class RoomAiAssistant(
         val context = context()
         check(if (last.shared) context.features.shareAllows(dao.pictures(last.id).isNotEmpty()) else context.features.chatEntry)
         dao.deleteMessages(after.map { it.id })
-        answer(conversationId, context, thinking)
+        answer(conversationId, context, thinking, allowQueries)
     }
 
-    /** Asks about the conversation's last message and stores what came back; [asked] as for [send]'s thinking. */
-    private suspend fun answer(conversationId: Long, context: Context, asked: Boolean?) {
+    /**
+     * Asks about the conversation's last message and stores what came back; [asked] as for [send]'s thinking,
+     * [allowQueries] as for [send]. A share never queries.
+     */
+    private suspend fun answer(conversationId: Long, context: Context, asked: Boolean?, allowQueries: Boolean) {
         val messages = dao.messages(conversationId)
         val user = messages.last { it.kind == AiMessageKind.USER.name }
         val drafts = dao.drafts(conversationId)
@@ -158,7 +161,8 @@ class RoomAiAssistant(
         val words = (if (shared) AiPrompt.SHARE_INTRO + "\n\n" else "") + AiConversations.userText(user.text, jpegs.size, earlier = false)
         val sent = (history + AiConversations.userMessage(words, jpegs)).toMutableList()
         val bills = shared || context.features.billChat
-        val asks = !shared && context.features.query && queries != null
+        // One switch for both: the request offers no query tools, and a query asked for anyway is not run.
+        val asks = !shared && allowQueries && context.features.query && queries != null
         val system = context.system(english(), bills, asks)
         val timeout = when { thinking -> AiRules.TIMEOUT_THINKING_MS; jpegs.isNotEmpty() -> AiRules.TIMEOUT_IMAGE_MS; else -> AiRules.TIMEOUT_TEXT_MS }
         val source = if (shared) "SHARE" else "CHAT"

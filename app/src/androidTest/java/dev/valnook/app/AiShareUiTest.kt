@@ -4,32 +4,48 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.share.ShareActivity
+import dev.valnook.app.share.ShareRoot
+import dev.valnook.app.share.SharedContent
 import dev.valnook.data.ai.AiHttpResponse
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.ai.*
 import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveAccount
+import dev.valnook.feature.ai.AiChatViewModel
+import dev.valnook.feature.ai.AiDraftSaver
 import dev.valnook.feature.ai.AiNotices
 import dev.valnook.feature.ai.R as AiR
 import kotlinx.coroutines.flow.first
+import dev.valnook.feature.bills.BillPrefill
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -50,6 +66,8 @@ class AiShareUiTest {
     private val graph get() = sessions.session.value.graph
     private var cashId = 0L
     private var scenario: ActivityScenario<ShareActivity>? = null
+    private var host: ActivityScenario<ComponentActivity>? = null
+    private val stores = mutableListOf<ViewModelStore>()
     private var keyboard: ScreenKeyboard? = null
 
     @Before fun seed() {
@@ -72,6 +90,8 @@ class AiShareUiTest {
         shared.forEach { it.delete() }
         keyboard?.restore()
         scenario?.close()
+        host?.close()
+        stores.forEach { it.clear() }
         ScriptedAiTransport.reset()
     }
 
@@ -131,6 +151,105 @@ class AiShareUiTest {
 
     private fun tagStarting(prefix: String) = SemanticsMatcher("tag starts with $prefix") {
         it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.startsWith(prefix) == true
+    }
+
+    private fun answer(words: String) = ScriptedAiTransport.reply {
+        AiHttpResponse(200, """{"choices":[{"message":{"role":"assistant","content":"$words"}}],
+            "usage":{"prompt_tokens":300,"completion_tokens":10,"total_tokens":310}}""")
+    }
+
+    /** A conversation from just now with a draft still waiting: one a share would go on with. */
+    private fun earlierConversation(): Long {
+        drafts("""{"type":"EXPENSE","amount":"10","currency":"CNY","category_id":${category("food")},"account_id":$cashId,"note":"合成早餐"}""")
+        return runBlocking { graph.assistant!!.send(null, "合成早餐 10 元", emptyList()) }
+    }
+
+    /**
+     * The share page as it opens while the main screen would be locked. Telling that needs a screen lock on the
+     * device, so here the page is given the answer.
+     */
+    private fun shareWhileLocked(text: String) {
+        host = ActivityScenario.launch(ComponentActivity::class.java).onActivity {
+            it.setContent { ShareRoot(sessions, SharedContent(text, emptyList()), restricted = true) {} }
+        }
+    }
+
+    private fun sendTyped(text: String) {
+        rule.onNode(hasSetTextAction() and hasTestTag("ai-chat-input")).performTextInput(text)
+        rule.onNodeWithTag("ai-chat-send").performClick()
+    }
+
+    private fun toolNames(request: JsonObject) = request["tools"]?.jsonArray.orEmpty()
+        .map { it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }
+
+    /** Whether the request offers bill queries: their tools, and their rules in the system message. */
+    private fun offersQueries(request: JsonObject): Boolean {
+        val rules = request["messages"]!!.jsonArray.first().jsonObject["content"]!!.jsonPrimitive.content
+            .contains("call query_summary or query_bills")
+        assertEquals(rules, "query_summary" in toolNames(request))
+        return rules
+    }
+
+    private fun conversations() = runBlocking { graph.assistant!!.observeConversations().first() }
+
+    @Test fun a_share_while_locked_starts_its_own_conversation_and_looks_nothing_up() {
+        enableAi(pictures = false)
+        runBlocking { graph.ai!!.saveQuery(true) }
+        earlierConversation()
+        drafts("""{"type":"EXPENSE","amount":"25","currency":"CNY","category_id":${category("food")},"account_id":$cashId,"note":"合成午餐"}""")
+        shareWhileLocked("合成午餐 25 元")
+        waitTag("ai-draft-d1-pending")
+        // The earlier conversation, minutes old and with a draft waiting, is neither gone on with nor pointed to.
+        assertEquals(2, conversations().size)
+        assertFalse(ScriptedAiTransport.requests.last()!!["messages"].toString().contains("合成早餐"))
+        rule.onAllNodesWithText("合成早餐", substring = true).assertCountEquals(0)
+        rule.onNodeWithTag("ai-chat-pending-elsewhere").assertDoesNotExist()
+        // A question typed afterwards gets no bill queries either, though the setting is on.
+        answer("合成回答：这里不能查账。")
+        sendTyped("这个月花了多少")
+        rule.waitUntil(8_000) { rule.onAllNodesWithText("合成回答：这里不能查账。").fetchSemanticsNodes().isNotEmpty() }
+        val followUp = ScriptedAiTransport.requests.last()!!
+        assertEquals(3, ScriptedAiTransport.requests.size)
+        assertFalse(offersQueries(followUp))
+        assertFalse(followUp["messages"].toString().contains("合成早餐"))
+    }
+
+    @Test fun a_share_while_unlocked_goes_on_with_the_recent_conversation_and_may_look_up() {
+        enableAi(pictures = false)
+        runBlocking { graph.ai!!.saveQuery(true) }
+        earlierConversation()
+        drafts("""{"type":"EXPENSE","amount":"25","currency":"CNY","category_id":${category("food")},"account_id":$cashId,"note":"合成午餐"}""")
+        share("合成午餐 25 元")
+        rule.waitUntil(8_000) { conversations().singleOrNull()?.pending == 2 }
+        assertTrue(ScriptedAiTransport.requests.last()!!["messages"].toString().contains("合成早餐"))
+        rule.onNode(hasText("合成早餐 10 元") and hasAnyAncestor(tagStarting("ai-chat-user-"))).assertExists()
+        answer("合成回答")
+        sendTyped("这个月花了多少")
+        rule.waitUntil(8_000) { rule.onAllNodesWithText("合成回答").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(offersQueries(ScriptedAiTransport.requests.last()!!))
+    }
+
+    @Test fun while_locked_the_chat_neither_lists_nor_opens_another_conversation() {
+        enableAi(pictures = false)
+        val earlier = earlierConversation()
+        val bills = graph.bills!!
+        val saver = AiDraftSaver(bills, graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(),
+            graph.clock, graph.billImages, BillPrefill)
+        fun chat(restricted: Boolean) = ViewModelProvider(ViewModelStore().also { stores += it }, viewModelFactory { initializer {
+            AiChatViewModel(graph.assistant!!, graph.ai!!, bills, saver, graph.billImages, SavedStateHandle(), restricted)
+        } })[AiChatViewModel::class.java]
+        fun loaded(chat: AiChatViewModel) = runBlocking { withTimeout(8_000) { chat.state.first { it.loaded } } }
+
+        val open = loaded(chat(restricted = false))
+        assertEquals(earlier, open.conversationId)
+        assertEquals(listOf(1), open.conversations.map { it.pending })
+
+        val locked = chat(restricted = true)
+        loaded(locked).let { assertNull(it.conversationId); assertTrue(it.conversations.isEmpty()) }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { locked.openConversation(earlier) }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertNull(locked.state.value.conversationId)
+        assertTrue(locked.state.value.messages.isEmpty())
     }
 
     @Test fun shared_text_is_sent_in_the_chat_and_back_returns_to_the_sharing_app() {

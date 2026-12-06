@@ -176,12 +176,13 @@ interface AiAssistant {
      * conversation when null, and stores the reply or the error. Returns the conversation's id. [onStored] gets the
      * conversation's and the message's ids as soon as the message itself is stored, before anything else is done for
      * the request, so the page shows it at once. [thinking] turns deep thinking on or off for this message where it is
-     * available; null follows the setting.
+     * available; null follows the setting. Without [allowQueries] the model gets no bill queries for this message,
+     * whatever the setting: neither the tools nor their rules, and a query it asks for anyway is not run.
      */
     suspend fun send(conversationId: Long?, text: String, pictures: List<BillImage>, thinking: Boolean? = null,
-        onStored: (conversationId: Long, messageId: Long) -> Unit = { _, _ -> }): Long
-    /** Sends the last message of [conversationId] again after an error; [thinking] as for [send]. */
-    suspend fun retry(conversationId: Long, thinking: Boolean? = null)
+        allowQueries: Boolean = true, onStored: (conversationId: Long, messageId: Long) -> Unit = { _, _ -> }): Long
+    /** Sends the last message of [conversationId] again after an error; [thinking] and [allowQueries] as for [send]. */
+    suspend fun retry(conversationId: Long, thinking: Boolean? = null, allowQueries: Boolean = true)
     /**
      * Sends what another app shared as the user's message in [conversationId] (a new one when null), as if sent in
      * the chat: it is read with the draft tool required, thinking off and its currency read off it. [onStored] as for

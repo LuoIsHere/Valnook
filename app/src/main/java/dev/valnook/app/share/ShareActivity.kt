@@ -26,6 +26,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import dev.valnook.app.appearance.ThemePreferences
 import dev.valnook.app.appearance.configurationOverride
 import dev.valnook.app.di.AppSessionManager
+import dev.valnook.app.lock.AppLock
 import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
 import dev.valnook.designsystem.BillImageCodec
@@ -63,6 +64,8 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class ShareActivity : ComponentActivity() {
     @Inject lateinit var sessions: AppSessionManager
+    /** Whether this share keeps existing data out of view; decided when it first opens and kept through a rotation. */
+    private var restricted = false
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
@@ -79,12 +82,23 @@ class ShareActivity : ComponentActivity() {
             finish()
             return
         }
-        setContent { ShareRoot(sessions, shared) { saved -> close(saved) } }
+        // Shared while the main screen would be locked: no earlier conversation is shown, and nothing is looked up.
+        restricted = savedInstanceState?.getBoolean(RESTRICTED) ?: AppLock.of(this).restrictsShare()
+        setContent { ShareRoot(sessions, shared, restricted) { saved -> close(saved) } }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(RESTRICTED, restricted)
     }
 
     private fun close(saved: Boolean) {
         if (saved) Toast.makeText(this, dev.valnook.feature.ai.R.string.ai_share_saved, Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    private companion object {
+        const val RESTRICTED = "restricted"
     }
 }
 
@@ -113,7 +127,8 @@ private data class EditorRequest(val key: Int, val prefill: String?, val operati
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ShareRoot(sessions: AppSessionManager, shared: SharedContent, onClose: (saved: Boolean) -> Unit) {
+internal fun ShareRoot(sessions: AppSessionManager, shared: SharedContent, restricted: Boolean = false,
+    onClose: (saved: Boolean) -> Unit) {
     val active by sessions.session.collectAsStateWithLifecycle()
     val graph = active.graph
     val settings by graph.settings.observeSettings().collectAsStateWithLifecycle(null)
@@ -147,7 +162,7 @@ internal fun ShareRoot(sessions: AppSessionManager, shared: SharedContent, onClo
 
         val chat: AiChatViewModel? = if (useAi && !asking && ai != null && assistant != null) viewModel(key = "share-chat",
             factory = viewModelFactory { initializer {
-                AiChatViewModel(assistant, ai, bills, saver, graph.billImages, createSavedStateHandle())
+                AiChatViewModel(assistant, ai, bills, saver, graph.billImages, createSavedStateHandle(), restricted)
             } }) else null
         if (asking) PictureNotice({ asking = false; declined = true }) { AiNotices.markPicturesSeen(context); asking = false }
         else if (chat != null) LaunchedEffect(chat) { chat.sendShared(shared.text, sources) }

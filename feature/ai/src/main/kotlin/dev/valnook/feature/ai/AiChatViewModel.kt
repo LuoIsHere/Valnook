@@ -84,6 +84,11 @@ class AiChatViewModel(
     private val saver: AiDraftSaver,
     private val images: BillImageLibrary?,
     private val saved: SavedStateHandle,
+    /**
+     * A share while the app is locked: only what is said here is shown. A new conversation, no other one listed or
+     * opened, and no bill queries for any message.
+     */
+    private val restricted: Boolean = false,
 ) : ViewModel() {
     private val conversation = MutableStateFlow(saved.get<Long>("conversation"))
     private val local = MutableStateFlow(Local(input = saved.get<String>("input").orEmpty(),
@@ -112,7 +117,8 @@ class AiChatViewModel(
     val state: StateFlow<AiChatUi> = combine(
         combine(conversation, local, messages, assistant.observeQuerying()) { id, l, m, q -> Page(id, l, m, q) },
         service.observeFeatures(), service.observeSettings(), choices, assistant.observeConversations(),
-    ) { (id, l, m, q), features, settings, (categories, accounts), conversations ->
+    ) { (id, l, m, q), features, settings, (categories, accounts), all ->
+        val conversations = if (restricted) all.filter { it.id == id } else all
         AiChatUi(l.loaded, id, conversations.firstOrNull { it.id == id }?.title, m, l.sending, l.input, l.pictures,
             l.picturesWorking, l.pictureFailed, features, settings.connection.host, categories, accounts, conversations,
             l.busyCards, l.cardError, l.cardFailed, settings.userNickname, settings.aiNickname, l.money, l.sending && l.stored,
@@ -126,7 +132,7 @@ class AiChatViewModel(
         viewModelScope.launch {
             if (!saved.contains("conversation")) {
                 runCatching { assistant.expire() }
-                setConversation(runCatching { assistant.conversationToContinue() }.getOrNull())
+                setConversation(if (restricted) null else runCatching { assistant.conversationToContinue() }.getOrNull())
             }
             local.update { it.copy(loaded = true) }
         }
@@ -261,7 +267,11 @@ class AiChatViewModel(
         // The message shows at once; the stored one takes its place, then the reply follows.
         val key = showPending(text, pictures, shared = false)
         sendJob = viewModelScope.launch {
-            try { setConversation(assistant.send(conversation.value, text, pictures, current.thinking) { c, m -> stored(key, c, m) }) }
+            try {
+                setConversation(assistant.send(conversation.value, text, pictures, current.thinking, allowQueries = !restricted) { c, m ->
+                    stored(key, c, m)
+                })
+            }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
                 // Nothing was stored (the features went off meanwhile): the words come back to the box.
@@ -314,7 +324,7 @@ class AiChatViewModel(
         // The message to send again is already there.
         updateLocal { it.copy(sending = true, stored = true) }
         sendJob = viewModelScope.launch {
-            try { assistant.retry(id, local.value.thinking) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {}
+            try { assistant.retry(id, local.value.thinking, allowQueries = !restricted) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {}
             finally { updateLocal { it.copy(sending = false) } }
         }
     }
@@ -327,7 +337,7 @@ class AiChatViewModel(
     }
 
     fun openConversation(id: Long) {
-        if (local.value.sending) return
+        if (local.value.sending || (restricted && id != conversation.value)) return
         if (id != conversation.value) updateLocal { it.copy(thinking = null) }
         setConversation(id)
     }

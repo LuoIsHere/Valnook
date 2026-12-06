@@ -209,6 +209,31 @@ class AiQueryAssistantTest {
         assertNull(assistant.observeQuerying().first())
     }
 
+    @Test fun without_queries_allowed_none_is_offered_and_one_asked_for_anyway_is_not_run() = runBlocking {
+        val rule = "call query_summary or query_bills"
+        replies += calls(call("q1", "query_summary", """{$november}"""))
+        val id = assistant.send(null, "How much this month?", emptyList(), allowQueries = false)
+        // Neither the tools nor their rules go out, whatever the setting.
+        assertEquals(listOf("create_bill_drafts"), toolNames(requests.single()))
+        assertFalse(sent(requests.single()).first()["content"]!!.jsonPrimitive.content.contains(rule))
+        // The call is not run: no second request, nothing looked up, and a reply with nothing else in it is no answer.
+        val last = messages(id).last()
+        assertEquals(AiMessageKind.ERROR, last.kind)
+        assertEquals(AiProblem.EMPTY_REPLY, last.problem)
+        assertTrue(messages(id).all { it.queries.isEmpty() })
+        // Sent again, it stays without.
+        replies += text("I cannot look that up here.")
+        assistant.retry(id, allowQueries = false)
+        assertEquals(2, requests.size)
+        assertEquals(listOf("create_bill_drafts"), toolNames(requests.last()))
+        assertFalse(sent(requests.last()).first()["content"]!!.jsonPrimitive.content.contains(rule))
+        // The same conversation asked normally offers them again.
+        replies += text("Ask away.")
+        assistant.send(id, "And now?", emptyList())
+        assertTrue(sent(requests.last()).first()["content"]!!.jsonPrimitive.content.contains(rule))
+        assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_distribution"), toolNames(requests.last()))
+    }
+
     @Test fun the_tools_follow_the_switches() = runBlocking {
         service.saveQuery(false)
         replies += text("Turn on Ask about bills in Settings.")
