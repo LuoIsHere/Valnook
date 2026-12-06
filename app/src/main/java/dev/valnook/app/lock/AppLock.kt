@@ -3,6 +3,9 @@ package dev.valnook.app.lock
 import android.app.KeyguardManager
 import android.content.Context
 import android.os.SystemClock
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import dev.valnook.domain.encryption.AppLockRules
 import dev.valnook.domain.encryption.AppLockSettings
 import dev.valnook.domain.encryption.AppLockState
@@ -21,12 +24,15 @@ class AppLock private constructor(context: Context) : AppLockSettings {
     private val preferences = app.getSharedPreferences("app_lock", Context.MODE_PRIVATE)
     private val on = MutableStateFlow(preferences.getBoolean(ENABLED, false))
     private val rules = AppLockRules({ on.value }, ::screenLockSet, SystemClock::elapsedRealtime)
-    private val gate = MutableStateFlow(rules.state)
+    private val gate = mutableStateOf(rules.state)
 
     override val enabled: StateFlow<Boolean> = on.asStateFlow()
 
-    /** What the main screen shows of the lock. */
-    val state: StateFlow<AppLockState> = gate.asStateFlow()
+    /**
+     * What the main screen shows of the lock. A snapshot state, applied as soon as it changes: the next frame is
+     * composed from it before it is drawn, which a flow collected by the screen would not ensure.
+     */
+    val state: State<AppLockState> get() = gate
 
     override fun screenLockSet(): Boolean = app.getSystemService(KeyguardManager::class.java).isDeviceSecure
 
@@ -45,7 +51,10 @@ class AppLock private constructor(context: Context) : AppLockSettings {
     fun departureFailed() = rules.departureFailed()
 
     /** See [AppLockRules.stopped]; not for a configuration change. */
-    fun stopped() = rules.stopped()
+    fun stopped() {
+        rules.stopped()
+        publish()
+    }
 
     /** See [AppLockRules.started]. */
     fun started() {
@@ -73,6 +82,7 @@ class AppLock private constructor(context: Context) : AppLockSettings {
 
     private fun publish() {
         gate.value = rules.state
+        Snapshot.sendApplyNotifications()
     }
 
     companion object {

@@ -25,6 +25,11 @@ data class AppLockState(
     val prompting: Boolean = false,
     /** The last prompt ended without confirming the user, other than by the user closing it. */
     val failed: Boolean = false,
+    /**
+     * The main screen is out of view while the lock is on. Nothing of it is drawn until it is back and judged, so the
+     * first frame on coming back cannot show what was there, whichever the system draws first.
+     */
+    val covered: Boolean = false,
 )
 
 /**
@@ -39,6 +44,7 @@ data class AppLockState(
  * - Without a screen lock nothing is locked: the prompt could not be shown, and removing the lock asked for it.
  * - A configuration change (rotation, theme, language) is not leaving; the caller does not report those stops.
  * - Each time the locked screen comes into view the prompt is asked for once. Closed, it waits for [ask].
+ * - Out of view while the lock is on, for any reason, the screen is covered until it comes back and is judged again.
  */
 class AppLockRules(
     private val enabled: () -> Boolean,
@@ -72,14 +78,16 @@ class AppLockRules(
     /** The main screen went out of view, other than for a configuration change. */
     fun stopped() {
         if (departedAt == null) leftAt = now()
+        if (enabled() && screenLockSet()) state = state.copy(covered = true)
     }
 
     /** The main screen comes into view: it locks when it has to, and then asks for the prompt. */
     fun started() {
         val lock = wouldLock()
         leftAt = null
-        state = if (lock) state.copy(locked = true, prompt = state.prompt + 1, prompting = true, failed = false)
-            else AppLockState(prompt = state.prompt)
+        state = if (lock) {
+            state.copy(locked = true, prompt = state.prompt + 1, prompting = true, failed = false, covered = false)
+        } else AppLockState(prompt = state.prompt)
     }
 
     /** The user asks for the prompt again, from the locked screen. */

@@ -5,17 +5,25 @@ import android.app.KeyguardManager
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
+import androidx.annotation.StringRes
 import dev.valnook.domain.repository.WalletAuthentication
 import dev.valnook.domain.repository.WalletAuthenticator
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
- * The system prompt over [activity]: a strong biometric or the screen lock, whichever the user picks. Call it on the
- * main thread, as the wallet's state does. The prompt only pauses the activity, so the details are not concealed by
- * it; cancelling the caller closes it.
+ * The system prompt over [activity]: a biometric of the [authenticators] class or the screen lock, whichever the user
+ * picks. Call it on the main thread, as the wallet's state does. The prompt only pauses the activity, so the details
+ * are not concealed by it; cancelling the caller closes it.
+ *
+ * Card backs keep the default, strong biometrics only: only those can release the card key. A gate that guards no key
+ * may allow weak ones (most face unlock) as well.
  */
-class SystemWalletAuthenticator(private val activity: Activity) : WalletAuthenticator {
+class SystemWalletAuthenticator(
+    private val activity: Activity,
+    private val authenticators: Int = Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL,
+    @param:StringRes private val title: Int = R.string.wallet_private_confirm_title,
+) : WalletAuthenticator {
     override suspend fun authenticate(): WalletAuthentication {
         if (!activity.getSystemService(KeyguardManager::class.java).isDeviceSecure) {
             return WalletAuthentication.NO_SCREEN_LOCK
@@ -24,8 +32,8 @@ class SystemWalletAuthenticator(private val activity: Activity) : WalletAuthenti
             val signal = CancellationSignal()
             continuation.invokeOnCancellation { signal.cancel() }
             val prompt = BiometricPrompt.Builder(activity)
-                .setTitle(activity.getString(R.string.wallet_private_confirm_title))
-                .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL)
+                .setTitle(activity.getString(title))
+                .setAllowedAuthenticators(authenticators)
                 .build()
             // Exactly one of these ends the prompt; a finger not recognised leaves it open for another try.
             prompt.authenticate(signal, activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {

@@ -62,4 +62,9 @@
     <string name="title_bill_stats_category">Category details</string>
     <string name="title_bill_stats_expense">Expense statistics</string>
     <string name="title_bill_stats_income">Income statistics</string>
+    <string name="app_lock_title">Locked</string>
+    <string name="app_lock_message">Unlock with your fingerprint or screen lock.</string>
+    <string name="app_lock_failed">Verification did not complete.</string>
+    <string name="app_lock_unlock">Unlock</string>
+    <string name="app_lock_prompt_title">Unlock Valnook</string>
 </resources>

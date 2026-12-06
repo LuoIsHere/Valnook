@@ -169,6 +169,29 @@ class AppLockRulesTest {
         assertTrue(lock.locked)
     }
 
+    @Test fun out_of_view_the_screen_is_covered_until_it_is_judged_again() {
+        val lock = rules()
+        lock.started()
+        lock.unlocked()
+        lock.departing()
+        lock.stopped()
+        assertTrue("covered even for a page the app opened", lock.state.covered)
+        assertFalse(lock.locked)
+        lock.started()
+        lock.resumed()
+        assertEquals(AppLockState(prompt = 1), lock.state)
+
+        lock.stopped()
+        time += GRACE_MS + 1
+        lock.started()
+        assertEquals(AppLockState(locked = true, prompt = 2, prompting = true), lock.state)
+
+        on = false
+        lock.unlocked()
+        lock.stopped()
+        assertFalse("nothing to cover while off", lock.state.covered)
+    }
+
     @Test fun turning_the_lock_on_counts_as_confirmed() {
         on = false
         val lock = rules()

@@ -22,6 +22,18 @@ import dev.valnook.domain.webadmin.WebAdminPhase
 import dev.valnook.feature.wallet.LocalWalletAuthenticator
 import dev.valnook.feature.wallet.SystemWalletAuthenticator
 import android.view.WindowManager
+import android.content.Intent
+import android.content.IntentSender
+import android.hardware.biometrics.BiometricManager.Authenticators
+import android.view.KeyEvent
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import dev.valnook.app.lock.ActivityWindows
+import dev.valnook.app.lock.AppLock
+import dev.valnook.app.lock.AppLockGate
+import dev.valnook.domain.encryption.AppLockState
+import kotlinx.coroutines.delay
 @AndroidEntryPoint
 class MainActivity:ComponentActivity() {
     @Inject lateinit var sessions:AppSessionManager
@@ -33,6 +45,8 @@ class MainActivity:ComponentActivity() {
     }
     /** Bill pages asked for by a fresh start or a shortcut, until the root opens them. */
     private val launchRequests = dev.valnook.app.quick.LaunchRequests()
+    private val lock by lazy(LazyThreadSafetyMode.NONE) { AppLock.of(this) }
+    private val windows by lazy(LazyThreadSafetyMode.NONE) { ActivityWindows(this) }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         dev.valnook.app.quick.QuickEntryPreferences.of(this).launchTarget(intent, savedInstanceState != null)?.let { target ->
@@ -56,18 +70,37 @@ class MainActivity:ComponentActivity() {
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
+        // The system takes the recents picture on leaving, before the lock applies, so none is kept while it is on.
+        lifecycleScope.launch { lock.enabled.collect { setRecentsScreenshotEnabled(!it) } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                snapshotFlow { lock.state.value }.collectLatest { state ->
+                    followLock(state)
+                    // A window opened while locked (a notice after a shortcut, say) would show above the lock page.
+                    while (state.locked) {
+                        delay(WINDOW_CHECK_MS)
+                        windows.hide()
+                    }
+                }
+            }
+        }
         val walletAuthenticator = SystemWalletAuthenticator(this)
+        // The lock guards no key, so weak biometrics such as most face unlock may open it too.
+        val lockAuthenticator = SystemWalletAuthenticator(this,
+            Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL, R.string.app_lock_prompt_title)
         setContent {
-            CompositionLocalProvider(LocalWalletAuthenticator provides walletAuthenticator) {
-                ValnookRoot(sessions, webAdmin, themeMode = appearance.read(), onThemeChange = { mode ->
-                    val saved = appearance.save(mode)
-                    if (saved) withContext(Dispatchers.Main.immediate) { recreate() }
-                    saved
-                }, launchRequests = launchRequests) {
-                    lifecycleScope.launch {
-                        webAdmin.stop()
-                        sessions.exitDemo()
-                        finish()
+            AppLockGate(lock.state.value, lockAuthenticator, lock::ask, lock::answered) {
+                CompositionLocalProvider(LocalWalletAuthenticator provides walletAuthenticator) {
+                    ValnookRoot(sessions, webAdmin, themeMode = appearance.read(), onThemeChange = { mode ->
+                        val saved = appearance.save(mode)
+                        if (saved) withContext(Dispatchers.Main.immediate) { recreate() }
+                        saved
+                    }, launchRequests = launchRequests) {
+                        lifecycleScope.launch {
+                            webAdmin.stop()
+                            sessions.exitDemo()
+                            finish()
+                        }
                     }
                 }
             }
@@ -83,13 +116,76 @@ class MainActivity:ComponentActivity() {
     }
     override fun onStart() {
         super.onStart()
+        // Judged before the first frame is drawn; the windows above follow at once rather than on the next check.
+        lock.started()
+        followLock(lock.state.value)
         lifecycleScope.launch { sessions.reconcileCloudSchedule() }
         sessions.requestFxSync()
     }
+    override fun onResume() {
+        super.onResume()
+        lock.resumed()
+    }
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) {
+            lock.stopped()
+            followLock(lock.state.value)
+        }
         if (!isChangingConfigurations && webAdmin.state.value.phase != WebAdminPhase.CLOSED) {
             webAdmin.onPhoneBackgrounded()
         }
+    }
+
+    // Back on the locked page leaves the app as it is, rather than reaching the pages behind the lock. The key comes
+    // here before onBackPressed and every back handler of the pages; nothing behind the lock can hold the focus.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && lock.state.value.locked) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && lock.state.value.locked) {
+            if (!event.isCanceled) moveTaskToBack(true)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    // Every page the app opens itself goes through these two: startActivity, the result launchers (pickers,
+    // documents) and the OneDrive sign-in, which starts its page from this activity, on a thread of its own. Coming
+    // back from such a page is not a new start for the lock, within its limit.
+    @Deprecated("Deprecated in ComponentActivity")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        departing { @Suppress("DEPRECATION") super.startActivityForResult(intent, requestCode, options) }
+    }
+
+    @Deprecated("Deprecated in ComponentActivity")
+    override fun startIntentSenderForResult(intent: IntentSender, requestCode: Int, fillInIntent: Intent?,
+        flagsMask: Int, flagsValues: Int, extraFlags: Int, options: Bundle?) {
+        departing {
+            @Suppress("DEPRECATION")
+            super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options)
+        }
+    }
+
+    private inline fun departing(start: () -> Unit) {
+        // The lock is kept on the main thread. Posted from another thread, the note is still handled before this
+        // activity stops for the page: the system only reports that after the start below.
+        runOnUiThread { lock.departing() }
+        try {
+            start()
+        } catch (error: Throwable) {
+            runOnUiThread { lock.departureFailed() }
+            throw error
+        }
+    }
+
+    private fun followLock(state: AppLockState) {
+        if (state.locked || state.covered) windows.hide() else windows.restore()
+    }
+
+    private companion object {
+        const val WINDOW_CHECK_MS = 100L
     }
 }
