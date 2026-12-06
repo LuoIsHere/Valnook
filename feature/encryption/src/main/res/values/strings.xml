@@ -116,6 +116,9 @@
     <string name="plain_uploads_warning">A device still uploads backups that are not encrypted. Update Valnook on every device connected to the same OneDrive.</string>
     <string name="recovery_unconfirmed_warning">The last recovery key was never confirmed as saved. If you did not keep it, create one with \"New recovery key\".</string>
     <string name="change_dropped_warning">Another device changed the encryption settings first, so the last change made on this device did not take effect. If you still need it, check the settings and make it again.</string>
+    <string name="sync_failed">The last backup didn\'t finish, so this change hasn\'t reached OneDrive yet.</string>
+    <string name="sync_failed_auth">The last backup didn\'t finish: Microsoft needs you to sign in again. You can do this on the Backup &amp; export page.</string>
+    <string name="sync_retry">Retry</string>
 
     <string name="notice_passphrase_changed">Passphrase changed. Other devices use the new one on their own.</string>
     <string name="notice_recovery_key_replaced">The recovery key was replaced. The old one still opens backups made before.</string>

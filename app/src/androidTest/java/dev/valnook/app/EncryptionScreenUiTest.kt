@@ -14,6 +14,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.designsystem.ValnookTheme
+import dev.valnook.domain.cloud.BackupAttemptState
+import dev.valnook.domain.cloud.CloudBackupError
+import dev.valnook.domain.cloud.CloudBackupRuntimeState
 import dev.valnook.domain.cloud.CloudBackupService
 import dev.valnook.domain.cloud.CloudImageMove
 import dev.valnook.domain.cloud.CloudImageStatus
@@ -208,6 +211,36 @@ class EncryptionScreenUiTest {
         images.value = CloudImageStatus(toMove = 2, move = CloudImageMove.DECRYPT)
         rule.onNodeWithText(text.getString(dev.valnook.feature.encryption.R.string.pictures_to_decrypt, 2))
             .assertIsDisplayed()
+    }
+
+    @Test fun a_change_held_up_by_a_failed_backup_says_why_and_retries_with_a_backup() {
+        val service = onService(BackupEncryptionState.Syncing)
+        val cloudState = MutableStateFlow(CloudBackupRuntimeState(connected = true,
+            attemptState = BackupAttemptState.FAILED, latestError = CloudBackupError.UPLOAD_FAILED))
+        var backups = 0
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override fun observeState() = cloudState
+            override suspend fun manualBackup() {
+                backups++
+                cloudState.value = CloudBackupRuntimeState(connected = true, attemptState = BackupAttemptState.UPLOADING)
+            }
+        }
+        rule.setContent { ValnookTheme { EncryptionScreen(EncryptionViewModel(service, cloud)) } }
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.sync_failed)).assertIsDisplayed()
+        rule.onNodeWithTag("sync-retry").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(1, backups)
+        // The backup runs now: nothing failed any more, and the page says the change is on its way as before.
+        rule.onNodeWithTag("sync-failed").assertDoesNotExist()
+        rule.onNodeWithTag("sync-retry").assertDoesNotExist()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_syncing_description))
+            .assertIsDisplayed()
+        // Signed out: the page says where to sign in again.
+        cloudState.value = CloudBackupRuntimeState(connected = true, attemptState = BackupAttemptState.AUTH_REQUIRED,
+            latestError = CloudBackupError.AUTH_REQUIRED)
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.sync_failed_auth)).assertIsDisplayed()
+        service.status.value = BackupEncryptionState.On(1L)
+        rule.onNodeWithTag("sync-failed").assertDoesNotExist()
     }
 
     private fun show(service: FakeService) {

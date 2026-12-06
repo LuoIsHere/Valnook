@@ -32,6 +32,7 @@ import dev.valnook.designsystem.TagTone
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTextButton
 import dev.valnook.designsystem.pageContentPadding
+import dev.valnook.domain.cloud.CloudBackupError
 import dev.valnook.domain.cloud.CloudImageMove
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.EncryptionError
@@ -113,10 +114,24 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel) {
         BackupEncryptionState.Off -> PrimaryButton(stringResource(R.string.encryption_turn_on), vm::startSetup,
             Modifier.fillMaxWidth().testTag("encryption-turn-on"), enabled = !state.busy)
         is BackupEncryptionState.On -> OnActions(enabled = !state.busy, vm)
-        BackupEncryptionState.Syncing -> Unit
+        BackupEncryptionState.Syncing -> state.syncFailure?.let { SyncFailure(it, state.busy, vm) }
         is BackupEncryptionState.NeedsAction -> ProblemSection(status.problem, state.busy, vm)
     }
     state.error?.let { HintMessage(errorText(it), Modifier.testTag("encryption-error"), isError = true) }
+}
+
+/**
+ * The last backup failed while a change is on its way to OneDrive. Without automatic backups nothing tries again on
+ * its own, so the page says why and offers a backup now.
+ */
+@Composable
+private fun SyncFailure(error: CloudBackupError, busy: Boolean, vm: EncryptionViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        HintMessage(stringResource(if (error == CloudBackupError.AUTH_REQUIRED) R.string.sync_failed_auth
+            else R.string.sync_failed), Modifier.testTag("sync-failed"), isError = true)
+        ValnookTextButton(stringResource(R.string.sync_retry), vm::retrySync, Modifier.testTag("sync-retry"),
+            enabled = !busy)
+    }
 }
 
 /**

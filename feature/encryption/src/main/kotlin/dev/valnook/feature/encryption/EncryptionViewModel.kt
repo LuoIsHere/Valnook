@@ -2,6 +2,10 @@ package dev.valnook.feature.encryption
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.valnook.domain.cloud.BackupAttemptState
+import dev.valnook.domain.cloud.CloudBackupError
+import dev.valnook.domain.cloud.CloudBackupException
+import dev.valnook.domain.cloud.CloudBackupRuntimeState
 import dev.valnook.domain.cloud.CloudBackupService
 import dev.valnook.domain.cloud.CloudImageStatus
 import dev.valnook.domain.cloud.UnavailableCloudBackupService
@@ -101,6 +105,11 @@ data class EncryptionUiState(
     val recoveryUnconfirmed: Boolean = false,
     /** A change made here was dropped after it was reported done; shown until dismissed. */
     val changeDropped: Boolean = false,
+    /**
+     * Why the last OneDrive backup failed, or null when it did not. While a change is still on its way, it is why the
+     * change has not got there: every backup takes such a change on first.
+     */
+    val syncFailure: CloudBackupError? = null,
 ) {
     /**
      * Whether back stays on the page: a step back inside a flow, or nothing while work runs. A shown recovery key is
@@ -113,7 +122,7 @@ data class EncryptionUiState(
 
 class EncryptionViewModel(
     private val service: BackupEncryptionService,
-    cloud: CloudBackupService = UnavailableCloudBackupService,
+    private val cloud: CloudBackupService = UnavailableCloudBackupService,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(EncryptionUiState())
     val state = mutable.asStateFlow()
@@ -136,6 +145,10 @@ class EncryptionViewModel(
                 .collect { plain -> mutable.update { it.copy(plainUploads = plain) } }
         }
         viewModelScope.launch {
+            cloud.observeState().map { it.failure() }.distinctUntilChanged()
+                .collect { failure -> mutable.update { it.copy(syncFailure = failure) } }
+        }
+        viewModelScope.launch {
             cloud.observeImages().distinctUntilChanged()
                 .collect { images -> mutable.update { it.copy(images = images) } }
         }
@@ -151,6 +164,25 @@ class EncryptionViewModel(
 
     fun dismissChangeDropped() {
         viewModelScope.launch(NonCancellable) { runCatching { service.dismissChangeDropped() } }
+    }
+
+    /**
+     * After the last backup failed while a change is on its way to OneDrive: backs up now, which takes the change on
+     * first (and is what a new root key waits for). How it goes shows in the backup state, as for any backup.
+     */
+    fun retrySync() {
+        if (state.value.status != BackupEncryptionState.Syncing) return
+        act {
+            try {
+                cloud.manualBackup()
+            } catch (error: CloudBackupException) {
+                throw EncryptionException(when (error.error) {
+                    CloudBackupError.WEB_ADMIN_ACTIVE -> EncryptionError.WEB_ADMIN_ACTIVE
+                    CloudBackupError.DEMO_RESTRICTED -> EncryptionError.DEMO_RESTRICTED
+                    else -> EncryptionError.NETWORK
+                }, cause = error)
+            }
+        }
     }
 
     fun startSetup() = act {
@@ -441,6 +473,12 @@ class EncryptionViewModel(
     }
 
     private companion object {
+        val FAILED_RUNS = setOf(BackupAttemptState.FAILED, BackupAttemptState.UNKNOWN_RESULT,
+            BackupAttemptState.PREPARATION_FAILED, BackupAttemptState.AUTH_REQUIRED)
+
+        fun CloudBackupRuntimeState.failure(): CloudBackupError? =
+            if (connected && attemptState in FAILED_RUNS) latestError ?: CloudBackupError.INTERNAL else null
+
         val NEW_PASSPHRASE = setOf(ActionKind.CHANGE_PASSPHRASE, ActionKind.RESET_PASSPHRASE, ActionKind.ROTATE_KEY)
 
         /** Whether [answer] is [group], ignoring case, dashes and spaces. Compares in place: no copy of it is made. */

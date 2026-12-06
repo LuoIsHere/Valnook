@@ -1,5 +1,8 @@
 package dev.valnook.feature.encryption
 
+import dev.valnook.domain.cloud.BackupAttemptState
+import dev.valnook.domain.cloud.CloudBackupError
+import dev.valnook.domain.cloud.CloudBackupException
 import dev.valnook.domain.cloud.CloudBackupRuntimeState
 import dev.valnook.domain.cloud.CloudBackupService
 import dev.valnook.domain.cloud.UnavailableCloudBackupService
@@ -301,6 +304,48 @@ class EncryptionViewModelTest {
         assertFalse(vm.state.value.plainUploads)
         cloudState.value = CloudBackupRuntimeState(plainBackupsSinceEncryption = true)
         assertTrue(vm.state.value.plainUploads)
+    }
+
+    @Test fun a_failed_backup_while_a_change_is_on_its_way_is_shown_and_a_retry_backs_up_now() {
+        val cloudState = MutableStateFlow(CloudBackupRuntimeState(connected = true))
+        var backups = 0
+        var backupError: CloudBackupException? = null
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override fun observeState() = cloudState
+            override suspend fun manualBackup() {
+                backups++
+                backupError?.let { throw it }
+            }
+        }
+        val service = FakeService().apply { status.value = BackupEncryptionState.On(1L) }
+        val vm = EncryptionViewModel(service, cloud)
+        assertNull(vm.state.value.syncFailure)
+        cloudState.value = CloudBackupRuntimeState(connected = true, attemptState = BackupAttemptState.FAILED,
+            latestError = CloudBackupError.AUTH_REQUIRED)
+        assertEquals(CloudBackupError.AUTH_REQUIRED, vm.state.value.syncFailure)
+        // Nothing is on its way while encryption is simply on: no retry then.
+        vm.retrySync()
+        assertEquals(0, backups)
+        service.status.value = BackupEncryptionState.Syncing
+        vm.retrySync()
+        assertEquals(1, backups)
+        assertNull(vm.state.value.error)
+        // A run under way, or one that went through, is no failure.
+        cloudState.value = CloudBackupRuntimeState(connected = true, attemptState = BackupAttemptState.UPLOADING,
+            latestError = CloudBackupError.AUTH_REQUIRED)
+        assertNull(vm.state.value.syncFailure)
+        cloudState.value = CloudBackupRuntimeState(connected = true, attemptState = BackupAttemptState.UNKNOWN_RESULT)
+        assertEquals(CloudBackupError.INTERNAL, vm.state.value.syncFailure)
+        cloudState.value = CloudBackupRuntimeState(connected = false, attemptState = BackupAttemptState.FAILED)
+        assertNull(vm.state.value.syncFailure)
+        // A backup that cannot start says why, in the page's own terms.
+        backupError = CloudBackupException(CloudBackupError.WEB_ADMIN_ACTIVE)
+        vm.retrySync()
+        assertEquals(2, backups)
+        assertEquals(EncryptionError.WEB_ADMIN_ACTIVE, vm.state.value.error)
+        backupError = CloudBackupException(CloudBackupError.NO_NETWORK)
+        vm.retrySync()
+        assertEquals(EncryptionError.NETWORK, vm.state.value.error)
     }
 
     @Test fun a_new_key_goes_through_every_step_and_ends_with_the_local_exports_note() {
