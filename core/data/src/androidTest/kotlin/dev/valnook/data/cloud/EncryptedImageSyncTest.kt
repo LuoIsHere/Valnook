@@ -603,6 +603,13 @@ class EncryptedImageSyncTest {
         assertTrue(a.keys.retiredIds().isEmpty())
         assertTrue(a.db.bills().imageFiles().all { it.cloud_pool == null && it.cloud_size != null })
         assertEquals(2, a.cloud.fetchImages(keys))
+        // A picture added once encryption is off goes up as it is, under its plain name; no encrypted pool comes back.
+        val later = a.stored(70).single()
+        a.bill(listOf(later))
+        a.backUp()
+        assertArrayEquals(a.store.file(later.key).readBytes(),
+            drive.pictures.getValue(ImagePool.Plain.pictureName(later.key)).first)
+        assertFalse(pool.path in drive.pools)
     }
 
     @Test fun a_move_back_spread_over_runs_keeps_the_image_keys_until_it_is_done() = runBlocking {
