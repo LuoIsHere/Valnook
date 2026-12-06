@@ -18,6 +18,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.*
+import java.nio.ByteBuffer
 import java.time.Clock
 import java.util.UUID
 import java.util.zip.ZipInputStream
@@ -30,6 +31,7 @@ class WalletPrivateDataTest {
     private lateinit var wallet:RoomWallet
     private lateinit var vault:LocalWalletPrivateRepository
     private val directoryName="wallet-private-test-${UUID.randomUUID()}"
+    private val legacyName="$directoryName-legacy"
     private val fixture=WalletPrivateContent("TEST-ONLY-1234567890123456789012345678","PRIVATE-EXP","9876","8765",0xff1234abL,0xffa1b2c3L,showNumberSpacing=false,holder="PRIVATE HOLDER")
     @Before fun prepare(){
         db=Room.inMemoryDatabaseBuilder(context,ValnookDatabase::class.java).addCallback(ValnookDatabase.seed).build()
@@ -38,11 +40,37 @@ class WalletPrivateDataTest {
     @After fun close(){
         db.close()
         File(context.noBackupFilesDir,directoryName).deleteRecursively();context.deleteSharedPreferences(directoryName)
-        java.security.KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry("${context.packageName}.$directoryName")}
+        File(context.noBackupFilesDir,legacyName).deleteRecursively()
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply{load(null)
+            deleteEntry("${context.packageName}.$directoryName");deleteEntry("${context.packageName}.$legacyName")}
     }
-    /** Its own files, key and preferences, so no test sees another's. */
+    /**
+     * Its own files, keys and preferences, so no test sees another's. The key is not bound to the user here: the tests
+     * that need a screen lock and the system prompt run only on request (WalletScreenLockTest).
+     */
     private fun repository()=
-        LocalWalletPrivateRepository(context,db,directoryName=directoryName,preferencesName=directoryName)
+        LocalWalletPrivateRepository(context,db,directoryName=directoryName,preferencesName=directoryName,
+            legacyDirectoryName=legacyName,userAuthentication=false)
+    /** Where an earlier app version kept card backs, under a key not bound to the user. */
+    private fun legacy()=
+        EncryptedPrivateRecords(File(context.noBackupFilesDir,legacyName),"${context.packageName}.$legacyName")
+    /** Writes [write]'s plaintext for card [id] as an earlier app version stored it; links a token if it has none. */
+    private suspend fun writeLegacyRecord(id:Long,write:DataOutputStream.()->Unit):String {
+        val token=db.walletPrivateIdentity().token(id)
+            ?:UUID.randomUUID().toString().also{db.walletPrivateIdentity().insert(WalletPrivateIdentity(id,it))}
+        legacy().write(token,ByteArrayOutputStream().apply{DataOutputStream(this).use(write)}.toByteArray())
+        return token
+    }
+    /** [value] in the plaintext layout the store uses now (version 3). */
+    private fun version3(value:WalletPrivateContent):DataOutputStream.()->Unit = {
+        writeInt(3);writeUTF(value.number);writeUTF(value.expiry);writeUTF(value.cvv1);writeUTF(value.cvv2)
+        writeLong(value.backColor);writeLong(value.edgeColor);writeLong(value.revision)
+        writeBoolean(value.showNumberSpacing);writeUTF(value.holder)
+    }
+    private suspend fun expectNoScreenLock(block:suspend()->Unit) {
+        val failure=runCatching{block()}.exceptionOrNull()
+        assertEquals(WalletPrivateProblem.NO_SCREEN_LOCK,(failure as? WalletPrivateException)?.problem)
+    }
     private suspend fun card()=wallet.save(null,null,"Private fixture",null,null)
     private fun engine()=RoomPortabilityEngine(context,db,clock,AppBuildInfo("valnook","0.0.13",13,"20261008.2","20261008.2",DATABASE_SCHEMA_VERSION))
     private fun unpack(bytes:ByteArray):Map<String,String> = ZipInputStream(ByteArrayInputStream(bytes)).use{zip->
@@ -98,9 +126,12 @@ class WalletPrivateDataTest {
         assertEquals(256,info.keySize);assertTrue(info.blockModes.contains("GCM"))
         // Independent verifier, not the repository decoder: prove nonce/tag layout and authenticated plaintext.
         // 独立于仓库解码代码核验真实文件：只有正确 Keystore 密钥 + nonce + 卡片 AAD 才能解密。
-        fun decrypt(aad:String):ByteArray=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").run {
-            init(javax.crypto.Cipher.DECRYPT_MODE,key,javax.crypto.spec.GCMParameterSpec(128,encrypted.copyOfRange(1,13)))
-            updateAAD(aad.toByteArray(Charsets.UTF_8));doFinal(encrypted,13,encrypted.size-13)
+        // Format 2 | revision (8 bytes) | IV (12) | ciphertext; the associated data adds the format and the revision.
+        assertEquals(2.toByte(),encrypted[0]);assertEquals(1L,ByteBuffer.wrap(encrypted,1,8).long)
+        fun decrypt(aad:String,revision:Long=1):ByteArray=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(javax.crypto.Cipher.DECRYPT_MODE,key,javax.crypto.spec.GCMParameterSpec(128,encrypted.copyOfRange(9,21)))
+            updateAAD(aad.toByteArray(Charsets.UTF_8)+ByteBuffer.allocate(9).put(2).putLong(revision).array())
+            doFinal(encrypted,21,encrypted.size-21)
         }
         val plaintext=decrypt(token)
         try { DataInputStream(ByteArrayInputStream(plaintext)).use { input->
@@ -110,10 +141,11 @@ class WalletPrivateDataTest {
             assertEquals(1L,input.readLong());assertFalse(input.readBoolean());assertEquals(fixture.holder,input.readUTF())
             assertEquals(0,input.available())
         } } finally { plaintext.fill(0) }
-        // Wrong card must fail authentication.
+        // Wrong card or a changed revision must fail authentication.
         expectFailure<javax.crypto.AEADBadTagException>{decrypt(UUID.randomUUID().toString())}
+        expectFailure<javax.crypto.AEADBadTagException>{decrypt(token,2)}
         vault.save(id,saved)
-        assertFalse("Each save needs a fresh GCM IV",encrypted.copyOfRange(1,13).contentEquals(file.readBytes().copyOfRange(1,13)))
+        assertFalse("Each save needs a fresh GCM IV",encrypted.copyOfRange(9,21).contentEquals(file.readBytes().copyOfRange(9,21)))
         val second=card();vault.save(second,fixture)
         val secondToken=db.walletPrivateIdentity().token(second)!!
         File(context.noBackupFilesDir,"$directoryName/$secondToken.bin").writeBytes(encrypted)
@@ -131,41 +163,34 @@ class WalletPrivateDataTest {
         expectFailure<IllegalStateException>{vault.save(id,fixture)}
         assertArrayEquals(original,file.readBytes())
     }
-    /** Replaces a card's ciphertext with [write]'s plaintext, encrypted the way an older app version stored it. */
-    private suspend fun writeLegacyRecord(id:Long,write:DataOutputStream.()->Unit) {
-        val token=db.walletPrivateIdentity().token(id)!!
-        val key=java.security.KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
-            .getKey("${context.packageName}.$directoryName",null) as javax.crypto.SecretKey
-        val bytes=ByteArrayOutputStream().apply { DataOutputStream(this).use(write) }.toByteArray()
-        try {
-            val cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(javax.crypto.Cipher.ENCRYPT_MODE,key);updateAAD(token.toByteArray(Charsets.UTF_8))
-            }
-            File(context.noBackupFilesDir,"$directoryName/$token.bin").writeBytes(byteArrayOf(1)+cipher.iv+cipher.doFinal(bytes))
-        } finally { bytes.fill(0) }
-    }
     @Test fun legacy_encrypted_records_default_to_spacing_and_require_valid_cvv_on_next_save()=runBlocking {
-        val id=card();val saved=vault.save(id,fixture)
-        writeLegacyRecord(id) {
-            writeInt(1);writeUTF(saved.number);writeUTF(saved.expiry)
+        val id=card()
+        val token=writeLegacyRecord(id) {
+            writeInt(1);writeUTF(fixture.number);writeUTF(fixture.expiry)
             writeUTF("OLD-CVV");writeUTF("")
-            writeLong(saved.backColor);writeLong(saved.edgeColor);writeLong(saved.revision)
+            writeLong(fixture.backColor);writeLong(fixture.edgeColor);writeLong(1)
         }
         val legacy=vault.read(id)
         assertTrue(legacy.showNumberSpacing);assertEquals("OLD-CVV",legacy.cvv1);assertEquals("",legacy.holder)
+        // Written back from its copy after the new key is lost, the old CVV stays readable the same way.
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply{load(null)
+            deleteEntry("${context.packageName}.$directoryName")}
+        assertEquals(listOf(id),vault.lostBacks().map{it.cardId})
+        assertEquals(1,vault.restoreBacks(listOf(RestoredBack(token,id,legacy))))
+        assertEquals(legacy,repository().read(id))
         expectFailure<IllegalArgumentException>{vault.save(id,legacy)}
         val updated=vault.save(id,legacy.copy(cvv1="0004",showNumberSpacing=false))
         assertEquals(updated,repository().read(id))
         assertFalse(updated.showNumberSpacing);assertEquals("0004",updated.cvv1)
     }
     @Test fun version_two_records_read_without_a_holder_and_save_one_as_version_three(): Unit = runBlocking {
-        val id=card();val saved=vault.save(id,fixture)
+        val id=card()
         writeLegacyRecord(id) {
-            writeInt(2);writeUTF(saved.number);writeUTF(saved.expiry);writeUTF(saved.cvv1);writeUTF(saved.cvv2)
-            writeLong(saved.backColor);writeLong(saved.edgeColor);writeLong(saved.revision);writeBoolean(false)
+            writeInt(2);writeUTF(fixture.number);writeUTF(fixture.expiry);writeUTF(fixture.cvv1);writeUTF(fixture.cvv2)
+            writeLong(fixture.backColor);writeLong(fixture.edgeColor);writeLong(1);writeBoolean(false)
         }
         val legacy=vault.read(id)
-        assertEquals(saved.copy(holder=""),legacy)
+        assertEquals(fixture.copy(revision=1,holder=""),legacy)
         val updated=vault.save(id,legacy.copy(holder="LI LEI"))
         assertEquals(updated,repository().read(id))
         assertEquals("LI LEI",updated.holder)
@@ -224,10 +249,9 @@ class WalletPrivateDataTest {
         assertEquals(fixture.copy(revision=1),vault.read(id))
     }
     @Test fun warning_moves_from_the_old_encrypted_record_to_preferences_and_clear_resets_it()=runBlocking {
-        // Earlier versions kept the flag as an encrypted record named "preferences", under the card key.
-        val directory=File(context.noBackupFilesDir,directoryName)
-        val record=File(directory,"preferences.bin")
-        val old=EncryptedPrivateRecords(directory,"${context.packageName}.$directoryName")
+        // Earlier versions kept the flag as an encrypted record named "preferences", under the old card key.
+        val record=File(context.noBackupFilesDir,"$legacyName/preferences.bin")
+        val old=legacy()
         val id=card();vault.save(id,fixture);old.write("preferences",byteArrayOf(1))
         // Moved on the next start, and kept after another restart; the card is untouched.
         vault=repository();vault.cleanup()
@@ -239,6 +263,57 @@ class WalletPrivateDataTest {
         // An old record that can never be read is dropped, and the warning shows once more.
         record.writeBytes(ByteArray(40))
         assertFalse(vault.warningDismissed());assertFalse(record.exists())
+    }
+    @Test fun old_records_move_to_the_new_store_on_the_first_read_then_the_old_files_and_key_go()=runBlocking {
+        val first=card();val second=card()
+        val firstToken=writeLegacyRecord(first,version3(fixture.copy(revision=4)))
+        val secondToken=writeLegacyRecord(second,version3(fixture.copy(number="TEST-ONLY-2",revision=2)))
+        legacy().write("preferences",byteArrayOf(1))
+        // A record no card links to any more goes with the rest.
+        legacy().write(UUID.randomUUID().toString(),byteArrayOf(5))
+        assertEquals(fixture.copy(revision=4),vault.read(first))
+        // Both moved at once, in the new format with the revision in the clear.
+        listOf(firstToken to 4L,secondToken to 2L).forEach{(token,revision)->
+            val bytes=File(context.noBackupFilesDir,"$directoryName/$token.bin").readBytes()
+            assertEquals(2.toByte(),bytes[0]);assertEquals(revision,ByteBuffer.wrap(bytes,1,8).long)
+        }
+        assertTrue(File(context.noBackupFilesDir,legacyName).listFiles().orEmpty().isEmpty())
+        assertFalse(java.security.KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+            .containsAlias("${context.packageName}.$legacyName"))
+        assertTrue(vault.warningDismissed())
+        assertEquals(fixture.copy(number="TEST-ONLY-2",revision=2),repository().read(second))
+        assertEquals(fixture.copy(revision=5),vault.save(first,fixture.copy(revision=4)))
+    }
+    @Test fun a_move_cut_short_goes_on_where_it_stopped_and_the_new_store_is_read_first()=runBlocking {
+        val first=card();val second=card()
+        val firstToken=writeLegacyRecord(first,version3(fixture.copy(revision=1)))
+        writeLegacyRecord(second,version3(fixture.copy(number="TEST-ONLY-2",revision=1)))
+        // The first card is in the new store already, as after a move the process did not finish; what it holds
+        // there differs, to show which store is read.
+        val moved=fixture.copy(holder="TEST MOVED",revision=1)
+        EncryptedCardBackRecords(File(context.noBackupFilesDir,directoryName),
+            "${context.packageName}.$directoryName",false)
+            .write(firstToken,
+                ByteArrayOutputStream().apply{DataOutputStream(this).use(version3(moved))}.toByteArray(),1)
+        assertEquals(fixture.copy(number="TEST-ONLY-2",revision=1),vault.read(second))
+        assertEquals(moved,vault.read(first))
+        assertTrue(File(context.noBackupFilesDir,legacyName).listFiles().orEmpty().isEmpty())
+    }
+    @Test fun without_a_screen_lock_card_backs_are_neither_read_nor_moved_nor_saved()=runBlocking {
+        val id=card();val token=writeLegacyRecord(id,version3(fixture.copy(revision=1)))
+        val locked=LocalWalletPrivateRepository(context,db,directoryName=directoryName,preferencesName=directoryName,
+            legacyDirectoryName=legacyName,screenLockSet={false})
+        val file=File(context.noBackupFilesDir,"$legacyName/$token.bin");val before=file.readBytes()
+        expectNoScreenLock{locked.read(id)}
+        // A card with nothing on its back yet says the same, so its back is not offered either.
+        val empty=card()
+        expectNoScreenLock{locked.read(empty)};expectNoScreenLock{locked.save(empty,fixture)}
+        expectNoScreenLock{locked.save(id,fixture.copy(revision=1))}
+        assertArrayEquals(before,file.readBytes())
+        assertTrue(File(context.noBackupFilesDir,directoryName).listFiles().orEmpty().isEmpty())
+        assertTrue(locked.lostBacks().isEmpty())
+        // Once there is a lock, they move and read as before.
+        assertEquals(fixture.copy(revision=1),vault.read(id))
     }
     @Test fun account_deletion_and_web_projections_never_expose_or_remove_private_content()=runBlocking {
         val commands=dev.valnook.data.transaction.RoomFinancialCommands(db,clock)

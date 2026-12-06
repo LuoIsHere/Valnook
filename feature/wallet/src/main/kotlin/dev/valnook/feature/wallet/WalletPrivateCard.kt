@@ -1,5 +1,7 @@
 package dev.valnook.feature.wallet
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -66,7 +68,7 @@ import dev.valnook.designsystem.FaIcons
             rotationY=angle
             cameraDistance=14f*density
         }) {
-            if(angle<90f || back==null) WalletCardView(card,cache,glow=glow,shadow=shadow)
+            if(angle<90f || (back==null && !state.needsScreenLock)) WalletCardView(card,cache,glow=glow,shadow=shadow)
             else Box(Modifier.fillMaxSize().graphicsLayer{rotationY=180f}) {
                 // The back's text would blur into noise, so it glows with its edge colour instead.
                 WalletGlow(glow,shape,Modifier.matchParentSize()) { Box(Modifier.matchParentSize().background(edge)) }
@@ -74,10 +76,28 @@ import dev.valnook.designsystem.FaIcons
                     this.shape=RoundedCornerShape(18.dp);clip=true;shadowElevation=5.dp.toPx()*shadow()
                 }.clip(shape)) {
                     // Keep control slots during rotation so the number never changes size when motion ends.
-                    WalletCardBack(back,Modifier.fillMaxSize(),state::edit,{value->state.reportCopy(copyPrivateValue(context,value,writeClip))},
+                    if(back==null) WalletLockedBack(Modifier.fillMaxSize(),enabled&&!state.angle.isRunning)
+                    else WalletCardBack(back,Modifier.fillMaxSize(),state::edit,{value->state.reportCopy(copyPrivateValue(context,value,writeClip))},
                         actionsEnabled=enabled&&!state.angle.isRunning&&!state.editing&&!state.loading)
                 }
             }
+        }
+    }
+}
+
+/** The back of a card while no screen lock is set: what it needs, and a way to the system's lock settings. */
+@Composable internal fun WalletLockedBack(modifier: Modifier = Modifier, actionsEnabled: Boolean = true) {
+    val context=LocalContext.current
+    Column(modifier.background(MaterialTheme.colorScheme.surfaceVariant).padding(24.dp)
+        .testTag("wallet-card-back-locked"),
+        verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally) {
+        Text(stringResource(R.string.wallet_private_needs_screen_lock),color=MaterialTheme.colorScheme.onSurfaceVariant,
+            style=MaterialTheme.typography.bodyMedium,textAlign=TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        // Not every device has the screen lock page; then the button does nothing.
+        FilledTonalButton({ runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) } },
+            Modifier.testTag("wallet-private-lock-settings"),enabled=actionsEnabled) {
+            Text(stringResource(R.string.wallet_private_open_settings))
         }
     }
 }

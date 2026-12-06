@@ -29,17 +29,20 @@ internal class WalletRecoveryTest : EncryptionTestBase() {
         walletNames.forEach { name ->
             File(context.noBackupFilesDir, name).deleteRecursively()
             File(context.noBackupFilesDir, "$name-copies").deleteRecursively()
+            File(context.noBackupFilesDir, "$name-legacy").deleteRecursively()
             context.deleteSharedPreferences(name)
             store.deleteEntry("${context.packageName}.$name")
+            store.deleteEntry("${context.packageName}.$name-legacy")
         }
     }
 
-    /** [device]'s card backs, in files, a key and preferences of their own. */
+    /** [device]'s card backs, in files, a key and preferences of their own; the key is not bound to the user. */
     private inner class Backs(val device: Device) {
         val name = "wallet-recovery-test-${UUID.randomUUID()}".also { walletNames += it }
         val directory = File(context.noBackupFilesDir, name)
         val repository = LocalWalletPrivateRepository(context, device.db, directoryName = name,
-            preferencesName = name, copyKeys = device.keys, copiesDirectoryName = "$name-copies")
+            preferencesName = name, copyKeys = device.keys, copiesDirectoryName = "$name-copies",
+            legacyDirectoryName = "$name-legacy", userAuthentication = false)
         val recovery = WalletRecovery(device.keys, device.cloud, repository)
         private val cards = RoomWallet(device.db, clock)
 

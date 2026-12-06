@@ -2,6 +2,7 @@ package dev.valnook.data.repository
 
 import dev.valnook.domain.model.DomainException
 import dev.valnook.domain.model.ErrorCode
+import android.app.KeyguardManager
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -12,7 +13,10 @@ import dev.valnook.crypto.WalletCopy
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.database.WalletPrivateIdentity
 import dev.valnook.domain.repository.WalletPrivateContent
+import dev.valnook.domain.repository.WalletPrivateException
+import dev.valnook.domain.repository.WalletPrivateProblem
 import dev.valnook.domain.repository.WalletPrivateRepository
+import dev.valnook.domain.repository.walletCvvValid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -36,24 +40,45 @@ import javax.crypto.spec.GCMParameterSpec
  * `persistent=false` is exclusively for isolated tests/disabled demo sessions; never use it as a crypto fallback.
  * persistent=false 仅用于隔离测试及不提供卡背功能的演示会话；真实模式始终加密，失败必须报错。
  *
+ * Card backs live in [EncryptedCardBackRecords] under a key that, with [userAuthentication], works only for a while
+ * after the user confirms it is them, and that needs a secure lock screen: without one, reads and saves throw
+ * [WalletPrivateProblem.NO_SCREEN_LOCK] and nothing moves. Earlier versions kept them under a key with no such
+ * condition (in [legacyDirectoryName]); the first read or save that may use the new key moves them all over, then
+ * deletes the old files and the old key.
+ *
  * With [copyKeys], each card back also gets a passphrase copy ([WalletCopy]) while backup encryption is on: sealed to
  * the wallet public key of the key file in use, so writing one needs no passphrase, and only the passphrase or the
  * recovery key opens it. It is what brings card backs back when the device key behind the primary record is lost. A
  * copy is written after its primary; one missing or behind (another revision or key) is written again after the next
- * successful read or save, the moments the primary can be opened.
+ * successful read or save, while the key is usable.
+ *
+ * Nothing here waits for the user: a use of the key outside its window throws
+ * [WalletPrivateProblem.AUTHENTICATION_REQUIRED] at once, and the caller asks the user, then calls again.
  */
 class LocalWalletPrivateRepository(
     context: Context,
     private val db: ValnookDatabase,
     persistent: Boolean = true,
-    directoryName: String = "wallet-private-v1",
+    directoryName: String = "wallet-private-v2",
     preferencesName: String = "valnook_wallet",
     private val copyKeys: WalletCopyKeys? = null,
     copiesDirectoryName: String = "wallet-copies-v1",
+    legacyDirectoryName: String = "wallet-private-v1",
+    /** Whether the card key needs the user confirmed. The app always sets it; tests of other things turn it off. */
+    userAuthentication: Boolean = true,
+    /** Whether a secure lock screen is set; tests replace it. */
+    private val screenLockSet: () -> Boolean = { context.getSystemService(KeyguardManager::class.java).isDeviceSecure },
 ) : WalletPrivateRepository {
     private val mutex = Mutex()
-    private val records: PrivateRecords = if (persistent) EncryptedPrivateRecords(
-        File(context.noBackupFilesDir, directoryName), "${context.packageName}.$directoryName") else MemoryPrivateRecords()
+    private val bound = persistent && userAuthentication
+    private val records: CardBackRecords = if (persistent) EncryptedCardBackRecords(
+        File(context.noBackupFilesDir, directoryName), "${context.packageName}.$directoryName", userAuthentication)
+        else MemoryCardBackRecords()
+    // Where earlier versions kept card backs and the warning flag; emptied by migrate, then its key is deleted.
+    private val legacy: PrivateRecords? = if (persistent) EncryptedPrivateRecords(
+        File(context.noBackupFilesDir, legacyDirectoryName), "${context.packageName}.$legacyDirectoryName") else null
+    // Set once the old store is empty and its key gone, so later calls skip looking. Guarded by mutex.
+    private var migrated = !persistent
     // Whether the details warning was turned off is not secret: it lives in plain preferences, so reading it never
     // needs the card key. In memory when not persistent, like the records. Both are guarded by mutex.
     private val preferences =
@@ -67,12 +92,14 @@ class LocalWalletPrivateRepository(
 
     override suspend fun read(cardId: Long): WalletPrivateContent = withContext(Dispatchers.IO) {
         mutex.withLock {
+            requireScreenLock()
             // Only the two database reads hold a transaction; decrypting the file no longer makes every save wait.
             // This repository's own writes still wait on the lock; a card deleted meanwhile reads as unavailable.
             val token = db.withTransaction {
                 checkReadable(cardId)
                 db.walletPrivateIdentity().token(cardId)
             } ?: return@withLock WalletPrivateContent()
+            migrate()
             decode(requireNotNull(records.read(token)) { "Private card storage unavailable" })
                 .also { tryRefreshCopies() }
         }
@@ -81,6 +108,8 @@ class LocalWalletPrivateRepository(
     override suspend fun save(cardId: Long, content: WalletPrivateContent): WalletPrivateContent {
         content.validated()
         return withContext(Dispatchers.IO + NonCancellable) { mutex.withLock {
+            requireScreenLock()
+            migrate()
             val (token, next) = db.withTransaction {
                 checkReadable(cardId)
                 val existing = db.walletPrivateIdentity().token(cardId)
@@ -90,7 +119,7 @@ class LocalWalletPrivateRepository(
                 val token = existing ?: UUID.randomUUID().toString()
                 val next = content.copy(revision = previous.revision + 1)
                 if (existing == null) db.walletPrivateIdentity().insert(WalletPrivateIdentity(cardId, token))
-                records.write(token, encode(next))
+                records.write(token, encode(next), next.revision)
                 token to next
             }
             // The save stands even when its copy fails: that copy is then behind, and the refresh retries it.
@@ -109,35 +138,78 @@ class LocalWalletPrivateRepository(
         mutex.withLock { moveLegacyWarning(); storedWarning() }
     }
     override suspend fun dismissWarning() = withContext(Dispatchers.IO) {
-        mutex.withLock { storeWarning(true); records.delete(LEGACY_WARNING) }
+        mutex.withLock { storeWarning(true); legacy?.delete(LEGACY_WARNING); Unit }
     }
 
     /**
      * Deletes the files no card links to any more. FK deletion/recovery commits revoke access first, so this is safe to
-     * repeat after a crash. [clearPreferences] also resets the warning and, with no card left, deletes the key.
+     * repeat after a crash. [clearPreferences] also resets the warning and, with no card left, deletes the keys.
      */
     suspend fun cleanup(clearPreferences: Boolean = false) = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (clearPreferences) {
                 // The old record first: left behind, it would turn the warning off again on the next start.
-                records.delete(LEGACY_WARNING)
+                legacy?.delete(LEGACY_WARNING)
                 storeWarning(false)
             } else {
                 moveLegacyWarning()
             }
             db.withTransaction {
                 val live = db.walletPrivateIdentity().tokens().toSet()
+                records.names().filter { it !in live }.forEach(records::delete)
                 // An old warning record that could not be read just now stays for the next try.
-                records.names().filter { it !in live && it != LEGACY_WARNING }.forEach(records::delete)
-                if (clearPreferences && live.isEmpty()) records.destroyKey()
+                legacy?.let { old -> old.names().filter { it !in live && it != LEGACY_WARNING }.forEach(old::delete) }
+                if (clearPreferences && live.isEmpty()) {
+                    records.destroyKey()
+                    legacy?.destroyKey()
+                }
                 cleanCopies(live)
             }
         }
     }
 
+    /** A key bound to the user needs a secure lock screen; without one, card backs stay where they are, unread. */
+    private fun requireScreenLock() {
+        if (bound && !screenLockSet()) throw WalletPrivateException(WalletPrivateProblem.NO_SCREEN_LOCK)
+    }
+
+    /**
+     * Moves the card backs earlier versions kept into [records]: each one written, read back and compared, then the
+     * old files and, last, the old key. One already moved is skipped, so a move cut short (by a kill, or by the user
+     * having to be confirmed first) goes on where it stopped; while both stores hold a card, [records] is the one
+     * read. An old record that can never be read is left behind: its card counts as lost, for its copy to bring back.
+     * Holds mutex. Throws like a write does, [WalletPrivateProblem.AUTHENTICATION_REQUIRED] included.
+     */
+    private suspend fun migrate() {
+        val legacy = legacy ?: return
+        if (migrated) return
+        moveLegacyWarning()
+        val old = legacy.names()
+        if (old.isNotEmpty()) {
+            val moved = records.names()
+            for (identity in db.walletPrivateIdentity().all()) {
+                if (identity.token in moved || identity.token !in old) continue
+                val bytes = try {
+                    legacy.read(identity.token)
+                } catch (error: Exception) {
+                    if (error is RecordLostException || error is AEADBadTagException || legacy.keyLost()) null
+                    else throw error
+                } ?: continue
+                val content = decode(bytes)
+                records.write(identity.token, encode(content), content.revision)
+                check(decode(requireNotNull(records.read(identity.token))) == content) { "Card back not moved" }
+            }
+            // What is left belongs to no card, or can never be read, or is a warning record that could not be.
+            legacy.names().forEach(legacy::delete)
+        }
+        legacy.destroyKey()
+        migrated = true
+    }
+
     /**
      * The card backs whose primary can never be read again: the device key behind them is gone, or the record is
-     * damaged or missing. Each comes with its copy, when it has a readable one, to bring it back from.
+     * damaged or missing. Each comes with its copy, when it has a readable one, to bring it back from. Needs neither
+     * the user nor the screen lock.
      *
      * @throws Exception when that cannot be told just now (the keystore failed in another way).
      */
@@ -145,16 +217,26 @@ class LocalWalletPrivateRepository(
 
     private suspend fun lostBacksLocked(): List<LostWalletBack> {
         val keyLost = records.keyLost()
-        return db.walletPrivateIdentity().all().filter { keyLost || primaryLost(it.token) }.map { identity ->
+        val moved = records.names()
+        val old = legacy?.names().orEmpty()
+        val oldKeyLost = old.isNotEmpty() && legacy?.keyLost() == true
+        return db.walletPrivateIdentity().all().filter { identity ->
+            when (identity.token) {
+                // A damaged header shows without the key; a damaged body only when the user opens it.
+                in moved -> keyLost || runCatching { records.revision(identity.token) }.isFailure
+                in old -> oldKeyLost || legacyLost(identity.token)
+                else -> true
+            }
+        }.map { identity ->
             val copy = copies?.let { runCatching { it.read(identity.token) }.getOrNull() }
             LostWalletBack(identity.card_id, identity.token, copy)
         }
     }
 
-    /** Whether the primary [token] names can never be read: missing, damaged, or its key unusable for good. */
-    private fun primaryLost(token: String): Boolean {
+    /** Whether the old record [token] names can never be read: damaged, or its key unusable for good. */
+    private fun legacyLost(token: String): Boolean {
         val bytes = try {
-            records.read(token)
+            legacy?.read(token)
         } catch (error: Exception) {
             if (error is RecordLostException || error is AEADBadTagException) return true
             throw error
@@ -169,9 +251,12 @@ class LocalWalletPrivateRepository(
      * When the device key is gone, every record goes first, as none can be read and a new key is made only for an
      * empty store; lost backs not among [backs] keep their copies for a later try. Repeatable after a failure or a
      * kill part way: what is not written back yet still counts as lost. Returns how many were written.
+     *
+     * Throws like a save does, [WalletPrivateProblem.AUTHENTICATION_REQUIRED] and NO_SCREEN_LOCK included.
      */
     internal suspend fun restoreBacks(backs: List<RestoredBack>): Int = withContext(Dispatchers.IO + NonCancellable) {
         mutex.withLock {
+            requireScreenLock()
             check(!db.audit().maintenanceState().maintenance_in_progress) { "Maintenance in progress" }
             val lost = lostBacksLocked().associate { it.token to it.cardId }
             val todo = backs.filter { lost[it.token] == it.cardId }
@@ -181,7 +266,7 @@ class LocalWalletPrivateRepository(
                 records.destroyKey()
             }
             for (back in todo) {
-                records.write(back.token, encode(back.content))
+                records.write(back.token, encode(back.content), back.content.revision)
                 check(decode(requireNotNull(records.read(back.token))) == back.content) { "Card back not restored" }
             }
             // Copies of the backs written back may be sealed to an older key: the next refresh checks them all.
@@ -216,9 +301,10 @@ class LocalWalletPrivateRepository(
 
     /**
      * Brings every card's copy up to its primary: one missing, unreadable, or sealed to another key, card or revision
-     * is sealed again to the current key. Opens the primaries, so it runs only right after one was opened. Once all
-     * are current, it is not repeated in this process until the key changes or a copy fails, and the key files kept
-     * for older copies go. A card whose primary cannot be read keeps its copy, and the key file that opens it.
+     * than the primary states is sealed again to the current key, which opens only the primaries that need it. Runs
+     * right after a primary was opened, while the key is usable; when it no longer is, the rest waits for next time.
+     * Once all are current, it is not repeated in this process until the key changes or a copy fails, and the key
+     * files kept for older copies go. A card with no primary keeps its copy, and the key file that opens it.
      */
     private suspend fun refreshCopies() {
         val copies = copies ?: return
@@ -229,21 +315,24 @@ class LocalWalletPrivateRepository(
         var current = true
         for (identity in db.walletPrivateIdentity().all()) {
             val copy = runCatching { copies.read(identity.token) }.getOrNull()
+            val revision = runCatching { records.revision(identity.token) }.getOrNull()
+            if (revision == null) {
+                copy?.let { used += it.keyId }
+                continue
+            }
+            if (copy?.keyId == target.keyId && copy.cardId == identity.card_id && copy.revision == revision) continue
             try {
-                val content = records.read(identity.token)?.let(::decode)
-                if (content == null) {
-                    copy?.let { used += it.keyId }
-                } else if (copy?.keyId != target.keyId || copy.cardId != identity.card_id ||
-                    copy.revision != content.revision) {
-                    copies.write(identity.token, seal(target, identity.card_id, content))
-                }
+                val content = decode(requireNotNull(records.read(identity.token)))
+                copies.write(identity.token, seal(target, identity.card_id, content))
             } catch (error: Exception) {
                 current = false
-                copy?.let { used += it.keyId }
+                if (error is WalletPrivateException) break
             }
         }
+        // Until every copy is current, an older key file may still be the only way to open one.
+        if (!current) return
         keys.keepWalletKeyFiles(used)
-        if (current) copiesCurrentFor = target.keyId
+        copiesCurrentFor = target.keyId
     }
 
     private fun seal(target: WalletCopyTarget, cardId: Long, content: WalletPrivateContent): WalletCopy {
@@ -271,15 +360,16 @@ class LocalWalletPrivateRepository(
      * stays for the next try; one that can never be read is dropped, and the warning shows once more.
      */
     private fun moveLegacyWarning() {
-        if (LEGACY_WARNING !in records.names()) return
+        val legacy = legacy ?: return
+        if (LEGACY_WARNING !in legacy.names()) return
         val bytes = try {
-            records.read(LEGACY_WARNING)
+            legacy.read(LEGACY_WARNING)
         } catch (error: Exception) {
-            if (error is AEADBadTagException || error is RecordLostException || records.keyLost()) null else return
+            if (error is AEADBadTagException || error is RecordLostException || legacy.keyLost()) null else return
         }
         if (bytes?.contentEquals(byteArrayOf(1)) == true) storeWarning(true)
         bytes?.fill(0)
-        records.delete(LEGACY_WARNING)
+        legacy.delete(LEGACY_WARNING)
     }
 
     private suspend fun checkReadable(cardId: Long) {
@@ -287,13 +377,22 @@ class LocalWalletPrivateRepository(
         checkNotNull(db.wallet().card(cardId)) { "Card no longer exists" }
     }
 
+    /**
+     * Version 3, except for details still holding a CVV the strict rule refuses. Saves never pass those; they reach
+     * here only when a record is moved or brought back from its copy, and they only ever come from a version 1 record
+     * (spacing shown, no holder). Written as version 1 again, they stay readable until the next save checks them.
+     */
     private fun encode(value: WalletPrivateContent): ByteArray = ByteArrayOutputStream().use { buffer ->
+        val legacy = !(walletCvvValid(value.cvv1) && walletCvvValid(value.cvv2))
+        if (legacy) require(value.showNumberSpacing && value.holder.isEmpty()) { "Not a version 1 card back" }
         DataOutputStream(buffer).use { out ->
-            out.writeInt(3)
+            out.writeInt(if (legacy) 1 else 3)
             out.writeUTF(value.number); out.writeUTF(value.expiry); out.writeUTF(value.cvv1); out.writeUTF(value.cvv2)
             out.writeLong(value.backColor); out.writeLong(value.edgeColor); out.writeLong(value.revision)
-            out.writeBoolean(value.showNumberSpacing)
-            out.writeUTF(value.holder)
+            if (!legacy) {
+                out.writeBoolean(value.showNumberSpacing)
+                out.writeUTF(value.holder)
+            }
         }
         buffer.toByteArray()
     }
@@ -339,18 +438,11 @@ internal interface PrivateRecords {
 internal class RecordLostException(cause: Throwable? = null) :
     GeneralSecurityException("record can never be read", cause)
 
-private class MemoryPrivateRecords : PrivateRecords {
-    private val values = mutableMapOf<String, ByteArray>()
-    override fun read(name: String) = values[name]?.copyOf()
-    override fun write(name: String, bytes: ByteArray) { values.put(name, bytes.copyOf())?.fill(0); bytes.fill(0) }
-    override fun names() = values.keys.toSet()
-    override fun delete(name: String) { values.remove(name)?.fill(0) }
-    override fun destroyKey() = Unit
-}
-
 /**
- * Encrypted records in [directory] under the Keystore key [alias]. [allowedName] limits the file names; the wallet's
- * are card ids, and "preferences" from earlier versions. The AI key reuses it with its own directory and alias.
+ * Encrypted records in [directory] under the Keystore key [alias], which needs no user confirmation. [allowedName]
+ * limits the file names. Card backs were kept like this before they moved to [EncryptedCardBackRecords] (card tokens,
+ * and "preferences" for the old warning flag); the AI key and the backup key store use it with their own directory
+ * and alias.
  */
 internal class EncryptedPrivateRecords(private val directory: File, private val alias: String,
     private val allowedName: (String) -> Boolean = ::walletRecordName) : PrivateRecords {

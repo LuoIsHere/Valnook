@@ -36,6 +36,8 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
     var notice by mutableStateOf<WalletPrivateNotice?>(null)
     var discard by mutableStateOf(false)
     var desiredBack by mutableStateOf(false); private set
+    /** The card turned over without a screen lock: its back says so instead of showing the details. */
+    var needsScreenLock by mutableStateOf(false); private set
     var copyNotice by mutableStateOf<Boolean?>(null); private set
     var lastCopySucceeded by mutableStateOf(true); private set
     private var copyNoticeJob: Job? = null
@@ -61,18 +63,29 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
         job?.cancel()
         job = scope.launch {
             try {
-                if (desiredBack && content == null) {
+                if (desiredBack && content == null && !needsScreenLock) {
                     loading = true
-                    val value = confirmed { repository!!.read(cardId!!) }
+                    var locked = false
+                    val value = try {
+                        confirmed { repository!!.read(cardId!!) }
+                    } catch (failure: WalletPrivateException) {
+                        if (failure.problem != WalletPrivateProblem.NO_SCREEN_LOCK) throw failure
+                        locked = true
+                        null
+                    }
                     if (generation != ticket) return@launch
-                    // The prompt was closed: the card stays on its front, with nothing to report.
-                    if (value == null) { desiredBack = false; return@launch }
-                    content = value
+                    when {
+                        // The card still turns over, so the details do not look lost: its back asks for a lock.
+                        locked -> needsScreenLock = true
+                        // The prompt was closed: the card stays on its front, with nothing to report.
+                        value == null -> { desiredBack = false; return@launch }
+                        else -> content = value
+                    }
                 }
                 loading = false
                 expand()
                 angle.animateTo(if (desiredBack) 180f else 0f, tween(560, easing = WalletSelectionEasing))
-                if (!desiredBack) content = null
+                if (!desiredBack) { content = null; needsScreenLock = false }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (generation == ticket) { notice = noticeFor(failure); desiredBack = false }
@@ -114,7 +127,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
         clearCopyNotice()
         ++ticket; job?.cancelAndJoin(); loading = false; desiredBack = false
         if(angle.value>0f) angle.animateTo(0f, tween(420, easing = WalletSelectionEasing))
-        content = null
+        content = null; needsScreenLock = false
     }
 
     fun edit() {
@@ -180,7 +193,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
     fun conceal() {
         clearCopyNotice()
         ++ticket; job?.cancel(); content = null; draft = null; warning = false; discard = false
-        loading = false; saving = false; notice = null; desiredBack = false
+        loading = false; saving = false; notice = null; desiredBack = false; needsScreenLock = false
         scope.launch(start = CoroutineStart.UNDISPATCHED) { angle.snapTo(0f) }
     }
 }

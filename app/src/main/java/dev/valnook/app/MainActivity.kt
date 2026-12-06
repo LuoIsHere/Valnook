@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -18,6 +19,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import dev.valnook.domain.webadmin.WebAdminPhase
+import dev.valnook.feature.wallet.LocalWalletAuthenticator
+import dev.valnook.feature.wallet.SystemWalletAuthenticator
 import android.view.WindowManager
 @AndroidEntryPoint
 class MainActivity:ComponentActivity() {
@@ -53,16 +56,19 @@ class MainActivity:ComponentActivity() {
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
+        val walletAuthenticator = SystemWalletAuthenticator(this)
         setContent {
-            ValnookRoot(sessions, webAdmin, themeMode = appearance.read(), onThemeChange = { mode ->
-                val saved = appearance.save(mode)
-                if (saved) withContext(Dispatchers.Main.immediate) { recreate() }
-                saved
-            }, launchRequests = launchRequests) {
-                lifecycleScope.launch {
-                    webAdmin.stop()
-                    sessions.exitDemo()
-                    finish()
+            CompositionLocalProvider(LocalWalletAuthenticator provides walletAuthenticator) {
+                ValnookRoot(sessions, webAdmin, themeMode = appearance.read(), onThemeChange = { mode ->
+                    val saved = appearance.save(mode)
+                    if (saved) withContext(Dispatchers.Main.immediate) { recreate() }
+                    saved
+                }, launchRequests = launchRequests) {
+                    lifecycleScope.launch {
+                        webAdmin.stop()
+                        sessions.exitDemo()
+                        finish()
+                    }
                 }
             }
         }

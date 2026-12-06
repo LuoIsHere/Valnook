@@ -199,19 +199,49 @@ class WalletPrivateStateTest {
         fun problem(reason: WalletPrivateProblem) = WalletPrivateException(reason)
         val unused = Prompt()
         assertEquals(WalletPrivateNotice.KEY_INVALIDATED, notice(unused, problem(WalletPrivateProblem.KEY_INVALIDATED)))
-        assertEquals(WalletPrivateNotice.NO_SCREEN_LOCK, notice(unused, problem(WalletPrivateProblem.NO_SCREEN_LOCK)))
         assertEquals(WalletPrivateNotice.UNAVAILABLE, notice(unused, IllegalStateException("Injected")))
         assertEquals(0, unused.asked)
         assertEquals(WalletPrivateNotice.NOT_CONFIRMED,
             notice(Prompt(WalletAuthentication.FAILED), authenticationRequired()))
-        assertEquals(WalletPrivateNotice.NO_SCREEN_LOCK,
-            notice(Prompt(WalletAuthentication.NO_SCREEN_LOCK), authenticationRequired()))
         assertEquals(WalletPrivateNotice.NOT_CONFIRMED, notice(null, authenticationRequired()))
         // Still refused after the user confirmed: reported, never asked a second time.
         val confirmed = Prompt()
         assertEquals(WalletPrivateNotice.NOT_CONFIRMED,
             notice(confirmed, authenticationRequired(), authenticationRequired()))
         assertEquals(1, confirmed.asked)
+    }
+
+    @Test fun without_a_screen_lock_the_card_turns_over_to_ask_for_one_and_reads_once_one_is_set() = runTest {
+        val vault = Vault().apply { readFailures += WalletPrivateException(WalletPrivateProblem.NO_SCREEN_LOCK) }
+        val prompt = Prompt()
+        val state = state(vault, prompt)
+        state.flip(); advanceUntilIdle()
+        assertTrue(state.needsScreenLock); assertTrue(state.desiredBack); assertNull(state.content)
+        assertEquals(180f, state.angle.value, .01f); assertNull(state.notice); assertEquals(0, prompt.asked)
+        // Nothing to edit on that back.
+        state.edit(); advanceUntilIdle(); assertFalse(state.editing)
+        state.flip(); advanceUntilIdle()
+        assertFalse(state.needsScreenLock); assertFalse(state.sensitive)
+        // With a lock set since, the next turn over shows the details.
+        state.flip(); advanceUntilIdle()
+        assertFalse(state.needsScreenLock); assertEquals(vault.value, state.content)
+        // A lock removed while editing: explained, and the draft stays open.
+        state.edit(); advanceUntilIdle(); state.confirmWarning(false); advanceUntilIdle()
+        val draft = state.draft!!.copy(number = "NEW-TEST-ONLY")
+        state.draft = draft
+        vault.saveFailures += WalletPrivateException(WalletPrivateProblem.NO_SCREEN_LOCK)
+        state.save(); advanceUntilIdle()
+        assertEquals(WalletPrivateNotice.NO_SCREEN_LOCK, state.notice); assertEquals(draft, state.draft)
+        assertFalse(state.needsScreenLock)
+    }
+
+    @Test fun a_prompt_that_finds_no_screen_lock_turns_the_card_over_the_same_way_until_backgrounded() = runTest {
+        val vault = Vault().apply { readFailures += authenticationRequired() }
+        val state = state(vault, Prompt(WalletAuthentication.NO_SCREEN_LOCK))
+        state.flip(); advanceUntilIdle()
+        assertTrue(state.needsScreenLock); assertEquals(180f, state.angle.value, .01f); assertNull(state.notice)
+        state.conceal(); advanceUntilIdle()
+        assertFalse(state.needsScreenLock); assertFalse(state.sensitive); assertFalse(state.desiredBack)
     }
 
     @Test fun a_save_overtaken_elsewhere_closes_the_editor_and_turns_to_the_front() = runTest {

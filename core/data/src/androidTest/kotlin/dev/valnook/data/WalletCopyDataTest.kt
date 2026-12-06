@@ -39,6 +39,7 @@ class WalletCopyDataTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val name = "wallet-copy-test-${UUID.randomUUID()}"
     private val copiesName = "$name-copies"
+    private val legacyName = "$name-legacy"
     private val keysName = "$name-keys"
     private val keys = BackupKeyStore.create(context, keysName, keysName)
     private lateinit var db: ValnookDatabase
@@ -76,20 +77,27 @@ class WalletCopyDataTest {
     @After fun close() {
         db.close()
         keys.clear()
-        for (directory in listOf(name, copiesName, keysName)) {
+        for (directory in listOf(name, legacyName, copiesName, keysName)) {
             File(context.noBackupFilesDir, directory).deleteRecursively()
         }
         context.deleteSharedPreferences(name)
         context.deleteSharedPreferences(keysName)
-        java.security.KeyStore.getInstance("AndroidKeyStore")
-            .apply { load(null); deleteEntry("${context.packageName}.$name") }
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            deleteEntry("${context.packageName}.$name")
+            deleteEntry("${context.packageName}.$legacyName")
+        }
         first.root.close()
         second.root.close()
     }
 
-    /** Its own files, keys and preferences, so no test sees another's. A new one has not checked the copies yet. */
-    private fun repository() = LocalWalletPrivateRepository(context, db, directoryName = name, preferencesName = name,
-        copyKeys = keys, copiesDirectoryName = copiesName)
+    /**
+     * Its own files, keys and preferences, so no test sees another's; a key not bound to the user. A new one has not
+     * checked the copies yet.
+     */
+    private fun repository(copyKeys: BackupKeyStore? = keys) = LocalWalletPrivateRepository(context, db,
+        directoryName = name, preferencesName = name, copyKeys = copyKeys, copiesDirectoryName = copiesName,
+        legacyDirectoryName = legacyName, userAuthentication = false)
 
     private fun turnOn(key: Key) = keys.turnOn(key.root, key.id, CachedKeyFile(key.file.encode(), null, false), 1L)
 
@@ -147,8 +155,7 @@ class WalletCopyDataTest {
         assertEquals(older, open(copy(one)!!, first))
         assertEquals(saved, open(copy(two)!!, first))
         // Saved by a repository that keeps no copies: that copy is left behind; the other one is lost.
-        val newer = LocalWalletPrivateRepository(context, db, directoryName = name, preferencesName = name)
-            .save(two, saved)
+        val newer = repository(copyKeys = null).save(two, saved)
         assertEquals(saved.revision, copy(two)!!.revision)
         copyFile(one).delete()
         // A read in a new process brings both up to their primaries.

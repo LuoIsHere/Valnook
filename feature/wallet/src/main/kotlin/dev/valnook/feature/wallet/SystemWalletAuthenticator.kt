@@ -1,0 +1,49 @@
+package dev.valnook.feature.wallet
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.hardware.biometrics.BiometricManager.Authenticators
+import android.hardware.biometrics.BiometricPrompt
+import android.os.CancellationSignal
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+/**
+ * The system prompt over [activity]: a strong biometric or the screen lock, whichever the user picks. Call it on the
+ * main thread, as the wallet's state does. The prompt only pauses the activity, so the details are not concealed by
+ * it; cancelling the caller closes it.
+ */
+class SystemWalletAuthenticator(private val activity: Activity) : WalletAuthenticator {
+    override suspend fun authenticate(): WalletAuthentication {
+        if (!activity.getSystemService(KeyguardManager::class.java).isDeviceSecure) {
+            return WalletAuthentication.NO_SCREEN_LOCK
+        }
+        return suspendCancellableCoroutine { continuation ->
+            val signal = CancellationSignal()
+            continuation.invokeOnCancellation { signal.cancel() }
+            val prompt = BiometricPrompt.Builder(activity)
+                .setTitle(activity.getString(R.string.wallet_private_confirm_title))
+                .setAllowedAuthenticators(Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL)
+                .build()
+            // Exactly one of these ends the prompt; a finger not recognised leaves it open for another try.
+            prompt.authenticate(signal, activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    if (continuation.isActive) continuation.resume(WalletAuthentication.CONFIRMED)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    if (continuation.isActive) continuation.resume(outcome(errorCode))
+                }
+            })
+        }
+    }
+
+    private fun outcome(errorCode: Int): WalletAuthentication = when (errorCode) {
+        BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED, BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
+        BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT -> WalletAuthentication.CANCELLED
+        // The lock was removed while the prompt was open.
+        BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL -> WalletAuthentication.NO_SCREEN_LOCK
+        // Lockout, unavailable hardware and the rest: the prompt could not be completed.
+        else -> WalletAuthentication.FAILED
+    }
+}
