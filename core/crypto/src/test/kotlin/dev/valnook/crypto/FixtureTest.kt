@@ -119,6 +119,53 @@ class ImageFixtureTest {
     }
 }
 
+/**
+ * Passphrase copies of card backs written by earlier versions must keep opening. The files in
+ * src/test/resources/fixtures/wallet-copy-v1 were made once by [FixtureGenerator]: a copy with both sections and one
+ * without CVVs, sealed to the wallet public key of the keyfile-v1 fixture, so its passphrase and recovery key open
+ * them.
+ */
+class WalletCopyFixtureTest {
+    private fun resource(name: String) = checkNotNull(
+        WalletCopyFixtureTest::class.java.getResourceAsStream("/fixtures/$name")) { name }.readBytes()
+
+    private val keys = formatJson.decodeFromString(
+        KeyFileFixtureSecrets.serializer(), resource("keyfile-v1/fixture.json").toString(Charsets.UTF_8))
+    private val secrets = formatJson.decodeFromString(
+        WalletCopyFixtureSecrets.serializer(), resource("wallet-copy-v1/fixture.json").toString(Charsets.UTF_8))
+    private val file = KeyFile.parse(resource("keyfile-v1/${KeyFile.FILE_NAME}"))
+
+    private fun check(wallet: WalletKeyPair) {
+        val full = WalletCopy.parse(resource("wallet-copy-v1/copy.bin"))
+        val bare = WalletCopy.parse(resource("wallet-copy-v1/copy-without-cvv.bin"))
+        for (copy in listOf(full, bare)) {
+            assertEquals(keys.keyId, copy.keyId.hex)
+            assertEquals(secrets.cardId, copy.cardId)
+            assertEquals(secrets.revision, copy.revision)
+            assertEquals(secrets.details, copy.open(wallet, WalletCopy.Section.DETAILS)!!.toString(Charsets.UTF_8))
+        }
+        assertEquals(secrets.cvv, full.open(wallet, WalletCopy.Section.CVV)!!.toString(Charsets.UTF_8))
+        assertEquals(null, bare.open(wallet, WalletCopy.Section.CVV))
+    }
+
+    @Test fun the_copies_open_with_the_key_files_passphrase_and_its_recovery_key() {
+        Passphrase.derive(keys.passphrase.toCharArray(), file.kdf).use { key ->
+            WalletKeyPair.open(file, key).use(::check)
+        }
+        RecoveryKey.parse(keys.recoveryKey)!!.use { key -> WalletKeyPair.open(file, key).use(::check) }
+    }
+}
+
+/** Test-only values for the wallet copy fixture; synthetic, not any real card. */
+@Serializable
+internal class WalletCopyFixtureSecrets(
+    val cardId: Long,
+    val revision: Long,
+    val details: String,
+    val cvv: String,
+    val note: String,
+)
+
 /** Test-only values for the picture fixture; not secrets of any real key file. */
 @Serializable
 internal class ImageFixtureSecrets(
@@ -154,8 +201,9 @@ internal fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").dig
 
 /**
  * Writes the fixture files. Skipped unless VALNOOK_WRITE_FIXTURES names the set: `true` for the container, `keyfile`
- * for the key file, `image` for the encrypted picture. Run it only when a new format version is added (into a new
- * fixtures directory), never to "fix" a failing [FixtureTest], [KeyFileFixtureTest] or [ImageFixtureTest]:
+ * for the key file, `image` for the encrypted picture, `walletcopy` for the passphrase copies of a card back. Run it
+ * only when a new format version is added (into a new fixtures directory), never to "fix" a failing [FixtureTest],
+ * [KeyFileFixtureTest], [ImageFixtureTest] or [WalletCopyFixtureTest]:
  * `VALNOOK_WRITE_FIXTURES=true ./gradlew :core:crypto:test --tests '*FixtureGenerator*' --rerun`
  *
  * The fixture uses the lowest Argon2 cost the format accepts so tests stay fast; the cost is read from the header like
@@ -254,6 +302,25 @@ class FixtureGenerator {
                 }
             }
         }
+    }
+
+    /** Seals to the keyfile-v1 fixture, which must already exist; its passphrase opens the copies. */
+    @Test fun write_wallet_copy_fixture() {
+        assumeTrue(System.getenv("VALNOOK_WRITE_FIXTURES") == "walletcopy")
+        val keys = File("src/test/resources/fixtures/keyfile-v1")
+        val file = KeyFile.parse(File(keys, KeyFile.FILE_NAME).readBytes())
+        val dir = File("src/test/resources/fixtures/wallet-copy-v1").apply { mkdirs() }
+        // Not a real card: what the sections hold is up to the app, so plain text stands in for it.
+        val secrets = WalletCopyFixtureSecrets(42, 5, "TEST-ONLY wallet copy details v1", "TEST-ONLY 000 / 0000",
+            "Synthetic test fixture for wallet copies, version 1, sealed to the keyfile-v1 fixture. Not any real card.")
+        val details = secrets.details.toByteArray(Charsets.UTF_8)
+        File(dir, "copy.bin").writeBytes(WalletCopy.seal(file.walletPublicKey, file.keyId, secrets.cardId,
+            secrets.revision, details, secrets.cvv.toByteArray(Charsets.UTF_8)).encode())
+        File(dir, "copy-without-cvv.bin").writeBytes(WalletCopy.seal(file.walletPublicKey, file.keyId,
+            secrets.cardId, secrets.revision, details, null).encode())
+        File(dir, "fixture.json").writeText(
+            kotlinx.serialization.json.Json { prettyPrint = true }
+                .encodeToString(WalletCopyFixtureSecrets.serializer(), secrets) + "\n")
     }
 
     /** A small ZIP shaped like a backup archive, with fixed entry times so its bytes do not depend on the clock. */

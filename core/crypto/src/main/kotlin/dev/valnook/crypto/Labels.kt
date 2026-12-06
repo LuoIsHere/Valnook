@@ -37,4 +37,7 @@ object Labels {
 
     /** From an image key: the key that encrypts the list of pictures a backup uses. */
     const val IMAGE_LIST = "valnook/v1/image-list"
+
+    /** Not an HKDF label: the start of the HPKE info of each section of a [WalletCopy]. */
+    const val WALLET_COPY = "valnook/v1/wallet-copy"
 }

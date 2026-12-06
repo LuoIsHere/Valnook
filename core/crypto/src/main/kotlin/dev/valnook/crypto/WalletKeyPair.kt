@@ -1,11 +1,16 @@
 package dev.valnook.crypto
 
+import com.google.crypto.tink.InsecureSecretKeyAccess
+import com.google.crypto.tink.hybrid.HpkePrivateKey
+import com.google.crypto.tink.hybrid.internal.HpkeDecrypt
 import com.google.crypto.tink.subtle.X25519
+import java.security.GeneralSecurityException
 import java.security.InvalidKeyException
+import com.google.crypto.tink.util.SecretBytes as TinkSecretBytes
 
 /**
- * The wallet key pair: an X25519 key pair for HPKE (X25519, HKDF-SHA256, AES-256-GCM) that will protect the
- * passphrase copies of card backs. The public key sits in the key file in the clear, covered by its signature; the
+ * The wallet key pair: an X25519 key pair for HPKE (X25519, HKDF-SHA256, AES-256-GCM) that protects the passphrase
+ * copies of card backs ([WalletCopy]). The public key sits in the key file in the clear, covered by its signature; the
  * private key sits there only locked by the passphrase and by the recovery key. The device's keystore copy of the root
  * key can never open it, so an unlocked phone alone does not reveal card backs.
  *
@@ -19,6 +24,17 @@ class WalletKeyPair private constructor(publicKey: ByteArray, private val privat
     /** Locks the private key for the key file. */
     fun lock(secret: WrappingSecret, keyId: KeyId): ByteArray =
         privateKey.read { KeyWrap.seal(secret, WrapPurpose.WALLET, keyId, it) }
+
+    /**
+     * Opens HPKE output sealed to this pair's public key with [info], as [WalletCopy] seals its sections.
+     *
+     * @throws GeneralSecurityException when it does not open.
+     */
+    internal fun hpkeOpen(sealed: ByteArray, info: ByteArray): ByteArray = privateKey.read { private ->
+        val key = HpkePrivateKey.create(WalletCopy.hpkePublicKey(public),
+            TinkSecretBytes.copyFrom(private, InsecureSecretKeyAccess.get()))
+        HpkeDecrypt.create(key).decrypt(sealed, info)
+    }
 
     override fun close() = privateKey.close()
 

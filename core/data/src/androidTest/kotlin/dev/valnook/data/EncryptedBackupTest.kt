@@ -12,6 +12,7 @@ import dev.valnook.crypto.KeyId
 import dev.valnook.crypto.Passphrase
 import dev.valnook.crypto.RecoveryKey
 import dev.valnook.crypto.RootKey
+import dev.valnook.crypto.WalletCopy
 import dev.valnook.crypto.WalletKeyPair
 import dev.valnook.data.database.DATABASE_SCHEMA_VERSION
 import dev.valnook.data.database.ValnookDatabase
@@ -245,6 +246,34 @@ class EncryptedBackupTest {
                 assertArrayEquals(plain, key.open(image, read("picture.sealed")))
                 assertArrayEquals(read("picture.sealed"), key.seal(image, plain))
                 assertArrayEquals(read("list.json"), key.openList(secrets.getString("backupId"), read("list.sealed")))
+            }
+        }
+    }
+
+    /**
+     * The fixed passphrase copies of a card back, opened with this device's Tink build (HPKE) through the key file
+     * fixture's passphrase; a copy sealed here opens too.
+     */
+    @Test fun the_wallet_copy_fixture_opens_on_the_device() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        fun read(name: String) = assets.open(name).use { it.readBytes() }
+        val keys = JSONObject(read("keyfile-v1/fixture.json").toString(Charsets.UTF_8))
+        val secrets = JSONObject(read("wallet-copy-v1/fixture.json").toString(Charsets.UTF_8))
+        val file = KeyFile.parse(read("keyfile-v1/${KeyFile.FILE_NAME}"))
+        val full = WalletCopy.parse(read("wallet-copy-v1/copy.bin"))
+        val bare = WalletCopy.parse(read("wallet-copy-v1/copy-without-cvv.bin"))
+        Passphrase.derive(keys.getString("passphrase").toCharArray(), file.kdf).use { key ->
+            WalletKeyPair.open(file, key).use { wallet ->
+                fun WalletCopy.text(section: WalletCopy.Section) = open(wallet, section)?.toString(Charsets.UTF_8)
+                assertEquals(file.keyId, full.keyId)
+                assertEquals(secrets.getLong("cardId"), full.cardId)
+                assertEquals(secrets.getLong("revision"), full.revision)
+                assertEquals(secrets.getString("details"), full.text(WalletCopy.Section.DETAILS))
+                assertEquals(secrets.getString("cvv"), full.text(WalletCopy.Section.CVV))
+                assertEquals(secrets.getString("details"), bare.text(WalletCopy.Section.DETAILS))
+                assertEquals(null, bare.text(WalletCopy.Section.CVV))
+                val sealed = WalletCopy.seal(file.walletPublicKey, file.keyId, 1, 1, "TEST-ONLY".toByteArray(), null)
+                assertEquals("TEST-ONLY", WalletCopy.parse(sealed.encode()).text(WalletCopy.Section.DETAILS))
             }
         }
     }

@@ -1,0 +1,7 @@
+{
+    "cardId": 42,
+    "revision": 5,
+    "details": "TEST-ONLY wallet copy details v1",
+    "cvv": "TEST-ONLY 000 / 0000",
+    "note": "Synthetic test fixture for wallet copies, version 1, sealed to the keyfile-v1 fixture. Not any real card."
+}
