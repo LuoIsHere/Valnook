@@ -1,6 +1,7 @@
 package dev.valnook.app
 
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.platform.io.PlatformTestStorageRegistry
@@ -8,8 +9,11 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.ValnookRoot
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.feature.wallet.WalletImageCodec
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -21,13 +25,15 @@ import org.junit.Assert.*
 @HiltAndroidTest
 class NavigationCollapseUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
 
-    private val graph get() = rule.activity.sessions.session.value.graph
+    private val graph get() = sessions.session.value.graph
 
     private fun root() {
-        rule.runOnUiThread { rule.activity.setContent { ValnookRoot(rule.activity.sessions, rule.activity.webAdmin) } }
+        rule.runOnUiThread { rule.activity.setContent { ValnookRoot(sessions, webAdmin) } }
         rule.waitForIdle()
         rule.waitUntil(15_000) { rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() }
     }

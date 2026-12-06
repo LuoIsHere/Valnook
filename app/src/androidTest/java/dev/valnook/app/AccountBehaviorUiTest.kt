@@ -1,5 +1,6 @@
 package dev.valnook.app
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -14,10 +15,12 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.*
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.*
 import dev.valnook.domain.calculation.AssetValuation
 import dev.valnook.feature.accounts.*
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -25,8 +28,9 @@ import org.junit.Assert.*
 @HiltAndroidTest
 class AccountBehaviorUiTest {
     @get:Rule(order=0) val hilt=HiltAndroidRule(this)
-    @get:Rule(order=1) val rule=createAndroidComposeRule<MainActivity>()
-    @Before fun prepare() { hilt.inject() }
+    @get:Rule(order=1) val rule=createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow() }
     private fun scene(content: @Composable () -> Unit) {
         rule.runOnUiThread { rule.activity.setContent(content=content) };rule.waitForIdle()
     }
@@ -58,7 +62,7 @@ class AccountBehaviorUiTest {
         image("v0012-account-sort")
     }
     @Test fun toolbar_save_marks_invalid_fields_and_accepts_zero_credit_without_currency_name() {
-        val graph=rule.activity.sessions.session.value.graph
+        val graph=sessions.session.value.graph
         val vm=rule.runOnUiThread { AccountEditViewModel(null,graph.overview,graph.commands,SavedStateHandle()) }
         rule.waitUntil(10000) { vm.state.value.loaded }
         rule.runOnUiThread {
@@ -95,7 +99,7 @@ class AccountBehaviorUiTest {
         assertFalse(snapshot.accounts.single().showDepositSummary)
     }
     @Test fun instrument_search_selects_from_catalogue_without_creating_a_position() {
-        val graph=rule.activity.sessions.session.value.graph
+        val graph=sessions.session.value.graph
         runBlocking {
             val type=graph.commands.execute(dev.valnook.domain.repository.SaveAssetType(java.util.UUID.randomUUID().toString(),null,"Stocks")).id
             graph.commands.execute(dev.valnook.domain.repository.SaveInstrument(java.util.UUID.randomUUID().toString(),null,null,"Apple","AAPL",type,"USD",12345000))

@@ -1,6 +1,7 @@
 package dev.valnook.app
 
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
@@ -11,6 +12,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
+import dev.valnook.app.navigation.ValnookRoot
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.calculation.AssetValuation
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
@@ -19,6 +23,7 @@ import dev.valnook.domain.money.DecimalRules
 import dev.valnook.domain.repository.OverviewRepository
 import dev.valnook.feature.investments.AccountInvestments
 import dev.valnook.feature.investments.PortfolioViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -34,9 +39,11 @@ import dev.valnook.feature.investments.R as InvestmentsR
 @HiltAndroidTest
 class AccountInvestmentsUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
 
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
 
     private val cny = Currency.of("CNY")
     private fun e8(text: String) = DecimalRules.parse_e8(text)
@@ -111,9 +118,10 @@ class AccountInvestmentsUiTest {
 
     /** On the account page itself: the profit card holds its numbers, and the section's title sits close to both cards. */
     @Test fun account_tab_keeps_the_profit_card_whole_and_the_title_tight() {
-        val graph = rule.activity.sessions.session.value.graph
+        val graph = sessions.session.value.graph
         runBlocking { dev.valnook.app.di.DemoDataSeeder(graph, graph.clock).seed() }
         val accountId = runBlocking { graph.overview.snapshot() }.positions.first { it.holding_quantity_e8 > 0 }.account_id
+        rule.runOnUiThread { rule.activity.setContent { ValnookRoot(sessions, webAdmin) } }
         rule.waitUntil(15_000) { rule.onAllNodesWithTag("account-total-$accountId").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("account-total-$accountId").performScrollTo().performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("account-section-INVESTMENTS").fetchSemanticsNodes().isNotEmpty() }

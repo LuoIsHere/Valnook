@@ -2,6 +2,7 @@ package dev.valnook.app
 
 import android.graphics.Bitmap
 import android.view.inspector.WindowInspector
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -20,11 +21,14 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.designsystem.*
 import dev.valnook.app.navigation.*
 import dev.valnook.domain.model.NavigationItemId
 import dev.valnook.domain.model.AppSettings
 import dev.valnook.app.di.DemoDataSeeder
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import androidx.navigation3.runtime.NavKey
 import org.junit.Assert.*
@@ -35,8 +39,10 @@ import org.junit.Test
 @HiltAndroidTest
 class NeutralMotionUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
-    @Before fun prepare() { hilt.inject() }
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow() }
 
     private fun scene(content: @Composable () -> Unit) {
         rule.runOnUiThread { rule.activity.setContent(content = content) }
@@ -146,10 +152,10 @@ class NeutralMotionUiTest {
 
     @Test fun investment_expansion_can_reverse_without_opening_account() {
         val activity = rule.activity
-        val graph = activity.sessions.session.value.graph
+        val graph = sessions.session.value.graph
         runBlocking { DemoDataSeeder(graph, graph.clock).seed() }
         val position = runBlocking { graph.overview.snapshot() }.positions.first { it.holding_quantity_e8 > 0 }
-        scene { ValnookRoot(activity.sessions, activity.webAdmin) }
+        scene { ValnookRoot(sessions, webAdmin) }
         rule.onNodeWithTag("nav-investments").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("investment-home").fetchSemanticsNodes().isNotEmpty() }
         val toggle = rule.onNodeWithTag("investment-account-toggle-${position.account_id}")

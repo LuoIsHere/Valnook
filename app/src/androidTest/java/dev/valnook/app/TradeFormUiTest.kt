@@ -3,6 +3,7 @@ package dev.valnook.app
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.LocaleList
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
@@ -18,6 +19,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.designsystem.LocalPageTopBarHeight
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.command.SubmissionPhase
@@ -28,6 +30,7 @@ import dev.valnook.feature.investments.TradeFormMode
 import dev.valnook.feature.investments.TradeFormViewModel
 import java.util.Locale
 import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -40,14 +43,15 @@ import org.junit.Test
 @HiltAndroidTest
 class TradeFormUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
     private val store = ViewModelStore()
-    private val graph get() = rule.activity.sessions.session.value.graph
+    private val graph get() = sessions.session.value.graph
     private var account = 0L
     private var instrument = 0L
     private var position = 0L
 
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
     @After fun close() { rule.runOnUiThread { store.clear() } }
 
     private fun id() = UUID.randomUUID().toString()

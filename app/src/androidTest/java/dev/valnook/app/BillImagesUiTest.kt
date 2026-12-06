@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -51,7 +52,7 @@ import javax.inject.Inject
 @HiltAndroidTest
 class BillImagesUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
     @Inject lateinit var sessions: AppSessionManager
     @Inject lateinit var db: ValnookDatabase
     private val graph get() = sessions.session.value.graph
@@ -60,6 +61,7 @@ class BillImagesUiTest {
 
     @Before fun seed() {
         hilt.inject()
+        rule.useAppWindow()
         rule.waitForIdle()
         runBlocking {
             val account = graph.commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成银行", "",

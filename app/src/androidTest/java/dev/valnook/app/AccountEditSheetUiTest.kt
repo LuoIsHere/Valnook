@@ -1,5 +1,6 @@
 package dev.valnook.app
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -12,12 +13,14 @@ import androidx.compose.ui.unit.Density
 import androidx.lifecycle.SavedStateHandle
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.BalanceAccountChange
 import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.feature.accounts.*
 import dev.valnook.feature.accounts.R as AccountsR
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -27,10 +30,11 @@ import java.util.UUID
 @HiltAndroidTest
 class AccountEditSheetUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
-    @Before fun prepare() { hilt.inject() }
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow() }
 
-    private val graph get() = rule.activity.sessions.session.value.graph
+    private val graph get() = sessions.session.value.graph
     private fun string(id: Int) = rule.activity.getString(id)
 
     private fun draft(accountId: Long? = null): AccountEditViewModel {

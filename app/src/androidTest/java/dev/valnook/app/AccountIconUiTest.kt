@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultRegistry
@@ -25,11 +26,14 @@ import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.appearance.*
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.ValnookRoot
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.feature.accounts.*
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -39,8 +43,10 @@ import java.util.UUID
 @HiltAndroidTest
 class AccountIconUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
-    @Before fun prepare() { hilt.inject() }
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow() }
     private fun scene(content: @Composable () -> Unit) {
         rule.runOnUiThread { rule.activity.setContent(content = content) }
         rule.waitForIdle()
@@ -53,14 +59,14 @@ class AccountIconUiTest {
         bitmap.recycle()
     }
     private fun draft(saved: SavedStateHandle = SavedStateHandle()): AccountEditViewModel {
-        val graph = rule.activity.sessions.session.value.graph
+        val graph = sessions.session.value.graph
         val vm = rule.runOnUiThread { AccountEditViewModel(null, graph.overview, graph.commands, saved) }
         rule.waitUntil(10_000) { vm.state.value.loaded }
         rule.runOnUiThread { vm.changeName("Icon test account") }
         return vm
     }
     private fun edit(vm: AccountEditViewModel, dark: Boolean = true, large: Boolean = false) {
-        val graph = rule.activity.sessions.session.value.graph
+        val graph = sessions.session.value.graph
         scene {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalAccountImageLoader provides remember { AccountImageLoader(graph.overview::accountIconImage) },
@@ -81,7 +87,7 @@ class AccountIconUiTest {
         rule.onNodeWithTag("account-icon-edit").performClick()
         rule.onNodeWithTag("account-symbol-credit_card").performClick()
         assertEquals("credit_card", vm.state.value.icon.symbol)
-        val graph = rule.activity.sessions.session.value.graph
+        val graph = sessions.session.value.graph
         assertTrue(runBlocking { graph.overview.snapshot().accounts.isEmpty() })
         val restored = rule.runOnUiThread { AccountEditViewModel(null, graph.overview, graph.commands,
             SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) })) }
@@ -91,7 +97,7 @@ class AccountIconUiTest {
         rule.onNodeWithTag("account-edit-save").performClick()
         rule.waitUntil(10_000) { restored.submission.value.phase == dev.valnook.domain.command.SubmissionPhase.SUCCEEDED }
         assertEquals("credit_card", runBlocking { graph.overview.snapshot() }.accounts.single().icon.symbol)
-        scene { ValnookRoot(rule.activity.sessions, rule.activity.webAdmin) }
+        scene { ValnookRoot(sessions, webAdmin) }
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("accounts-list").fetchSemanticsNodes().isNotEmpty() }
         save("account-icon-list")
     }
@@ -109,7 +115,7 @@ class AccountIconUiTest {
         rule.onNodeWithTag("account-icon-edit").performClick()
         rule.onNodeWithText(rule.activity.getString(dev.valnook.feature.accounts.R.string.account_icon_reset)).performClick()
         assertEquals(AccountIcon(), vm.state.value.icon)
-        assertTrue(runBlocking { rule.activity.sessions.session.value.graph.overview.snapshot().accounts.isEmpty() })
+        assertTrue(runBlocking { sessions.session.value.graph.overview.snapshot().accounts.isEmpty() })
     }
 
     @Test fun selected_photo_can_be_adjusted_cancelled_and_saved_without_source_uri() {
@@ -157,13 +163,13 @@ class AccountIconUiTest {
             val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             assertEquals(256, image.width); assertEquals(256, image.height)
             assertEquals(0, Color.alpha(image.getPixel(0, 0))); image.recycle()
-            val graph = context.sessions.session.value.graph
+            val graph = sessions.session.value.graph
             assertTrue(runBlocking { graph.overview.snapshot().accounts.isEmpty() })
             rule.runOnUiThread { vm.submit() }
             rule.waitUntil(10_000) { vm.submission.value.phase == dev.valnook.domain.command.SubmissionPhase.SUCCEEDED }
             val icon = runBlocking { graph.overview.snapshot() }.accounts.single().icon
             assertArrayEquals(bytes, runBlocking { graph.overview.accountIconImage(requireNotNull(icon.imageKey)) })
-            scene { ValnookRoot(context.sessions, context.webAdmin) }
+            scene { ValnookRoot(sessions, webAdmin) }
             rule.waitUntil(10_000) { rule.onAllNodesWithTag("accounts-list").fetchSemanticsNodes().isNotEmpty() }
             save("account-photo-saved-list")
         } finally { file.delete() }

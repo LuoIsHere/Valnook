@@ -1,6 +1,7 @@
 package dev.valnook.app
 
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -11,6 +12,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.walletCashSlots
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.model.BalanceAccountType
@@ -28,6 +30,7 @@ import dev.valnook.feature.cash.R as CashR
 import dev.valnook.feature.wallet.WalletImageCodec
 import dev.valnook.feature.wallet.WalletScreen
 import dev.valnook.feature.wallet.WalletViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -41,13 +44,14 @@ import java.util.UUID
 @HiltAndroidTest
 class WalletDetailSummaryUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
-    private val graph get() = rule.activity.sessions.session.value.graph
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    private val graph get() = sessions.session.value.graph
     private val wallet get() = requireNotNull(graph.wallet)
     private val edits = mutableListOf<Pair<Long, Long>>()
     private val opened = mutableListOf<Long>()
 
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
 
     private fun string(id: Int, vararg args: Any) = rule.activity.getString(id, *args)
 

@@ -1,5 +1,6 @@
 package dev.valnook.app
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.*
@@ -19,9 +20,9 @@ import org.junit.Test
 @HiltAndroidTest
 class DeletedInstrumentCashUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
 
     private fun entry(delta: Long, source: CashSource) =
         CashEntry(1, 1, Currency.of("CNY"), delta, 0, source, null, null, "", 1)

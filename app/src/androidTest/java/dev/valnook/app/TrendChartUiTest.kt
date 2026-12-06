@@ -3,6 +3,7 @@ package dev.valnook.app
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.LocaleList
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -20,12 +21,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.*
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.designsystem.*
 import dev.valnook.domain.calculation.StatisticsCalendar
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.*
 import dev.valnook.feature.cash.*
 import dev.valnook.feature.statistics.*
+import javax.inject.Inject
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -39,11 +42,12 @@ import java.util.UUID
 @HiltAndroidTest
 class TrendChartUiTest {
     @get:Rule(order=0) val hilt=HiltAndroidRule(this)
-    @get:Rule(order=1) val rule=createAndroidComposeRule<MainActivity>()
+    @get:Rule(order=1) val rule=createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
     private val store=ViewModelStore()
     private val clock=Clock.fixed(Instant.parse("2026-10-11T12:00:00Z"),ZoneId.of("Asia/Hong_Kong"))
-    private val graph get()=rule.activity.sessions.session.value.graph
-    @Before fun prepare(){hilt.inject();rule.waitForIdle()}
+    private val graph get()=sessions.session.value.graph
+    @Before fun prepare(){hilt.inject(); rule.useAppWindow();rule.waitForIdle()}
     @After fun close(){rule.runOnUiThread{store.clear()}}
     private fun capture(name:String) {
         if (!TestShots.enabled) { rule.waitForIdle(); return }

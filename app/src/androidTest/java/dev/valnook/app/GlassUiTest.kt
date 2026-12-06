@@ -3,6 +3,7 @@ package dev.valnook.app
 import android.graphics.Bitmap
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -24,12 +25,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.designsystem.*
 import dev.valnook.domain.calculation.AssetValuation
 import dev.valnook.domain.model.*
 import dev.valnook.feature.accounts.AccountsContent
 import dev.valnook.app.di.DemoDataSeeder
 import dev.valnook.app.navigation.ValnookRoot
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Before
@@ -40,8 +44,10 @@ import java.util.concurrent.atomic.AtomicInteger
 @HiltAndroidTest
 class GlassUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
-    @Before fun prepare() { hilt.inject() }
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow() }
 
     /** A scrolled root page folds the bar to one tab; open it before choosing another page, as a person would. */
     private fun openNavigation() {
@@ -64,7 +70,7 @@ class GlassUiTest {
 
     @Test fun root_glass_gallery_preserves_readable_overlays_in_both_themes() {
         val activity = rule.activity
-        val graph = activity.sessions.session.value.graph
+        val graph = sessions.session.value.graph
         runBlocking { DemoDataSeeder(graph, graph.clock).seed() }
         for (dark in listOf(false, true)) {
             val configuration = android.content.res.Configuration(activity.resources.configuration).apply {
@@ -73,7 +79,7 @@ class GlassUiTest {
             }
             scene {
                 CompositionLocalProvider(LocalConfiguration provides configuration) {
-                    key(dark) { ValnookRoot(activity.sessions, activity.webAdmin) }
+                    key(dark) { ValnookRoot(sessions, webAdmin) }
                 }
             }
             rule.waitUntil(10_000) { rule.onAllNodesWithTag("accounts-month-trend").fetchSemanticsNodes().isNotEmpty() }
@@ -111,7 +117,7 @@ class GlassUiTest {
 
     @Test fun form_toolbar_background_follows_scroll_and_resets_when_reopened() {
         val activity = rule.activity
-        scene { ValnookRoot(activity.sessions, activity.webAdmin) }
+        scene { ValnookRoot(sessions, webAdmin) }
         val addAccount = activity.getString(R.string.nav_add_account)
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription(addAccount).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription(addAccount).performClick()

@@ -1,6 +1,7 @@
 package dev.valnook.app
 
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.valnook.app.di.AppSessionManager
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.domain.money.DecimalRules
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -22,6 +25,7 @@ import dev.valnook.domain.model.*
 import dev.valnook.feature.investments.R as InvestmentsR
 import dev.valnook.feature.investments.RealizedProfitContent
 import dev.valnook.feature.investments.RealizedRow
+import javax.inject.Inject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -33,9 +37,11 @@ import java.math.BigDecimal
 @HiltAndroidTest
 class RealizedProfitUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
 
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
 
     private val cny = Currency.of("CNY")
     private val funds = AssetType(2, "合成基金")
@@ -125,7 +131,7 @@ class RealizedProfitUiTest {
     }
 
     @Test fun the_investments_total_opens_the_page_under_its_title() {
-        rule.runOnUiThread { rule.activity.setContent { ValnookRoot(rule.activity.sessions, rule.activity.webAdmin) } }
+        rule.runOnUiThread { rule.activity.setContent { ValnookRoot(sessions, webAdmin) } }
         rule.waitUntil(15_000) { rule.onAllNodesWithTag("nav-investments").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("nav-investments").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("investment-realized-open").fetchSemanticsNodes().isNotEmpty() }

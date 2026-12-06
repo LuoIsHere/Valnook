@@ -1,6 +1,7 @@
 package dev.valnook.app
 
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
@@ -31,9 +32,9 @@ import dev.valnook.feature.deposits.R as DepositsR
 @HiltAndroidTest
 class DepositScreensUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
 
     private val today = LocalDate.parse("2026-10-03").toEpochDay()
     private fun day(text: String) = LocalDate.parse(text).toEpochDay()

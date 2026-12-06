@@ -1,6 +1,7 @@
 package dev.valnook.app
 
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
@@ -9,7 +10,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.ValnookRoot
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
+import javax.inject.Inject
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -19,9 +23,11 @@ import org.junit.Test
 @HiltAndroidTest
 class AboutLicenseUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
 
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
 
     private fun save(name: String) {
         if (!TestShots.enabled) { rule.waitForIdle(); return }
@@ -34,7 +40,7 @@ class AboutLicenseUiTest {
     }
 
     @Test fun about_opens_the_third_party_notices_from_top_to_bottom() {
-        rule.runOnUiThread { rule.activity.setContent { ValnookRoot(rule.activity.sessions, rule.activity.webAdmin) } }
+        rule.runOnUiThread { rule.activity.setContent { ValnookRoot(sessions, webAdmin) } }
         rule.waitUntil(15_000) { rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("nav-settings").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() }
@@ -56,7 +62,7 @@ class AboutLicenseUiTest {
     }
 
     @Test fun settings_and_about_name_the_license_and_open_its_full_text() {
-        rule.runOnUiThread { rule.activity.setContent { ValnookRoot(rule.activity.sessions, rule.activity.webAdmin) } }
+        rule.runOnUiThread { rule.activity.setContent { ValnookRoot(sessions, webAdmin) } }
         rule.waitUntil(15_000) { rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("nav-settings").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() }

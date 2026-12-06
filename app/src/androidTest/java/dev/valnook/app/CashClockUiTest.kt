@@ -2,6 +2,7 @@ package dev.valnook.app
 
 import android.os.Bundle
 import android.text.format.DateFormat
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.*
@@ -34,9 +35,9 @@ import org.junit.Test
 @HiltAndroidTest
 class CashClockUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
 
     @Test fun the_clock_reads_as_twelve_or_twenty_four_hours_in_either_language() {
         val afternoon = LocalTime.of(15, 5)

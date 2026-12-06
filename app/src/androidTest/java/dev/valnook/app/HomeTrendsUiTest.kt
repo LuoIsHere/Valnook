@@ -3,6 +3,7 @@ package dev.valnook.app
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.LocaleList
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
@@ -14,10 +15,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.*
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.di.DemoDataSeeder
 import dev.valnook.app.navigation.ValnookRoot
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.domain.calculation.AssetValuation
 import dev.valnook.domain.model.AppSettings
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -27,8 +31,10 @@ import java.util.Locale
 @HiltAndroidTest
 class HomeTrendsUiTest {
     @get:Rule(order=0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order=1) val rule = createAndroidComposeRule<MainActivity>()
-    @Before fun prepare() { hilt.inject() }
+    @get:Rule(order=1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow() }
 
     private fun capture(name: String) {
         if (!TestShots.enabled) { rule.waitForIdle(); return }
@@ -48,7 +54,7 @@ class HomeTrendsUiTest {
     }
     private fun verify(dark: Boolean) {
         val activity = rule.activity
-        val graph = activity.sessions.session.value.graph
+        val graph = sessions.session.value.graph
         runBlocking { DemoDataSeeder(graph, graph.clock).seed() }
         val overview = runBlocking { AssetValuation.calculate(graph.overview.snapshot()) }
         val config = Configuration(activity.resources.configuration).apply {
@@ -59,7 +65,7 @@ class HomeTrendsUiTest {
         val context = activity.createConfigurationContext(config)
         rule.runOnUiThread { activity.setContent {
             CompositionLocalProvider(LocalConfiguration provides config, LocalContext provides context) {
-                ValnookRoot(activity.sessions, activity.webAdmin)
+                ValnookRoot(sessions, webAdmin)
             }
         } }
         val theme = if (dark) "dark-en" else "light-zh"

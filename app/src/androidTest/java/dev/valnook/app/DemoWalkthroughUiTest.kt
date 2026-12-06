@@ -3,6 +3,7 @@ package dev.valnook.app
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.LocaleList
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -13,9 +14,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.ValnookRoot
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.domain.model.AppLanguage
 import dev.valnook.domain.repository.SaveLanguage
+import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -30,8 +34,10 @@ import java.util.Locale
 @HiltAndroidTest
 class DemoWalkthroughUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
-    @Before fun inject() = hilt.inject()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
+    @Before fun inject() { hilt.inject(); rule.useAppWindow() }
 
     private data class Words(val group: String, val bank: String, val salaryCard: String, val salary: String,
         val card: String, val instrument: String)
@@ -48,7 +54,6 @@ class DemoWalkthroughUiTest {
         val words = if (english) this.english else chinese
         val name = (if (english) "en" else "zh") + "-" + (if (dark) "dark" else "light")
         val activity = rule.activity
-        val sessions = activity.sessions
         // The demo follows the real session's language, as when switching demo on in Settings.
         runBlocking {
             val real = sessions.session.value.graph
@@ -66,7 +71,7 @@ class DemoWalkthroughUiTest {
             val context = activity.createConfigurationContext(config)
             rule.runOnUiThread { activity.setContent {
                 CompositionLocalProvider(LocalConfiguration provides config, LocalContext provides context) {
-                    ValnookRoot(activity.sessions, activity.webAdmin)
+                    ValnookRoot(sessions, webAdmin)
                 }
             } }
             val graph = sessions.session.value.graph

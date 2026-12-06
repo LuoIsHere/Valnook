@@ -1,5 +1,6 @@
 package dev.valnook.app
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelStore
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.model.CashEntry
 import dev.valnook.domain.model.CashSource
@@ -20,6 +22,7 @@ import dev.valnook.feature.cash.CashEntryDetailContent
 import dev.valnook.feature.cash.CashEntryDetailScreen
 import dev.valnook.feature.cash.CashEntryViewModel
 import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -33,11 +36,12 @@ import org.junit.Test
 @HiltAndroidTest
 class CashEntryDeleteUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
     private val store = ViewModelStore()
-    private val graph get() = rule.activity.sessions.session.value.graph
+    private val graph get() = sessions.session.value.graph
 
-    @Before fun prepare() { hilt.inject(); rule.waitForIdle() }
+    @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle() }
     @After fun close() { rule.runOnUiThread { store.clear() } }
 
     @Test fun deleting_a_balance_adjustment_moves_the_balance_back_and_leaves() {

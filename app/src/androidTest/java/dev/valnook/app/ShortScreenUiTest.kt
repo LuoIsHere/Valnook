@@ -1,5 +1,6 @@
 package dev.valnook.app
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.feature.webadmin.WebAdminLockScreen
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
@@ -26,7 +28,8 @@ import org.junit.Test
 @HiltAndroidTest
 class ShortScreenUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    @Before fun prepare() { rule.useAppWindow() }
 
     @Test fun a_dialog_body_taller_than_the_screen_scrolls_and_leaves_the_buttons() {
         rule.runOnUiThread { rule.activity.setContent { ValnookTheme {

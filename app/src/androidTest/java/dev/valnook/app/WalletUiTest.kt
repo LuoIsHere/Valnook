@@ -1,6 +1,7 @@
 package dev.valnook.app
 
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -16,11 +17,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.ValnookRoot
 import dev.valnook.app.navigation.walletCashSlots
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.repository.*
 import dev.valnook.feature.wallet.*
+import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
@@ -32,15 +36,17 @@ import java.time.YearMonth
 @HiltAndroidTest
 class WalletUiTest {
     @get:Rule(order=0)val hilt=HiltAndroidRule(this)
-    @get:Rule(order=1)val rule=createAndroidComposeRule<MainActivity>()
-    @Before fun prepare(){hilt.inject();rule.waitForIdle()}
-    private val graph get()=rule.activity.sessions.session.value.graph
+    @get:Rule(order=1)val rule=createAndroidComposeRule<ComponentActivity>()
+    @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
+    @Before fun prepare(){hilt.inject(); rule.useAppWindow();rule.waitForIdle()}
+    private val graph get()=sessions.session.value.graph
     private val wallet get()=requireNotNull(graph.wallet)
     private fun switchDemo(enabled:Boolean) {
         // Match the UI's main-thread lifecycle scope; never replace the composition
         // while a session change is still delivering its initial settings snapshot.
         val change=rule.runOnUiThread { rule.activity.lifecycleScope.async {
-            if(enabled)rule.activity.sessions.enterDemo() else rule.activity.sessions.exitDemo()
+            if(enabled)sessions.enterDemo() else sessions.exitDemo()
         } }
         rule.waitUntil(20000){change.isCompleted}
         runBlocking{change.await()}
@@ -61,8 +67,8 @@ class WalletUiTest {
         rule.runOnUiThread{rule.activity.setContent{
             // A visible emulator's host clipboard sync replaces system clips within milliseconds, so record the app's clip itself.
             CompositionLocalProvider(LocalWalletClipboard provides {_,clip->copied.set(clip)}) {
-                if(feedback==null)ValnookRoot(rule.activity.sessions,rule.activity.webAdmin)
-                else CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides feedback){ValnookRoot(rule.activity.sessions,rule.activity.webAdmin)}
+                if(feedback==null)ValnookRoot(sessions,webAdmin)
+                else CompositionLocalProvider(androidx.compose.ui.platform.LocalHapticFeedback provides feedback){ValnookRoot(sessions,webAdmin)}
             }
         }};rule.waitForIdle()
         rule.waitUntil(15000){rule.onAllNodesWithTag("nav-wallet").fetchSemanticsNodes().isNotEmpty()}
