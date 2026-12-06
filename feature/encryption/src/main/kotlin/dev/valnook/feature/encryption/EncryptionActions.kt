@@ -72,7 +72,8 @@ private fun ActionForm(action: ActionState, busy: Boolean, vm: EncryptionViewMod
     }))
     when (kind) {
         ActionKind.REGENERATE_RECOVERY_KEY -> Paragraphs(stringResource(R.string.action_regenerate_body))
-        ActionKind.ROTATE_KEY -> Paragraphs(stringResource(R.string.action_rotate_body))
+        ActionKind.ROTATE_KEY -> Paragraphs(stringResource(R.string.action_rotate_body),
+            stringResource(R.string.action_rotate_pictures))
         ActionKind.DISABLE -> Paragraphs(stringResource(R.string.action_disable_body))
         else -> Unit
     }

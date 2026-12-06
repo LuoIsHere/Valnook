@@ -101,6 +101,7 @@
     <string name="cloud_notice_what">Data uploaded: a snapshot of all your bookkeeping data, including accounts, entries, bills, investment records and app settings, plus bill pictures.</string>
     <string name="cloud_notice_where">Location: the Valnook_backup folder inside Valnook\'s app folder in your OneDrive.</string>
     <string name="cloud_notice_pictures">Bill pictures: stored in the bill_images folder inside Valnook_backup and shared by all backups; each backup uploads only new pictures. Do not change this folder manually, or pictures may not be restorable.</string>
+    <string name="cloud_notice_pictures_encrypted">Bill pictures: stored encrypted, file names included, in the bill_images_encrypted folder inside Valnook_backup and shared by all backups; each backup uploads only new pictures. Pictures uploaded before encryption was turned on move there with later backups. Do not change these folders manually, or pictures may not be restorable.</string>
     <string name="cloud_notice_keep">Retention: the 5 most recent verified backups are kept. Pictures no longer used by any kept backup or existing bill are deleted 3 days after upload.</string>
     <string name="cloud_notice_disconnect">Disconnecting: applies to this device only. Files in OneDrive are not deleted and the Microsoft authorization is not revoked; to revoke it, use Manage Microsoft authorization.</string>
     <string name="cloud_notice_not_sent">Data not uploaded: the back details of cards in Wallet, the AI API key and AI conversations.</string>
@@ -110,9 +111,13 @@
     <string name="cloud_images_notice_needed">Bill pictures are not backed up yet. Once you have read About OneDrive backup, the next backup sends them too.</string>
     <string name="cloud_images_uploading">Uploading pictures %1$d / %2$d</string>
     <string name="cloud_images_fetching">Fetching pictures %1$d / %2$d</string>
+    <string name="cloud_images_encrypting">Encrypting backed-up pictures %1$d / %2$d</string>
+    <string name="cloud_images_decrypting">Decrypting backed-up pictures %1$d / %2$d</string>
+    <string name="cloud_images_to_encrypt">Pictures in OneDrive not encrypted yet: %1$d. Later backups carry on.</string>
+    <string name="cloud_images_to_decrypt">Pictures in OneDrive still encrypted: %1$d. Later backups decrypt them.</string>
     <string name="cloud_images_stop">Stop</string>
     <string name="cloud_images_read_notice">Read it</string>
-    <string name="cloud_images_conflict">A bill_images folder that Valnook did not make is in Valnook_backup in OneDrive, so pictures were not backed up. Delete it or move it elsewhere in OneDrive; the next backup makes a new one. Your data backup is not affected.</string>
+    <string name="cloud_images_conflict">A bill_images or bill_images_encrypted folder that Valnook did not make is in Valnook_backup in OneDrive, so pictures were not backed up. Delete it or move it elsewhere in OneDrive; the next backup makes a new one. Your data backup is not affected.</string>
     <string name="cloud_images_pending">Pictures not uploaded yet: %1$d. The next backup carries on.</string>
     <string name="cloud_images_only_cloud">Pictures only in OneDrive: %1$d.</string>
     <string name="cloud_images_fetch_all">Fetch all</string>
@@ -137,6 +142,7 @@
     <string name="cloud_disconnect_anyway">Disconnect anyway</string>
     <string name="backup_local_no_pictures">This backup does not include bill pictures (%1$d on this device). After changing phones or uninstalling, pictures can only come back from OneDrive.</string>
     <string name="backup_preview_pictures">The backup holds no bill picture files: pictures already on this device show as before, those in OneDrive can be fetched, and the rest show as missing.</string>
+    <string name="backup_preview_pictures_encrypted">Backups in this OneDrive folder are encrypted, so its pictures may be too: enter the passphrase or recovery key on the Encryption page to fetch them.</string>
     <string name="bill_images_title">Bill pictures</string>
     <string name="bill_images_summary">%1$d on this device · %2$s</string>
     <string name="bill_images_on_device">%1$d on this device, %2$s</string>

@@ -32,6 +32,7 @@ import dev.valnook.designsystem.TagTone
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTextButton
 import dev.valnook.designsystem.pageContentPadding
+import dev.valnook.domain.cloud.CloudImageMove
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.PassphraseIssue
@@ -90,6 +91,9 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel) {
     if (state.plainUploads && status !is BackupEncryptionState.Off) {
         HintMessage(stringResource(R.string.plain_uploads_warning), Modifier.testTag("plain-uploads"), isError = true)
     }
+    val toMove = state.images.toMoveFor(status)
+    if (toMove > 0) HintMessage(stringResource(if (state.images.move == CloudImageMove.DECRYPT)
+        R.string.pictures_to_decrypt else R.string.pictures_to_encrypt, toMove), Modifier.testTag("pictures-to-move"))
     if (state.changeDropped) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             HintMessage(stringResource(R.string.change_dropped_warning), Modifier.testTag("change-dropped"),

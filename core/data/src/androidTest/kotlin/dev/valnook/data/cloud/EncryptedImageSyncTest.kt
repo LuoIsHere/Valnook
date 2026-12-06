@@ -29,8 +29,10 @@ import dev.valnook.domain.cloud.BackupPauseReason
 import dev.valnook.domain.cloud.CloudAccessProvider
 import dev.valnook.domain.cloud.CloudAccessResult
 import dev.valnook.domain.cloud.CloudAuthorizationGrant
+import dev.valnook.domain.cloud.CloudImageMove
 import dev.valnook.domain.cloud.CloudImageProblem
 import dev.valnook.domain.cloud.CloudImageStatus
+import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.model.BillDraft
 import dev.valnook.domain.model.BillImage
@@ -680,6 +682,44 @@ class EncryptedImageSyncTest {
         assertTrue(drive.pictures.isEmpty())
         assertTrue(a.keys.retiredIds().isEmpty())
         assertEquals(3, a.cloud.fetchImages(keys))
+    }
+
+    @Test fun pictures_left_to_move_are_counted_each_way_kept_over_a_restart_and_forgotten_on_disconnect() =
+        runBlocking {
+        val a = device()
+        a.bill(a.stored(10, 40, 70))
+        a.backUp()
+        assertEquals(3, a.store.clearDevice(null).removed)
+        assertEquals(0, a.status().toMove)
+        a.service.enable(first.toCharArray())
+        a.cloud.migrationUploads = 2
+        a.backUp()
+        a.status().let {
+            assertEquals(1, it.toMove)
+            assertEquals(CloudImageMove.ENCRYPT, it.move)
+            assertNull(it.moving)
+            // Shown only while the encryption setting still matches the way they move.
+            assertEquals(1, it.toMoveFor(BackupEncryptionState.On(0)))
+            assertEquals(0, it.toMoveFor(BackupEncryptionState.Off))
+        }
+        // Read again when the app starts.
+        Device().status().let {
+            assertEquals(1, it.toMove)
+            assertEquals(CloudImageMove.ENCRYPT, it.move)
+        }
+        a.backUp()
+        assertEquals(0, a.status().toMove)
+        assertNull(a.status().move)
+        a.service.disable(first.toCharArray())
+        a.backUp()
+        a.status().let {
+            assertEquals(1, it.toMove)
+            assertEquals(CloudImageMove.DECRYPT, it.move)
+            assertEquals(1, it.toMoveFor(BackupEncryptionState.Off))
+        }
+        a.cloud.disconnect()
+        assertEquals(0, a.status().toMove)
+        assertEquals(0, Device().status().toMove)
     }
 
     @Test fun turning_encryption_off_offline_moves_the_pictures_back_once_onedrive_is_reached() = runBlocking {

@@ -191,6 +191,13 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                 Modifier.testTag("backup-preview-fx"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             item(key = "feedback-preview-pictures") { Text(stringResource(R.string.backup_preview_pictures),
                 Modifier.testTag("backup-preview-pictures"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // A plain backup from a folder that is encrypted now: its pictures need the folder's key to come back.
+            if (!preview.encrypted && !encryptionOn && state.cloud.backups.any { it.encrypted })
+                item(key = "feedback-preview-pictures-encrypted") {
+                    Text(stringResource(R.string.backup_preview_pictures_encrypted),
+                        Modifier.testTag("backup-preview-pictures-encrypted"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             if (!preview.auditCoverageComplete) item(key = "feedback-preview-audit") { Text(stringResource(R.string.backup_audit_incomplete),
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (state.challenge == null) item(key = "feedback-preview-actions") { Row(Modifier.fillMaxWidth(),
@@ -295,7 +302,8 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                 }
                 item { CloudStatus(state.cloud.attemptState, state.cloud.latestError, state.cloud.lastSuccessAtUtc,
                     state.cloud.nextDueAtUtc, state.cloud.cleanupIncomplete) }
-                item { CloudImagesSection(state.images, state.cloudBusy, onNotice = { notice = "read" },
+                item { CloudImagesSection(state.images, state.encryption, state.cloudBusy,
+                    onNotice = { notice = "read" },
                     onStop = vm::stopImageTransfer, onFetchAll = fetchAll) }
                 item { HorizontalDivider() }
                 item { Text(stringResource(R.string.cloud_backups), style = MaterialTheme.typography.titleMedium) }

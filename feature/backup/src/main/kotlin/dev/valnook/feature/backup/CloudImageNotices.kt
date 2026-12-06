@@ -19,8 +19,10 @@ import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.AnimatedGlassDialog
 import dev.valnook.designsystem.DialogCard
 import dev.valnook.designsystem.Space
+import dev.valnook.domain.cloud.CloudImageMove
 import dev.valnook.domain.cloud.CloudImageProblem
 import dev.valnook.domain.cloud.CloudImageStatus
+import dev.valnook.domain.encryption.BackupEncryptionState
 
 /** Picture transfers above this many first ask to keep the screen on and the app in front. */
 internal const val FOREGROUND_REMINDER_ABOVE = 20
@@ -44,7 +46,8 @@ internal const val FOREGROUND_REMINDER_ABOVE = 20
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 listOf(R.string.cloud_notice_what, R.string.cloud_notice_not_sent, R.string.cloud_notice_where,
                     if (encrypted) R.string.cloud_notice_access_encrypted else R.string.cloud_notice_access,
-                    R.string.cloud_notice_pictures, R.string.cloud_notice_keep,
+                    if (encrypted) R.string.cloud_notice_pictures_encrypted else R.string.cloud_notice_pictures,
+                    R.string.cloud_notice_keep,
                     R.string.cloud_notice_disconnect)
                     .forEach { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
             }
@@ -93,8 +96,8 @@ internal const val FOREGROUND_REMINDER_ABOVE = 20
 }
 
 /** Bill pictures and OneDrive on the backup page: what moves now, what went wrong, what waits. */
-@Composable internal fun CloudImagesSection(status: CloudImageStatus, busy: Boolean, onNotice: () -> Unit, onStop: () -> Unit,
-    onFetchAll: () -> Unit) {
+@Composable internal fun CloudImagesSection(status: CloudImageStatus, encryption: BackupEncryptionState?, busy: Boolean,
+    onNotice: () -> Unit, onStop: () -> Unit, onFetchAll: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().testTag("cloud-images"), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         @Composable fun line(text: String, tag: String, error: Boolean = false) =
@@ -104,6 +107,17 @@ internal const val FOREGROUND_REMINDER_ABOVE = 20
             Box(Modifier.weight(1f)) { line(stringResource(R.string.cloud_images_uploading, done, total), "cloud-images-uploading") }
             TextButton(onStop, Modifier.testTag("cloud-images-stop")) { Text(stringResource(R.string.cloud_images_stop)) }
         } }
+        status.moving?.let { (done, total) -> Row(verticalAlignment = Alignment.CenterVertically) {
+            val moving = if (status.move == CloudImageMove.DECRYPT) R.string.cloud_images_decrypting
+                else R.string.cloud_images_encrypting
+            Box(Modifier.weight(1f)) { line(stringResource(moving, done, total), "cloud-images-moving") }
+            TextButton(onStop, Modifier.testTag("cloud-images-stop")) {
+                Text(stringResource(R.string.cloud_images_stop))
+            }
+        } }
+        val toMove = status.toMoveFor(encryption)
+        if (status.moving == null && toMove > 0) line(stringResource(if (status.move == CloudImageMove.DECRYPT)
+            R.string.cloud_images_to_decrypt else R.string.cloud_images_to_encrypt, toMove), "cloud-images-to-move")
         status.fetching?.let { (done, total) -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { line(stringResource(R.string.cloud_images_fetching, done, total), "cloud-images-fetching") }
             TextButton(onStop, Modifier.testTag("cloud-images-stop")) { Text(stringResource(R.string.cloud_images_stop)) }

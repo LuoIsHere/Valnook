@@ -3,6 +3,7 @@ package dev.valnook.feature.encryption
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.valnook.domain.cloud.CloudBackupService
+import dev.valnook.domain.cloud.CloudImageStatus
 import dev.valnook.domain.cloud.UnavailableCloudBackupService
 import dev.valnook.domain.encryption.BackupEncryptionService
 import dev.valnook.domain.encryption.BackupEncryptionState
@@ -94,6 +95,8 @@ data class EncryptionUiState(
     val notice: EncryptionNotice? = null,
     /** A device connected to the same OneDrive still uploads backups that are not encrypted. */
     val plainUploads: Boolean = false,
+    /** Bill pictures in OneDrive, for those still to move after encryption was turned on or off. */
+    val images: CloudImageStatus = CloudImageStatus(),
     /** The recovery key in use was made here and never typed back as saved (the app ended, or the page was left). */
     val recoveryUnconfirmed: Boolean = false,
     /** A change made here was dropped after it was reported done; shown until dismissed. */
@@ -131,6 +134,10 @@ class EncryptionViewModel(
         viewModelScope.launch {
             cloud.observeState().map { it.plainBackupsSinceEncryption }.distinctUntilChanged()
                 .collect { plain -> mutable.update { it.copy(plainUploads = plain) } }
+        }
+        viewModelScope.launch {
+            cloud.observeImages().distinctUntilChanged()
+                .collect { images -> mutable.update { it.copy(images = images) } }
         }
         viewModelScope.launch {
             service.observeRecoveryKeyUnconfirmed().distinctUntilChanged()

@@ -7,7 +7,7 @@
     <string name="encryption_summary_needs_action">Needs attention</string>
     <string name="encryption_status_label">Backup encryption</string>
     <string name="encryption_off_description">Backups to OneDrive and backup files saved on this device are not encrypted. With encryption on, they open only with your passphrase or recovery key.</string>
-    <string name="encryption_on_description">New backups are encrypted on this device before they are saved or uploaded. Restoring one asks for the passphrase or recovery key.</string>
+    <string name="encryption_on_description">New backups are encrypted on this device before they are saved or uploaded, and so are bill pictures uploaded to OneDrive. Restoring one asks for the passphrase or recovery key.</string>
     <string name="encryption_syncing_description">A change is saved on this device and is still on its way to OneDrive. Other changes wait until it is done.</string>
     <string name="encryption_turn_on">Turn on encryption</string>
 
@@ -88,8 +88,9 @@
     <string name="action_regenerate_body">After this, the old recovery key no longer opens the key file or new backups. Backups made before still open with it.</string>
     <string name="action_regenerate_confirm">Create</string>
     <string name="action_rotate_body">This creates a new key, passphrase and recovery key, and makes a backup right away. Once that backup is checked, OneDrive backups made with the old key are deleted. Other devices ask for the new passphrase before they back up again.</string>
+    <string name="action_rotate_pictures">Bill pictures already uploaded are not encrypted again: anyone with the old passphrase or recovery key and access to this OneDrive can still open them. Pictures uploaded later use the new key.</string>
     <string name="action_rotate_confirm">Replace</string>
-    <string name="action_disable_body">Later backups are not encrypted. Encrypted backups made before still need the passphrase or recovery key to restore. Other devices on the same OneDrive are asked what to do.</string>
+    <string name="action_disable_body">Later backups are not encrypted, and they turn the bill pictures in OneDrive back into plain files. Encrypted backups made before still need the passphrase or recovery key to restore. Other devices on the same OneDrive are asked what to do.</string>
     <string name="action_disable_confirm">Turn off</string>
     <string name="action_regenerate_note">The old recovery key still opens backups made before.</string>
 
@@ -110,6 +111,8 @@
     <string name="problem_reupload_title">Upload the key file again?</string>
     <string name="problem_reupload_body">This device\'s key file is uploaded to OneDrive and backups go on as before.</string>
     <string name="problem_reupload_confirm">Upload</string>
+    <string name="pictures_to_encrypt">Pictures in OneDrive not encrypted yet: %1$d. Later backups carry on.</string>
+    <string name="pictures_to_decrypt">Pictures in OneDrive still encrypted: %1$d. Later backups decrypt them.</string>
     <string name="plain_uploads_warning">A device still uploads backups that are not encrypted. Update Valnook on every device connected to the same OneDrive.</string>
     <string name="recovery_unconfirmed_warning">The last recovery key was never confirmed as saved. If you did not keep it, create one with \"New recovery key\".</string>
     <string name="change_dropped_warning">Another device changed the encryption settings first, so the last change made on this device did not take effect. If you still need it, check the settings and make it again.</string>

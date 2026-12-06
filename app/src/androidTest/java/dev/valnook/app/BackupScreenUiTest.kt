@@ -281,6 +281,67 @@ class BackupScreenUiTest {
         rule.onNodeWithTag("backup-no-pictures").performScrollTo().assertTextContains("5", substring = true)
         rule.runOnIdle { vm.prepareRestore("ok.val_backup") { java.io.ByteArrayInputStream(ByteArray(0)) } }
         rule.onNodeWithTag("backup-preview-pictures").performScrollTo().assertIsDisplayed()
+        // No encrypted backup in the folder: its pictures need no key.
+        rule.onNodeWithTag("backup-preview-pictures-encrypted").assertDoesNotExist()
+    }
+
+    @Test fun picture_moves_show_their_progress_and_what_is_left_while_the_setting_still_matches() {
+        val images = MutableStateFlow(dev.valnook.domain.cloud.CloudImageStatus(moving = 2 to 5, toMove = 3,
+            move = dev.valnook.domain.cloud.CloudImageMove.ENCRYPT))
+        val setting = MutableStateFlow<dev.valnook.domain.encryption.BackupEncryptionState>(
+            dev.valnook.domain.encryption.BackupEncryptionState.On(1L))
+        var stopped = 0
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override val cloudAllowed = true
+            override fun observeState() =
+                flowOf(CloudBackupRuntimeState(connected = true, accountDisplay = "Synthetic"))
+            override fun observeImages() = images
+            override fun stopImageTransfer() { stopped++ }
+        }
+        val encryption = object : dev.valnook.domain.encryption.BackupEncryptionService by
+            dev.valnook.domain.encryption.UnavailableBackupEncryptionService {
+            override val available = true
+            override fun observeState() = setting
+        }
+        val vm = BackupViewModel(UnavailableDataPortability, emptySettings, false, cloud, encryption = encryption)
+        rule.setContent { ValnookTheme { BackupScreen(vm, false) } }
+        rule.onNodeWithTag("cloud-images-moving").performScrollTo()
+            .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_images_encrypting, 2, 5))
+        rule.onNodeWithTag("cloud-images-to-move").assertDoesNotExist()
+        rule.onNodeWithTag("cloud-images-stop").performClick()
+        rule.waitUntil(5_000) { stopped == 1 }
+
+        images.value = dev.valnook.domain.cloud.CloudImageStatus(toMove = 3,
+            move = dev.valnook.domain.cloud.CloudImageMove.ENCRYPT)
+        rule.onNodeWithTag("cloud-images-to-move").performScrollTo()
+            .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_images_to_encrypt, 3))
+        // Turned off since: the count is the old setting's until the next backup counts the other way.
+        setting.value = dev.valnook.domain.encryption.BackupEncryptionState.Off
+        rule.onNodeWithTag("cloud-images-to-move").assertDoesNotExist()
+
+        images.value = dev.valnook.domain.cloud.CloudImageStatus(moving = 0 to 3, toMove = 3,
+            move = dev.valnook.domain.cloud.CloudImageMove.DECRYPT)
+        rule.onNodeWithTag("cloud-images-moving").performScrollTo()
+            .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_images_decrypting, 0, 3))
+        images.value = dev.valnook.domain.cloud.CloudImageStatus(toMove = 1,
+            move = dev.valnook.domain.cloud.CloudImageMove.DECRYPT)
+        rule.onNodeWithTag("cloud-images-to-move").performScrollTo()
+            .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_images_to_decrypt, 1))
+    }
+
+    @Test fun a_plain_backup_from_a_folder_encrypted_since_says_its_pictures_need_the_key() {
+        val plain = descriptor("plain", "plain.val_backup", "2026-01-01T03:04:05Z")
+        val encrypted = descriptor("enc", "enc.val_backup", "2026-01-02T03:04:05Z")
+            .copy(formatVersion = 2, encrypted = true, verificationState = "verified")
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override val cloudAllowed = true
+            override fun observeState() = flowOf(CloudBackupRuntimeState(connected = true, accountDisplay = "Synthetic",
+                backups = listOf(encrypted, plain)))
+        }
+        val vm = BackupViewModel(FakePortability(), emptySettings, demo = false, cloudBackup = cloud)
+        rule.setContent { ValnookTheme { BackupScreen(vm, demoMode = false) } }
+        rule.runOnIdle { vm.prepareRestore("plain.val_backup") { java.io.ByteArrayInputStream(ByteArray(0)) } }
+        rule.onNodeWithTag("backup-preview-pictures-encrypted").performScrollTo().assertIsDisplayed()
     }
 
     private val emptySettings = object : SettingsRepository { override fun observeSettings() = flowOf(AppSettings()) }

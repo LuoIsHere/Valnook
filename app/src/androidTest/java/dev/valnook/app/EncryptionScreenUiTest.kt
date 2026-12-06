@@ -14,6 +14,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.designsystem.ValnookTheme
+import dev.valnook.domain.cloud.CloudBackupService
+import dev.valnook.domain.cloud.CloudImageMove
+import dev.valnook.domain.cloud.CloudImageStatus
+import dev.valnook.domain.cloud.UnavailableCloudBackupService
 import dev.valnook.domain.encryption.BackupEncryptionService
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.BackupUnlock
@@ -179,6 +183,31 @@ class EncryptionScreenUiTest {
         rule.onNodeWithTag("problem-disable-here").performScrollTo().performClick()
         rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_summary_off)).assertIsDisplayed()
         assertEquals(listOf("keep:the passphrase", "disableHere:the passphrase"), service.calls)
+    }
+
+    @Test fun pictures_left_to_move_show_while_the_setting_matches_and_confirmations_say_what_happens_to_them() {
+        val service = onService()
+        val images = MutableStateFlow(CloudImageStatus(toMove = 4, move = CloudImageMove.ENCRYPT))
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override fun observeImages() = images
+        }
+        rule.setContent { ValnookTheme { EncryptionScreen(EncryptionViewModel(service, cloud)) } }
+        rule.onNodeWithText(text.getString(dev.valnook.feature.encryption.R.string.pictures_to_encrypt, 4))
+            .assertIsDisplayed()
+        // Replacing the key says pictures already up keep their keys; turning off says they come back plain.
+        rule.onNodeWithTag("action-rotate_key").performScrollTo().performClick()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.action_rotate_pictures)).assertExists()
+        rule.onNodeWithTag("action-cancel").performScrollTo().performClick()
+        rule.onNodeWithTag("action-disable").performScrollTo().performClick()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.action_disable_body)).assertExists()
+        rule.onNodeWithTag("secret-current").performTextInput("the passphrase")
+        rule.onNodeWithTag("action-submit").performScrollTo().performClick()
+        rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.encryption_summary_off)).assertIsDisplayed()
+        // The count left is for encrypting; with encryption off it waits for the next backup to count the other way.
+        rule.onNodeWithTag("pictures-to-move").assertDoesNotExist()
+        images.value = CloudImageStatus(toMove = 2, move = CloudImageMove.DECRYPT)
+        rule.onNodeWithText(text.getString(dev.valnook.feature.encryption.R.string.pictures_to_decrypt, 2))
+            .assertIsDisplayed()
     }
 
     private fun show(service: FakeService) {

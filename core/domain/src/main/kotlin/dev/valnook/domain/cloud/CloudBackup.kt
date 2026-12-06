@@ -1,5 +1,6 @@
 package dev.valnook.domain.cloud
 
+import dev.valnook.domain.encryption.BackupEncryptionState
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.flow.Flow
@@ -148,8 +149,20 @@ data class CloudBackupRuntimeState(
  */
 class CloudRestoreDownload(val localId: String, val fileName: String, val keyFile: ByteArray? = null)
 
-/** Why bill pictures did not all reach OneDrive: a bill_images folder Valnook did not make, or the transfer stopped. */
+/**
+ * Why bill pictures did not all reach OneDrive: a picture folder (bill_images, or bill_images_encrypted while backups
+ * are encrypted) Valnook did not make, or the transfer stopped.
+ */
 enum class CloudImageProblem { FOLDER_CONFLICT, INCOMPLETE }
+
+/** Which way pictures already in OneDrive move after backup encryption is turned on or off. */
+enum class CloudImageMove {
+    /** From the plain picture folder into the encrypted one. */
+    ENCRYPT,
+
+    /** From the encrypted picture folders back into the plain one. */
+    DECRYPT,
+}
 
 /** Bill pictures and OneDrive: what moves now, what went wrong last, what is still only on this device. */
 data class CloudImageStatus(
@@ -157,6 +170,15 @@ data class CloudImageStatus(
     val uploading: Pair<Int, Int>? = null,
     /** Pictures fetched so far of those asked for, while they come back from OneDrive. */
     val fetching: Pair<Int, Int>? = null,
+    /** Pictures moved so far of those this backup moves, while it moves them the way [move] says. */
+    val moving: Pair<Int, Int>? = null,
+    /**
+     * Pictures in OneDrive left to move the way [move] says after the last backup that could, so later backups go on
+     * with them. Kept until the next such backup, so it can belong to an encryption setting changed since: shown only
+     * while the setting matches [move].
+     */
+    val toMove: Int = 0,
+    val move: CloudImageMove? = null,
     val problem: CloudImageProblem? = null,
     /** Pictures bills hold that are on this device but not in OneDrive yet. */
     val notUploaded: Int = 0,
@@ -168,7 +190,14 @@ data class CloudImageStatus(
     val missing: Int = 0,
     /** Connected, but the OneDrive notice has not been read yet: pictures wait for it. */
     val noticeNeeded: Boolean = false,
-)
+) {
+    /** [toMove] while it fits [encryption]: moving in while encryption is on, back out while it is off; else 0. */
+    fun toMoveFor(encryption: BackupEncryptionState?): Int = when (move) {
+        CloudImageMove.ENCRYPT -> toMove.takeIf { encryption is BackupEncryptionState.On }
+        CloudImageMove.DECRYPT -> toMove.takeIf { encryption is BackupEncryptionState.Off }
+        null -> null
+    } ?: 0
+}
 
 interface BackupScheduler {
     suspend fun replace(nextDueAtUtcMs: Long, referenceUtcMs: Long, cycleId: String, dataGeneration: Long,

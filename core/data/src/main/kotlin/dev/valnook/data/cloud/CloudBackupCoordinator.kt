@@ -79,6 +79,21 @@ class CloudBackupCoordinator internal constructor(
     @Volatile private var imageStop = false
     private val imagePrefs = appContext.getSharedPreferences("valnook_cloud_images", Context.MODE_PRIVATE)
     private val noticeRead = kotlinx.coroutines.flow.MutableStateFlow(imagePrefs.getBoolean("notice_read", false))
+
+    init {
+        val move = imagePrefs.getString("move_way", null)
+            ?.let { way -> CloudImageMove.entries.firstOrNull { it.name == way } }
+        if (move != null) {
+            imageProgress.value = CloudImageStatus(toMove = imagePrefs.getInt("move_left", 0), move = move)
+        }
+    }
+
+    /** What a backup's move between pools left for the next ones: [left] pictures to move the way [move] says. */
+    private fun recordMove(left: Int, move: CloudImageMove) {
+        val kept = left.coerceAtLeast(0)
+        imagePrefs.edit().putInt("move_left", kept).putString("move_way", move.name.takeIf { kept > 0 }).apply()
+        imageProgress.update { it.copy(moving = null, toMove = kept, move = move.takeIf { kept > 0 }) }
+    }
     private val cloudRoot = File(appContext.cacheDir, "valnook-cloud").also(::secureDirectory)
     // One coordinator per process, made before anything runs: a download staged for a restore by a process that
     // died is never released, so it goes now.
@@ -511,14 +526,19 @@ class CloudBackupCoordinator internal constructor(
                         imageProgress.update { it.copy(uploading = index + 1 to wanted.size) }
                     }
                     imageProgress.update { it.copy(uploading = null, problem = null) }
-                    if (pools.migrating.isNotEmpty()) try {
-                        migratePictures(token, folderId, pools, listed, listed.filter { it.pool in pools.migrating },
-                            generation, cycleId, automatic)
+                    val sources = listed.filter { it.pool in pools.migrating }
+                    val damaged = mutableSetOf<String>()
+                    if (sources.isNotEmpty()) try {
+                        migratePictures(token, folderId, pools, listed, sources, damaged, generation, cycleId,
+                            automatic)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         // Every picture is still in one pool or the other; the next run goes on from there.
                     }
+                    // Damaged copies stay where they are and are never moved, so they are not counted as waiting.
+                    recordMove(sources.sumOf { it.files.size } - damaged.size,
+                        if (pools.encrypting) CloudImageMove.ENCRYPT else CloudImageMove.DECRYPT)
                     try {
                         cleanImages(token, folderId, pools, listed, generation, cycleId, automatic)
                         finishRetired(token, pools, listed) { assertGeneration(generation, cycleId, automatic) }
@@ -555,10 +575,11 @@ class CloudBackupCoordinator internal constructor(
      * picture already in the target, or while encrypting in any encrypted pool that stays, of the right size, is only
      * deleted from its source. A damaged source copy is left where it is. Every step can be done again, so a run cut
      * short goes on next time. Emptied pools are left to [finishRetired]; the plain one stays, as an older app may
-     * still use it.
+     * still use it. Pictures left behind as damaged are added to [damaged]; [CloudImageStatus.moving] shows the run.
      */
     private suspend fun migratePictures(token: String, folderId: String, pools: PicturePools, listed: List<PoolFiles>,
-        sources: List<PoolFiles>, generation: Generation, cycleId: String, automatic: Boolean) {
+        sources: List<PoolFiles>, damaged: MutableSet<String>, generation: Generation, cycleId: String,
+        automatic: Boolean) {
         val store = images ?: return
         if (sources.isEmpty()) return
         val target = listed.first { it.pool == pools.target }
@@ -588,11 +609,16 @@ class CloudBackupCoordinator internal constructor(
         }
         val candidates = candidates() + named + sources.flatMap { it.byImage(pools, emptySet()).keys }
         val found = listed.filter { it !in sources }.associate { it.pool to it.byImage(pools, candidates) }
+        val way = if (pools.encrypting) CloudImageMove.ENCRYPT else CloudImageMove.DECRYPT
+        val work = sources.flatMap { source -> source.byImage(pools, candidates).map { (image, file) ->
+            Triple(source, image, file)
+        } }
         var uploads = 0
         var steps = 0
-        pictures@ for (source in sources) {
-            for ((image, file) in source.byImage(pools, candidates)) {
-                if (imageStop || uploads >= migrationUploads || steps >= migrationSteps) break@pictures
+        try {
+            for ((source, image, file) in work) {
+                if (imageStop || uploads >= migrationUploads || steps >= migrationSteps) break
+                imageProgress.update { it.copy(moving = steps to work.size, toMove = work.size - steps, move = way) }
                 steps++
                 guard()
                 val plainSize = file.size - pools.storedSize(source.pool, 0)
@@ -601,7 +627,12 @@ class CloudBackupCoordinator internal constructor(
                         files[image]?.size == pools.storedSize(pool, plainSize)
                 }
                 if (!safe) {
-                    val plain = soundCopy(token, store, source, image, file, pools) ?: continue
+                    val plain = soundCopy(token, store, source, image, file, pools)
+                    if (plain == null) {
+                        // Gone from the source, or left there damaged.
+                        if (source.files.any { it.id == file.id }) damaged += image
+                        continue
+                    }
                     val sealed = pools.seal(target.pool, image, plain)
                     val uploaded = drive.uploadImage(token, target.folder, target.pool, pools.name(target.pool, image),
                         sealed, guard)
@@ -617,6 +648,8 @@ class CloudBackupCoordinator internal constructor(
                 drive.deleteImageFile(token, source.pool, file, guard)
                 source.remove(file)
             }
+        } finally {
+            imageProgress.update { it.copy(moving = null) }
         }
     }
 
@@ -951,6 +984,7 @@ class CloudBackupCoordinator internal constructor(
         database.bills().forgetCloudCopies()
         database.bills().dropEmptyImageRecords()
         imageProgress.value = CloudImageStatus()
+        imagePrefs.edit().remove("move_left").remove("move_way").apply()
     }
 
     /**
