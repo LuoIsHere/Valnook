@@ -43,6 +43,8 @@ class HiltTestRunner:AndroidJUnitRunner() {
         // Tests start the app as the launcher does; with "open to a new bill" on, each would open on the bill page.
         // Tests of that setting switch it on themselves.
         dev.valnook.app.quick.QuickEntryPreferences.of(target).setLaunch(false)
+        // Likewise the start-up lock, kept by an earlier run on the device, would put every main screen behind it.
+        dev.valnook.app.lock.AppLock.of(target).setEnabled(false)
         super.onStart()
     }
 

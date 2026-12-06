@@ -1,0 +1,85 @@
+package dev.valnook.app.lock
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.os.SystemClock
+import dev.valnook.domain.encryption.AppLockRules
+import dev.valnook.domain.encryption.AppLockSettings
+import dev.valnook.domain.encryption.AppLockState
+import dev.valnook.domain.repository.WalletAuthentication
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * The start-up lock of this process: its setting, kept in plain preferences on this device (never in a backup, and
+ * not reset by clearing the data, like the theme), and [AppLockRules] fed by the main screen's lifecycle. One per
+ * process, shared by the main screen, the share page and the Encryption page. Main thread only.
+ */
+class AppLock private constructor(context: Context) : AppLockSettings {
+    private val app = context.applicationContext
+    private val preferences = app.getSharedPreferences("app_lock", Context.MODE_PRIVATE)
+    private val on = MutableStateFlow(preferences.getBoolean(ENABLED, false))
+    private val rules = AppLockRules({ on.value }, ::screenLockSet, SystemClock::elapsedRealtime)
+    private val gate = MutableStateFlow(rules.state)
+
+    override val enabled: StateFlow<Boolean> = on.asStateFlow()
+
+    /** What the main screen shows of the lock. */
+    val state: StateFlow<AppLockState> = gate.asStateFlow()
+
+    override fun screenLockSet(): Boolean = app.getSystemService(KeyguardManager::class.java).isDeviceSecure
+
+    override fun setEnabled(on: Boolean) {
+        preferences.edit().putBoolean(ENABLED, on).apply()
+        this.on.value = on
+        // Either way the user was just confirmed: turning it on does not lock the screen they are on.
+        rules.unlocked()
+        publish()
+    }
+
+    /** See [AppLockRules.departing]. */
+    fun departing() = rules.departing()
+
+    /** See [AppLockRules.departureFailed]. */
+    fun departureFailed() = rules.departureFailed()
+
+    /** See [AppLockRules.stopped]; not for a configuration change. */
+    fun stopped() = rules.stopped()
+
+    /** See [AppLockRules.started]. */
+    fun started() {
+        rules.started()
+        publish()
+    }
+
+    /** See [AppLockRules.resumed]. */
+    fun resumed() = rules.resumed()
+
+    /** See [AppLockRules.ask]. */
+    fun ask() {
+        rules.ask()
+        publish()
+    }
+
+    /** See [AppLockRules.answered]. */
+    fun answered(result: WalletAuthentication) {
+        rules.answered(result)
+        publish()
+    }
+
+    /** Whether a share opening now must keep existing data out of view. */
+    fun restrictsShare(): Boolean = rules.wouldLock()
+
+    private fun publish() {
+        gate.value = rules.state
+    }
+
+    companion object {
+        private const val ENABLED = "enabled"
+        @Volatile private var instance: AppLock? = null
+
+        fun of(context: Context): AppLock =
+            instance ?: synchronized(this) { instance ?: AppLock(context).also { instance = it } }
+    }
+}
