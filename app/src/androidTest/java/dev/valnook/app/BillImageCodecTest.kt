@@ -9,7 +9,7 @@ import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.domain.model.BillImageRules
-import dev.valnook.feature.bills.BillImageCodec
+import dev.valnook.designsystem.BillImageCodec
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals

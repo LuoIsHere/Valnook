@@ -22,6 +22,8 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.designsystem.BillImageCodec
+import dev.valnook.designsystem.LocalBillImages
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.model.BillDraft
 import dev.valnook.domain.model.BillImage

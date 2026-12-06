@@ -252,7 +252,7 @@ fun BillStatsPage(vm: BillStatsViewModel, expense: Boolean, onCategory: ((Long?,
 }
 
 @Composable private fun shareName(share: BillShare, state: BillStatsState): String =
-    share.categoryId?.let(state.categories::get)?.let { categoryName(it) } ?: stringResource(R.string.bill_category_missing)
+    categoryName(share.categoryId?.let(state.categories::get))
 
 @Composable private fun shareColor(share: BillShare, state: BillStatsState): Color =
     billColor(share.categoryId?.let(state.categories::get)?.colorKey ?: "grey")

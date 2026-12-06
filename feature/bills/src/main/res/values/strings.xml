@@ -21,7 +21,6 @@
     <string name="bill_category_delete_unused">No bill uses this category.</string>
     <string name="bill_category_hidden">Hidden</string>
     <string name="bill_category_hide">Hide</string>
-    <string name="bill_category_missing">No category</string>
     <string name="bill_category_name">Name</string>
     <string name="bill_category_show">Show</string>
     <string name="bill_choose_account">Choose account</string>
@@ -184,11 +183,6 @@
     <string name="bill_image_failed">A picture could not be read.</string>
     <string name="bill_image_add">Add a picture</string>
     <string name="bill_image_remove">Remove picture</string>
-    <string name="bill_image_missing">Picture missing</string>
-    <string name="bill_image_close">Close</string>
-    <string name="bill_image_in_cloud">In OneDrive</string>
-    <string name="bill_image_fetch">Fetch from OneDrive</string>
-    <string name="bill_image_fetch_failed">Could not fetch it from OneDrive. Try again later.</string>
     <string name="stats_total_expense">Total expense</string>
     <string name="stats_total_income">Total income</string>
     <string name="stats_expense_balance">Expense %1$s · Balance %2$s</string>

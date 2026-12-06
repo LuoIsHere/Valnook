@@ -1,4 +1,4 @@
-package dev.valnook.feature.bills
+package dev.valnook.designsystem
 
 import dev.valnook.domain.model.BillImageRules
 import org.junit.Assert.assertEquals

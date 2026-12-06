@@ -21,7 +21,6 @@
     <string name="bill_category_delete_unused">没有账单使用这个分类。</string>
     <string name="bill_category_hidden">已隐藏</string>
     <string name="bill_category_hide">隐藏</string>
-    <string name="bill_category_missing">未分类</string>
     <string name="bill_category_name">名称</string>
     <string name="bill_category_show">显示</string>
     <string name="bill_choose_account">选择账户</string>
@@ -183,11 +182,6 @@
     <string name="bill_image_failed">有图片无法读取。</string>
     <string name="bill_image_add">添加图片</string>
     <string name="bill_image_remove">移除图片</string>
-    <string name="bill_image_missing">图片缺失</string>
-    <string name="bill_image_close">关闭</string>
-    <string name="bill_image_in_cloud">在 OneDrive</string>
-    <string name="bill_image_fetch">从 OneDrive 取回</string>
-    <string name="bill_image_fetch_failed">没能从 OneDrive 取回，请稍后再试。</string>
     <string name="stats_total_expense">支出合计</string>
     <string name="stats_total_income">收入合计</string>
     <string name="stats_expense_balance">支出 %1$s · 结余 %2$s</string>

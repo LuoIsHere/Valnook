@@ -268,6 +268,10 @@ object BillRates {
     }
 }
 
+/** A rate as people read it: six significant digits at most. The bill keeps the full one. */
+fun shortRate(rate: BigDecimal): String =
+    rate.round(java.math.MathContext(6, RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString()
+
 /** Category colours by key; the app picks the shade for light and dark. Keys are stored, so never rename one. */
 object BillColors {
     val keys = listOf("red", "orange", "amber", "green", "teal", "cyan", "blue", "indigo", "purple", "pink", "brown", "grey")

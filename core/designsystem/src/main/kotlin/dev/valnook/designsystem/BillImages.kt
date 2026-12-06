@@ -1,6 +1,5 @@
-package dev.valnook.feature.bills
+package dev.valnook.designsystem
 
-import dev.valnook.designsystem.PrimaryButton
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -37,9 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import dev.valnook.designsystem.BillIcons
-import dev.valnook.designsystem.FaIcon
-import dev.valnook.designsystem.FaIcons
+import dev.valnook.core.designsystem.R
 import dev.valnook.domain.repository.BillImageLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -147,7 +144,7 @@ private object BillImageCache {
 }
 
 /** A bill's pictures in a row of thumbnails; tapping one opens them full screen from there. */
-@Composable internal fun BillImageStrip(keys: List<String>, modifier: Modifier = Modifier) {
+@Composable fun BillImageStrip(keys: List<String>, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf<Int?>(null) }
     Row(modifier.testTag("bill-images"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         keys.forEachIndexed { index, key ->

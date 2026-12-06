@@ -507,7 +507,7 @@ private fun SessionRoot(
             }
         }) { padding ->
             CompositionLocalProvider(dev.valnook.designsystem.LocalAccountImageLoader provides accountImages,
-                dev.valnook.feature.bills.LocalBillImages provides graph.billImages,
+                dev.valnook.designsystem.LocalBillImages provides graph.billImages,
                 dev.valnook.feature.cash.LocalCreditCycles provides graph.cashPages,
                 LocalPageBottomSpace provides bottomSpace,
                 LocalPageTopSpace provides if (glassTop) padding.calculateTopPadding() else 0.dp,
@@ -731,7 +731,8 @@ private fun SessionRoot(
                                 if (ai != null && assistant != null && bills != null) dev.valnook.feature.ai.AiChatScreen(pageViewModel {
                                     dev.valnook.feature.ai.AiChatViewModel(assistant, ai, bills,
                                         dev.valnook.feature.ai.AiDraftSaver(bills, graph.commands, graph.settings.observeSettings(),
-                                            graph.overview.observeFxContext(), graph.clock, graph.billImages),
+                                            graph.overview.observeFxContext(), graph.clock, graph.billImages,
+                                            dev.valnook.feature.bills.BillPrefill),
                                         graph.billImages, createSavedStateHandle())
                                 }, onEdit = { prefill, operation -> open(BillEditorKey(prefill = prefill, operation = operation)) },
                                     onOpenBill = { open(BillDetailKey(it)) },

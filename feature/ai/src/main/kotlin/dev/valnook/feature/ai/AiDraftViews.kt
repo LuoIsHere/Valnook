@@ -24,6 +24,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.Space
+import dev.valnook.designsystem.BillImageThumb
+import dev.valnook.designsystem.BillImageViewer
+import dev.valnook.designsystem.CategoryIcon
+import dev.valnook.designsystem.categoryName
 import dev.valnook.domain.ai.AiBillDraft
 import dev.valnook.domain.ai.AiDraftCard
 import dev.valnook.domain.ai.AiDraftFlag
@@ -33,14 +37,9 @@ import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillRateSource
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
+import dev.valnook.domain.model.shortRate
+import dev.valnook.domain.money.DecimalRules
 import dev.valnook.domain.repository.BillAccountChoice
-import dev.valnook.feature.bills.BillImageThumb
-import dev.valnook.feature.bills.BillImageViewer
-import dev.valnook.feature.bills.CategoryIcon
-import dev.valnook.feature.bills.categoryName
-import dev.valnook.feature.bills.label
-import dev.valnook.feature.bills.plainAmount
-import dev.valnook.feature.bills.shortRate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -135,11 +134,12 @@ private fun DraftHeadline(draft: AiBillDraft, categories: Map<Long, BillCategory
 @Composable
 private fun amountText(draft: AiBillDraft, money: AiDraftMoney?): String {
     if (draft.amountMinor == null && draft.toAmountMinor != null)
-        return money?.fromMinor?.let { "≈ " + plainAmount(it, money.fromDigits) + " " + money.from } ?: "—"
+        return money?.fromMinor?.let { "≈ " + DecimalRules.format_display(it, money.fromDigits) + " " + money.from }
+            ?: "—"
     val minor = draft.amountMinor ?: return "—"
     val digits = runCatching { Currency.of(draft.currencyCode).fraction_digits }.getOrDefault(2)
     val sign = when (draft.type) { BillType.EXPENSE -> "−"; BillType.INCOME -> "+"; else -> "" }
-    return "$sign${plainAmount(minor - draft.discountMinor, digits)} ${draft.currencyCode}"
+    return "$sign${DecimalRules.format_display(minor - draft.discountMinor, digits)} ${draft.currencyCode}"
 }
 
 /**
@@ -164,7 +164,7 @@ private fun Conversion(card: AiDraftCard, money: AiDraftMoney?, actions: AiDraft
         }
         return
     }
-    val to = money.toMinor?.let { plainAmount(it, money.toDigits) + " " + money.to } ?: return
+    val to = money.toMinor?.let { DecimalRules.format_display(it, money.toDigits) + " " + money.to } ?: return
     val transfer = draft.type == BillType.TRANSFER
     // An amount that was said is shown as it is; anything worked out at a rate is marked as about, and a rate the
     // user gave says so.
@@ -202,8 +202,8 @@ private fun DraftDetails(draft: AiBillDraft, accounts: Map<Long, BillAccountChoi
         if (draft.type != BillType.TRANSFER) add(currency)
         add(account)
         add(time)
-        if (draft.discountMinor > 0) add(stringResource(R.string.ai_draft_discount,
-            plainAmount(draft.discountMinor, runCatching { Currency.of(draft.currencyCode).fraction_digits }.getOrDefault(2))))
+        if (draft.discountMinor > 0) add(stringResource(R.string.ai_draft_discount, DecimalRules.format_display(
+            draft.discountMinor, runCatching { Currency.of(draft.currencyCode).fraction_digits }.getOrDefault(2))))
         if (draft.reimbursable) add(stringResource(R.string.ai_draft_reimbursable) +
             draft.counterparty.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
         else if (draft.type == BillType.TRANSFER && draft.counterparty.isNotBlank()) add(draft.counterparty)

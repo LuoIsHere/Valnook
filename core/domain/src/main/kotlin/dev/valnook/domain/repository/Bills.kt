@@ -91,7 +91,11 @@ data class BillAccountChoice(
     val cashOrder: Long,
     val iconSymbol: String,
     val iconImageKey: String?,
-)
+) {
+    /** "Account · sub-account", or the sub-account alone when it carries the account's name. */
+    fun label(): String = if (cashAccountName.isBlank() || cashAccountName == accountName) accountName
+        else "$accountName · $cashAccountName"
+}
 
 interface BillRepository {
     fun observeCategories(): Flow<List<BillCategory>>

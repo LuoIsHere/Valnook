@@ -4,8 +4,6 @@ import dev.valnook.domain.ai.AiBillDraft
 import dev.valnook.domain.fx.FxContext
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.*
-import dev.valnook.feature.bills.BillForm
-import dev.valnook.feature.bills.BillPrefill
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -43,16 +41,18 @@ class AiDraftSaver(
     private val fx: Flow<FxContext>,
     private val clock: Clock,
     private val images: BillImageLibrary?,
+    /** The bill page's handling of a filled-in bill, so drafts open and save exactly as there. */
+    private val prefiller: BillPrefiller,
 ) {
-    /** The bill page's form for [draft], with [pictures] that are still on this device. */
-    suspend fun form(draft: AiBillDraft, pictures: List<BillImage>): BillForm {
+    /** [draft] as the bill page's fields, with [pictures] that are still on this device. */
+    private suspend fun fields(draft: AiBillDraft, pictures: List<BillImage>): BillPrefillFields {
         val library = images
         val kept = if (library == null) emptyList()
             else pictures.filter { runCatching { library.place(it.key) }.getOrNull() == BillImagePlace.DEVICE }
-        return BillPrefill.form(draft.type, draft.amountMinor, draft.currencyCode, draft.occurredAt,
-            bills.observeAccountChoices().first(), settings.first().baseCurrency?.code, draft.discountMinor,
-            draft.cashAccountId, draft.toCashAccountId, draft.categoryId, draft.subCategoryId, draft.note,
-            draft.counterparty, draft.reimbursable, kept, draft.toAmountMinor, draft.rate, draft.accountAmountMinor)
+        return BillPrefillFields(draft.type, draft.amountMinor, draft.currencyCode, draft.occurredAt,
+            draft.discountMinor, draft.cashAccountId, draft.toCashAccountId, draft.categoryId, draft.subCategoryId,
+            draft.note, draft.counterparty, draft.reimbursable, kept, draft.toAmountMinor, draft.rate,
+            draft.accountAmountMinor)
     }
 
     /**
@@ -60,12 +60,12 @@ class AiDraftSaver(
      * the bill would get (that day's stored rate, else the current or manual one), or that no rate is there.
      */
     suspend fun money(draft: AiBillDraft): AiDraftMoney? = runCatching {
-        val form = form(draft, emptyList())
         val appSettings = settings.first()
         val dayRates = appSettings.baseCurrency?.let { base ->
-            runCatching { bills.storedRatesOn(base.code, form.occurredAt.toLocalDate()) }.getOrDefault(emptyMap())
+            runCatching { bills.storedRatesOn(base.code, draft.occurredAt.toLocalDate()) }.getOrDefault(emptyMap())
         }.orEmpty()
-        val (_, preview) = BillPrefill.complete(form, bills.observeAccountChoices().first(), appSettings, fx.first(), dayRates)
+        val preview = prefiller.figures(fields(draft, emptyList()), bills.observeAccountChoices().first(), appSettings,
+            fx.first(), dayRates)
         if (!preview.crossCurrency) return@runCatching null
         val from = (if (draft.type == BillType.TRANSFER) preview.accountCurrency else preview.currency) ?: return@runCatching null
         val to = (if (draft.type == BillType.TRANSFER) preview.toCurrency else preview.accountCurrency) ?: return@runCatching null
@@ -79,19 +79,20 @@ class AiDraftSaver(
             given, rate, preview.rateSource, farOff)
     }.getOrNull()
 
-    suspend fun prefill(draft: AiBillDraft, pictures: List<BillImage>): String = BillPrefill.encode(form(draft, pictures))
+    suspend fun prefill(draft: AiBillDraft, pictures: List<BillImage>): String = prefiller.encode(fields(draft, pictures),
+        bills.observeAccountChoices().first(), settings.first().baseCurrency?.code)
 
     /** Saves [draft] under [operationId]; a save that already went through under it is found instead of repeated. */
     suspend fun save(draft: AiBillDraft, pictures: List<BillImage>, operationId: String): AiSaveOutcome = try {
         savedAs(operationId)?.let { AiSaveOutcome.Saved(it) } ?: run {
-            val form = form(draft, pictures)
+            val fields = fields(draft, pictures)
+            val accounts = bills.observeAccountChoices().first()
             val appSettings = settings.first()
-            val day = form.occurredAt.toLocalDate()
             val dayRates = appSettings.baseCurrency?.let { base ->
-                runCatching { bills.storedRatesOn(base.code, day) }.getOrDefault(emptyMap())
+                runCatching { bills.storedRatesOn(base.code, draft.occurredAt.toLocalDate()) }.getOrDefault(emptyMap())
             }.orEmpty()
-            val bill = BillPrefill.draft(form, bills.observeAccountChoices().first(), appSettings, fx.first(), dayRates, clock.zone)
-            if (bill == null) AiSaveOutcome.Open(BillPrefill.encode(form))
+            val bill = prefiller.draft(fields, accounts, appSettings, fx.first(), dayRates, clock.zone)
+            if (bill == null) AiSaveOutcome.Open(prefiller.encode(fields, accounts, appSettings.baseCurrency?.code))
             else AiSaveOutcome.Saved(commands.execute(SaveBill(operationId, null, null, bill)).id)
         }
     } catch (cancelled: CancellationException) { throw cancelled }

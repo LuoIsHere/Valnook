@@ -1,4 +1,4 @@
-package dev.valnook.feature.bills
+package dev.valnook.designsystem
 
 import android.content.ContentResolver
 import android.graphics.Bitmap

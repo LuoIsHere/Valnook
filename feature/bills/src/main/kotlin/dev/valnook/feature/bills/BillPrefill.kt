@@ -3,6 +3,9 @@ package dev.valnook.feature.bills
 import dev.valnook.domain.fx.FxContext
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.BillAccountChoice
+import dev.valnook.domain.repository.BillPrefillFields
+import dev.valnook.domain.repository.BillPrefillFigures
+import dev.valnook.domain.repository.BillPrefiller
 import java.math.BigDecimal
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -11,7 +14,32 @@ import java.time.ZoneId
  * A new bill filled in elsewhere (an AI draft, something shared): as a form to open the bill page with, or saved
  * straight away the same way that page saves.
  */
-object BillPrefill {
+object BillPrefill : BillPrefiller {
+    /** The form for [fields]: the same one the overload below builds from them one by one. */
+    fun form(fields: BillPrefillFields, accounts: List<BillAccountChoice>, baseCurrency: String?): BillForm =
+        with(fields) {
+            form(type, amountMinor, currencyCode, occurredAt, accounts, baseCurrency, discountMinor, cashAccountId,
+                toCashAccountId, categoryId, subCategoryId, note, counterparty, reimbursable, images, toAmountMinor, rate,
+                accountAmountMinor)
+        }
+
+    override fun encode(fields: BillPrefillFields, accounts: List<BillAccountChoice>, baseCurrency: String?): String =
+        encode(form(fields, accounts, baseCurrency))
+
+    override fun figures(fields: BillPrefillFields, accounts: List<BillAccountChoice>, settings: AppSettings,
+        fx: FxContext, dayRates: Map<String, BigDecimal>): BillPrefillFigures {
+        val prefilled = form(fields, accounts, settings.baseCurrency?.code)
+        val (_, preview) = complete(prefilled, accounts, settings, fx, dayRates)
+        return with(preview) {
+            BillPrefillFigures(currency, accountCurrency, toCurrency, amountMinor, discountMinor, convertedMinor, rate,
+                rateSource, crossCurrency, missingRate)
+        }
+    }
+
+    override fun draft(fields: BillPrefillFields, accounts: List<BillAccountChoice>, settings: AppSettings,
+        fx: FxContext, dayRates: Map<String, BigDecimal>, zone: ZoneId): BillDraft? =
+        draft(form(fields, accounts, settings.baseCurrency?.code), accounts, settings, fx, dayRates, zone)
+
     /**
      * The form for these fields. [currencyCode] is what was paid in; it is kept only where it differs from the
      * account's (or, with no account, the base) currency, as the page keeps it. A transfer without [cashAccountId]

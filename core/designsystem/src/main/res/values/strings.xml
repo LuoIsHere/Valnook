@@ -140,4 +140,10 @@
     <string name="bars_next_day">Next day</string>
     <string name="secret_show">Show</string>
     <string name="secret_hide">Hide</string>
+    <string name="bill_image_in_cloud">In OneDrive</string>
+    <string name="bill_image_missing">Picture missing</string>
+    <string name="bill_image_close">Close</string>
+    <string name="bill_image_fetch">Fetch from OneDrive</string>
+    <string name="bill_image_fetch_failed">Could not fetch it from OneDrive. Try again later.</string>
+    <string name="bill_category_missing">No category</string>
 </resources>

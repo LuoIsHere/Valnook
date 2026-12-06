@@ -138,4 +138,10 @@
     <string name="bars_next_day">后一天</string>
     <string name="secret_show">显示</string>
     <string name="secret_hide">隐藏</string>
+    <string name="bill_image_in_cloud">在 OneDrive</string>
+    <string name="bill_image_missing">图片缺失</string>
+    <string name="bill_image_close">关闭</string>
+    <string name="bill_image_fetch">从 OneDrive 取回</string>
+    <string name="bill_image_fetch_failed">没能从 OneDrive 取回，请稍后再试。</string>
+    <string name="bill_category_missing">未分类</string>
 </resources>

@@ -28,7 +28,9 @@ import dev.valnook.app.appearance.configurationOverride
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
+import dev.valnook.designsystem.BillImageCodec
 import dev.valnook.designsystem.LocalAccountImageLoader
+import dev.valnook.designsystem.LocalBillImages
 import dev.valnook.designsystem.LocalPageBottomSpace
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.ai.AiBillDraft
@@ -45,7 +47,7 @@ import dev.valnook.feature.ai.AiNotices
 import dev.valnook.feature.ai.PictureNotice
 import dev.valnook.feature.bills.BillEditorScreen
 import dev.valnook.feature.bills.BillEditorViewModel
-import dev.valnook.feature.bills.BillImageCodec
+import dev.valnook.feature.bills.BillPrefill
 import dev.valnook.feature.bills.BillTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
@@ -124,7 +126,7 @@ internal fun ShareRoot(sessions: AppSessionManager, shared: SharedContent, onClo
         val sources = remember(shared) { shared.pictures.map { uri -> suspend { BillImageCodec.prepare(resolver, uri) } } }
         val saver = remember(graph.sessionId) {
             AiDraftSaver(bills, graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(), graph.clock,
-                graph.billImages)
+                graph.billImages, BillPrefill)
         }
         // Accounts with a picture of their own show it in the account picker, as in the app.
         val accountImages = remember(graph.sessionId) { AccountImageLoader(graph.overview::accountIconImage) }
@@ -169,7 +171,7 @@ internal fun ShareRoot(sessions: AppSessionManager, shared: SharedContent, onClo
             })
         }) { padding ->
             val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            CompositionLocalProvider(dev.valnook.feature.bills.LocalBillImages provides graph.billImages,
+            CompositionLocalProvider(LocalBillImages provides graph.billImages,
                 LocalAccountImageLoader provides accountImages, LocalPageBottomSpace provides bottom) {
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
                     .testTag("share-root")) {

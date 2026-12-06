@@ -40,7 +40,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
 import dev.valnook.domain.ai.*
-import dev.valnook.feature.bills.BillImageCodec
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -235,7 +234,7 @@ private fun PendingMessage(pending: AiPendingMessage, ui: AiChatUi, avatar: Imag
         if (pending.shared) Text(stringResource(R.string.ai_chat_shared), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (pending.pictures.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-            pending.pictures.forEach { dev.valnook.feature.bills.BillImageThumb(it.key, 72.dp, {}) }
+            pending.pictures.forEach { BillImageThumb(it.key, 72.dp, {}) }
         }
         if (pending.text.isNotBlank()) Bubble(pending.text, mine = true, Modifier.testTag("ai-chat-pending"))
     }
@@ -372,7 +371,7 @@ private fun InputBar(ui: AiChatUi, vm: AiChatViewModel) {
         if (ui.pictures.isNotEmpty() || ui.picturesWorking > 0) LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             items(ui.pictures, key = { it.key }) { picture ->
                 Box {
-                    dev.valnook.feature.bills.BillImageThumb(picture.key, 56.dp, {})
+                    BillImageThumb(picture.key, 56.dp, {})
                     val remove = stringResource(R.string.ai_chat_picture_remove)
                     Box(Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape)
                         .clickable(role = Role.Button) { vm.removePicture(picture.key) }.semantics { contentDescription = remove }

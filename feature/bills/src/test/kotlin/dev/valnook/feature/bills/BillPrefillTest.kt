@@ -3,6 +3,7 @@ package dev.valnook.feature.bills
 import dev.valnook.domain.fx.FxContext
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.BillAccountChoice
+import dev.valnook.domain.repository.BillPrefillFields
 import org.junit.Assert.*
 import org.junit.Test
 import java.math.BigDecimal
@@ -118,5 +119,23 @@ class BillPrefillTest {
         val form = BillPrefill.form(BillType.EXPENSE, 1250, "USD", time, accounts, "CNY", cashAccountId = 1, categoryId = 10,
             note = "Book", images = listOf(BillImage("a".repeat(64), 10, 2, 2)))
         assertEquals(listOf("a".repeat(64)), form.addedImages)
+    }
+
+    @Test fun fields_from_another_feature_open_figure_and_save_as_the_same_form() {
+        val fields = BillPrefillFields(BillType.EXPENSE, 1000, "USD", time, cashAccountId = 1, categoryId = 10,
+            note = "Taxi")
+        val form = BillPrefill.form(BillType.EXPENSE, 1000, "USD", time, accounts, "CNY", cashAccountId = 1,
+            categoryId = 10, note = "Taxi")
+        assertEquals(form, BillPrefill.form(fields, accounts, "CNY"))
+        assertEquals(draft(form), BillPrefill.draft(fields, accounts, settings, FxContext(), emptyMap(), zone))
+        val figures = BillPrefill.figures(fields, accounts, settings, FxContext(), emptyMap())
+        assertTrue(figures.crossCurrency)
+        assertFalse(figures.missingRate)
+        assertEquals("USD" to "CNY", figures.currency?.code to figures.accountCurrency?.code)
+        assertEquals(1000L to 7200L, figures.amountMinor to figures.convertedMinor)
+        assertEquals(BillRateSource.MANUAL, figures.rateSource)
+        // With no rate the figures say so, as the page would.
+        val noRates = AppSettings(Currency.of("CNY"))
+        assertTrue(BillPrefill.figures(fields, accounts, noRates, FxContext(), emptyMap()).missingRate)
     }
 }
