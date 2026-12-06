@@ -171,10 +171,17 @@ class EncryptionViewModel(
 
     // Card backs opened from their copies, in memory only until written back or dropped.
     private var opened: OpenedCardBacks? = null
+    // False while the page is out of view: copies that finish opening meanwhile are dropped, not kept for the prompt.
+    private var shown = true
+    // Counts card back checks, so one that ends after a newer one does not put back what it found.
+    private var cardBackCheck = 0
 
     init {
         viewModelScope.launch {
             service.observeState().collect { status ->
+                // Whether lost card backs can be brought back depends on backup encryption being on.
+                val before = state.value
+                if (before.status != null && before.status != status && before.cardBacks != null) refreshCardBacks()
                 mutable.update { current ->
                     // An action for encryption that is on no longer fits once it is not, unless it is under way
                     // (rotating passes through syncing) or already shows its new key.
@@ -230,9 +237,13 @@ class EncryptionViewModel(
         }
     }
 
-    /** Checks the card backs again: whenever the page comes into view, since the screen lock is changed elsewhere. */
+    /**
+     * Checks the card backs again: whenever the page comes into view, since the screen lock is changed elsewhere, and
+     * once checked, whenever backup encryption changes.
+     */
     fun refreshCardBacks() {
         val recovery = cardBacks ?: return
+        val check = ++cardBackCheck
         viewModelScope.launch {
             val status = try {
                 recovery.status()
@@ -241,8 +252,14 @@ class EncryptionViewModel(
             } catch (_: Exception) {
                 return@launch
             }
-            mutable.update { it.copy(cardBacks = status) }
+            if (check == cardBackCheck) mutable.update { it.copy(cardBacks = status) }
         }
+    }
+
+    /** The page came into view. */
+    fun pageShown() {
+        shown = true
+        refreshCardBacks()
     }
 
     /** Starts bringing the lost card backs back, when some have a copy to come from. */
@@ -262,8 +279,12 @@ class EncryptionViewModel(
         mutable.update { it.copy(cardBackRecovery = null, cardBackError = null) }
     }
 
-    /** The page went out of view: backs opened and waiting for the prompt are not kept in memory meanwhile. */
+    /**
+     * The page went out of view: backs opened and waiting for the prompt are not kept in memory meanwhile, nor are
+     * those still opening when that ends.
+     */
     fun pageHidden() {
+        shown = false
         if (state.value.cardBackRecovery?.step == CardBackStep.CONFIRM) cancelCardBackRecovery()
     }
 
@@ -284,6 +305,8 @@ class EncryptionViewModel(
             if (result.count == 0) {
                 // The copies there were could not be opened: nothing to write back.
                 finishCardBacks(CardBackNotice(CardBackOutcome.RESTORED, 0, result.remaining))
+            } else if (!shown) {
+                mutable.update { it.copy(cardBackRecovery = null) }
             } else {
                 opened = result
                 mutable.update { state ->
@@ -348,8 +371,9 @@ class EncryptionViewModel(
     private suspend fun finishCardBacks(notice: CardBackNotice) {
         opened = null
         mutable.update { it.copy(cardBackRecovery = null, cardBackNotice = notice) }
+        val check = ++cardBackCheck
         val status = runCatching { cardBacks?.status() }.getOrNull() ?: return
-        mutable.update { it.copy(cardBacks = status) }
+        if (check == cardBackCheck) mutable.update { it.copy(cardBacks = status) }
     }
 
     /**

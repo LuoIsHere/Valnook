@@ -500,8 +500,11 @@ class EncryptionViewModelTest {
         var given: CharArray? = null
         var restored = 0
         var cleared = 0
+        var checks = 0
+        /** When set, opening waits for it, as deriving the secret takes a while. */
+        var opening: CompletableDeferred<Unit>? = null
 
-        override suspend fun status() = status
+        override suspend fun status() = status.also { checks++ }
         override suspend fun open(secret: BackupUnlock): OpenedCardBacks {
             val chars = when (secret) {
                 is BackupUnlock.Passphrase -> secret.chars
@@ -509,6 +512,7 @@ class EncryptionViewModelTest {
             }
             given = chars
             typed += String(chars)
+            opening?.await()
             secretError?.let { throw EncryptionException(it) }
             return object : OpenedCardBacks {
                 override val count = 2
@@ -588,6 +592,7 @@ class EncryptionViewModelTest {
         assertEquals("the form stays, for a password manager", CardBackStep.SECRET,
             vm.state.value.cardBackRecovery?.step)
 
+        vm.pageShown()
         vm.submitCardBackSecret(BackupUnlock.Passphrase(chars("the passphrase")))
         vm.cardBacksConfirmed(WalletAuthentication.FAILED)
         assertEquals(CardBackNotice(CardBackOutcome.NOT_CONFIRMED), vm.state.value.cardBackNotice)
@@ -600,6 +605,50 @@ class EncryptionViewModelTest {
         assertNull(vm.state.value.cardBackRecovery)
         vm.cardBacksConfirmed(WalletAuthentication.CONFIRMED)
         assertEquals("a late answer writes nothing", 0, backs.restored)
+    }
+
+    @Test fun copies_that_finish_opening_after_the_page_went_out_of_view_are_dropped() {
+        val backs = FakeCardBacks()
+        val vm = EncryptionViewModel(FakeService(), cardBacks = backs)
+        vm.pageShown()
+        vm.startCardBackRecovery()
+        backs.opening = CompletableDeferred()
+        vm.submitCardBackSecret(BackupUnlock.Passphrase(chars("the passphrase")))
+        vm.pageHidden()
+        backs.opening!!.complete(Unit)
+        assertNull(vm.state.value.cardBackRecovery)
+        assertFalse(vm.state.value.busy)
+        vm.cardBacksConfirmed(WalletAuthentication.CONFIRMED)
+        assertEquals("nothing is left to write back", 0, backs.restored)
+
+        // Back in view before they open: the prompt follows as usual.
+        vm.pageShown()
+        vm.startCardBackRecovery()
+        backs.opening = CompletableDeferred()
+        vm.submitCardBackSecret(BackupUnlock.Passphrase(chars("the passphrase")))
+        vm.pageHidden()
+        vm.pageShown()
+        backs.opening!!.complete(Unit)
+        assertEquals(CardBackStep.CONFIRM, vm.state.value.cardBackRecovery?.step)
+        vm.cardBacksConfirmed(WalletAuthentication.CONFIRMED)
+        assertEquals(2, backs.restored)
+    }
+
+    @Test fun card_backs_are_checked_again_when_backup_encryption_changes() {
+        val service = FakeService().apply { status.value = BackupEncryptionState.On(1L) }
+        val backs = FakeCardBacks()
+        val vm = EncryptionViewModel(service, cardBacks = backs)
+        service.status.value = BackupEncryptionState.Syncing
+        assertEquals("not before the page asks", 0, backs.checks)
+
+        vm.pageShown()
+        assertEquals(2, vm.state.value.cardBacks?.recoverable)
+        // Turned off: the copies can no longer be opened, so there is nothing to bring back.
+        backs.status = CardBackStatus(CardBackState.LOST, lost = 3)
+        service.status.value = BackupEncryptionState.Off
+        assertEquals(CardBackStatus(CardBackState.LOST, lost = 3), vm.state.value.cardBacks)
+        vm.startCardBackRecovery()
+        assertNull(vm.state.value.cardBackRecovery)
     }
 
     @Test fun lost_card_backs_are_cleared_but_not_while_they_are_being_brought_back() {

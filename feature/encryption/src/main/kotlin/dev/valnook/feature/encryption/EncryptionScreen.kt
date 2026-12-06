@@ -51,7 +51,7 @@ fun EncryptionScreen(vm: EncryptionViewModel, authenticator: WalletAuthenticator
     val state by vm.state.collectAsStateWithLifecycle()
     SecureWindow()
     // The screen lock is changed in the system settings, so the card backs are checked each time the page is back.
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.refreshCardBacks() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.pageShown() }
     // Not on pause: the system prompt pauses the activity, and the opened backs must outlive it.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.pageHidden() }
     val setup = state.setup
