@@ -109,7 +109,9 @@ data class BillAttachmentEntity(
 /**
  * What this device knows about one picture file; never backed up or restored. [local_saved_at_ms] is when the file
  * was saved here or fetched back (null while it is not on the device); the cloud columns are what OneDrive last showed
- * for it; [cloud_delete_requested_at_ms] asks the next backup to delete it there.
+ * for it, in the picture folder [cloud_pool] names (null: the plain folder; else the id of the image key whose
+ * encrypted folder holds it; see dev.valnook.data.cloud.ImagePool); [cloud_delete_requested_at_ms] asks the next
+ * backup to delete it there.
  */
 @Entity(tableName = "bill_image_files")
 data class BillImageFileEntity(
@@ -119,4 +121,5 @@ data class BillImageFileEntity(
     val cloud_quick_xor: String?,
     val cloud_seen_at_ms: Long?,
     val cloud_delete_requested_at_ms: Long?,
+    val cloud_pool: String? = null,
 )

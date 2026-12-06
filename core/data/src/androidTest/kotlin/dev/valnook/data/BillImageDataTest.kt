@@ -236,6 +236,27 @@ class BillImageDataTest {
         assertTrue(store.has(notUploaded.key) && store.has(editing.key) && !store.has(recent.key))
     }
 
+    @Test fun clearing_the_device_keeps_pictures_whose_cloud_copy_is_in_a_folder_this_device_cannot_read() = runBlocking {
+        val cash = cash()
+        val (readable, unreadable, plain) = listOf(12, 23, 34).map { store.put(picture(it)) }
+        save(expense(cash, listOf(readable, unreadable, plain)))
+        store.unpin(listOf(readable, unreadable, plain).map { it.key })
+        val ownPool = "0123456789abcdef0123456789abcdef"
+        listOf(readable to ownPool, unreadable to "fedcba9876543210fedcba9876543210", plain to null).forEach { (image, pool) ->
+            inCloud(image)
+            db.bills().putImageFile(db.bills().imageFile(image.key)!!.copy(cloud_pool = pool))
+        }
+        // No key at hand: only the plain copy counts.
+        assertEquals(dev.valnook.domain.repository.BillImageCleanup(1, 2), store.clearDevice(null))
+        assertTrue(store.has(readable.key) && store.has(unreadable.key) && !store.has(plain.key))
+        store.readablePools = { setOf(ownPool) }
+        assertEquals(dev.valnook.domain.repository.BillImageCleanup(1, 1), store.clearDevice(null))
+        assertTrue(!store.has(readable.key) && store.has(unreadable.key))
+        // Forgetting what OneDrive holds forgets which folder held it too.
+        db.bills().forgetCloudCopies()
+        assertTrue(db.bills().imageFiles().all { it.cloud_pool == null && it.cloud_size == null })
+    }
+
     @Test fun deleting_everywhere_takes_pictures_off_their_bills_and_asks_onedrive_to_let_them_go() = runBlocking {
         val cash = cash()
         val (shared, local) = listOf(55, 66).map { store.put(picture(it)) }

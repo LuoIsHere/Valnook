@@ -36,6 +36,13 @@ class BillImageStore(private val dir: File, private val db: ValnookDatabase, pri
     private val holds = AtomicInteger(0)
     private val pinned = ConcurrentHashMap<String, Int>()
 
+    /**
+     * The encrypted cloud picture folders this device can read, by image key id; set by the cloud backup, which holds
+     * the keys. A picture whose cloud copy is in another encrypted folder is not taken off the device by [clearDevice]:
+     * it could not come back here.
+     */
+    @Volatile var readablePools: () -> Set<String> = { emptySet() }
+
     fun file(key: String): File {
         require(BillImageRules.validKey(key))
         return File(dir, "$key.webp")
@@ -148,16 +155,19 @@ class BillImageStore(private val dir: File, private val db: ValnookDatabase, pri
 
     /**
      * Removes from this device the bills' pictures saved before [beforeMs] (all when null) that OneDrive was seen
-     * holding; they stay on their bills, to fetch again. Pictures a form holds, and those OneDrive lacks, stay.
+     * holding in a folder this device can read ([readablePools]); they stay on their bills, to fetch again. Pictures a
+     * form holds, and those OneDrive lacks or holds only where this device cannot read them, stay.
      */
     suspend fun clearDevice(beforeMs: Long?): dev.valnook.domain.repository.BillImageCleanup = withContext(Dispatchers.IO) {
         lock.withLock {
             var removed = 0
             var kept = 0
+            val readable = readablePools()
             dao.imagesSavedBefore(beforeMs).forEach { record ->
                 when {
                     pinned.containsKey(record.image_key) -> Unit
                     record.cloud_size == null -> kept++
+                    record.cloud_pool != null && record.cloud_pool !in readable -> kept++
                     else -> {
                         File(dir, "${record.image_key}.webp").delete()
                         dao.putImageFile(record.copy(local_saved_at_ms = null))

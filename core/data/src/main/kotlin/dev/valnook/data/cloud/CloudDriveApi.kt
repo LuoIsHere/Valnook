@@ -74,29 +74,37 @@ internal interface CloudDriveApi {
     suspend fun trashUnverified(accessToken: String, fileId: String, beforeRemoteSideEffect: suspend () -> Unit)
     suspend fun download(accessToken: String, fileId: String, output: OutputStream)
 
-    // Bill pictures (ImagePool). A drive without them returns null from the folder calls and is never asked for more.
+    // Bill pictures, in the pools ImagePool describes. A drive without them returns null from the folder calls and is
+    // never asked for more. Lists go up and come back as bytes: encoding and encryption are the caller's.
 
     /**
-     * Valnook's picture folder in the backup folder [folderId], made with its notice when there is none. Throws
-     * [ImageFolderConflict] when a folder of that name is not Valnook's.
+     * Valnook's folder of [pool] in the backup folder [folderId], made with its notice when there is none. Throws
+     * [ImageFolderConflict] when a folder of that name, or a folder on the way to it, is not Valnook's.
      */
-    suspend fun claimImageFolder(accessToken: String, folderId: String, beforeRemoteSideEffect: suspend () -> Unit): String? = null
-    /** The picture folder when it exists and is Valnook's; nothing is written. */
-    suspend fun findImageFolder(accessToken: String, folderId: String): String? = null
+    suspend fun claimImageFolder(accessToken: String, folderId: String, pool: ImagePool,
+        beforeRemoteSideEffect: suspend () -> Unit): String? = null
+    /** The folder of [pool] when it exists and is Valnook's; nothing is written. */
+    suspend fun findImageFolder(accessToken: String, folderId: String, pool: ImagePool): String? = null
     /** Pictures in the folder, one page at a time; other files are left out. */
-    suspend fun listImages(accessToken: String, imageFolder: String, pageToken: String?): RemoteImagePage = unsupported()
+    suspend fun listImages(accessToken: String, imageFolder: String, pool: ImagePool, pageToken: String?): RemoteImagePage =
+        unsupported()
     /** Stores a picture under [name]; one already there with that name is returned as it is. */
-    suspend fun uploadImage(accessToken: String, imageFolder: String, name: String, bytes: ByteArray,
+    suspend fun uploadImage(accessToken: String, imageFolder: String, pool: ImagePool, name: String, bytes: ByteArray,
         beforeRemoteSideEffect: suspend () -> Unit): RemoteImageFile = unsupported()
     /** Writes picture [name] to [output]; a DriveRequestException with 404 when it is not there. */
-    suspend fun downloadImage(accessToken: String, imageFolder: String, name: String, output: OutputStream): Unit = unsupported()
-    /** Deletes a picture or a list, only as it was when listed. */
-    suspend fun deleteImageFile(accessToken: String, file: RemoteImageFile, beforeRemoteSideEffect: suspend () -> Unit): Unit = unsupported()
-    suspend fun writeImageList(accessToken: String, imageFolder: String, backupId: String, keys: Collection<String>,
+    suspend fun downloadImage(accessToken: String, imageFolder: String, pool: ImagePool, name: String,
+        output: OutputStream): Unit = unsupported()
+    /** Deletes a picture or a list of [pool], only as it was when listed. */
+    suspend fun deleteImageFile(accessToken: String, pool: ImagePool, file: RemoteImageFile,
         beforeRemoteSideEffect: suspend () -> Unit): Unit = unsupported()
-    /** The pictures backup [backupId] holds, or null when its list is missing or not valid. */
-    suspend fun readImageList(accessToken: String, imageFolder: String, backupId: String): Set<String>? = unsupported()
-    suspend fun listImageLists(accessToken: String, imageFolder: String, pageToken: String?): RemoteImagePage = unsupported()
+    /** Writes backup [backupId]'s list, replacing one already there. */
+    suspend fun writeImageList(accessToken: String, imageFolder: String, pool: ImagePool, backupId: String,
+        bytes: ByteArray, beforeRemoteSideEffect: suspend () -> Unit): Unit = unsupported()
+    /** Backup [backupId]'s list as stored, or null when there is none; at most [ImagePool.MAX_LIST_BYTES]. */
+    suspend fun readImageList(accessToken: String, imageFolder: String, pool: ImagePool, backupId: String): ByteArray? =
+        unsupported()
+    suspend fun listImageLists(accessToken: String, imageFolder: String, pool: ImagePool,
+        pageToken: String?): RemoteImagePage = unsupported()
 
     // The key file of backup encryption, one per backup folder. A drive without it has none and refuses writes.
 

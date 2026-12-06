@@ -53,15 +53,15 @@ class LiveOneDriveConflictProbe(private val folderId: String, private val mode: 
             "orphan" -> {
                 makeFolder(auth)
                 val bytes = Random(System.nanoTime()).nextBytes(2_000)
-                listOf(put(auth, ImagePool.pictureName(sha256(bytes)), bytes))
+                listOf(put(auth, ImagePool.Plain.pictureName(sha256(bytes)), bytes))
             }
             else -> error("mode")
         }
         val api = OneDriveRestApi()
         step = "claim"
-        val claimed = try { api.claimImageFolder(token, folderId) {} } catch (_: ImageFolderConflict) { null }
+        val claimed = try { api.claimImageFolder(token, folderId, ImagePool.Plain) {} } catch (_: ImageFolderConflict) { null }
         step = "find"
-        val found = api.findImageFolder(token, folderId)
+        val found = api.findImageFolder(token, folderId, ImagePool.Plain)
         step = "check"
         val result = if (mode == "file") {
             val item = json(http.execute(CloudHttpRequest("GET", path, auth), null))

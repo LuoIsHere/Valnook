@@ -86,6 +86,20 @@ class CloudBackupCoordinator internal constructor(
         .also { root -> root.listFiles()?.forEach { it.deleteRecursively() } }
     override val cloudAllowed: Boolean = true
 
+    init {
+        images?.readablePools = ::readableImagePools
+    }
+
+    /**
+     * The encrypted picture folders this device can read, by image key id: those of the image keys in its key file,
+     * while encryption is on here and the root key is at hand. Pictures whose cloud copy is elsewhere stay on the device.
+     */
+    private fun readableImagePools(): Set<String> {
+        val keys = keys?.takeIf { it.enabled } ?: return emptySet()
+        if (keys.root()?.also { it.close() } == null) return emptySet()
+        return keys.cache()?.parsed()?.imageKeyIds?.mapTo(mutableSetOf()) { it.hex } ?: emptySet()
+    }
+
     override fun observeState(): Flow<CloudBackupRuntimeState> =
         combine(store.observe(), store.observeIndex(), keys?.summary ?: flowOf(null)) { state, backups, _ ->
             state.toDomain(backups)
@@ -343,8 +357,8 @@ class CloudBackupCoordinator internal constructor(
         val state = store.state()
         if (state.folder_id == null || state.account_reference == null || !network.connected()) return
         val token = requireAccess(state.account_reference)
-        val folder = drive.findImageFolder(token, state.folder_id) ?: return
-        recordCloud(listAllImages(token, folder).values, complete = true)
+        val folder = drive.findImageFolder(token, state.folder_id, ImagePool.Plain) ?: return
+        recordCloud(ImagePool.Plain, listAllImages(token, folder).values, complete = true)
     }
 
     private fun imageProblem(problem: CloudImageProblem?) =
@@ -362,8 +376,12 @@ class CloudBackupCoordinator internal constructor(
             // Never a folder in OneDrive for someone who has not used pictures.
             if (keys.isEmpty() && database.bills().imageFiles().none { it.cloud_size != null || it.cloud_delete_requested_at_ms != null })
                 return null
-            val folder = drive.claimImageFolder(token, folderId) { assertGeneration(generation, cycleId, automatic) } ?: return null
-            drive.writeImageList(token, folder, backupId, keys) { assertGeneration(generation, cycleId, automatic) }
+            val pool = ImagePool.Plain
+            val folder = drive.claimImageFolder(token, folderId, pool) { assertGeneration(generation, cycleId, automatic) }
+                ?: return null
+            drive.writeImageList(token, folder, pool, backupId, pool.encodeList(backupId, keys)) {
+                assertGeneration(generation, cycleId, automatic)
+            }
             imageProblem(null)
             folder
         } catch (cancelled: CancellationException) {
@@ -390,7 +408,7 @@ class CloudBackupCoordinator internal constructor(
             store.hold().use {
                 try {
                     val remote = listAllImages(token, folder)
-                    recordCloud(remote.values, complete = true)
+                    recordCloud(ImagePool.Plain, remote.values, complete = true)
                     val wanted = database.bills().imageKeysInUse()
                         .filter { store.has(it) && remote[it]?.size != store.file(it).length() }
                     imageProgress.update { it.copy(uploading = 0 to wanted.size) }
@@ -402,16 +420,17 @@ class CloudBackupCoordinator internal constructor(
                             // A damaged file must not reach OneDrive; it can come back from there if it is there.
                             store.dropCorrupt(key)
                         } else {
-                            val uploaded = drive.uploadImage(token, folder, ImagePool.pictureName(key), bytes) {
+                            val pool = ImagePool.Plain
+                            val uploaded = drive.uploadImage(token, folder, pool, pool.pictureName(key), bytes) {
                                 assertGeneration(generation, cycleId, automatic)
                             }
                             if (uploaded.size != bytes.size.toLong() ||
                                 (uploaded.quickXor != null && uploaded.quickXor != QuickXorHash.of(bytes))) {
-                                runCatching { drive.deleteImageFile(token, uploaded) {} }
+                                runCatching { drive.deleteImageFile(token, pool, uploaded) {} }
                                 throw CloudBackupException(CloudBackupError.VERIFY_FAILED)
                             }
                             remote[key] = uploaded
-                            recordCloud(listOf(uploaded), complete = false)
+                            recordCloud(pool, listOf(uploaded), complete = false)
                         }
                         imageProgress.update { it.copy(uploading = index + 1 to wanted.size) }
                     }
@@ -449,25 +468,26 @@ class CloudBackupCoordinator internal constructor(
         dao.imageFiles().filter { it.cloud_delete_requested_at_ms != null }.forEach { record ->
             if (record.image_key in inUse) dao.putImageFile(record.copy(cloud_delete_requested_at_ms = null))
             else {
-                remote.remove(record.image_key)?.let { drive.deleteImageFile(token, it, guard) }
+                remote.remove(record.image_key)?.let { drive.deleteImageFile(token, ImagePool.Plain, it, guard) }
                 forgetCloud(record.image_key)
             }
         }
         val managed = listManaged(token, folderId)
         val held = inUse.toMutableSet()
         managed.filter { it.properties["verificationState"] == "verified" }.mapNotNull { it.properties["backupId"] }.forEach { id ->
-            held += drive.readImageList(token, folder, id) ?: return
+            held += drive.readImageList(token, folder, ImagePool.Plain, id)
+                ?.let { ImagePool.Plain.decodeList(it, id) } ?: return
         }
         fun old(file: RemoteImageFile) =
             runCatching { now - Instant.parse(file.createdTime).toEpochMilli() >= ImagePool.GRACE_MS }.getOrDefault(false)
         remote.filter { (key, file) -> key !in held && old(file) }.forEach { (key, file) ->
-            drive.deleteImageFile(token, file, guard)
+            drive.deleteImageFile(token, ImagePool.Plain, file, guard)
             remote.remove(key)
             forgetCloud(key)
         }
         val backups = managed.mapNotNull { it.properties["backupId"] }.toSet()
         listAllLists(token, folder).filter { (id, file) -> id !in backups && old(file) }
-            .forEach { (_, file) -> drive.deleteImageFile(token, file, guard) }
+            .forEach { (_, file) -> drive.deleteImageFile(token, ImagePool.Plain, file, guard) }
     }
 
     override suspend fun fetchImages(keys: Collection<String>): Int {
@@ -476,7 +496,7 @@ class CloudBackupCoordinator internal constructor(
         if (wanted.isEmpty()) return 0
         val state = requireConnection()
         val token = requireAccess(state.account_reference ?: throw CloudBackupException(CloudBackupError.AUTH_REQUIRED))
-        val folder = drive.findImageFolder(token, state.folder_id!!) ?: return 0
+        val folder = drive.findImageFolder(token, state.folder_id!!, ImagePool.Plain) ?: return 0
         return fetch(token, folder, wanted)
     }
 
@@ -484,8 +504,8 @@ class CloudBackupCoordinator internal constructor(
         val store = images ?: return 0
         val state = requireConnection()
         val token = requireAccess(state.account_reference ?: throw CloudBackupException(CloudBackupError.AUTH_REQUIRED))
-        val folder = drive.findImageFolder(token, state.folder_id!!) ?: return 0
-        recordCloud(listAllImages(token, folder).values, complete = true)
+        val folder = drive.findImageFolder(token, state.folder_id!!, ImagePool.Plain) ?: return 0
+        recordCloud(ImagePool.Plain, listAllImages(token, folder).values, complete = true)
         val wanted = database.bills().imageKeysAttachedSince(attachedSinceMs).filter { !store.has(it) }
         return fetch(token, folder, wanted)
     }
@@ -501,7 +521,8 @@ class CloudBackupCoordinator internal constructor(
                     if (imageStop) break
                     try {
                         val out = java.io.ByteArrayOutputStream()
-                        drive.downloadImage(token, folder, ImagePool.pictureName(key), object : OutputStream() {
+                        drive.downloadImage(token, folder, ImagePool.Plain, ImagePool.Plain.pictureName(key),
+                            object : OutputStream() {
                             override fun write(value: Int) = write(byteArrayOf(value.toByte()), 0, 1)
                             override fun write(bytes: ByteArray, offset: Int, length: Int) {
                                 if (out.size() + length > dev.valnook.domain.model.BillImageRules.MAX_BYTES) throw CloudBackupException(CloudBackupError.VERIFY_FAILED)
@@ -532,8 +553,8 @@ class CloudBackupCoordinator internal constructor(
         val seen = mutableSetOf<String>()
         do {
             if (page != null && (!seen.add(page) || seen.size > 10_000)) throw CloudBackupException(CloudBackupError.DOWNLOAD_FAILED)
-            val response = drive.listImages(token, folder, page)
-            response.files.forEach { file -> ImagePool.keyOf(file.name)?.let { files[it] = file } }
+            val response = drive.listImages(token, folder, ImagePool.Plain, page)
+            response.files.forEach { file -> ImagePool.Plain.keyOf(file.name)?.let { files[it] = file } }
             page = response.nextPageToken
         } while (page != null)
         return files
@@ -545,26 +566,32 @@ class CloudBackupCoordinator internal constructor(
         val seen = mutableSetOf<String>()
         do {
             if (page != null && (!seen.add(page) || seen.size > 1000)) throw CloudBackupException(CloudBackupError.DOWNLOAD_FAILED)
-            val response = drive.listImageLists(token, folder, page)
-            response.files.forEach { file -> ImagePool.backupOf(file.name)?.let { files[it] = file } }
+            val response = drive.listImageLists(token, folder, ImagePool.Plain, page)
+            response.files.forEach { file -> ImagePool.Plain.backupOf(file.name)?.let { files[it] = file } }
             page = response.nextPageToken
         } while (page != null)
         return files
     }
 
-    /** What OneDrive holds, as this device's record; a [complete] listing also forgets copies no longer there. */
-    private suspend fun recordCloud(files: Collection<RemoteImageFile>, complete: Boolean) {
+    /**
+     * What OneDrive's [pool] holds, as this device's record: a picture's record names the pool of the copy it last
+     * saw. A [complete] listing also forgets copies recorded in [pool] that are no longer there.
+     */
+    private suspend fun recordCloud(pool: ImagePool, files: Collection<RemoteImageFile>, complete: Boolean) {
         val dao = database.bills()
         val now = System.currentTimeMillis()
         val seen = mutableSetOf<String>()
         files.forEach { file ->
-            val key = ImagePool.keyOf(file.name) ?: return@forEach
+            val key = ImagePool.Plain.keyOf(file.name) ?: return@forEach
             seen += key
             val old = dao.imageFile(key)
             dao.putImageFile((old ?: dev.valnook.data.database.BillImageFileEntity(key, null, null, null, null, null))
-                .copy(cloud_size = file.size, cloud_quick_xor = file.quickXor, cloud_seen_at_ms = now))
+                .copy(cloud_size = file.size, cloud_quick_xor = file.quickXor, cloud_seen_at_ms = now,
+                    cloud_pool = pool.record))
         }
-        if (complete) dao.imageFiles().filter { it.cloud_size != null && it.image_key !in seen }.forEach { forgetCloud(it.image_key) }
+        if (complete) dao.imageFiles()
+            .filter { it.cloud_size != null && it.cloud_pool == pool.record && it.image_key !in seen }
+            .forEach { forgetCloud(it.image_key) }
     }
 
     /** OneDrive no longer has this picture, or was asked to let it go. */
@@ -573,7 +600,7 @@ class CloudBackupCoordinator internal constructor(
         val old = dao.imageFile(key) ?: return
         if (old.local_saved_at_ms == null) dao.deleteImageFile(key)
         else dao.putImageFile(old.copy(cloud_size = null, cloud_quick_xor = null, cloud_seen_at_ms = null,
-            cloud_delete_requested_at_ms = null))
+            cloud_delete_requested_at_ms = null, cloud_pool = null))
     }
 
     private fun digestOf(bytes: ByteArray) = dev.valnook.domain.model.WalletImageFormat.digest(bytes)

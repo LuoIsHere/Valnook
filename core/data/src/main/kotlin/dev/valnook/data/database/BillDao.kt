@@ -219,7 +219,7 @@ interface BillDao {
 
     /** Forgets everything known about OneDrive's copies, as when the connection goes. */
     @Query("""UPDATE bill_image_files SET cloud_size=NULL,cloud_quick_xor=NULL,cloud_seen_at_ms=NULL,
-        cloud_delete_requested_at_ms=NULL""")
+        cloud_delete_requested_at_ms=NULL,cloud_pool=NULL""")
     suspend fun forgetCloudCopies(): Int
 
     @Query("DELETE FROM bill_image_files WHERE local_saved_at_ms IS NULL AND cloud_size IS NULL AND cloud_delete_requested_at_ms IS NULL")

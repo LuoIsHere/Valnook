@@ -191,57 +191,64 @@ internal class OneDriveRestApi(
         downloadContent(accessToken, "${Ref.file(fileId).itemUrl}/content", output, file.version)
     }
 
-    // Bill pictures. The folder handle is "drive|folder"; files are "drive|item".
+    // Bill pictures. A pool's folder handle is "drive|folder"; files are "drive|item".
 
-    override suspend fun claimImageFolder(accessToken: String, folderId: String,
+    override suspend fun claimImageFolder(accessToken: String, folderId: String, pool: ImagePool,
         beforeRemoteSideEffect: suspend () -> Unit): String = withContext(Dispatchers.IO) {
         val root = Ref.folder(folderId)
-        val found = imageFolderItem(accessToken, root)
+        val found = imageFolderItem(accessToken, root, pool)
         if (found == null) {
             beforeRemoteSideEffect()
-            val id = childFolder(accessToken, root.drive, root.root, ImagePool.FOLDER, beforeRemoteSideEffect)
-            writeNotice(accessToken, root.drive, id, beforeRemoteSideEffect)
+            val parent = pool.path.dropLast(1).fold(root.root) { at, name ->
+                poolParent(accessToken, root.drive, at, name, beforeRemoteSideEffect)
+            }
+            val id = childFolder(accessToken, root.drive, parent, pool.path.last(), beforeRemoteSideEffect)
+            writeNotice(accessToken, root.drive, id, pool, beforeRemoteSideEffect)
             return@withContext "${root.drive}|$id"
         }
         val id = found.getString("id")
-        when (noticeOf(accessToken, root.drive, id)) {
+        when (noticeOf(accessToken, root.drive, id, pool)) {
             true -> "${root.drive}|$id"
             false -> throw ImageFolderConflict()
             // The notice was removed: still Valnook's when nothing but its own files is in it.
-            null -> if (onlyPoolFiles(accessToken, root.drive, id)) {
-                writeNotice(accessToken, root.drive, id, beforeRemoteSideEffect)
+            null -> if (onlyPoolFiles(accessToken, root.drive, id, pool)) {
+                writeNotice(accessToken, root.drive, id, pool, beforeRemoteSideEffect)
                 "${root.drive}|$id"
             } else throw ImageFolderConflict()
         }
     }
 
-    override suspend fun findImageFolder(accessToken: String, folderId: String): String? = withContext(Dispatchers.IO) {
-        val root = Ref.folder(folderId)
-        val found = try { imageFolderItem(accessToken, root) } catch (_: ImageFolderConflict) { null } ?: return@withContext null
-        val id = found.getString("id")
-        val ours = when (noticeOf(accessToken, root.drive, id)) {
-            true -> true
-            false -> false
-            null -> onlyPoolFiles(accessToken, root.drive, id)
+    override suspend fun findImageFolder(accessToken: String, folderId: String, pool: ImagePool): String? =
+        withContext(Dispatchers.IO) {
+            val root = Ref.folder(folderId)
+            val found = try { imageFolderItem(accessToken, root, pool) } catch (_: ImageFolderConflict) { null }
+                ?: return@withContext null
+            val id = found.getString("id")
+            val ours = when (noticeOf(accessToken, root.drive, id, pool)) {
+                true -> true
+                false -> false
+                null -> onlyPoolFiles(accessToken, root.drive, id, pool)
+            }
+            if (ours) "${root.drive}|$id" else null
         }
-        if (ours) "${root.drive}|$id" else null
-    }
 
-    override suspend fun listImages(accessToken: String, imageFolder: String, pageToken: String?): RemoteImagePage {
+    override suspend fun listImages(accessToken: String, imageFolder: String, pool: ImagePool,
+        pageToken: String?): RemoteImagePage {
         val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
-        return page(accessToken, drive, folder, pageToken) { ImagePool.keyOf(it) != null }
+        return page(accessToken, drive, folder, pageToken) { pool.isPicture(it) }
     }
 
-    override suspend fun uploadImage(accessToken: String, imageFolder: String, name: String, bytes: ByteArray,
-        beforeRemoteSideEffect: suspend () -> Unit): RemoteImageFile = withContext(Dispatchers.IO) {
-        require(ImagePool.keyOf(name) != null)
+    override suspend fun uploadImage(accessToken: String, imageFolder: String, pool: ImagePool, name: String,
+        bytes: ByteArray, beforeRemoteSideEffect: suspend () -> Unit): RemoteImageFile = withContext(Dispatchers.IO) {
+        require(pool.isPicture(name))
         val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
         val base = "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}"
         beforeRemoteSideEffect()
-        // Never replaces: a file of that name already holds those very bytes, as the name is their hash.
+        // Never replaces: a file of that name already holds those very bytes. A plain picture is named by their hash;
+        // an encrypted one by its picture's, and the same picture encrypts to the same bytes under one image key.
         val item = try {
             json(request("PUT", "$base:/${segment(name)}:/content?@microsoft.graph.conflictBehavior=fail", accessToken, bytes,
-                mapOf("Content-Type" to "image/webp"), beforeRemoteSideEffect))
+                mapOf("Content-Type" to pool.contentType), beforeRemoteSideEffect))
         } catch (error: DriveRequestException) {
             if (error.statusCode != 409) throw error
             json(request("GET", "$base:/${segment(name)}", accessToken))
@@ -249,65 +256,68 @@ internal class OneDriveRestApi(
         imageFile(drive, item)
     }
 
-    override suspend fun downloadImage(accessToken: String, imageFolder: String, name: String, output: OutputStream) =
-        withContext(Dispatchers.IO) {
-            val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
-            downloadContent(accessToken, "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}:/${segment(name)}:/content", output, null)
-        }
-
-    override suspend fun deleteImageFile(accessToken: String, file: RemoteImageFile, beforeRemoteSideEffect: suspend () -> Unit) =
-        withContext(Dispatchers.IO) {
-            val (drive, item) = file.id.split('|').also { require(it.size == 2) }
-            if (ImagePool.keyOf(file.name) == null && ImagePool.backupOf(file.name) == null) denied()
-            val url = "$GRAPH/drives/${segment(drive)}/items/${segment(item)}"
-            beforeRemoteSideEffect()
-            try {
-                request("DELETE", url, accessToken, headers = file.version?.let { mapOf("If-Match" to it) } ?: emptyMap(),
-                    guard = beforeRemoteSideEffect)
-            } catch (error: DriveRequestException) {
-                if (error.statusCode != 412) throw error
-                // OneDrive changes a file's version on its own soon after an upload. The name is the content's hash,
-                // so the same name and size is still the same file: delete it as it is now, and nothing else.
-                val current = json(request("GET", url, accessToken))
-                if (current.getString("name") != file.name || current.optLong("size", -1) != file.size) throw error
-                beforeRemoteSideEffect()
-                request("DELETE", url, accessToken, headers = mapOf("If-Match" to current.getString("eTag")),
-                    guard = beforeRemoteSideEffect)
-            }
-            Unit
-        }
-
-    override suspend fun writeImageList(accessToken: String, imageFolder: String, backupId: String, keys: Collection<String>,
-        beforeRemoteSideEffect: suspend () -> Unit) = withContext(Dispatchers.IO) {
+    override suspend fun downloadImage(accessToken: String, imageFolder: String, pool: ImagePool, name: String,
+        output: OutputStream) = withContext(Dispatchers.IO) {
+        require(pool.isPicture(name))
         val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
+        downloadContent(accessToken, "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}:/${segment(name)}:/content",
+            output, null)
+    }
+
+    override suspend fun deleteImageFile(accessToken: String, pool: ImagePool, file: RemoteImageFile,
+        beforeRemoteSideEffect: suspend () -> Unit) = withContext(Dispatchers.IO) {
+        val (drive, item) = file.id.split('|').also { require(it.size == 2) }
+        if (!pool.isPicture(file.name) && pool.backupOf(file.name) == null) denied()
+        val url = "$GRAPH/drives/${segment(drive)}/items/${segment(item)}"
         beforeRemoteSideEffect()
-        val lists = childFolder(accessToken, drive, folder, ImagePool.LISTS, beforeRemoteSideEffect)
-        request("PUT", "$GRAPH/drives/${segment(drive)}/items/${segment(lists)}:/${segment(ImagePool.listName(backupId))}:/content",
-            accessToken, ImagePool.encodeList(backupId, keys), mapOf("Content-Type" to "application/json"), beforeRemoteSideEffect)
+        try {
+            request("DELETE", url, accessToken, headers = file.version?.let { mapOf("If-Match" to it) } ?: emptyMap(),
+                guard = beforeRemoteSideEffect)
+        } catch (error: DriveRequestException) {
+            if (error.statusCode != 412) throw error
+            // OneDrive changes a file's version on its own soon after an upload. A picture's name stands for its
+            // content, so the same name and size is still the same file: delete it as it is now, and nothing else.
+            val current = json(request("GET", url, accessToken))
+            if (current.getString("name") != file.name || current.optLong("size", -1) != file.size) throw error
+            beforeRemoteSideEffect()
+            request("DELETE", url, accessToken, headers = mapOf("If-Match" to current.getString("eTag")),
+                guard = beforeRemoteSideEffect)
+        }
         Unit
     }
 
-    override suspend fun readImageList(accessToken: String, imageFolder: String, backupId: String): Set<String>? =
-        withContext(Dispatchers.IO) {
-            val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
-            val bytes = try {
-                bounded(ImagePool.MAX_LIST_BYTES) { out ->
-                    downloadContent(accessToken, "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}:/${ImagePool.LISTS}/" +
-                        "${segment(ImagePool.listName(backupId))}:/content", out, null)
-                }
-            } catch (error: DriveRequestException) { if (error.statusCode == 404) return@withContext null else throw error }
-            ImagePool.decodeList(bytes, backupId)
-        }
+    override suspend fun writeImageList(accessToken: String, imageFolder: String, pool: ImagePool, backupId: String,
+        bytes: ByteArray, beforeRemoteSideEffect: suspend () -> Unit) = withContext(Dispatchers.IO) {
+        val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
+        beforeRemoteSideEffect()
+        val lists = childFolder(accessToken, drive, folder, ImagePool.LISTS, beforeRemoteSideEffect)
+        val type = if (pool is ImagePool.Plain) "application/json" else "application/octet-stream"
+        request("PUT", "$GRAPH/drives/${segment(drive)}/items/${segment(lists)}:/${segment(pool.listName(backupId))}:/content",
+            accessToken, bytes, mapOf("Content-Type" to type), beforeRemoteSideEffect)
+        Unit
+    }
 
-    override suspend fun listImageLists(accessToken: String, imageFolder: String, pageToken: String?): RemoteImagePage =
-        withContext(Dispatchers.IO) {
-            val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
-            if (pageToken != null) return@withContext page(accessToken, drive, folder, pageToken) { ImagePool.backupOf(it) != null }
-            val lists = try { json(request("GET", "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}:/${ImagePool.LISTS}", accessToken)) }
-                catch (error: DriveRequestException) { if (error.statusCode == 404) null else throw error }
-            if (lists == null || !lists.has("folder")) RemoteImagePage(emptyList(), null)
-            else page(accessToken, drive, lists.getString("id"), null) { ImagePool.backupOf(it) != null }
-        }
+    override suspend fun readImageList(accessToken: String, imageFolder: String, pool: ImagePool,
+        backupId: String): ByteArray? = withContext(Dispatchers.IO) {
+        val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
+        try {
+            bounded(ImagePool.MAX_LIST_BYTES) { out ->
+                downloadContent(accessToken, "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}:/${ImagePool.LISTS}/" +
+                    "${segment(pool.listName(backupId))}:/content", out, null)
+            }
+        } catch (error: DriveRequestException) { if (error.statusCode == 404) null else throw error }
+    }
+
+    override suspend fun listImageLists(accessToken: String, imageFolder: String, pool: ImagePool,
+        pageToken: String?): RemoteImagePage = withContext(Dispatchers.IO) {
+        val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
+        if (pageToken != null) return@withContext page(accessToken, drive, folder, pageToken) { pool.backupOf(it) != null }
+        val lists = try {
+            json(request("GET", "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}:/${ImagePool.LISTS}", accessToken))
+        } catch (error: DriveRequestException) { if (error.statusCode == 404) null else throw error }
+        if (lists == null || !lists.has("folder")) RemoteImagePage(emptyList(), null)
+        else page(accessToken, drive, lists.getString("id"), null) { pool.backupOf(it) != null }
+    }
 
     // Backup encryption's key file, beside the backup directories. Listings only take UUID-named folders, so it is
     // never taken for a backup.
@@ -368,26 +378,39 @@ internal class OneDriveRestApi(
         Unit
     }
 
-    private suspend fun imageFolderItem(token: String, root: Ref): JSONObject? {
-        val found = try { json(request("GET", "${root.rootUrl}:/${ImagePool.FOLDER}", token)) }
+    private suspend fun imageFolderItem(token: String, root: Ref, pool: ImagePool): JSONObject? {
+        val path = pool.path.joinToString("/") { segment(it) }
+        val found = try { json(request("GET", "${root.rootUrl}:/$path", token)) }
             catch (error: DriveRequestException) { if (error.statusCode == 404) return null else throw error }
         if (!found.has("folder")) throw ImageFolderConflict()
         return found
     }
 
+    /** The folder [name] in [parent] on the way to a pool, made when missing; a file of that name is a conflict. */
+    private suspend fun poolParent(token: String, drive: String, parent: String, name: String,
+        guard: suspend () -> Unit): String {
+        val found = try { json(request("GET", "$GRAPH/drives/${segment(drive)}/items/${segment(parent)}:/${segment(name)}", token)) }
+            catch (error: DriveRequestException) { if (error.statusCode == 404) null else throw error }
+        if (found != null) {
+            if (!found.has("folder")) throw ImageFolderConflict()
+            return found.getString("id")
+        }
+        return childFolder(token, drive, parent, name, guard)
+    }
+
     /** True when the notice is Valnook's, false when a file of that name says something else, null when there is none. */
-    private suspend fun noticeOf(token: String, drive: String, folder: String): Boolean? {
+    private suspend fun noticeOf(token: String, drive: String, folder: String, pool: ImagePool): Boolean? {
         val bytes = try {
             bounded(64 * 1024) { out ->
                 downloadContent(token, "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}:/${ImagePool.NOTICE}:/content", out, null)
             }
         } catch (error: DriveRequestException) { if (error.statusCode == 404) return null else throw error }
           catch (_: CloudBackupException) { return false }
-        return ImagePool.isNotice(bytes.toString(Charsets.UTF_8))
+        return pool.isNotice(bytes.toString(Charsets.UTF_8))
     }
 
-    /** Whether the folder holds only pictures and a refs folder of lists, as Valnook leaves it. */
-    private suspend fun onlyPoolFiles(token: String, drive: String, folder: String): Boolean {
+    /** Whether the folder holds only [pool]'s pictures and a refs folder of its lists, as Valnook leaves it. */
+    private suspend fun onlyPoolFiles(token: String, drive: String, folder: String, pool: ImagePool): Boolean {
         var next: String? = null
         do {
             val url = next?.also(::safeGraphUrl) ?: "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}/children?\$top=200"
@@ -399,9 +422,9 @@ internal class OneDriveRestApi(
                 val fine = when {
                     item.has("folder") -> name == ImagePool.LISTS &&
                         page(token, drive, item.getString("id"), null) { true }.let { lists ->
-                            lists.nextPageToken == null && lists.files.all { ImagePool.backupOf(it.name) != null }
+                            lists.nextPageToken == null && lists.files.all { pool.backupOf(it.name) != null }
                         }
-                    else -> ImagePool.keyOf(name) != null
+                    else -> pool.isPicture(name)
                 }
                 if (!fine) return false
             }
@@ -410,10 +433,11 @@ internal class OneDriveRestApi(
         return true
     }
 
-    private suspend fun writeNotice(token: String, drive: String, folder: String, guard: suspend () -> Unit) {
+    private suspend fun writeNotice(token: String, drive: String, folder: String, pool: ImagePool,
+        guard: suspend () -> Unit) {
         guard()
         request("PUT", "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}:/${ImagePool.NOTICE}:/content", token,
-            ImagePool.NOTICE_TEXT.toByteArray(Charsets.UTF_8), mapOf("Content-Type" to "text/plain; charset=utf-8"), guard)
+            pool.noticeText.toByteArray(Charsets.UTF_8), mapOf("Content-Type" to "text/plain; charset=utf-8"), guard)
     }
 
     /** One page of files in [folder] whose names pass [keep]; folders are left out. */
