@@ -24,9 +24,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Removing the screen lock and setting one again, on the real keystore: the card key goes with the lock, and the
- * passphrase copies bring the backs back. The lock is set and cleared with `locksettings`. Runs only with
- * `-e screenLock true`, on an emulator whose screen lock may be changed: it clears the test PIN before and after.
+ * Changing and removing the screen lock, on the real keystore: another PIN keeps the card key, removing the lock takes
+ * it away, and the passphrase copies bring the backs back. The lock is set and cleared with `locksettings`. Runs only
+ * with `-e screenLock true`, on an emulator whose screen lock may be changed: it clears the test PINs before and after.
  */
 @OptInTest
 @RunWith(AndroidJUnit4::class)
@@ -42,13 +42,13 @@ internal class WalletLockResetTest : EncryptionTestBase() {
 
     @Before fun prepare() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("screenLock") == "true")
-        shell("locksettings clear --old $PIN")
+        clearLock()
         prepared = true
     }
 
     @After fun cleanWallet() {
         if (!prepared) return
-        shell("locksettings clear --old $PIN")
+        clearLock()
         listOf(name, "$name-copies", "$name-legacy").forEach { File(context.noBackupFilesDir, it).deleteRecursively() }
         context.deleteSharedPreferences(name)
         KeyStore.getInstance("AndroidKeyStore").apply {
@@ -61,6 +61,12 @@ internal class WalletLockResetTest : EncryptionTestBase() {
     private suspend fun expect(problem: WalletPrivateProblem, block: suspend () -> Unit) {
         val failure = runCatching { block() }.exceptionOrNull()
         assertEquals(problem, (failure as? WalletPrivateException)?.problem)
+    }
+
+    /** Whichever test PIN is set; clearing with the other one does nothing. */
+    private fun clearLock() {
+        shell("locksettings clear --old $PIN")
+        shell("locksettings clear --old $OTHER_PIN")
     }
 
     /** Removing the lock deletes the card key; setting one again counts as confirming the user. */
@@ -110,8 +116,24 @@ internal class WalletLockResetTest : EncryptionTestBase() {
             assertEquals(CardBackStatus(CardBackState.PROTECTED), recovery.status())
         }
 
+    @Test fun another_pin_keeps_the_card_key() = runBlocking {
+        val device = Device()
+        val repository = LocalWalletPrivateRepository(context, device.db, directoryName = name,
+            preferencesName = name, legacyDirectoryName = "$name-legacy")
+        val id = RoomWallet(device.db, clock).save(null, null, "Lock change fixture", null, null)
+        shell("locksettings set-pin $PIN")
+        val saved = repository.save(id, fixture)
+
+        // Setting the new PIN counts as confirming the user, so the read shows the key itself is still there.
+        shell("locksettings set-pin --old $PIN $OTHER_PIN")
+        assertEquals(saved, repository.read(id))
+        assertEquals(CardBackStatus(CardBackState.PROTECTED), repository.cardBackStatus())
+        assertEquals(saved.revision + 1, repository.save(id, saved).revision)
+    }
+
     private companion object {
-        /** A throwaway PIN for the emulator, cleared after the test. */
+        /** Throwaway PINs for the emulator, cleared after the test. */
         const val PIN = "1357"
+        const val OTHER_PIN = "2468"
     }
 }
