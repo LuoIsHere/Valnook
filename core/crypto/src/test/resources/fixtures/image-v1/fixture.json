@@ -1,0 +1,8 @@
+{
+    "rootKeyHex": "5c1168a2bc7ea58ae6adaf11d4ce1f1f3a3bdd39ef8870599358454b9c6c240d",
+    "imageKeyId": "cccbccc7688912ba63fb436f9024087e",
+    "image": "b62448b082a8e30d6c2b11f495219bcdaa39bac6ea380724f581d6368f7d2003",
+    "name": "722f08c0554fa8aaf8d2927e0b093bbb55fafd7d8c5699666299313571b4ae19",
+    "backupId": "fixture-image-v1",
+    "note": "Synthetic test fixture for encrypted pictures, version 1. Not the secrets of any real key file."
+}

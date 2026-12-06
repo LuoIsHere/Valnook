@@ -228,4 +228,24 @@ class EncryptedBackupTest {
             WalletKeyPair.open(file, key).close()
         }
     }
+
+    /** The fixed encrypted picture fixture, opened with this device's Tink build (AES-SIV and the image key lock). */
+    @Test fun the_picture_fixture_opens_on_the_device() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        fun read(name: String) = assets.open("image-v1/$name").use { it.readBytes() }
+        val secrets = JSONObject(read("fixture.json").toString(Charsets.UTF_8))
+        val file = KeyFile.parse(read(KeyFile.FILE_NAME))
+        val image = secrets.getString("image")
+        val plain = read("picture.bin")
+        val rootBytes = secrets.getString("rootKeyHex").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        RootKey.fromBytes(rootBytes).use { root ->
+            assertTrue(file.verify(root))
+            file.openImageKey(root, file.currentImageKeyId!!)!!.use { key ->
+                assertEquals(secrets.getString("name"), key.name(image))
+                assertArrayEquals(plain, key.open(image, read("picture.sealed")))
+                assertArrayEquals(read("picture.sealed"), key.seal(image, plain))
+                assertArrayEquals(read("list.json"), key.openList(secrets.getString("backupId"), read("list.sealed")))
+            }
+        }
+    }
 }

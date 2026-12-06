@@ -86,6 +86,50 @@ class KeyFileFixtureTest {
     }
 }
 
+/**
+ * Encrypted pictures written by earlier versions must keep opening. The files in src/test/resources/fixtures/image-v1
+ * were made once by [FixtureGenerator]: a key file holding one image key generation, a synthetic picture with its
+ * encrypted copy and cloud name, and a picture list with its encrypted copy.
+ */
+class ImageFixtureTest {
+    private fun resource(name: String) =
+        checkNotNull(ImageFixtureTest::class.java.getResourceAsStream("/fixtures/image-v1/$name")) { name }.readBytes()
+
+    private val secrets = formatJson.decodeFromString(
+        ImageFixtureSecrets.serializer(), resource("fixture.json").toString(Charsets.UTF_8))
+    private val file = KeyFile.parse(resource(KeyFile.FILE_NAME))
+    private fun root() = RootKey.fromBytes(hex(secrets.rootKeyHex))
+
+    @Test fun the_picture_and_its_list_open_with_the_key_files_image_key() {
+        val plain = resource("picture.bin")
+        assertEquals(secrets.image, sha256(plain))
+        root().use { root ->
+            assertEquals(true, file.verify(root))
+            assertEquals(secrets.imageKeyId, file.currentImageKeyId!!.hex)
+            file.openImageKey(root, file.currentImageKeyId!!)!!.use { key ->
+                assertEquals(secrets.name, key.name(secrets.image))
+                assertEquals(sha256(plain), sha256(key.open(secrets.image, resource("picture.sealed"))))
+                assertEquals(sha256(plain), sha256(key.seal(secrets.image, plain).let { key.open(secrets.image, it) }))
+                assertEquals(sha256(resource("picture.sealed")), sha256(key.seal(secrets.image, plain)))
+                assertEquals(
+                    resource("list.json").toString(Charsets.UTF_8),
+                    key.openList(secrets.backupId, resource("list.sealed")).toString(Charsets.UTF_8))
+            }
+        }
+    }
+}
+
+/** Test-only values for the picture fixture; not secrets of any real key file. */
+@Serializable
+internal class ImageFixtureSecrets(
+    val rootKeyHex: String,
+    val imageKeyId: String,
+    val image: String,
+    val name: String,
+    val backupId: String,
+    val note: String,
+)
+
 /** Test-only values for the key file fixture; not secrets of any real key file. */
 @Serializable
 internal class KeyFileFixtureSecrets(
@@ -110,8 +154,8 @@ internal fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").dig
 
 /**
  * Writes the fixture files. Skipped unless VALNOOK_WRITE_FIXTURES names the set: `true` for the container, `keyfile`
- * for the key file. Run it only when a new format version is added (into a new fixtures directory), never to "fix" a
- * failing [FixtureTest] or [KeyFileFixtureTest]:
+ * for the key file, `image` for the encrypted picture. Run it only when a new format version is added (into a new
+ * fixtures directory), never to "fix" a failing [FixtureTest], [KeyFileFixtureTest] or [ImageFixtureTest]:
  * `VALNOOK_WRITE_FIXTURES=true ./gradlew :core:crypto:test --tests '*FixtureGenerator*' --rerun`
  *
  * The fixture uses the lowest Argon2 cost the format accepts so tests stay fast; the cost is read from the header like
@@ -168,6 +212,45 @@ class FixtureGenerator {
                     File(dir, "fixture.json").writeText(
                         kotlinx.serialization.json.Json { prettyPrint = true }
                             .encodeToString(KeyFileFixtureSecrets.serializer(), secrets) + "\n")
+                }
+            }
+        }
+    }
+
+    @Test fun write_image_fixture() {
+        assumeTrue(System.getenv("VALNOOK_WRITE_FIXTURES") == "image")
+        val dir = File("src/test/resources/fixtures/image-v1").apply { mkdirs() }
+        val kdf = KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(KdfParams.SALT_SIZE).also {
+            java.security.SecureRandom().nextBytes(it)
+        })
+        // Not a real picture: synthetic bytes behind a WebP-like header. The format does not look inside.
+        val plain = "RIFF".toByteArray(Charsets.US_ASCII) + ByteArray(4) + "WEBPVP8 ".toByteArray(Charsets.US_ASCII) +
+            ByteArray(2048) { (it * 31 + 7).toByte() }
+        val image = sha256(plain)
+        val backupId = "fixture-image-v1"
+        val list = "{\"protocolVersion\":2,\"backupId\":\"$backupId\",\"images\":[\"$image\"]}"
+        RootKey.generate().use { root ->
+            RecoveryKey.generate().use { recovery ->
+                WalletKeyPair.generate().use { wallet ->
+                    val keyId = KeyId.generate()
+                    val file = Passphrase.derive(" Image fixture, v1! ".toCharArray(), kdf).use { key ->
+                        KeyFile.create(root, keyId, kdf, key, recovery, wallet)
+                    }
+                    val id = file.currentImageKeyId!!
+                    file.openImageKey(root, id)!!.use { key ->
+                        File(dir, KeyFile.FILE_NAME).writeBytes(file.encode())
+                        File(dir, "picture.bin").writeBytes(plain)
+                        File(dir, "picture.sealed").writeBytes(key.seal(image, plain))
+                        File(dir, "list.json").writeText(list)
+                        File(dir, "list.sealed").writeBytes(key.sealList(backupId, list.toByteArray(Charsets.UTF_8)))
+                        val secrets = ImageFixtureSecrets(
+                            root.copyBytes().toHex(), id.hex, image, key.name(image), backupId,
+                            "Synthetic test fixture for encrypted pictures, version 1. " +
+                                "Not the secrets of any real key file.")
+                        File(dir, "fixture.json").writeText(
+                            kotlinx.serialization.json.Json { prettyPrint = true }
+                                .encodeToString(ImageFixtureSecrets.serializer(), secrets) + "\n")
+                    }
                 }
             }
         }

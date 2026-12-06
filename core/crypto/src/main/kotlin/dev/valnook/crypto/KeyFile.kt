@@ -13,8 +13,11 @@ enum class KeyFileStatus(internal val text: String) { ACTIVE("active"), DISABLED
  * pair and a signature. Format, fixed by the backup format:
  *
  * - UTF-8 JSON, at most [MAX_SIZE] bytes, with exactly the fields formatVersion (1), revision, keyId, status
- *   ("active" or "disabled"), kdf, passphraseRoot, recoveryRoot, walletPublicKey, passphraseWallet, recoveryWallet and
- *   mac. Binary values are standard Base64;
+ *   ("active" or "disabled"), kdf, passphraseRoot, recoveryRoot, walletPublicKey, passphraseWallet, recoveryWallet,
+ *   imageKeys (only when there is at least one) and mac. Binary values are standard Base64;
+ * - imageKeys: the image key generations, oldest first, each {"id", "lock"} with the key locked by this file's root
+ *   key (see [ImageKey]). The last one is current: new pictures use only it, older ones stay to read what they
+ *   encrypted. A file without the field has none yet;
  * - revision: 1 for a directory's first file and one more for every file written after it, a new root key's included,
  *   so a directory's revisions only go up. Devices refuse a file whose revision is below the one they last took, which
  *   stops an old, validly signed file from being put back (for example to bring back a replaced recovery key);
@@ -34,8 +37,10 @@ class KeyFile private constructor(
     walletPublicKey: ByteArray,
     passphraseWallet: ByteArray,
     recoveryWallet: ByteArray,
+    imageKeys: List<ImageKeyLock>,
     private val mac: ByteArray,
 ) {
+    private val imageKeyLocks = imageKeys.map { ImageKeyLock(it.id, it.lock.copyOf()) }
     private val passphraseRootLock = passphraseRoot.copyOf()
     private val recoveryRootLock = recoveryRoot.copyOf()
     private val walletPublic = walletPublicKey.copyOf()
@@ -45,6 +50,12 @@ class KeyFile private constructor(
     val passphraseRoot: ByteArray get() = passphraseRootLock.copyOf()
     val recoveryRoot: ByteArray get() = recoveryRootLock.copyOf()
     val walletPublicKey: ByteArray get() = walletPublic.copyOf()
+
+    /** The image key generations, oldest first; empty in a file made before pictures were encrypted. */
+    val imageKeyIds: List<KeyId> get() = imageKeyLocks.map { it.id }
+
+    /** The generation new pictures use; null when the file has none yet. */
+    val currentImageKeyId: KeyId? get() = imageKeyLocks.lastOrNull()?.id
 
     private val body: ByteArray by lazy { canonicalBody() }
 
@@ -65,8 +76,38 @@ class KeyFile private constructor(
      */
     fun openRoot(secret: WrappingSecret): RootKey = KeyWrap.openRoot(secret, keyId, rootLock(secret))
 
-    /** This file with another [status], signed again with [root]. */
-    fun withStatus(status: KeyFileStatus, root: RootKey): KeyFile = copy(root, status = status)
+    /**
+     * The image key [id] of this file, opened with [root]; null when the file has no such generation. The caller has
+     * checked the file with [verify] and closes the key.
+     *
+     * @throws CorruptedDataException when the lock does not open with [root].
+     */
+    fun openImageKey(root: RootKey, id: KeyId): ImageKey? =
+        imageKeyLocks.firstOrNull { it.id == id }?.let { ImageKey.unlock(root, keyId, it.id, it.lock) }
+
+    /**
+     * This file with another [status], signed again with [root]. Turning a turned-off file on again also starts a new
+     * image key generation: the device that turned it off may still be moving the old generations' pictures out and
+     * deleting their folders, so pictures from now on must not go there.
+     */
+    fun withStatus(status: KeyFileStatus, root: RootKey): KeyFile {
+        if (status != KeyFileStatus.ACTIVE || this.status != KeyFileStatus.DISABLED) return copy(root, status = status)
+        require(verify(root)) { "root key of another key file" }
+        return ImageKey.generate(imageKeyIds).use {
+            copy(root, status = status, imageKeys = imageKeyLocks + it.lockFor(root))
+        }
+    }
+
+    /**
+     * This file with one more image key generation, which new pictures use from now on, signed again with [root]. For
+     * a file made before pictures were encrypted, which has none.
+     */
+    fun withNewImageKey(root: RootKey): KeyFile {
+        require(verify(root)) { "root key of another key file" }
+        return ImageKey.generate(imageKeyIds).use { copy(root, imageKeys = imageKeyLocks + it.lockFor(root)) }
+    }
+
+    private fun ImageKey.lockFor(root: RootKey) = ImageKeyLock(id, lock(root, keyId))
 
     /**
      * This file, active and signed again with [root], to be written over [other] in its directory. [other] may be
@@ -75,7 +116,7 @@ class KeyFile private constructor(
     fun replacing(other: KeyFile, root: RootKey): KeyFile {
         require(verify(root)) { "root key of another key file" }
         return signed(root, nextRevision(maxOf(revision, other.revision)), keyId, KeyFileStatus.ACTIVE, kdf,
-            passphraseRootLock, recoveryRootLock, walletPublic, passphraseWalletLock, recoveryWalletLock)
+            passphraseRootLock, recoveryRootLock, walletPublic, passphraseWalletLock, recoveryWalletLock, imageKeyLocks)
     }
 
     /**
@@ -114,19 +155,21 @@ class KeyFile private constructor(
         recoveryRoot: ByteArray = recoveryRootLock,
         passphraseWallet: ByteArray = passphraseWalletLock,
         recoveryWallet: ByteArray = recoveryWalletLock,
+        imageKeys: List<ImageKeyLock> = imageKeyLocks,
     ) = signed(root, nextRevision(revision), keyId, status, kdf, passphraseRoot, recoveryRoot, walletPublic,
-        passphraseWallet, recoveryWallet)
+        passphraseWallet, recoveryWallet, imageKeys)
 
     private fun json(mac: String) = FileJson(
         VERSION, revision, keyId.hex, status.text, KdfJson.of(kdf), encodeBase64(passphraseRootLock),
         encodeBase64(recoveryRootLock), encodeBase64(walletPublic), encodeBase64(passphraseWalletLock),
-        encodeBase64(recoveryWalletLock), mac)
+        encodeBase64(recoveryWalletLock),
+        imageKeyLocks.takeIf { it.isNotEmpty() }?.map { ImageKeyJson(it.id.hex, encodeBase64(it.lock)) }, mac)
 
     private fun canonicalBody(): ByteArray {
         val full = json("")
         val body = BodyJson(
             full.formatVersion, full.revision, full.keyId, full.status, full.kdf, full.passphraseRoot, full.recoveryRoot,
-            full.walletPublicKey, full.passphraseWallet, full.recoveryWallet)
+            full.walletPublicKey, full.passphraseWallet, full.recoveryWallet, full.imageKeys)
         return formatJson.encodeToString(BodyJson.serializer(), body).toByteArray(Charsets.UTF_8)
     }
 
@@ -139,11 +182,18 @@ class KeyFile private constructor(
         /** The revision of a directory's first key file. */
         const val FIRST_REVISION = 1L
 
+        /** The most image key generations a file holds; far more than key replacements and re-enablings will make. */
+        const val MAX_IMAGE_KEYS = 256
+
         /**
          * A new key file for [root]: locks it and the wallet private key with [passphrase] (derived with [kdf]) and
          * [recovery], and signs the result. [after] is the file it replaces in its directory, if any (another root
          * key's, when the key is replaced or encryption is turned on again with a new key): the new file continues its
          * revisions.
+         *
+         * The file gets a new image key generation for new pictures. [imageKeys] are the older generations to keep,
+         * oldest first, already opened: when the root key is replaced, those of the file it replaces, so pictures
+         * uploaded before stay readable; they are locked again by [root]. The caller closes them.
          */
         fun create(
             root: RootKey,
@@ -154,9 +204,17 @@ class KeyFile private constructor(
             wallet: WalletKeyPair,
             status: KeyFileStatus = KeyFileStatus.ACTIVE,
             after: KeyFile? = null,
-        ): KeyFile = signed(
-            root, after?.let { nextRevision(it.revision) } ?: FIRST_REVISION, keyId, status, kdf, KeyWrap.sealRoot(passphrase, keyId, root), KeyWrap.sealRoot(recovery, keyId, root),
-            wallet.publicKey, wallet.lock(passphrase, keyId), wallet.lock(recovery, keyId))
+            imageKeys: List<ImageKey> = emptyList(),
+        ): KeyFile {
+            val locks = imageKeys.map { ImageKeyLock(it.id, it.lock(root, keyId)) }
+            return ImageKey.generate(imageKeys.map { it.id }).use { new ->
+                signed(
+                    root, after?.let { nextRevision(it.revision) } ?: FIRST_REVISION, keyId, status, kdf,
+                    KeyWrap.sealRoot(passphrase, keyId, root), KeyWrap.sealRoot(recovery, keyId, root),
+                    wallet.publicKey, wallet.lock(passphrase, keyId), wallet.lock(recovery, keyId),
+                    locks + ImageKeyLock(new.id, new.lock(root, keyId)))
+            }
+        }
 
         /**
          * Parses an uploaded key file without checking its signature.
@@ -178,6 +236,18 @@ class KeyFile private constructor(
                     throw IncompatibleFormatException("Key file revision out of range")
                 }
                 val lockSize = KeyWrap.ROOT_LOCK_SIZE
+                val imageKeys = json.imageKeys?.let { list ->
+                    if (list.isEmpty() || list.size > MAX_IMAGE_KEYS) {
+                        throw IncompatibleFormatException("Key file image key count out of range")
+                    }
+                    list.map {
+                        ImageKeyLock(KeyId.parse(it.id), decodeBase64(it.lock, "Image key lock", ImageKey.LOCK_SIZE))
+                    }.also { locks ->
+                            if (locks.distinctBy { it.id }.size != locks.size) {
+                                throw IncompatibleFormatException("Key file repeats an image key")
+                            }
+                        }
+                } ?: emptyList()
                 KeyFile(
                     json.revision,
                     KeyId.parse(json.keyId),
@@ -188,6 +258,7 @@ class KeyFile private constructor(
                     decodeBase64(json.walletPublicKey, "Wallet public key", WalletKeyPair.KEY_SIZE),
                     decodeBase64(json.passphraseWallet, "Passphrase wallet lock", KeyWrap.WALLET_LOCK_SIZE),
                     decodeBase64(json.recoveryWallet, "Recovery key wallet lock", KeyWrap.WALLET_LOCK_SIZE),
+                    imageKeys,
                     decodeBase64(json.mac, "Key file signature", MAC_SIZE),
                 )
             }
@@ -212,13 +283,15 @@ class KeyFile private constructor(
             walletPublic: ByteArray,
             passphraseWallet: ByteArray,
             recoveryWallet: ByteArray,
+            imageKeys: List<ImageKeyLock>,
         ): KeyFile {
+            if (imageKeys.size > MAX_IMAGE_KEYS) throw IncompatibleFormatException("Too many image keys")
             val unsigned = KeyFile(
                 revision, keyId, status, kdf, passphraseRoot, recoveryRoot, walletPublic, passphraseWallet,
-                recoveryWallet, ByteArray(MAC_SIZE))
+                recoveryWallet, imageKeys, ByteArray(MAC_SIZE))
             return KeyFile(
                 revision, keyId, status, kdf, passphraseRoot, recoveryRoot, walletPublic, passphraseWallet, recoveryWallet,
-                sign(root, unsigned.body))
+                imageKeys, sign(root, unsigned.body))
         }
 
         private fun sign(root: RootKey, body: ByteArray): ByteArray {
@@ -248,6 +321,7 @@ private class BodyJson(
     val walletPublicKey: String,
     val passphraseWallet: String,
     val recoveryWallet: String,
+    val imageKeys: List<ImageKeyJson>? = null,
 )
 
 @Serializable
@@ -262,5 +336,13 @@ private class FileJson(
     val walletPublicKey: String,
     val passphraseWallet: String,
     val recoveryWallet: String,
+    val imageKeys: List<ImageKeyJson>? = null,
     val mac: String,
 )
+
+/** One image key generation as stored: its id and its lock. */
+@Serializable
+private class ImageKeyJson(val id: String, val lock: String)
+
+/** One image key generation of a key file: its id and the key locked by the file's root key. */
+internal class ImageKeyLock(val id: KeyId, val lock: ByteArray)

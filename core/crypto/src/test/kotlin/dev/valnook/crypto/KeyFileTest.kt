@@ -17,8 +17,9 @@ internal object KeyFixtures {
         recovery: RecoveryKey = RecoveryKey.generate(),
         wallet: WalletKeyPair = WalletKeyPair.generate(),
         after: KeyFile? = null,
+        imageKeys: List<ImageKey> = emptyList(),
     ): KeyFile = Passphrase.derive(passphrase, cheap).use {
-        KeyFile.create(root, keyId, cheap, it, recovery, wallet, after = after)
+        KeyFile.create(root, keyId, cheap, it, recovery, wallet, after = after, imageKeys = imageKeys)
     }
 }
 

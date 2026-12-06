@@ -25,4 +25,16 @@ object Labels {
 
     /** From the recovery key: the key that locks the wallet private key. */
     const val RECOVERY_WALLET = "valnook/v1/recovery/wallet"
+
+    /** From the root key: the key that locks each image key in the key file. */
+    const val IMAGE_KEY_WRAP = "valnook/v1/image-key-wrap"
+
+    /** From an image key: the HMAC-SHA256 key that names its encrypted pictures. */
+    const val IMAGE_NAME = "valnook/v1/image-name"
+
+    /** From an image key: the 64-byte AES-SIV key that encrypts picture content. */
+    const val IMAGE = "valnook/v1/image"
+
+    /** From an image key: the key that encrypts the list of pictures a backup uses. */
+    const val IMAGE_LIST = "valnook/v1/image-list"
 }
