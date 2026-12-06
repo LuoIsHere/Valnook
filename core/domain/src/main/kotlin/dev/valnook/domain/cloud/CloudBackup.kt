@@ -98,6 +98,12 @@ sealed interface CloudAccessResult {
 /** Obtains a short-lived token in memory. Business code must never persist or log it; the authentication SDK owns its secure cache. */
 fun interface CloudAccessProvider {
     suspend fun access(accountReference: String): CloudAccessResult
+
+    /**
+     * Like [access], but never a token kept from before: a new one from the account's sign-in, for when the service
+     * turned the last one down. A provider that keeps no tokens of its own gives [access].
+     */
+    suspend fun freshAccess(accountReference: String): CloudAccessResult = access(accountReference)
 }
 
 data class CloudBackupDescriptor(

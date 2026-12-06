@@ -19,7 +19,9 @@ import org.json.JSONObject
 internal class OneDriveRestApi(
     private val http: CloudHttpTransport = UrlConnectionCloudTransport(),
     private val wait: suspend (Long) -> Unit = { delay(it) },
-    private val backupFolderName: String = CLOUD_BACKUP_FOLDER_NAME
+    private val backupFolderName: String = CLOUD_BACKUP_FOLDER_NAME,
+    /** Swaps a token Graph turns down for a fresh one of the same account; without it a 401 is thrown at once. */
+    private val tokens: GraphTokens? = null
 ) : CloudDriveApi {
     override val provider = CloudProvider.ONEDRIVE
 
@@ -270,18 +272,24 @@ internal class OneDriveRestApi(
         if (!pool.isPicture(file.name) && pool.backupOf(file.name) == null) denied()
         val url = "$GRAPH/drives/${segment(drive)}/items/${segment(item)}"
         beforeRemoteSideEffect()
+        // Already gone counts as deleted: another device moving or cleaning the same pool may have been first, or an
+        // earlier try went through without its answer arriving.
         try {
-            request("DELETE", url, accessToken, headers = file.version?.let { mapOf("If-Match" to it) } ?: emptyMap(),
-                guard = beforeRemoteSideEffect)
+            try {
+                request("DELETE", url, accessToken, headers = file.version?.let { mapOf("If-Match" to it) } ?: emptyMap(),
+                    guard = beforeRemoteSideEffect)
+            } catch (error: DriveRequestException) {
+                if (error.statusCode != 412) throw error
+                // OneDrive changes a file's version on its own soon after an upload. A picture's name stands for its
+                // content, so the same name and size is still the same file: delete it as it is now, and nothing else.
+                val current = json(request("GET", url, accessToken))
+                if (current.getString("name") != file.name || current.optLong("size", -1) != file.size) throw error
+                beforeRemoteSideEffect()
+                request("DELETE", url, accessToken, headers = mapOf("If-Match" to current.getString("eTag")),
+                    guard = beforeRemoteSideEffect)
+            }
         } catch (error: DriveRequestException) {
-            if (error.statusCode != 412) throw error
-            // OneDrive changes a file's version on its own soon after an upload. A picture's name stands for its
-            // content, so the same name and size is still the same file: delete it as it is now, and nothing else.
-            val current = json(request("GET", url, accessToken))
-            if (current.getString("name") != file.name || current.optLong("size", -1) != file.size) throw error
-            beforeRemoteSideEffect()
-            request("DELETE", url, accessToken, headers = mapOf("If-Match" to current.getString("eTag")),
-                guard = beforeRemoteSideEffect)
+            if (error.statusCode != 404) throw error
         }
         Unit
     }
@@ -548,27 +556,35 @@ internal class OneDriveRestApi(
     private suspend fun request(method: String, url: String, token: String?, body: ByteArray? = null,
         headers: Map<String, String> = emptyMap(), guard: suspend () -> Unit = {}, output: OutputStream? = null): CloudHttpResponse {
         if (token != null) safeGraphUrl(url) else safeDownloadUrl(url)
-        val request = CloudHttpRequest(method, url, buildMap {
-            put("Accept", "application/json")
-            if (token != null) put("Authorization", "Bearer $token")
-            if (body != null) put("Content-Type", "application/json")
-            putAll(headers)
-        }, body)
-        repeat(3) { attempt ->
+        var bearer = token?.let { tokens?.current(it) ?: it }
+        var renewed = false
+        var throttled = 0
+        while (true) {
             guard()
+            val request = CloudHttpRequest(method, url, buildMap {
+                put("Accept", "application/json")
+                if (bearer != null) put("Authorization", "Bearer $bearer")
+                if (body != null) put("Content-Type", "application/json")
+                putAll(headers)
+            }, body)
             val response = try { http.execute(request, output) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: CloudBackupException) { throw error }
                 catch (error: DriveRequestException) { throw error }
                 catch (_: Exception) { throw DriveRequestException(null, method != "GET") }
             if (response.status in 200..299 || (response.status == 302 && method == "GET" && token != null && output != null)) return response
-            if (response.status == 429 && attempt < 2) {
+            // Once per request, a token turned down is swapped for a fresh one of the same account and the request
+            // sent again. A request turned down with 401 was not carried out, so sending it again does nothing twice.
+            if (response.status == 401 && bearer != null && !renewed) {
+                renewed = true
+                bearer = tokens?.refresh(bearer) ?: throw DriveRequestException(401, false)
+            } else if (response.status == 429 && throttled < 2) {
+                throttled++
                 val seconds = response.header("Retry-After")?.toLongOrNull() ?: 1
                 if (seconds !in 0..30) throw DriveRequestException(429, false)
                 wait(seconds * 1000)
             } else throw DriveRequestException(response.status, method != "GET" && response.status >= 500)
         }
-        throw DriveRequestException(429, false)
     }
 
     private data class Ref(val drive: String, val root: String, val directory: String = "", val item: String = "") {

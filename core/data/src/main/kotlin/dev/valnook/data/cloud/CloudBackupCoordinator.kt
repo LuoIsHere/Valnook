@@ -90,9 +90,18 @@ class CloudBackupCoordinator internal constructor(
 
     /** What a backup's move between pools left for the next ones: [left] pictures to move the way [move] says. */
     private fun recordMove(left: Int, move: CloudImageMove) {
+        val kept = saveMoveLeft(left, move)
+        imageProgress.update { it.copy(moving = null, toMove = kept, move = move.takeIf { kept > 0 }) }
+    }
+
+    /**
+     * Keeps [left] for the next app start, also while a move goes on, so a run stopped or killed half way still leaves
+     * its count. Returns it, never below zero.
+     */
+    private fun saveMoveLeft(left: Int, move: CloudImageMove): Int {
         val kept = left.coerceAtLeast(0)
         imagePrefs.edit().putInt("move_left", kept).putString("move_way", move.name.takeIf { kept > 0 }).apply()
-        imageProgress.update { it.copy(moving = null, toMove = kept, move = move.takeIf { kept > 0 }) }
+        return kept
     }
     private val cloudRoot = File(appContext.cacheDir, "valnook-cloud").also(::secureDirectory)
     // One coordinator per process, made before anything runs: a download staged for a restore by a process that
@@ -578,7 +587,8 @@ class CloudBackupCoordinator internal constructor(
      * picture already in the target, or while encrypting in any encrypted pool that stays, of the right size, is only
      * deleted from its source. A damaged source copy is left where it is. Every step can be done again, so a run cut
      * short goes on next time. Emptied pools are left to [finishRetired]; the plain one stays, as an older app may
-     * still use it. Pictures left behind as damaged are added to [damaged]; [CloudImageStatus.moving] shows the run.
+     * still use it. Pictures left behind as damaged are added to [damaged]; [CloudImageStatus.moving] shows the run
+     * from its start, lists included, and the count left is kept as it goes.
      */
     private suspend fun migratePictures(token: String, folderId: String, pools: PicturePools, listed: List<PoolFiles>,
         sources: List<PoolFiles>, damaged: MutableSet<String>, generation: Generation, cycleId: String,
@@ -587,54 +597,62 @@ class CloudBackupCoordinator internal constructor(
         if (sources.isEmpty()) return
         val target = listed.first { it.pool == pools.target }
         val guard: suspend () -> Unit = { assertGeneration(generation, cycleId, automatic) }
-        val named = mutableSetOf<String>()
-        trustedNow(token)?.let { now ->
-            val backups = listManaged(token, folderId).mapNotNull { it.properties["backupId"] }.toSet()
-            fun kept(id: String, file: RemoteImageFile) = id in backups || runCatching {
-                now - Instant.parse(file.createdTime).toEpochMilli() < ImagePool.GRACE_MS
-            }.getOrDefault(true)
-            val merged = mutableSetOf<String>()
-            for (source in sources) {
-                for ((id, file) in listAllLists(token, source.folder, source.pool)) {
-                    if (imageStop) return
-                    if (!kept(id, file)) continue
-                    val images = drive.readImageList(token, source.folder, source.pool, id)
-                        ?.let { pools.decodeList(source.pool, it, id) } ?: continue
-                    val there = drive.readImageList(token, target.folder, target.pool, id)
-                        ?.let { pools.decodeList(target.pool, it, id) }.orEmpty()
-                    named += images + there
-                    merged += id
-                    if (!there.containsAll(images)) {
-                        drive.writeImageList(token, target.folder, target.pool, id,
-                            pools.encodeList(target.pool, id, there + images), guard)
-                    }
-                    deleteMoved(token, source.pool, file, guard)
-                }
-            }
-            // A list moved by an earlier run is in the target now, and the pictures it names that are still in an
-            // encrypted source can only be told by the names it gives.
-            if (sources.any { it.pool is ImagePool.Encrypted }) {
-                for ((id, file) in listAllLists(token, target.folder, target.pool)) {
-                    if (imageStop) return
-                    if (id in merged || !kept(id, file)) continue
-                    drive.readImageList(token, target.folder, target.pool, id)
-                        ?.let { pools.decodeList(target.pool, it, id) }?.let { named += it }
-                }
-            }
-        }
-        val candidates = candidates() + named + sources.flatMap { it.byImage(pools, emptySet()).keys }
-        val found = listed.filter { it !in sources }.associate { it.pool to it.byImage(pools, candidates) }
         val way = if (pools.encrypting) CloudImageMove.ENCRYPT else CloudImageMove.DECRYPT
-        val work = sources.flatMap { source -> source.byImage(pools, candidates).map { (image, file) ->
-            Triple(source, image, file)
-        } }
-        var uploads = 0
-        var steps = 0
+        // What later runs still have to move, counted as recordMove counts it. Kept each time it is shown, so a run
+        // stopped or killed half way still leaves it; only after the guard, as an ended connection takes it along.
+        fun left() = saveMoveLeft(sources.sumOf { it.files.size } - damaged.size, way)
+        guard()
+        // Shown from the start: the lists move first, which can take minutes while the backup already shows as done.
+        val pictures = left()
+        if (pictures > 0) imageProgress.update { it.copy(moving = 0 to pictures, toMove = pictures, move = way) }
         try {
+            val named = mutableSetOf<String>()
+            trustedNow(token)?.let { now ->
+                val backups = listManaged(token, folderId).mapNotNull { it.properties["backupId"] }.toSet()
+                fun kept(id: String, file: RemoteImageFile) = id in backups || runCatching {
+                    now - Instant.parse(file.createdTime).toEpochMilli() < ImagePool.GRACE_MS
+                }.getOrDefault(true)
+                val merged = mutableSetOf<String>()
+                for (source in sources) {
+                    for ((id, file) in listAllLists(token, source.folder, source.pool)) {
+                        if (imageStop) return
+                        if (!kept(id, file)) continue
+                        val images = drive.readImageList(token, source.folder, source.pool, id)
+                            ?.let { pools.decodeList(source.pool, it, id) } ?: continue
+                        val there = drive.readImageList(token, target.folder, target.pool, id)
+                            ?.let { pools.decodeList(target.pool, it, id) }.orEmpty()
+                        named += images + there
+                        merged += id
+                        if (!there.containsAll(images)) {
+                            drive.writeImageList(token, target.folder, target.pool, id,
+                                pools.encodeList(target.pool, id, there + images), guard)
+                        }
+                        deleteMoved(token, source.pool, file, guard)
+                    }
+                }
+                // A list moved by an earlier run is in the target now, and the pictures it names that are still in an
+                // encrypted source can only be told by the names it gives.
+                if (sources.any { it.pool is ImagePool.Encrypted }) {
+                    for ((id, file) in listAllLists(token, target.folder, target.pool)) {
+                        if (imageStop) return
+                        if (id in merged || !kept(id, file)) continue
+                        drive.readImageList(token, target.folder, target.pool, id)
+                            ?.let { pools.decodeList(target.pool, it, id) }?.let { named += it }
+                    }
+                }
+            }
+            val candidates = candidates() + named + sources.flatMap { it.byImage(pools, emptySet()).keys }
+            val found = listed.filter { it !in sources }.associate { it.pool to it.byImage(pools, candidates) }
+            val work = sources.flatMap { source -> source.byImage(pools, candidates).map { (image, file) ->
+                Triple(source, image, file)
+            } }
+            var uploads = 0
+            var steps = 0
             for ((source, image, file) in work) {
                 if (imageStop || uploads >= migrationUploads || steps >= migrationSteps) break
                 guard()
-                imageProgress.update { it.copy(moving = steps to work.size, toMove = work.size - steps, move = way) }
+                val remaining = left()
+                imageProgress.update { it.copy(moving = steps to work.size, toMove = remaining, move = way) }
                 steps++
                 val plainSize = file.size - pools.storedSize(source.pool, 0)
                 val safe = found.any { (pool, files) ->
@@ -2115,15 +2133,15 @@ fun createCloudBackupCoordinator(
     networkUtcClock: NetworkUtcClock = AndroidNetworkUtcClock,
     images: dev.valnook.data.image.BillImageStore? = null,
     keys: BackupKeyStore? = null
-): CloudBackupCoordinator = CloudBackupCoordinator(
+): CloudBackupCoordinator = GraphTokens(accessProvider).let { tokens -> CloudBackupCoordinator(
     context = context,
     database = database,
     portability = portability,
-    accessProvider = accessProvider,
-    drive = OneDriveRestApi(),
+    accessProvider = tokens,
+    drive = OneDriveRestApi(tokens = tokens),
     scheduler = scheduler,
     networkClock = networkUtcClock,
     network = AndroidNetworkAvailability(context),
     images = images,
     keys = keys
-)
+) }

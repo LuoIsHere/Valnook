@@ -53,6 +53,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -731,6 +732,49 @@ class EncryptedImageSyncTest {
         a.cloud.disconnect()
         assertEquals(0, a.status().toMove)
         assertEquals(0, Device().status().toMove)
+    }
+
+    @Test fun a_move_shows_from_its_lists_on_and_one_stopped_half_way_keeps_its_count_for_the_next_start() =
+        runBlocking {
+        val a = device()
+        a.bill(a.stored(10, 40, 70))
+        a.backUp()
+        assertEquals(3, a.store.clearDevice(null).removed)
+        a.service.enable(first.toCharArray())
+        val seen = mutableListOf<CloudImageStatus>()
+        var pictures = 0
+        drive.beforeDelete = { at, name ->
+            if (at == ImagePool.Plain && at.backupOf(name) != null) {
+                // The lists move first, and the move already shows then, with all it has to move.
+                seen += runBlocking { a.status() }
+            } else if (at == ImagePool.Plain && ++pictures == 2) {
+                seen += runBlocking { a.status() }
+                // Stopped half way, as when the system ends the work or the app.
+                throw CancellationException("stopped")
+            }
+        }
+        assertTrue(runCatching { a.cloud.manualBackup() }.exceptionOrNull() is CancellationException)
+        drive.beforeDelete = { _, _ -> }
+        assertEquals(2, pictures)
+        assertEquals(2, seen.size)
+        seen.first().let {
+            assertEquals(0 to 3, it.moving)
+            assertEquals(3, it.toMove)
+            assertEquals(CloudImageMove.ENCRYPT, it.move)
+        }
+        seen.last().let {
+            assertEquals(1 to 3, it.moving)
+            assertEquals(2, it.toMove)
+        }
+        // Kept as the move went, not only when a run ends: the app started again knows what is left.
+        Device().status().let {
+            assertEquals(2, it.toMove)
+            assertEquals(CloudImageMove.ENCRYPT, it.move)
+        }
+        a.backUp()
+        assertEquals(0, a.status().toMove)
+        assertTrue(drive.pictures.isEmpty())
+        assertEquals(3, drive.pool(a.pool()).pictures.size)
     }
 
     @Test fun turning_encryption_off_offline_moves_the_pictures_back_once_onedrive_is_reached() = runBlocking {

@@ -64,7 +64,8 @@ class OneDriveImagePoolTest {
                 request.method == "GET" -> target?.let { ok(json(it)) } ?: missing()
                 request.method == "DELETE" -> {
                     val wanted = request.headers["If-Match"]
-                    if (wanted != null && wanted != "e-$id-$versionBump") CloudHttpResponse(412, emptyMap(), ByteArray(0))
+                    if (items[id] == null) missing()
+                    else if (wanted != null && wanted != "e-$id-$versionBump") CloudHttpResponse(412, emptyMap(), ByteArray(0))
                     else { items.remove(id); CloudHttpResponse(204, emptyMap(), ByteArray(0)) }
                 }
                 else -> error("Unexpected ${request.method} $raw")
@@ -147,6 +148,21 @@ class OneDriveImagePoolTest {
         val error = runCatching { api.deleteImageFile("synthetic", plain, first) {} }.exceptionOrNull() as? DriveRequestException
         assertEquals(412, error?.statusCode)
         assertNotNull(graph.items.values.firstOrNull { it.name == plain.pictureName(key) })
+    }
+
+    @Test fun a_picture_or_list_already_gone_counts_as_deleted() = runBlocking {
+        val graph = Graph(); val api = OneDriveRestApi(graph)
+        val folder = api.claimImageFolder("synthetic", "drive|root", plain) {}
+        val picture = api.uploadImage("synthetic", folder, plain, plain.pictureName(key), byteArrayOf(5, 6, 7)) {}
+        val backup = java.util.UUID.randomUUID().toString()
+        api.writeImageList("synthetic", folder, plain, backup, plain.encodeList(backup, listOf(key))) {}
+        val list = api.listImageLists("synthetic", folder, plain, null).files.single()
+        api.deleteImageFile("synthetic", plain, picture) {}
+        api.deleteImageFile("synthetic", plain, list) {}
+        // Another device was first, or the answer to an earlier try was lost: nothing to do, and no failure.
+        api.deleteImageFile("synthetic", plain, picture) {}
+        api.deleteImageFile("synthetic", plain, list) {}
+        assertTrue(graph.items.values.none { it.name == plain.pictureName(key) || it.name == "$backup.json" })
     }
 
     @Test fun an_encrypted_pool_is_made_under_its_own_parent_with_its_own_notice() = runBlocking {

@@ -94,7 +94,7 @@ internal interface CloudDriveApi {
     /** Writes picture [name] to [output]; a DriveRequestException with 404 when it is not there. */
     suspend fun downloadImage(accessToken: String, imageFolder: String, pool: ImagePool, name: String,
         output: OutputStream): Unit = unsupported()
-    /** Deletes a picture or a list of [pool], only as it was when listed. */
+    /** Deletes a picture or a list of [pool], only as it was when listed; one already gone counts as deleted. */
     suspend fun deleteImageFile(accessToken: String, pool: ImagePool, file: RemoteImageFile,
         beforeRemoteSideEffect: suspend () -> Unit): Unit = unsupported()
     /** Writes backup [backupId]'s list, replacing one already there. */

@@ -88,13 +88,18 @@ class MicrosoftAuthorizationGateway @Inject constructor(@ApplicationContext priv
         catch (_: Exception) { CloudAuthorizationOutcome.Failed(CloudBackupError.AUTH_FAILED) }
     }
 
-    override suspend fun access(accountReference: String): CloudAccessResult = try {
+    override suspend fun access(accountReference: String): CloudAccessResult = token(accountReference, fresh = false)
+
+    override suspend fun freshAccess(accountReference: String): CloudAccessResult = token(accountReference, fresh = true)
+
+    /** With [fresh], the cached access token is passed over and a new one is asked for with the refresh token. */
+    private suspend fun token(accountReference: String, fresh: Boolean): CloudAccessResult = try {
         val app = application()
         val account = current(app)
         if (account == null || reference(account) != accountReference) CloudAccessResult.AuthorizationRequired
         else withContext(Dispatchers.IO) {
             val result = app.acquireTokenSilent(AcquireTokenSilentParameters.Builder().withScopes(SCOPES)
-                .forAccount(account).fromAuthority(account.authority).build())
+                .forAccount(account).fromAuthority(account.authority).forceRefresh(fresh).build())
             if (reference(result.account) != accountReference) CloudAccessResult.AuthorizationRequired
             else CloudAccessResult.Granted(result.accessToken)
         }
