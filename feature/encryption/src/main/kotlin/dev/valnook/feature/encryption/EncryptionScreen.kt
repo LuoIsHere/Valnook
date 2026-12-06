@@ -42,15 +42,16 @@ import dev.valnook.domain.encryption.PassphraseIssue
 import dev.valnook.domain.repository.WalletAuthenticator
 
 /**
- * Backup encryption: its state, turning it on, the actions while it is on and the way out of key problems, then how
- * this device's card backs are protected. The window is kept out of screenshots meanwhile. [authenticator] shows the
- * system prompt before card backs are written back.
+ * Backup encryption: its state, turning it on, the actions while it is on and the way out of key problems, then
+ * device verification: the start-up lock and how this device's card backs are protected. The window is kept out of
+ * screenshots meanwhile. [authenticator] shows the system prompt before card backs are written back and before the
+ * start-up lock is turned on or off.
  */
 @Composable
 fun EncryptionScreen(vm: EncryptionViewModel, authenticator: WalletAuthenticator? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
     SecureWindow()
-    // The screen lock is changed in the system settings, so the card backs are checked each time the page is back.
+    // The screen lock is changed in the system settings, so it is checked again each time the page is back.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.pageShown() }
     // Not on pause: the system prompt pauses the activity, and the opened backs must outlive it.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.pageHidden() }
@@ -128,7 +129,7 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel, authentica
         is BackupEncryptionState.NeedsAction -> ProblemSection(status.problem, state.busy, vm)
     }
     state.error?.let { HintMessage(errorText(it), Modifier.testTag("encryption-error"), isError = true) }
-    CardBackSection(state, vm, authenticator)
+    DeviceVerificationSection(state, vm, authenticator)
 }
 
 /**

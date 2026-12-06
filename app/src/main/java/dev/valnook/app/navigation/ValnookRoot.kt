@@ -708,7 +708,7 @@ private fun SessionRoot(
                             entry<EncryptionKey> {
                                 dev.valnook.feature.encryption.EncryptionScreen(pageViewModel {
                                     dev.valnook.feature.encryption.EncryptionViewModel(graph.encryption, graph.cloudBackup,
-                                        graph.cardBacks)
+                                        graph.cardBacks, dev.valnook.app.lock.AppLock.of(appContext))
                                 }, LocalWalletAuthenticator.current)
                             }
                             entry<AiSettingsKey> {

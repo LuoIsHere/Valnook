@@ -9,6 +9,7 @@ import dev.valnook.domain.cloud.CloudBackupRuntimeState
 import dev.valnook.domain.cloud.CloudBackupService
 import dev.valnook.domain.cloud.CloudImageStatus
 import dev.valnook.domain.cloud.UnavailableCloudBackupService
+import dev.valnook.domain.encryption.AppLockSettings
 import dev.valnook.domain.encryption.BackupEncryptionService
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.BackupUnlock
@@ -124,6 +125,19 @@ enum class CardBackOutcome {
 
 data class CardBackNotice(val outcome: CardBackOutcome, val count: Int = 0, val remaining: Int = 0)
 
+/** The start-up lock's switch: turned either way only once the user is confirmed. */
+data class AppLockSwitch(
+    val on: Boolean = false,
+    /** A secure screen lock is set. Without one the lock cannot be turned on, and one that is on does not apply. */
+    val screenLock: Boolean = true,
+    /** Counts the times the system prompt was asked for; the page shows it once for each. */
+    val prompt: Int = 0,
+    /** Where the prompt asked for by [prompt] turns the lock, until the prompt ends. */
+    val turningTo: Boolean? = null,
+    /** The last prompt ended without confirming the user, other than by the user closing it. */
+    val failed: Boolean = false,
+)
+
 data class EncryptionUiState(
     /** Null until the first state is read. */
     val status: BackupEncryptionState? = null,
@@ -151,6 +165,8 @@ data class EncryptionUiState(
     val cardBackNotice: CardBackNotice? = null,
     /** Why the secret typed for the card backs' copies did not open them. */
     val cardBackError: EncryptionError? = null,
+    /** Null where this device has no start-up lock to set. */
+    val appLock: AppLockSwitch? = null,
 ) {
     /**
      * Whether back stays on the page: a step back inside a flow, or nothing while work runs. A shown recovery key is
@@ -165,8 +181,10 @@ class EncryptionViewModel(
     private val service: BackupEncryptionService,
     private val cloud: CloudBackupService = UnavailableCloudBackupService,
     private val cardBacks: CardBackRecovery? = null,
+    private val appLock: AppLockSettings? = null,
 ) : ViewModel() {
-    private val mutable = MutableStateFlow(EncryptionUiState())
+    private val mutable = MutableStateFlow(EncryptionUiState(
+        appLock = appLock?.let { AppLockSwitch(it.enabled.value, it.screenLockSet()) }))
     val state = mutable.asStateFlow()
 
     // Card backs opened from their copies, in memory only until written back or dropped.
@@ -211,6 +229,11 @@ class EncryptionViewModel(
         viewModelScope.launch {
             service.observeChangeDropped().distinctUntilChanged()
                 .collect { dropped -> mutable.update { it.copy(changeDropped = dropped) } }
+        }
+        appLock?.let { lock ->
+            viewModelScope.launch {
+                lock.enabled.collect { on -> mutable.update { it.copy(appLock = it.appLock?.copy(on = on)) } }
+            }
         }
     }
 
@@ -260,6 +283,38 @@ class EncryptionViewModel(
     fun pageShown() {
         shown = true
         refreshCardBacks()
+        appLock?.let { lock -> mutable.update { it.copy(appLock = it.appLock?.copy(screenLock = lock.screenLockSet())) } }
+    }
+
+    /**
+     * Asks for the system prompt before the start-up lock is turned [on] or off. Turning it on needs a screen lock;
+     * without one the switch only learns there is none.
+     */
+    fun switchAppLock(on: Boolean) {
+        val lock = appLock ?: return
+        val current = state.value.appLock ?: return
+        if (current.turningTo != null || current.on == on) return
+        val screenLock = lock.screenLockSet()
+        mutable.update {
+            it.copy(appLock = if (on && !screenLock) current.copy(screenLock = false)
+                else current.copy(screenLock = screenLock, prompt = current.prompt + 1, turningTo = on, failed = false))
+        }
+    }
+
+    /** What the prompt asked for by [switchAppLock] came to; the lock is turned once the user is confirmed. */
+    fun appLockConfirmed(result: WalletAuthentication) {
+        val lock = appLock ?: return
+        val current = state.value.appLock ?: return
+        val target = current.turningTo ?: return
+        val screenLock = lock.screenLockSet()
+        // A lock that is on does not apply without a screen lock, so turning it off then asks nothing more.
+        val turn = result == WalletAuthentication.CONFIRMED ||
+            result == WalletAuthentication.NO_SCREEN_LOCK && !target && !screenLock
+        if (turn) lock.setEnabled(target)
+        mutable.update {
+            it.copy(appLock = current.copy(on = if (turn) target else current.on, screenLock = screenLock,
+                turningTo = null, failed = result == WalletAuthentication.FAILED))
+        }
     }
 
     /** Starts bringing the lost card backs back, when some have a copy to come from. */

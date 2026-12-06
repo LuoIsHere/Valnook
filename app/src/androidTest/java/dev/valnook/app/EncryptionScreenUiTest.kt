@@ -3,6 +3,8 @@ package dev.valnook.app
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -21,6 +23,7 @@ import dev.valnook.domain.cloud.CloudBackupService
 import dev.valnook.domain.cloud.CloudImageMove
 import dev.valnook.domain.cloud.CloudImageStatus
 import dev.valnook.domain.cloud.UnavailableCloudBackupService
+import dev.valnook.domain.encryption.AppLockSettings
 import dev.valnook.domain.encryption.BackupEncryptionService
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.BackupUnlock
@@ -368,7 +371,7 @@ class EncryptionScreenUiTest {
     @Test fun device_verification_shows_how_the_card_backs_stand() {
         val backs = FakeCardBacks(CardBackStatus(CardBackState.PROTECTED))
         val vm = showCardBacks(backs)
-        rule.onNodeWithTag("card-backs").performScrollTo()
+        rule.onNodeWithTag("device-verification").performScrollTo()
         rule.onNodeWithText(string(EncryptionR.string.card_backs_protected)).assertExists()
         rule.onNodeWithTag("card-backs-clear").assertDoesNotExist()
         rule.onNodeWithTag("card-backs-settings").assertDoesNotExist()
@@ -430,5 +433,66 @@ class EncryptionScreenUiTest {
         rule.onNodeWithText(string(EncryptionR.string.card_backs_cleared, 3)).assertExists()
         rule.onNodeWithText(string(EncryptionR.string.card_backs_protected)).assertExists()
         assertEquals(3, backs.cleared)
+    }
+
+    /** The start-up lock of a made-up device: [screenLock] says whether a screen lock is set. */
+    private class FakeAppLock(on: Boolean = false, var screenLock: Boolean = true) : AppLockSettings {
+        override val enabled = MutableStateFlow(on)
+        val turned = mutableListOf<Boolean>()
+        override fun screenLockSet() = screenLock
+        override fun setEnabled(on: Boolean) {
+            turned += on
+            enabled.value = on
+        }
+    }
+
+    @Test fun the_start_up_lock_turns_after_the_prompt_and_says_when_it_does_not_apply() {
+        val lock = FakeAppLock()
+        val answers = ArrayDeque(listOf(WalletAuthentication.CANCELLED, WalletAuthentication.FAILED,
+            WalletAuthentication.CONFIRMED))
+        var asked = 0
+        val vm = EncryptionViewModel(onService(), appLock = lock)
+        rule.setContent { ValnookTheme { EncryptionScreen(vm) { asked++; answers.removeFirst() } } }
+        // The group shows for the lock alone; there are no card backs to speak of.
+        rule.onNodeWithTag("device-verification").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("card-backs").assertDoesNotExist()
+
+        rule.onNodeWithTag("app-lock-switch").assertIsOff().performClick()
+        rule.runOnIdle { assertEquals(1, asked) }
+        rule.onNodeWithTag("app-lock-switch").assertIsOff()
+        rule.onNodeWithTag("app-lock-failed").assertDoesNotExist()
+        rule.onNodeWithTag("app-lock-switch").performClick()
+        rule.onNodeWithTag("app-lock-failed").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("app-lock-switch").assertIsOff().performClick()
+        rule.onNodeWithTag("app-lock-switch").assertIsOn()
+        rule.onNodeWithTag("app-lock-failed").assertDoesNotExist()
+        assertEquals(3, asked)
+        assertEquals(listOf(true), lock.turned)
+
+        // The screen lock removed meanwhile: on, but not in effect, and it can still be turned off.
+        lock.screenLock = false
+        rule.runOnIdle { vm.pageShown() }
+        rule.onNodeWithTag("app-lock-inactive", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(string(EncryptionR.string.app_lock_inactive_description)).assertExists()
+        rule.onNodeWithTag("app-lock-settings").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("app-lock-switch").assertIsOn().assertIsEnabled()
+        // Turned off elsewhere: it cannot be turned on again until a screen lock is set.
+        lock.enabled.value = false
+        rule.onNodeWithTag("app-lock-switch").assertIsOff().assertIsNotEnabled()
+        rule.onNodeWithText(string(EncryptionR.string.app_lock_no_screen_lock)).assertExists()
+        rule.onNodeWithTag("app-lock-inactive", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(3, asked)
+    }
+
+    @Test fun with_card_backs_too_the_group_shows_both_with_one_way_to_the_settings() {
+        val lock = FakeAppLock(screenLock = false)
+        val backs = FakeCardBacks(CardBackStatus(CardBackState.NO_SCREEN_LOCK))
+        val vm = EncryptionViewModel(onService(), cardBacks = backs, appLock = lock)
+        rule.setContent { ValnookTheme { EncryptionScreen(vm) } }
+        rule.onNodeWithTag("card-backs").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_title)).assertExists()
+        rule.onNodeWithTag("app-lock-switch").assertIsNotEnabled()
+        rule.onNodeWithTag("card-backs-settings").assertExists()
+        rule.onNodeWithTag("app-lock-settings").assertDoesNotExist()
     }
 }

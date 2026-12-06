@@ -157,4 +157,11 @@
     <string name="card_backs_not_confirmed">Could not verify it\'s you. Try again.</string>
     <string name="card_backs_needs_screen_lock">Set a screen lock first, then try again.</string>
     <string name="card_backs_failed">Could not finish. Try again.</string>
+    <string name="card_backs_title">Card back details</string>
+    <string name="app_lock_label">App lock</string>
+    <string name="app_lock_description">Opening the app, or coming back after 30 seconds away, asks for a fingerprint or the screen lock. Sharing into Valnook works without it but shows nothing already recorded.</string>
+    <string name="app_lock_no_screen_lock">It cannot be turned on without a screen lock. Set one in the system settings.</string>
+    <string name="app_lock_inactive">Not in effect</string>
+    <string name="app_lock_inactive_description">The screen lock was removed, so the app lock does not apply until one is set again.</string>
+    <string name="app_lock_not_confirmed">Could not verify it\'s you. The setting was not changed.</string>
 </resources>

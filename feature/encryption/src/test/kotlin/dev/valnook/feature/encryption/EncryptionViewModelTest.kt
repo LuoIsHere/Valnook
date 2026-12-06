@@ -6,6 +6,7 @@ import dev.valnook.domain.cloud.CloudBackupException
 import dev.valnook.domain.cloud.CloudBackupRuntimeState
 import dev.valnook.domain.cloud.CloudBackupService
 import dev.valnook.domain.cloud.UnavailableCloudBackupService
+import dev.valnook.domain.encryption.AppLockSettings
 import dev.valnook.domain.encryption.BackupEncryptionService
 import dev.valnook.domain.encryption.EncryptionProblem
 import dev.valnook.domain.encryption.BackupEncryptionState
@@ -675,5 +676,90 @@ class EncryptionViewModelTest {
         vm.startCardBackRecovery()
         assertNull(vm.state.value.cardBacks)
         assertNull(vm.state.value.cardBackRecovery)
+        // Nor a start-up lock to switch.
+        vm.switchAppLock(true)
+        assertNull(vm.state.value.appLock)
+    }
+
+    private class FakeAppLock(on: Boolean = false, var screenLock: Boolean = true) : AppLockSettings {
+        override val enabled = MutableStateFlow(on)
+        val turned = mutableListOf<Boolean>()
+        override fun screenLockSet() = screenLock
+        override fun setEnabled(on: Boolean) {
+            turned += on
+            enabled.value = on
+        }
+    }
+
+    @Test fun the_start_up_lock_turns_either_way_only_once_the_user_is_confirmed() {
+        val lock = FakeAppLock()
+        val vm = EncryptionViewModel(FakeService(), appLock = lock)
+        fun switch() = vm.state.value.appLock!!
+        assertEquals(AppLockSwitch(on = false, screenLock = true), switch())
+
+        vm.switchAppLock(true)
+        assertEquals(true, switch().turningTo)
+        assertEquals(1, switch().prompt)
+        // Asked again while the prompt shows, nothing changes.
+        vm.switchAppLock(false)
+        assertEquals(true, switch().turningTo)
+        assertEquals(1, switch().prompt)
+        vm.appLockConfirmed(WalletAuthentication.CANCELLED)
+        assertEquals(AppLockSwitch(on = false, prompt = 1), switch())
+
+        vm.switchAppLock(true)
+        vm.appLockConfirmed(WalletAuthentication.FAILED)
+        assertTrue(switch().failed)
+        assertFalse(switch().on)
+        assertEquals(emptyList<Boolean>(), lock.turned)
+
+        vm.switchAppLock(true)
+        assertFalse("a new prompt clears the last failure", switch().failed)
+        vm.appLockConfirmed(WalletAuthentication.CONFIRMED)
+        assertTrue(switch().on)
+        assertNull(switch().turningTo)
+        assertEquals(listOf(true), lock.turned)
+        // An answer with no prompt asked for is ignored.
+        vm.appLockConfirmed(WalletAuthentication.CONFIRMED)
+        assertEquals(listOf(true), lock.turned)
+
+        vm.switchAppLock(false)
+        assertEquals(4, switch().prompt)
+        vm.appLockConfirmed(WalletAuthentication.CONFIRMED)
+        assertFalse(switch().on)
+        assertEquals(listOf(true, false), lock.turned)
+        // Turned elsewhere, the switch follows.
+        lock.enabled.value = true
+        assertTrue(switch().on)
+    }
+
+    @Test fun without_a_screen_lock_it_cannot_be_turned_on_but_one_that_is_on_can_be_turned_off() {
+        val lock = FakeAppLock(screenLock = false)
+        val vm = EncryptionViewModel(FakeService(), appLock = lock)
+        fun switch() = vm.state.value.appLock!!
+        assertFalse(switch().screenLock)
+        vm.switchAppLock(true)
+        assertEquals(AppLockSwitch(on = false, screenLock = false), switch())
+
+        // Set in the system settings, it is seen when the page is back.
+        lock.screenLock = true
+        vm.pageShown()
+        assertTrue(switch().screenLock)
+        vm.switchAppLock(true)
+        // Removed again before the prompt could ask: nothing is turned, and the switch learns why.
+        lock.screenLock = false
+        vm.appLockConfirmed(WalletAuthentication.NO_SCREEN_LOCK)
+        assertEquals(AppLockSwitch(on = false, screenLock = false, prompt = 1), switch())
+        assertEquals(emptyList<Boolean>(), lock.turned)
+
+        // On, with the screen lock since removed: it does not apply, and turning it off asks nothing more.
+        val on = FakeAppLock(on = true, screenLock = false)
+        val page = EncryptionViewModel(FakeService(), appLock = on)
+        page.switchAppLock(false)
+        assertEquals(false, page.state.value.appLock!!.turningTo)
+        page.appLockConfirmed(WalletAuthentication.NO_SCREEN_LOCK)
+        assertEquals(listOf(false), on.turned)
+        assertFalse(page.state.value.appLock!!.on)
+        assertFalse(page.state.value.appLock!!.failed)
     }
 }

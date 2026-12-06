@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,7 +21,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import dev.valnook.designsystem.DangerButton
-import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.HintMessage
 import dev.valnook.designsystem.PrimaryButton
 import dev.valnook.designsystem.SecondaryButton
@@ -40,14 +38,14 @@ import dev.valnook.domain.repository.WalletAuthentication
 import dev.valnook.domain.repository.WalletAuthenticator
 
 /**
- * How the card backs on this device are protected: a way to the lock settings while no screen lock is set, and
- * bringing back or clearing the ones this device can never read again. The system prompt belongs to the activity, so
- * it is shown from here with [authenticator], and its outcome handed to [vm]; without one the user counts as not
- * confirmed.
+ * How the card backs on this device are protected ([status]): a way to the lock settings while no screen lock is set,
+ * and bringing back or clearing the ones this device can never read again. The system prompt belongs to the
+ * activity, so it is shown from here with [authenticator], and its outcome handed to [vm]; without one the user
+ * counts as not confirmed.
  */
 @Composable
-internal fun CardBackSection(state: EncryptionUiState, vm: EncryptionViewModel, authenticator: WalletAuthenticator?) {
-    val status = state.cardBacks ?: return
+internal fun CardBackPart(status: CardBackStatus, state: EncryptionUiState, vm: EncryptionViewModel,
+    authenticator: WalletAuthenticator?) {
     val recovery = state.cardBackRecovery
     val context = LocalContext.current
     var clearing by rememberSaveable { mutableStateOf(false) }
@@ -55,41 +53,39 @@ internal fun CardBackSection(state: EncryptionUiState, vm: EncryptionViewModel, 
     if (recovery?.prompting == true) LaunchedEffect(recovery.prompt) {
         vm.cardBacksConfirmed(authenticator?.authenticate() ?: WalletAuthentication.FAILED)
     }
-    GlassCard(Modifier.testTag("card-backs")) {
-        Column(Modifier.padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.card_backs_label), style = MaterialTheme.typography.bodyLarge)
-                StatusTag(stringResource(when (status.state) {
-                    CardBackState.PROTECTED -> R.string.card_backs_protected
-                    CardBackState.NO_SCREEN_LOCK -> R.string.card_backs_no_screen_lock
-                    CardBackState.LOST -> R.string.card_backs_lost
-                }), when (status.state) {
-                    CardBackState.PROTECTED -> TagTone.POSITIVE
-                    CardBackState.NO_SCREEN_LOCK -> TagTone.ATTENTION
-                    CardBackState.LOST -> TagTone.NEGATIVE
-                }, Modifier.testTag("card-backs-tag"))
+    Column(Modifier.testTag("card-backs"), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.card_backs_title), style = MaterialTheme.typography.bodyLarge)
+            StatusTag(stringResource(when (status.state) {
+                CardBackState.PROTECTED -> R.string.card_backs_protected
+                CardBackState.NO_SCREEN_LOCK -> R.string.card_backs_no_screen_lock
+                CardBackState.LOST -> R.string.card_backs_lost
+            }), when (status.state) {
+                CardBackState.PROTECTED -> TagTone.POSITIVE
+                CardBackState.NO_SCREEN_LOCK -> TagTone.ATTENTION
+                CardBackState.LOST -> TagTone.NEGATIVE
+            }, Modifier.testTag("card-backs-tag"))
+        }
+        Description(status)
+        when {
+            recovery != null -> RecoveryForm(recovery, state, vm)
+            status.state == CardBackState.NO_SCREEN_LOCK -> SecondaryButton(
+                stringResource(R.string.card_backs_open_settings), {
+                    // Not every device has the screen lock page; then the button does nothing.
+                    runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+                }, Modifier.fillMaxWidth().testTag("card-backs-settings"))
+            status.state == CardBackState.LOST -> Buttons {
+                DangerButton(stringResource(R.string.card_backs_clear), { clearing = true },
+                    Modifier.testTag("card-backs-clear"), enabled = !state.busy)
+                if (status.recoverable > 0) PrimaryButton(stringResource(R.string.card_backs_recover),
+                    vm::startCardBackRecovery, Modifier.testTag("card-backs-recover"), enabled = !state.busy)
             }
-            Description(status)
-            when {
-                recovery != null -> RecoveryForm(recovery, state, vm)
-                status.state == CardBackState.NO_SCREEN_LOCK -> SecondaryButton(
-                    stringResource(R.string.card_backs_open_settings), {
-                        // Not every device has the screen lock page; then the button does nothing.
-                        runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
-                    }, Modifier.fillMaxWidth().testTag("card-backs-settings"))
-                status.state == CardBackState.LOST -> Buttons {
-                    DangerButton(stringResource(R.string.card_backs_clear), { clearing = true },
-                        Modifier.testTag("card-backs-clear"), enabled = !state.busy)
-                    if (status.recoverable > 0) PrimaryButton(stringResource(R.string.card_backs_recover),
-                        vm::startCardBackRecovery, Modifier.testTag("card-backs-recover"), enabled = !state.busy)
-                }
-            }
-            state.cardBackNotice?.let { notice ->
-                val done = notice.outcome == CardBackOutcome.CLEARED ||
-                    notice.outcome == CardBackOutcome.RESTORED && notice.count > 0
-                HintMessage(noticeText(notice), Modifier.testTag("card-backs-notice"), isError = !done)
-            }
+        }
+        state.cardBackNotice?.let { notice ->
+            val done = notice.outcome == CardBackOutcome.CLEARED ||
+                notice.outcome == CardBackOutcome.RESTORED && notice.count > 0
+            HintMessage(noticeText(notice), Modifier.testTag("card-backs-notice"), isError = !done)
         }
     }
     // The dialog goes with the lost backs, should another device or a refresh find none any more.
