@@ -21,6 +21,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.UUID
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -36,11 +37,17 @@ class LocalWalletPrivateRepository(
     context: Context,
     private val db: ValnookDatabase,
     persistent: Boolean = true,
-    directoryName: String = "wallet-private-v1"
+    directoryName: String = "wallet-private-v1",
+    preferencesName: String = "valnook_wallet",
 ) : WalletPrivateRepository {
     private val mutex = Mutex()
     private val records: PrivateRecords = if (persistent) EncryptedPrivateRecords(
         File(context.noBackupFilesDir, directoryName), "${context.packageName}.$directoryName") else MemoryPrivateRecords()
+    // Whether the details warning was turned off is not secret: it lives in plain preferences, so reading it never
+    // needs the card key. In memory when not persistent, like the records. Both are guarded by mutex.
+    private val preferences =
+        if (persistent) context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE) else null
+    private var memoryWarningDismissed = false
 
     override suspend fun read(cardId: Long): WalletPrivateContent = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -71,19 +78,57 @@ class LocalWalletPrivateRepository(
     }
 
     override suspend fun warningDismissed(): Boolean = withContext(Dispatchers.IO) {
-        mutex.withLock { records.read("preferences")?.contentEquals(byteArrayOf(1)) == true }
+        mutex.withLock { moveLegacyWarning(); storedWarning() }
     }
     override suspend fun dismissWarning() = withContext(Dispatchers.IO) {
-        mutex.withLock { records.write("preferences", byteArrayOf(1)) }
+        mutex.withLock { storeWarning(true); records.delete(LEGACY_WARNING) }
     }
 
-    /** FK deletion/recovery commits revoke access first; orphan cleanup is safe to repeat after a crash. */
+    /**
+     * Deletes the files no card links to any more. FK deletion/recovery commits revoke access first, so this is safe to
+     * repeat after a crash. [clearPreferences] also resets the warning and, with no card left, deletes the key.
+     */
     suspend fun cleanup(clearPreferences: Boolean = false) = withContext(Dispatchers.IO) {
-        mutex.withLock { db.withTransaction {
-            val live = db.walletPrivateIdentity().tokens().toSet()
-            records.names().filter { it !in live && (it != "preferences" || clearPreferences) }.forEach(records::delete)
-            if(clearPreferences && live.isEmpty())records.destroyKey()
-        } }
+        mutex.withLock {
+            if (clearPreferences) {
+                // The old record first: left behind, it would turn the warning off again on the next start.
+                records.delete(LEGACY_WARNING)
+                storeWarning(false)
+            } else {
+                moveLegacyWarning()
+            }
+            db.withTransaction {
+                val live = db.walletPrivateIdentity().tokens().toSet()
+                // An old warning record that could not be read just now stays for the next try.
+                records.names().filter { it !in live && it != LEGACY_WARNING }.forEach(records::delete)
+                if (clearPreferences && live.isEmpty()) records.destroyKey()
+            }
+        }
+    }
+
+    private fun storedWarning(): Boolean = preferences?.getBoolean(WARNING_DISMISSED, false) ?: memoryWarningDismissed
+    private fun storeWarning(dismissed: Boolean) {
+        val preferences = preferences ?: run { memoryWarningDismissed = dismissed; return }
+        val edit = preferences.edit()
+        if (dismissed) edit.putBoolean(WARNING_DISMISSED, true) else edit.remove(WARNING_DISMISSED)
+        check(edit.commit()) { "Wallet preferences not saved" }
+    }
+
+    /**
+     * Earlier versions kept the warning flag as an encrypted record. Moves it to the preferences, then deletes the
+     * record, so a crash in between only repeats the move. A record that cannot be read just now (a busy keystore)
+     * stays for the next try; one that can never be read is dropped, and the warning shows once more.
+     */
+    private fun moveLegacyWarning() {
+        if (LEGACY_WARNING !in records.names()) return
+        val bytes = try {
+            records.read(LEGACY_WARNING)
+        } catch (error: Exception) {
+            if (error is AEADBadTagException || error is RecordLostException || records.keyLost()) null else return
+        }
+        if (bytes?.contentEquals(byteArrayOf(1)) == true) storeWarning(true)
+        bytes?.fill(0)
+        records.delete(LEGACY_WARNING)
     }
 
     private suspend fun checkReadable(cardId: Long) {
@@ -114,6 +159,12 @@ class LocalWalletPrivateRepository(
                 .validated(legacyCvv = version == 1).also { check(input.available() == 0) }
         }
     } finally { bytes.fill(0) }
+
+    private companion object {
+        /** The encrypted record that held the warning flag before it moved to the preferences. */
+        const val LEGACY_WARNING = "preferences"
+        const val WARNING_DISMISSED = "private_details_warning_dismissed"
+    }
 }
 
 internal interface PrivateRecords {
@@ -148,7 +199,7 @@ private class MemoryPrivateRecords : PrivateRecords {
 
 /**
  * Encrypted records in [directory] under the Keystore key [alias]. [allowedName] limits the file names; the wallet's
- * are "preferences" and card ids. The AI key reuses it with its own directory and alias.
+ * are card ids, and "preferences" from earlier versions. The AI key reuses it with its own directory and alias.
  */
 internal class EncryptedPrivateRecords(private val directory: File, private val alias: String,
     private val allowedName: (String) -> Boolean = ::walletRecordName) : PrivateRecords {

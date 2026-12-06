@@ -33,13 +33,16 @@ class WalletPrivateDataTest {
     private val fixture=WalletPrivateContent("TEST-ONLY-1234567890123456789012345678","PRIVATE-EXP","9876","8765",0xff1234abL,0xffa1b2c3L,showNumberSpacing=false,holder="PRIVATE HOLDER")
     @Before fun prepare(){
         db=Room.inMemoryDatabaseBuilder(context,ValnookDatabase::class.java).addCallback(ValnookDatabase.seed).build()
-        wallet=RoomWallet(db,clock);vault=LocalWalletPrivateRepository(context,db,directoryName=directoryName)
+        wallet=RoomWallet(db,clock);vault=repository()
     }
     @After fun close(){
         db.close()
-        File(context.noBackupFilesDir,directoryName).deleteRecursively()
+        File(context.noBackupFilesDir,directoryName).deleteRecursively();context.deleteSharedPreferences(directoryName)
         java.security.KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry("${context.packageName}.$directoryName")}
     }
+    /** Its own files, key and preferences, so no test sees another's. */
+    private fun repository()=
+        LocalWalletPrivateRepository(context,db,directoryName=directoryName,preferencesName=directoryName)
     private suspend fun card()=wallet.save(null,null,"Private fixture",null,null)
     private fun engine()=RoomPortabilityEngine(context,db,clock,AppBuildInfo("valnook","0.0.13",13,"20261008.2","20261008.2",DATABASE_SCHEMA_VERSION))
     private fun unpack(bytes:ByteArray):Map<String,String> = ZipInputStream(ByteArrayInputStream(bytes)).use{zip->
@@ -53,13 +56,13 @@ class WalletPrivateDataTest {
             .addCallback(ValnookDatabase.seed).build()
         db.close();db=open()
         try {
-            wallet=RoomWallet(db,clock);vault=LocalWalletPrivateRepository(context,db,directoryName=directoryName)
+            wallet=RoomWallet(db,clock);vault=repository()
             val id=card();val saved=vault.save(id,fixture);vault.dismissWarning()
             val token=db.walletPrivateIdentity().token(id)!!
             val file=File(context.noBackupFilesDir,"$directoryName/$token.bin")
             val encrypted=file.readBytes()
             db.close();db=open()
-            vault=LocalWalletPrivateRepository(context,db,directoryName=directoryName)
+            vault=repository()
             vault.cleanup()
             assertEquals(token,db.walletPrivateIdentity().token(id))
             assertEquals(saved,vault.read(id));assertTrue(vault.warningDismissed())
@@ -72,7 +75,7 @@ class WalletPrivateDataTest {
         val token=db.walletPrivateIdentity().token(id)!!
         val path=File(context.noBackupFilesDir,"$directoryName/$token.bin")
         val first=path.readBytes();assertFalse(first.toString(Charsets.UTF_8).contains(fixture.number))
-        assertEquals(saved,LocalWalletPrivateRepository(context,db,directoryName=directoryName).read(id))
+        assertEquals(saved,repository().read(id))
         val again=vault.save(id,saved);assertFalse(first.contentEquals(path.readBytes()))
         assertEquals(again,vault.read(id));expectDomainError(ErrorCode.STALE_RECORD){vault.save(id,saved)}
         wallet.save(id,1,"Renamed",null,null)
@@ -152,7 +155,7 @@ class WalletPrivateDataTest {
         assertTrue(legacy.showNumberSpacing);assertEquals("OLD-CVV",legacy.cvv1);assertEquals("",legacy.holder)
         expectFailure<IllegalArgumentException>{vault.save(id,legacy)}
         val updated=vault.save(id,legacy.copy(cvv1="0004",showNumberSpacing=false))
-        assertEquals(updated,LocalWalletPrivateRepository(context,db,directoryName=directoryName).read(id))
+        assertEquals(updated,repository().read(id))
         assertFalse(updated.showNumberSpacing);assertEquals("0004",updated.cvv1)
     }
     @Test fun version_two_records_read_without_a_holder_and_save_one_as_version_three(): Unit = runBlocking {
@@ -164,7 +167,7 @@ class WalletPrivateDataTest {
         val legacy=vault.read(id)
         assertEquals(saved.copy(holder=""),legacy)
         val updated=vault.save(id,legacy.copy(holder="LI LEI"))
-        assertEquals(updated,LocalWalletPrivateRepository(context,db,directoryName=directoryName).read(id))
+        assertEquals(updated,repository().read(id))
         assertEquals("LI LEI",updated.holder)
         expectFailure<IllegalArgumentException>{vault.save(id,updated.copy(holder="A".repeat(27)))}
     }
@@ -214,11 +217,28 @@ class WalletPrivateDataTest {
     }
     @Test fun maintenance_blocks_reads_and_writes_and_warning_is_device_local()=runBlocking {
         val id=card();vault.save(id,fixture);vault.dismissWarning()
-        assertTrue(LocalWalletPrivateRepository(context,db,directoryName=directoryName).warningDismissed())
+        assertTrue(repository().warningDismissed())
         db.audit().setMaintenance(true,clock.millis())
         expectFailure<IllegalStateException>{vault.read(id)};expectFailure<IllegalStateException>{vault.save(id,fixture)}
         db.audit().setMaintenance(false,clock.millis())
         assertEquals(fixture.copy(revision=1),vault.read(id))
+    }
+    @Test fun warning_moves_from_the_old_encrypted_record_to_preferences_and_clear_resets_it()=runBlocking {
+        // Earlier versions kept the flag as an encrypted record named "preferences", under the card key.
+        val directory=File(context.noBackupFilesDir,directoryName)
+        val record=File(directory,"preferences.bin")
+        val old=EncryptedPrivateRecords(directory,"${context.packageName}.$directoryName")
+        val id=card();vault.save(id,fixture);old.write("preferences",byteArrayOf(1))
+        // Moved on the next start, and kept after another restart; the card is untouched.
+        vault=repository();vault.cleanup()
+        assertFalse(record.exists());assertTrue(vault.warningDismissed());assertTrue(repository().warningDismissed())
+        assertEquals(fixture.copy(revision=1),vault.read(id))
+        // Clearing the data resets it, and an old record left beside it goes too instead of turning it back on.
+        old.write("preferences",byteArrayOf(1));vault.cleanup(clearPreferences=true)
+        assertFalse(record.exists());assertFalse(vault.warningDismissed());assertFalse(repository().warningDismissed())
+        // An old record that can never be read is dropped, and the warning shows once more.
+        record.writeBytes(ByteArray(40))
+        assertFalse(vault.warningDismissed());assertFalse(record.exists())
     }
     @Test fun account_deletion_and_web_projections_never_expose_or_remove_private_content()=runBlocking {
         val commands=dev.valnook.data.transaction.RoomFinancialCommands(db,clock)
