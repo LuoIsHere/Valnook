@@ -36,6 +36,7 @@ object FaIcons {
     val rotate = R.drawable.fa_rotate
     val trash = R.drawable.fa_trash_can
     val image = R.drawable.fa_image
+    val lock = R.drawable.fa_lock
     val sparkles = R.drawable.fa_wand_magic_sparkles
     val xmark = R.drawable.fa_xmark
     // Bottom navigation: one per page.

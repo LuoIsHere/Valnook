@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +33,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import dev.valnook.app.R
+import dev.valnook.designsystem.FaIcon
+import dev.valnook.designsystem.FaIcons
 import dev.valnook.designsystem.PrimaryButton
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.ValnookTheme
@@ -87,6 +91,9 @@ private fun LockScreen(failed: Boolean, onAsk: () -> Unit) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(Space.xl),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
+                // Decorative: the title says the same to screen readers.
+                FaIcon(FaIcons.lock, null, Modifier.size(48.dp), MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(Space.lg))
                 Text(stringResource(R.string.app_lock_title), style = MaterialTheme.typography.headlineMedium,
                     textAlign = TextAlign.Center)
                 Spacer(Modifier.height(Space.md))

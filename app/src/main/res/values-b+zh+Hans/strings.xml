@@ -62,7 +62,7 @@
     <string name="title_bill_stats_category">分类明细</string>
     <string name="title_bill_stats_expense">支出统计</string>
     <string name="title_bill_stats_income">收入统计</string>
-    <string name="app_lock_title">已锁定</string>
+    <string name="app_lock_title">Valnook 已锁定</string>
     <string name="app_lock_message">用指纹或锁屏密码解锁。</string>
     <string name="app_lock_failed">未能完成验证。</string>
     <string name="app_lock_unlock">解锁</string>
