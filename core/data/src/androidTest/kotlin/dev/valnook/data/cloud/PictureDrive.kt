@@ -30,6 +30,8 @@ internal class PictureDrive(private val now: () -> Long) : CloudDriveApi {
     var pictureUploads = 0
     /** Called before each picture upload with the pool and name; a test throws there to act as a kill. */
     var beforePictureUpload: (ImagePool, String) -> Unit = { _, _ -> }
+    /** Called before each picture or list deletion with the pool and name; a test throws there to act as a kill. */
+    var beforeDelete: (ImagePool, String) -> Unit = { _, _ -> }
     private var uploads = 0
     val folder = RemoteBackupFolder("managed-folder", "Valnook_backup")
     private fun stamp() = Instant.ofEpochMilli(now()).toString()
@@ -142,6 +144,7 @@ internal class PictureDrive(private val now: () -> Long) : CloudDriveApi {
     override suspend fun deleteImageFile(accessToken: String, pool: ImagePool, file: RemoteImageFile,
         beforeRemoteSideEffect: suspend () -> Unit) {
         val target = pool(pool)
+        beforeDelete(pool, file.name)
         when {
             pool.isPicture(file.name) -> target.pictures.remove(file.name)
             pool.backupOf(file.name) != null -> target.lists.remove(file.name)

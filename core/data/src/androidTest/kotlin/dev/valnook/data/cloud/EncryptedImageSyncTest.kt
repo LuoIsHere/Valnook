@@ -338,16 +338,17 @@ class EncryptedImageSyncTest {
         assertEquals(1, a.status().missing)
     }
 
-    @Test fun pictures_from_before_encryption_stay_readable_and_serve_when_an_encrypted_copy_is_gone() = runBlocking {
+    @Test fun a_plain_copy_not_moved_yet_serves_when_the_encrypted_one_is_gone_and_is_moved_later() = runBlocking {
         val a = device()
         val pictures = a.stored(10, 40)
         a.bill(pictures)
         a.backUp()
         assertEquals(2, drive.pictures.size)
         a.service.enable(first.toCharArray())
+        // Sealed copies go up; the move to come has not started yet.
+        a.cloud.migrationSteps = 0
         a.backUp()
         val pool = a.pool()
-        // Sealed copies go up; the plain ones stay, still held by the first backup.
         assertEquals(2, drive.pool(pool).pictures.size)
         assertEquals(2, drive.pictures.size)
         assertTrue(a.db.bills().imageFiles().all { it.cloud_pool == pool.keyId.hex })
@@ -355,10 +356,11 @@ class EncryptedImageSyncTest {
         assertEquals(2, a.store.clearDevice(null).removed)
         assertEquals(2, a.cloud.fetchImages(pictures.map { it.key }))
         pictures.forEach { assertTrue(a.store.has(it.key)) }
-        // The listing at the next backup records the plain copy for the picture the encrypted pool lost, and sends
-        // it sealed again.
+        // The move seals the lost one again from this device's copy and empties the plain pool.
+        a.cloud.migrationSteps = 200
         a.backUp()
         assertEquals(2, drive.pool(pool).pictures.size)
+        assertTrue(drive.pictures.isEmpty())
     }
 
     @Test fun clean_up_keeps_what_a_recent_list_names_and_never_touches_pools_it_cannot_read() = runBlocking {
@@ -397,5 +399,95 @@ class EncryptedImageSyncTest {
         }
         assertFalse(pool.listName(elsewhere) in drive.pool(pool).lists)
         assertTrue(strangerFile in drive.pool(stranger).pictures)
+    }
+
+    /** Every picture in [images] is in the plain pool or the encrypted one, under its name there. */
+    private fun Device.everywhere(images: Collection<String>, pool: ImagePool.Encrypted): Boolean =
+        imageKey().use { key ->
+            images.all {
+                ImagePool.Plain.pictureName(it) in drive.pictures || pool.pictureName(key, it) in drive.pool(pool).pictures
+            }
+        }
+
+    /** The picture id of [bytes], as the plain pool names it. */
+    private fun idOf(bytes: ByteArray) =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    @Test fun turning_encryption_on_moves_plain_pictures_and_lists_into_the_encrypted_pool() = runBlocking {
+        val a = device()
+        val pictures = a.stored(10, 40, 70)
+        a.bill(pictures)
+        a.backUp()
+        val plainBackup = lastBackupId()
+        // An older app's backup and its picture, which never was on this device; and a plain copy that is damaged.
+        val older = picture(200)
+        val olderKey = idOf(older)
+        drive.pictures[ImagePool.Plain.pictureName(olderKey)] = older to stamp()
+        val damaged = "d".repeat(64)
+        drive.pictures[ImagePool.Plain.pictureName(damaged)] = byteArrayOf(1, 2, 3) to stamp()
+        val olderBackup = UUID.randomUUID().toString()
+        drive.seedVerified(olderBackup, withList = false)
+        drive.seedPlainList(olderBackup, setOf(olderKey, damaged), stamp())
+        // Pictures cleared from this device come back from the plain pool to be moved.
+        assertEquals(3, a.store.clearDevice(null).removed)
+        a.service.enable(first.toCharArray())
+        a.backUp()
+        val pool = a.pool()
+        // Only the damaged copy is left; the pool itself stays, with its notice.
+        assertEquals(setOf(ImagePool.Plain.pictureName(damaged)), drive.pictures.keys)
+        assertTrue(drive.pool(ImagePool.Plain).lists.isEmpty() && drive.noticeWritten)
+        a.imageKey().use { key ->
+            (pictures.map { it.key } + olderKey).forEach {
+                assertTrue(pool.pictureName(key, it) in drive.pool(pool).pictures)
+            }
+            val lists = drive.pool(pool).lists
+            assertEquals(pictures.map { it.key }.toSet(),
+                pool.decodeList(key, lists.getValue(pool.listName(plainBackup)).first, plainBackup))
+            assertEquals(setOf(olderKey, damaged),
+                pool.decodeList(key, lists.getValue(pool.listName(olderBackup)).first, olderBackup))
+        }
+        val records = a.db.bills().imageFiles().filter { it.cloud_size != null }.associateBy { it.image_key }
+        assertNull(records.getValue(damaged).cloud_pool)
+        assertTrue((records - damaged).values.all { it.cloud_pool == pool.keyId.hex })
+        // They open again from there.
+        assertEquals(3, a.cloud.fetchImages(pictures.map { it.key }))
+        // A picture an older app puts in the plain pool later moves at the next backup.
+        val later = picture(230)
+        val laterKey = idOf(later)
+        drive.pictures[ImagePool.Plain.pictureName(laterKey)] = later to stamp()
+        a.backUp()
+        assertEquals(setOf(ImagePool.Plain.pictureName(damaged)), drive.pictures.keys)
+        a.imageKey().use { key ->
+            val sealed = drive.pool(pool).pictures.getValue(pool.pictureName(key, laterKey)).first
+            assertArrayEquals(later, key.open(laterKey, sealed))
+        }
+    }
+
+    @Test fun a_move_cut_short_goes_on_later_and_never_loses_or_resends_a_picture() = runBlocking {
+        val a = device()
+        val pictures = a.stored(10, 40, 70)
+        a.bill(pictures)
+        a.backUp()
+        val keys = pictures.map { it.key }
+        assertEquals(3, a.store.clearDevice(null).removed)
+        a.service.enable(first.toCharArray())
+        a.cloud.migrationUploads = 1
+        // Cut short after the first sealed copy went up, before its plain copy was deleted.
+        drive.beforeDelete = { pool, _ -> if (pool == ImagePool.Plain) throw DriveRequestException(503, false) }
+        a.backUp()
+        val pool = a.pool()
+        assertEquals(3, drive.pictures.size)
+        assertEquals(1, drive.pool(pool).pictures.size)
+        assertTrue(a.everywhere(keys, pool))
+        drive.beforeDelete = { _, _ -> }
+        repeat(3) {
+            a.backUp()
+            assertTrue(a.everywhere(keys, pool))
+        }
+        assertTrue(drive.pictures.isEmpty())
+        assertEquals(3, drive.pool(pool).pictures.size)
+        // Three plain uploads, then each picture sealed once.
+        assertEquals(6, drive.pictureUploads)
+        assertEquals(3, a.cloud.fetchImages(keys))
     }
 }

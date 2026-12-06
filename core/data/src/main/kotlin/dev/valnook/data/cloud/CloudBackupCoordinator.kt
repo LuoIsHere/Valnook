@@ -503,6 +503,14 @@ class CloudBackupCoordinator internal constructor(
                         imageProgress.update { it.copy(uploading = index + 1 to wanted.size) }
                     }
                     imageProgress.update { it.copy(uploading = null, problem = null) }
+                    if (pools.encrypting) try {
+                        migratePictures(token, folderId, pools, listed, listed.filter { it.pool == ImagePool.Plain },
+                            generation, cycleId, automatic)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Every picture is still in one pool or the other; the next run goes on from there.
+                    }
                     try {
                         cleanImages(token, folderId, pools, listed, generation, cycleId, automatic)
                     } catch (cancelled: CancellationException) {
@@ -522,6 +530,103 @@ class CloudBackupCoordinator internal constructor(
         }
     }
 
+    /** At most this many pictures go up in one run's move between pools, and at most [migrationSteps] are handled. */
+    internal var migrationUploads = 50
+    internal var migrationSteps = 200
+
+    /**
+     * Moves the pictures and lists of [sources] into the target pool, picture by picture: the copy on this device when
+     * it is sound, else the source's, downloaded, opened and checked; then sealed for the target, uploaded and checked
+     * like any upload, and only then deleted from its source. A picture already in the target, or while encrypting in
+     * any encrypted pool, of the right size, is only deleted from its source. A damaged source copy is left where it
+     * is. Every step can be done again, so a run cut short goes on next time.
+     *
+     * Lists of backups still in the folder, or written in the last three days, are written into the target (merged
+     * with one already there) before they leave their source; older lists of gone backups are left to [cleanImages].
+     * Pools are never deleted: emptied ones stay, as an older app may still use the plain one.
+     */
+    private suspend fun migratePictures(token: String, folderId: String, pools: PicturePools, listed: List<PoolFiles>,
+        sources: List<PoolFiles>, generation: Generation, cycleId: String, automatic: Boolean) {
+        val store = images ?: return
+        if (sources.isEmpty()) return
+        val target = listed.first { it.pool == pools.target }
+        val guard: suspend () -> Unit = { assertGeneration(generation, cycleId, automatic) }
+        val candidates = candidates() + sources.flatMap { it.byImage(pools, emptySet()).keys }
+        val found = listed.filter { it !in sources }.associate { it.pool to it.byImage(pools, candidates) }
+        var uploads = 0
+        var steps = 0
+        pictures@ for (source in sources) {
+            for ((image, file) in source.byImage(pools, candidates)) {
+                if (imageStop || uploads >= migrationUploads || steps >= migrationSteps) break@pictures
+                steps++
+                guard()
+                val plainSize = file.size - pools.storedSize(source.pool, 0)
+                val safe = found.any { (pool, files) ->
+                    (pool == target.pool || (pools.encrypting && pool is ImagePool.Encrypted)) &&
+                        files[image]?.size == pools.storedSize(pool, plainSize)
+                }
+                if (!safe) {
+                    val plain = soundCopy(token, store, source, image, file, pools) ?: continue
+                    val sealed = pools.seal(target.pool, image, plain)
+                    val uploaded = drive.uploadImage(token, target.folder, target.pool, pools.name(target.pool, image),
+                        sealed, guard)
+                    if (uploaded.size != sealed.size.toLong() ||
+                        (uploaded.quickXor != null && uploaded.quickXor != QuickXorHash.of(sealed))) {
+                        runCatching { drive.deleteImageFile(token, target.pool, uploaded) {} }
+                        throw CloudBackupException(CloudBackupError.VERIFY_FAILED)
+                    }
+                    target.add(uploaded)
+                    recordUploaded(target.pool, image, uploaded)
+                    uploads++
+                }
+                drive.deleteImageFile(token, source.pool, file, guard)
+                source.remove(file)
+            }
+        }
+        val now = trustedNow(token) ?: return
+        val backups = listManaged(token, folderId).mapNotNull { it.properties["backupId"] }.toSet()
+        for (source in sources) {
+            for ((id, file) in listAllLists(token, source.folder, source.pool)) {
+                if (imageStop) return
+                val recent = runCatching { now - Instant.parse(file.createdTime).toEpochMilli() < ImagePool.GRACE_MS }
+                    .getOrDefault(true)
+                if (id !in backups && !recent) continue
+                val images = drive.readImageList(token, source.folder, source.pool, id)
+                    ?.let { pools.decodeList(source.pool, it, id) } ?: continue
+                val there = drive.readImageList(token, target.folder, target.pool, id)
+                    ?.let { pools.decodeList(target.pool, it, id) }.orEmpty()
+                if (!there.containsAll(images)) {
+                    drive.writeImageList(token, target.folder, target.pool, id,
+                        pools.encodeList(target.pool, id, there + images), guard)
+                }
+                drive.deleteImageFile(token, source.pool, file, guard)
+            }
+        }
+    }
+
+    /**
+     * Picture [image] as it should be: this device's copy when it matches its hash, else [file] from [source], opened
+     * and checked. Null when the source copy is gone or damaged.
+     */
+    private suspend fun soundCopy(token: String, store: dev.valnook.data.image.BillImageStore, source: PoolFiles,
+        image: String, file: RemoteImageFile, pools: PicturePools): ByteArray? {
+        if (store.has(image)) {
+            val local = withContext(Dispatchers.IO) { runCatching { store.file(image).readBytes() }.getOrNull() }
+            if (local != null && digestOf(local) == image) return local
+        }
+        val stored = try {
+            download(token, source.folder, source.pool, file.name,
+                pools.storedSize(source.pool, dev.valnook.domain.model.BillImageRules.MAX_BYTES.toLong()))
+        } catch (error: DriveRequestException) {
+            if (error.statusCode == 404) return null.also { source.remove(file) }
+            throw error
+        } catch (_: CloudBackupException) {
+            return null
+        }
+        val plain = try { pools.open(source.pool, image, stored) } catch (_: Exception) { return null }
+        return plain.takeIf { digestOf(it) == image }
+    }
+
     /**
      * Lets go of pictures in the pools of [listed]: those the user asked to delete there at once (unless a bill holds
      * them again), and any other that no bill, no kept backup's list and no list made in the last three days holds,
@@ -531,13 +636,14 @@ class CloudBackupCoordinator internal constructor(
      */
     private suspend fun cleanImages(token: String, folderId: String, pools: PicturePools, listed: List<PoolFiles>,
         generation: Generation, cycleId: String, automatic: Boolean) {
-        val now = trustedNow(token) ?: return
         val dao = database.bills()
         val inUse = dao.imageKeysInUse().toSet()
         val guard: suspend () -> Unit = { assertGeneration(generation, cycleId, automatic) }
-        fun old(file: RemoteImageFile) =
-            runCatching { now - Instant.parse(file.createdTime).toEpochMilli() >= ImagePool.GRACE_MS }.getOrDefault(false)
         try {
+            val now = trustedNow(token) ?: return
+            fun old(file: RemoteImageFile) = runCatching {
+                now - Instant.parse(file.createdTime).toEpochMilli() >= ImagePool.GRACE_MS
+            }.getOrDefault(false)
             dao.imageFiles().filter { it.cloud_delete_requested_at_ms != null }.forEach { record ->
                 if (record.image_key in inUse) dao.putImageFile(record.copy(cloud_delete_requested_at_ms = null))
                 // A copy in a pool this device cannot read waits for a device that can.
