@@ -21,12 +21,14 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.valnook.app.R
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.*
 import dev.valnook.feature.settings.FxRateDraft
+import dev.valnook.feature.settings.R as SettingsR
 import java.io.File
 import java.time.Clock
 import java.util.UUID
@@ -39,6 +41,7 @@ import org.junit.Assert.*
 /** Uses its own preference file and an in-memory ledger; never resets the installed app. */
 class OnboardingTest {
     @get:Rule val rule = createComposeRule()
+    private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val preferenceName = "onboarding-test-${UUID.randomUUID()}"
     private val preferences by lazy { context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE) }
@@ -128,12 +131,12 @@ class OnboardingTest {
         rule.waitForIdle()
         rule.onNodeWithTag("privacy-policy-page").assertExists()
         assertFalse(vm.state.value.draft.accepted)
-        rule.onNodeWithContentDescription("返回").performClick()
+        rule.onNodeWithContentDescription(text(R.string.onboarding_back)).performClick()
         goFinance()
         rule.onNodeWithTag("onboarding-finish").assertIsNotEnabled()
         // Finishing needs a base, so the settings page's "everything else works" line must not show here.
-        rule.onNodeWithText("选择主币种后即可完成设置。").assertIsDisplayed()
-        rule.onNodeWithText("未设置主币种", substring = true).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.onboarding_no_base)).assertIsDisplayed()
+        rule.onNodeWithText(text(SettingsR.string.settings_no_base)).assertDoesNotExist()
         rule.onNodeWithTag("fx-base").performTouchInput { click(center) }
         rule.onNode(hasText("CNY", substring = true) and hasClickAction()).performClick()
         waitFor { vm.state.value.draft.base?.code == "CNY" }
@@ -255,11 +258,11 @@ class OnboardingTest {
                 hasAnyAncestor(hasTestTag("currency-list"))).performClick()
         }
         chooseUsd()
-        rule.onNodeWithText("取消").performClick()
+        rule.onNodeWithText(text(R.string.onboarding_cancel)).performClick()
         assertEquals("CNY", vm.state.value.draft.base!!.code)
         assertEquals("7.2", vm.state.value.draft.rates.single().rateInput)
         chooseUsd()
-        rule.onNodeWithText("更换币种").performClick()
+        rule.onNodeWithText(text(R.string.onboarding_confirm)).performClick()
         waitFor { vm.state.value.draft.base?.code == "USD" }
         assertTrue(vm.state.value.draft.rates.isEmpty())
         rule.onNodeWithTag("onboarding-finish").performClick()

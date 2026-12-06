@@ -5,6 +5,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import dev.valnook.core.designsystem.R as DesignR
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.model.BillDraft
 import dev.valnook.domain.model.BillType
@@ -63,10 +64,13 @@ class WalletBackNavigationUiTest {
         rule.waitForIdle()
         assertTrue("the card detail hides the navigation bar", !shown("nav-wallet"))
         rule.onNodeWithTag("cash-entry-$entry").performScrollTo().performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("查看账单").fetchSemanticsNodes().isNotEmpty() }
+        val source = rule.activity.getString(DesignR.string.view_source_bill)
+        rule.waitUntil(10_000) { rule.onAllNodesWithText(source).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         // The entry page names itself in the bar rather than falling back to the app name.
-        rule.onNode(hasText("流水详情") and hasAnyAncestor(hasTestTag("root-toolbar")), useUnmergedTree = true).assertExists()
+        val title = rule.activity.getString(DesignR.string.cash_entry_detail)
+        rule.onNode(hasText(title) and hasAnyAncestor(hasTestTag("root-toolbar")), useUnmergedTree = true)
+            .assertExists()
 
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

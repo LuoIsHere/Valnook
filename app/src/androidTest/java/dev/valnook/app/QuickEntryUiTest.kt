@@ -15,6 +15,7 @@ import dev.valnook.domain.model.NavigationConfiguration
 import dev.valnook.domain.model.NavigationItemId
 import dev.valnook.domain.repository.SaveNavigationConfiguration
 import dev.valnook.feature.settings.QuickLaunchTarget
+import dev.valnook.feature.settings.R as SettingsR
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -34,6 +35,9 @@ class QuickEntryUiTest {
     @get:Rule(order = 1) val rule = createEmptyComposeRule()
     @Inject lateinit var sessions: AppSessionManager
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private fun text(id: Int, vararg args: Any) = context.getString(id, *args)
+    /** The Quick bookkeeping row in Settings: what opening the app does, then the share entry, which is on here. */
+    private fun summary(launch: String) = "$launch · ${text(SettingsR.string.quick_summary_share_on)}"
     private val quick = QuickEntryPreferences.of(context)
     private val graph get() = sessions.session.value.graph
     private var scenario: ActivityScenario<MainActivity>? = null
@@ -209,17 +213,18 @@ class QuickEntryUiTest {
         waitTag("nav-settings")
         rule.onNodeWithTag("nav-settings").performClick()
         rule.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-quick-entry"))
-        rule.onNodeWithTag("settings-quick-entry").assertTextContains("打开时不跳转 · 分享记账已开启").performClick()
+        rule.onNodeWithTag("settings-quick-entry")
+            .assertTextContains(summary(text(SettingsR.string.quick_summary_launch_off))).performClick()
         waitTag("quick-entry")
         rule.onNodeWithTag("quick-target-manual").assertDoesNotExist()
-        rule.onNodeWithText("从桌面图标打开、且应用不在后台时，直接进入记账页面").assertExists()
-        rule.onNodeWithTag("quick-launch-shortcuts").assertTextEquals("也可以长按桌面图标，选择“记一笔”或“AI 记账”。")
+        rule.onNodeWithText(text(SettingsR.string.quick_launch_summary)).assertExists()
+        rule.onNodeWithTag("quick-launch-shortcuts").assertTextEquals(text(SettingsR.string.quick_launch_shortcuts))
         rule.onNodeWithTag("quick-launch").assertIsOff().performClick()
         rule.waitUntil(5_000) { quick.settings.value.launch }
         // The AI chat cannot be chosen while AI is off.
         rule.onNodeWithTag("quick-target-manual").assertIsSelected()
         rule.onNodeWithTag("quick-target-ai").assertIsNotEnabled()
-        rule.onNodeWithText("需先开启 AI 记账并通过检测；不可用时进入手动记账").assertExists()
+        rule.onNodeWithText(text(SettingsR.string.quick_target_ai_unavailable)).assertExists()
         // The share entry leaves the system share sheet and comes back.
         assertFalse(shareTargets().isEmpty())
         rule.onNodeWithTag("quick-share").assertIsOn().performClick()
@@ -232,6 +237,7 @@ class QuickEntryUiTest {
         // The summary in Settings follows.
         scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-quick-entry"))
-        rule.onNodeWithTag("settings-quick-entry").assertTextContains("打开时进入手动记账 · 分享记账已开启")
+        val manual = text(SettingsR.string.quick_summary_launch, text(SettingsR.string.quick_target_manual))
+        rule.onNodeWithTag("settings-quick-entry").assertTextContains(summary(manual))
     }
 }

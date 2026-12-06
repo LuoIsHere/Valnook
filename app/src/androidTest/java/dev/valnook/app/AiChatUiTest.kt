@@ -11,12 +11,14 @@ import dev.valnook.app.di.AppSessionManager
 import dev.valnook.data.ai.AiHttpResponse
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.ai.*
+import dev.valnook.domain.model.BillCategoryPresets
 import dev.valnook.domain.model.NavigationConfiguration
 import dev.valnook.domain.model.NavigationItemId
 import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.domain.repository.SaveNavigationConfiguration
 import dev.valnook.feature.ai.AiNotices
+import dev.valnook.feature.ai.R as AiR
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,6 +45,8 @@ class AiChatUiTest {
     private var cashId = 0L
     private var calls = 0
     private var keyboard: ScreenKeyboard? = null
+    private fun text(id: Int, vararg args: Any) = rule.activity.getString(id, *args)
+    private fun english() = rule.activity.resources.configuration.locales[0].language != "zh"
 
     @Before fun seed() {
         hilt.inject()
@@ -146,7 +150,8 @@ class AiChatUiTest {
         waitTag("ai-draft-d2-pending")
         // The cards settle in as they arrive: wait for the line itself.
         waitTag("ai-draft-d1-converted")
-        rule.onNodeWithTag("ai-draft-d1-converted").assertTextEquals("扣款 ≈ 21.30 CNY（按提供的汇率 7.1）")
+        rule.onNodeWithTag("ai-draft-d1-converted")
+            .assertTextEquals(text(AiR.string.ai_draft_charged_rate, "≈ 21.30 CNY", "7.1"))
         rule.onNodeWithTag("ai-draft-d1-rate-far").assertDoesNotExist()
         // Far from the app's 7.2, perhaps said the other way round: the card asks to check it.
         rule.onNodeWithTag("ai-draft-d2-rate-far").assertExists()
@@ -244,7 +249,7 @@ class AiChatUiTest {
         waitTag("ai-chat-entry-dot")
         openChat()
         waitTag("ai-draft-d1-pending")
-        rule.onNodeWithTag("ai-draft-d1-confirm").assertTextEquals("补充金额").performClick()
+        rule.onNodeWithTag("ai-draft-d1-confirm").assertTextEquals(text(AiR.string.ai_draft_add_amount)).performClick()
         waitTag("bill-editor")
         rule.onNodeWithTag("bill-note").assertTextContains("合成咖啡")
         listOf("D1", "D8").forEach { rule.onNodeWithTag("bill-key-$it").performClick() }
@@ -286,7 +291,7 @@ class AiChatUiTest {
         drafts("", """{"type":"EXPENSE","amount":"10","currency":"USD","category_id":${category("food")},"account_id":$cashId}""")
         send("合成早餐 10 美元")
         waitTag("ai-draft-d1-no-rate")
-        rule.onNodeWithTag("ai-draft-d1-confirm").assertTextEquals("填写汇率")
+        rule.onNodeWithTag("ai-draft-d1-confirm").assertTextEquals(text(AiR.string.ai_draft_add_rate))
         // The way to the rates; with a rate set there, the card shows what the account moves.
         rule.onNodeWithTag("ai-draft-d1-rates").performClick()
         gone("ai-chat")
@@ -298,8 +303,8 @@ class AiChatUiTest {
         }
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitTag("ai-draft-d1-converted")
-        rule.onNodeWithTag("ai-draft-d1-converted").assertTextEquals("扣款 ≈ 72.00 CNY")
-        rule.onNodeWithTag("ai-draft-d1-confirm").assertTextEquals("确认").performClick()
+        rule.onNodeWithTag("ai-draft-d1-converted").assertTextEquals(text(AiR.string.ai_draft_charged, "≈ 72.00 CNY"))
+        rule.onNodeWithTag("ai-draft-d1-confirm").assertTextEquals(text(AiR.string.ai_draft_confirm)).performClick()
         waitTag("ai-draft-d1-confirmed")
         assertEquals(100_000L - 7_200L, balance())
     }
@@ -429,7 +434,7 @@ class AiChatUiTest {
         }
         waitTag("ai-draft-d1-confirmed")
         // Everything the bill page changed shows on the card, not only the account.
-        rule.onNodeWithText("交通").assertExists()
+        rule.onNodeWithText(BillCategoryPresets.name("transport", english())!!).assertExists()
         rule.onNodeWithText("15.00 CNY", substring = true).assertExists()
         rule.onNodeWithText("合成早餐加蛋").assertExists()
         rule.onNodeWithText("合成早饭").assertDoesNotExist()
@@ -474,7 +479,7 @@ class AiChatUiTest {
             "account_id":$cashId,"note":"合成早午饭"}""")
         send("早午饭 10 美元")
         waitTag("ai-draft-d1-converted")
-        rule.onNodeWithTag("ai-draft-d1-converted").assertTextEquals("扣款 ≈ 72.00 CNY")
+        rule.onNodeWithTag("ai-draft-d1-converted").assertTextEquals(text(AiR.string.ai_draft_charged, "≈ 72.00 CNY"))
         rule.onNodeWithTag("ai-draft-d1-confirm").performClick()
         waitTag("ai-draft-d1-confirmed")
         // Moved to the dollar account in the bill page, then taken back: the card no longer crosses currencies.
@@ -494,6 +499,6 @@ class AiChatUiTest {
         waitTag("ai-draft-d1-pending")
         rule.onNodeWithTag("ai-draft-details").assertTextContains("合成外币卡 · 合成美元", substring = true)
         gone("ai-draft-d1-converted")
-        rule.onNodeWithTag("ai-draft-d1-confirm").assertTextEquals("确认")
+        rule.onNodeWithTag("ai-draft-d1-confirm").assertTextEquals(text(AiR.string.ai_draft_confirm))
     }
 }

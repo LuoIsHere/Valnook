@@ -7,6 +7,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.FxRate
 import dev.valnook.domain.repository.SaveFinancialSettings
+import dev.valnook.feature.ai.R as AiR
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -81,7 +82,9 @@ class UnsavedLeaveUiTest {
 
     @Test fun ai_page_asks_on_leaving_with_changes_and_not_after_saving() {
         openSettings()
-        rule.onNodeWithTag("settings-ai").performScrollTo().assertTextContains("未检测", substring = true).performClick()
+        val unchecked = rule.activity.getString(AiR.string.ai_summary_unchecked)
+        rule.onNodeWithTag("settings-ai").performScrollTo().assertTextContains(unchecked, substring = true)
+            .performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("ai-base-url").fetchSemanticsNodes().isNotEmpty() }
         // A new setup has nothing filled in: the address and the model.
         rule.onNodeWithTag("ai-base-url").performTextReplacement("https://ai.example.test/v1")

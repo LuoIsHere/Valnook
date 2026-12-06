@@ -5,8 +5,10 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.feature.ai.AiGuideScreen
+import dev.valnook.feature.ai.R as AiR
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -16,6 +18,8 @@ class AiGuideUiTest {
     @get:Rule val rule = createComposeRule()
     private val opened = mutableListOf<String>()
     private var fills = 0
+    private fun text(id: Int, vararg args: Any) =
+        InstrumentationRegistry.getInstrumentation().targetContext.getString(id, *args)
 
     private fun show() = rule.setContent {
         ValnookTheme(dark_theme = false) {
@@ -38,10 +42,11 @@ class AiGuideUiTest {
         show()
         rule.onNodeWithTag("ai-guide-step").assertTextEquals("1 / 8")
         rule.onNodeWithTag("ai-guide-previous").assertIsNotEnabled()
-        rule.onNodeWithText("Valnook 与 DeepSeek 及其关联方不存在任何合作或隶属关系", substring = true).assertExists()
-        rule.onNodeWithText("核对日期为 2026年11月15日", substring = true).assertExists()
-        rule.onNodeWithText("建议为 Valnook 单独创建一个 API Key", substring = true).assertExists()
-        rule.onNodeWithText("因 Key 泄露或被盗用造成的损失，Valnook 不承担责任", substring = true).assertExists()
+        rule.onNodeWithText(text(AiR.string.ai_guide_notice_example), substring = true).assertExists()
+        // The check date is written out in the app's language.
+        rule.onNodeWithText(text(AiR.string.ai_guide_notice_checked, "2026年11月15日"), substring = true)
+            .assertExists()
+        rule.onNodeWithText(text(AiR.string.ai_guide_notice_key), substring = true).assertExists()
         repeat(7) { next() }
         rule.onNodeWithTag("ai-guide-step").assertTextEquals("8 / 8")
         rule.onNodeWithTag("ai-guide-next").assertIsNotEnabled()

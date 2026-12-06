@@ -21,6 +21,7 @@ import dev.valnook.domain.repository.SetCashBalance
 import dev.valnook.feature.cash.CashEntryDetailContent
 import dev.valnook.feature.cash.CashEntryDetailScreen
 import dev.valnook.feature.cash.CashEntryViewModel
+import dev.valnook.feature.cash.R as CashR
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
@@ -61,13 +62,14 @@ class CashEntryDeleteUiTest {
         }
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("cash-entry-delete").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("cash-entry-delete").performScrollTo().performClick()
-        rule.onNodeWithText("删除后余额变化 -200.00 CNY。").assertExists()
+        rule.onNodeWithText(rule.activity.getString(CashR.string.cash_entry_delete_message, "-200.00 CNY"))
+            .assertExists()
         rule.onNodeWithTag("cash-entry-delete-confirm").performClick()
         rule.waitUntil(10_000) { left == 1 }
         assertEquals(100_000L, runBlocking { graph.cash.observe_cash(parent).first().single().balance_minor })
         assertNull(runBlocking { graph.cash.observeCashEntry(cash.id, raise.id).first() })
         // The page leaves rather than saying the record is gone.
-        rule.onNodeWithText("这条流水已删除", substring = true).assertDoesNotExist()
+        rule.onNodeWithText(rule.activity.getString(CashR.string.cash_record_unavailable)).assertDoesNotExist()
     }
 
     @Test fun an_entry_from_a_trade_has_no_delete_button() {

@@ -10,6 +10,7 @@ import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.feature.ai.AiAvatars
 import dev.valnook.feature.ai.AiSettingsScreen
 import dev.valnook.feature.ai.AiSettingsViewModel
+import dev.valnook.feature.ai.R as AiR
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import org.junit.Assert.assertEquals
@@ -22,6 +23,8 @@ import java.io.File
 /** Settings → AI against a scripted service: nothing here reaches the network. */
 class AiSettingsScreenUiTest {
     @get:Rule val rule = createComposeRule()
+    /** Field tags are built from their labels, which follow the app's language. */
+    private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
     /** A connection already filled in, as after the user entered one; nothing is filled in for a new user. */
     private val settings = MutableStateFlow(AiSettings(connection = AiConnection(null, "https://api.example.test/v1", "synthetic-small")))
@@ -214,14 +217,14 @@ class AiSettingsScreenUiTest {
 
     @Test fun defaults_save_at_once_and_personal_details_with_their_button() {
         show()
-        rule.onNodeWithTag("input-默认账户").performScrollTo().performClick()
+        rule.onNodeWithTag("input-" + text(AiR.string.ai_default_account)).performScrollTo().performClick()
         rule.onNode(hasText("Synthetic Bank · Savings · CNY") and hasAnyAncestor(isPopup())).performClick()
         rule.waitUntil(5_000) { settings.value.defaultCashAccountId == 4L }
-        rule.onNodeWithTag("input-默认支出分类").performScrollTo().performClick()
+        rule.onNodeWithTag("input-" + text(AiR.string.ai_default_expense)).performScrollTo().performClick()
         rule.onNode(hasText("合成餐饮") and hasAnyAncestor(isPopup())).performClick()
         rule.waitUntil(5_000) { settings.value.defaultExpenseCategoryId == 2L }
         // Back to the catch-all is stored as no choice.
-        rule.onNodeWithTag("input-默认支出分类").performScrollTo().performClick()
+        rule.onNodeWithTag("input-" + text(AiR.string.ai_default_expense)).performScrollTo().performClick()
         rule.onNode(hasText("其他") and hasAnyAncestor(isPopup())).performClick()
         rule.waitUntil(5_000) { settings.value.defaultExpenseCategoryId == null }
 

@@ -34,6 +34,7 @@ import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.domain.repository.SaveBill
 import dev.valnook.feature.bills.*
+import dev.valnook.feature.bills.R as BillsR
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -56,6 +57,7 @@ class BillImagesUiTest {
     @Inject lateinit var sessions: AppSessionManager
     @Inject lateinit var db: ValnookDatabase
     private val graph get() = sessions.session.value.graph
+    private fun text(id: Int, vararg args: Any) = rule.activity.getString(id, *args)
     private val library get() = requireNotNull(graph.billImages)
     private var cashId = 0L
 
@@ -146,7 +148,8 @@ class BillImagesUiTest {
         var done = false
         show(registry(picked, picture(120, Bitmap.CompressFormat.JPEG))) { BillEditorScreen(vm, { done = true }, {}) }
         waitTag("bill-images-pill")
-        rule.onNodeWithTag("bill-images-pill").performScrollTo().assertTextEquals("图片").performClick()
+        rule.onNodeWithTag("bill-images-pill").performScrollTo().assertTextEquals(text(BillsR.string.bill_images_pill))
+            .performClick()
         try { waitTag("bill-image-from-photos", 3_000) } catch (e: Throwable) {
             throw AssertionError(rule.onRoot(useUnmergedTree = true).printToString(), e)
         }
@@ -155,7 +158,7 @@ class BillImagesUiTest {
         rule.onNodeWithTag("bill-images-pill").performScrollTo().performClick()
         rule.onNodeWithTag("bill-image-take-photo").performClick()
         waitTag("bill-editor-image-2")
-        rule.onNodeWithTag("bill-images-pill").assertTextEquals("图片 3/4")
+        rule.onNodeWithTag("bill-images-pill").assertTextEquals(text(BillsR.string.bill_images_count, 3, 4))
         // The camera's file is read and gone; only the stored copy is left. (Other tests share that folder.)
         assertFalse(File(File(rule.activity.cacheDir, "bill_camera"), requireNotNull(cameraFile)).exists())
 
@@ -163,7 +166,7 @@ class BillImagesUiTest {
         val removed = vm.state.value.form.images.first().key
         rule.onNodeWithTag("bill-editor-image-remove-0").performScrollTo().performClick()
         rule.waitUntil(5_000) { runBlocking { library.read(removed) } == null }
-        rule.onNodeWithTag("bill-images-pill").assertTextEquals("图片 2/4")
+        rule.onNodeWithTag("bill-images-pill").assertTextEquals(text(BillsR.string.bill_images_count, 2, 4))
         // A form put back after the app was ended still has its pictures.
         val restored = editor(id, saved)
         assertEquals(vm.state.value.form.images, restored.state.value.form.images)

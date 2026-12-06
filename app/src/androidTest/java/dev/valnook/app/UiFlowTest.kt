@@ -38,6 +38,9 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.ViewMatchers.*
 import androidx.test.platform.app.InstrumentationRegistry
 import org.hamcrest.Matcher
+import dev.valnook.app.R as AppR
+import dev.valnook.core.designsystem.R as DesignR
+import dev.valnook.feature.investments.R as InvestmentsR
 
 @HiltAndroidTest
 class UiFlowTest {
@@ -85,7 +88,10 @@ class UiFlowTest {
         }
     }
     private fun localized(resourceId: Int, vararg args: Any): String = rule.activity.getString(resourceId, *args)
-    private fun save(label:String="保存"){
+    /** The back arrow in the app's title bar. */
+    private fun back() = rule.onNodeWithContentDescription(localized(AppR.string.nav_back))
+    /** Forms name their save button with their own string, but all of them read as the shared Save. */
+    private fun save(label:String=localized(DesignR.string.save)){
         finish_input()
         // A dialog keeps its buttons in view outside the scrolling part; only a page form has to scroll to them.
         val button = rule.onNodeWithText(label)
@@ -290,7 +296,7 @@ class UiFlowTest {
         shot("deposit-link-confirmation")
         save_deposit();wait_text("存单详情");wait_text("已结算")
         rule.onNodeWithText("结算存单").assertDoesNotExist()
-        rule.onNodeWithContentDescription("返回").performClick();wait_text("已结算")
+        back().performClick();wait_text("已结算")
         // Only the tab says 已结算 while the active list shows; the settled list adds the deposit's state.
         rule.onAllNodesWithText("已结算").assertCountEquals(1)
         rule.onNodeWithText("已结算").performClick()
@@ -304,8 +310,8 @@ class UiFlowTest {
         save_deposit();wait_text("存单详情");wait_text("20 000.00 CNY");wait_text("295.89 CNY")
         window_shot("settled-deposit-detail-window","编辑存单")
         runBlocking{assertEquals(2029589,db.ledger().cash_one(account_id,"CNY")!!.balance_minor)}
-        rule.onNodeWithContentDescription("返回").performClick();wait_text("已结算")
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick();wait_text("已结算")
+        back().performClick()
         rule.onNodeWithTag("account-section-ACCOUNTS").performClick();wait_text("CNY")
         rule.onNodeWithContentDescription("余额变化 · 结算现金").performClick()
         wait_text("存单结算");rule.onNodeWithText("编辑来源存单").assertDoesNotExist()
@@ -314,7 +320,7 @@ class UiFlowTest {
         rule.onNodeWithText("本金").performTextReplacement("30000")
         save_deposit();wait_text("+30 443.84 CNY");shot("deposit-source-corrected")
         rule.onNodeWithText("流水详情").assertExists()
-        rule.onNodeWithContentDescription("返回").performClick();wait_text("余额变化")
+        back().performClick();wait_text("余额变化")
         rule.onNodeWithText("+30 443.84 CNY").assertExists()
         runBlocking {
             assertEquals(3044384,db.ledger().cash_one(account_id,"CNY")!!.balance_minor)
@@ -407,7 +413,7 @@ class UiFlowTest {
         save()
         wait_text("242.00 CNY")
         window_shot("trade-detail-window", "编辑交易")
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
         wait_text("交易历史")
         click_record("trade-record-$buyId")
         wait_text("交易详情")
@@ -415,13 +421,14 @@ class UiFlowTest {
         rule.onNode(hasText("交易详情") and hasAnyAncestor(hasTestTag("root-toolbar")), useUnmergedTree = true).assertExists()
         assertEquals(1, rule.onAllNodesWithText("交易详情", useUnmergedTree = true).fetchSemanticsNodes().size)
         click_list("删除交易")
-        wait_text("确认删除")
-        rule.onNodeWithText("确认删除").performScrollTo().performClick()
+        val confirm=localized(InvestmentsR.string.investment_confirm_delete)
+        wait_text(confirm)
+        rule.onNodeWithText(confirm).performScrollTo().performClick()
         wait_text("这笔交易已删除或不存在。")
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
         wait_text("交易历史")
-        rule.onNodeWithContentDescription("返回").performClick()
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
+        back().performClick()
         rule.onNode(hasText("投资") and hasClickAction()).performClick()
         wait_text("投资总市值")
         rule.onNodeWithContentDescription("所有标的").performClick()
@@ -479,11 +486,11 @@ class UiFlowTest {
         rule.onNodeWithText("变化金额").performScrollTo().performTextReplacement("90.00")
         rule.onNodeWithText("备注").performScrollTo().performTextInput("余额调整验证")
         rule.onNodeWithText("备注").performImeAction()
-        window_shot("cash-entry-form-window", "保存")
+        window_shot("cash-entry-form-window", localized(DesignR.string.save))
         save()
         wait_text("+90.00 USD")
         shot("cash-corrected")
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
         // The list shows the note in place of the source label.
         wait_text("余额调整验证")
         rule.onNodeWithText("手动余额调整").assertDoesNotExist()
@@ -589,7 +596,7 @@ class UiFlowTest {
         rule.onNodeWithText("0.00%").assertIsDisplayed()
         rule.onAllNodesWithText("+0.00", substring = true).assertCountEquals(0)
         shot("sub-cent-holding-neutral")
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
         wait_text("合成账户 A")
         rule.onNode(hasText("投资") and hasClickAction()).performClick()
         wait_text("投资总市值")
@@ -623,7 +630,7 @@ class UiFlowTest {
         save()
         // Sold out, the account stays listed as closed.
         wait_text(localized(dev.valnook.feature.investments.R.string.instrument_closed_position))
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
         wait_text("暂无持仓")
         // Closed holdings have their own tab next to current holdings, so the label is always shown.
         rule.onNodeWithText("已清仓").assertExists()
@@ -656,8 +663,8 @@ class UiFlowTest {
             rule.onNodeWithTag("root-capsule").assertDoesNotExist()
             open_account_edit()
             wait_text("编辑账户")
-            rule.onNodeWithContentDescription("返回").performClick()
-            rule.onNodeWithContentDescription("返回").performClick()
+            back().performClick()
+            back().performClick()
             wait_text("合成账户 B")
             rule.waitUntil(5000) { dev.valnook.app.navigation.EntryLifetime.active.get() == baseline }
         }
@@ -1045,7 +1052,7 @@ class UiFlowTest {
         window_shot("credit-account-form")
         rule.onNodeWithTag("subaccount-sheet-done").performClick()
         rule.waitUntil(5000){rule.onAllNodesWithTag("subaccount-sheet").fetchSemanticsNodes().isEmpty()}
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
         runBlocking {
             val credit = graph.overview.snapshot().cash.single { it.account_id == account_id && it.name == "Visa 测试卡" }
             assertEquals(BalanceAccountType.CREDIT, credit.type)
@@ -1118,9 +1125,9 @@ class UiFlowTest {
         wait_text("+20.00 CNY")
         runBlocking { assertEquals(balance+2000,db.cash().cash_one(account_id,"CNY")!!.balance_minor) }
         rule.onNodeWithTag("dividend-delete").performScrollTo().performClick()
-        save("确认删除")
+        save(localized(InvestmentsR.string.investment_confirm_delete))
         wait_text("这笔交易已删除或不存在。")
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
         wait_text("交易历史")
         rule.waitUntil(15000){rule.onAllNodesWithTag("instrument-dividends").fetchSemanticsNodes().isEmpty()}
         runBlocking { assertEquals(balance,db.cash().cash_one(account_id,"CNY")!!.balance_minor) }
@@ -1148,13 +1155,18 @@ class UiFlowTest {
         rule.onNodeWithContentDescription(localized(dev.valnook.app.R.string.nav_edit)).performClick()
         wait_instrument_editor()
         rule.onNodeWithTag("instrument-delete-open").performClick()
-        wait_text("确认码：")
-        rule.onNodeWithText("将删除它在 1 个账户中的持仓、1 笔交易记录", substring = true).assertExists()
-        rule.onNodeWithText("当前市值 20.00 CNY 将从净资产中移除。").assertExists()
-        rule.onNodeWithText("交易产生的 1 条现金流水会保留，现金余额不变；历史统计会重新计算。").assertExists()
+        // The code line reads "<label><code>": the label is the text before the placeholder.
+        val codeLabel=rule.activity.getString(InvestmentsR.string.instrument_delete_code).substringBefore("%1\$s")
+        wait_text(codeLabel)
+        // How many price records the instrument has depends on how it was saved; accounts and trades are checked.
+        val scope=rule.activity.getString(InvestmentsR.string.instrument_delete_scope)
+            .substringBefore("%3\$d").format(1,1)
+        rule.onNodeWithText(scope, substring = true).assertExists()
+        rule.onNodeWithText(localized(InvestmentsR.string.instrument_delete_value, "20.00 CNY")).assertExists()
+        rule.onNodeWithText(localized(InvestmentsR.string.instrument_delete_cash, 1)).assertExists()
         rule.onNodeWithTag("instrument-delete-confirm").assertIsNotEnabled()
-        val code=rule.onNodeWithText("确认码：",substring=true).fetchSemanticsNode()
-            .config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("").removePrefix("确认码：")
+        val code=rule.onNodeWithText(codeLabel,substring=true).fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("").removePrefix(codeLabel)
         rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("instrument-delete-code"))).performTextInput(code)
         finish_input()
         window_shot("instrument-delete-code")
@@ -1213,7 +1225,7 @@ class UiFlowTest {
         rule.onNode(hasText("合成空类型") and hasAnyAncestor(hasTestTag("type-list"))).assertDoesNotExist()
         // The default class offers no deleting at all.
         rule.onNodeWithTag("type-default").assertHasNoClickAction()
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
         wait_text("合成待移基金")
         rule.onNode(hasText("未分类") and hasAnyAncestor(hasTestTag("instrument-type-filter"))).assert(hasText("1"))
         rule.onNodeWithText("SYNMV · CNY · 未分类", substring = true).assertExists()
@@ -1248,7 +1260,7 @@ class UiFlowTest {
         window_shot("type-edit-new")
         rule.onNodeWithTag("type-edit-save").assertIsEnabled().performClick()
         rule.waitUntil(15000){rule.onAllNodes(hasText("ETF") and hasAnyAncestor(hasTestTag("type-list"))).fetchSemanticsNodes().isNotEmpty()}
-        rule.onNodeWithContentDescription("返回").performClick()
+        back().performClick()
         wait_text("尚无标的")
         rule.onNodeWithContentDescription("添加标的").assertIsEnabled().performClick()
         wait_instrument_editor()

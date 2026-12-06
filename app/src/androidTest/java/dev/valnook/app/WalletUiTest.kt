@@ -259,7 +259,8 @@ class WalletUiTest {
         }
         rule.onNodeWithTag("wallet-private-edit",useUnmergedTree=true).performClick()
         rule.onNodeWithText("Android Keystore",substring=true).assertExists()
-        rule.onNodeWithText("在适用法律允许的最大范围内，开发者不对卡片信息泄露造成的财产损失承担责任。").assertExists()
+        val liability = dev.valnook.feature.wallet.R.string.wallet_fullest_extent_permitted_by_applicable
+        rule.onNodeWithText(rule.activity.getString(liability)).assertExists()
         rule.onNodeWithTag("wallet-private-warning-confirm").performClick()
         rule.onNodeWithTag("wallet-private-number").performScrollTo().assertExists()
     }

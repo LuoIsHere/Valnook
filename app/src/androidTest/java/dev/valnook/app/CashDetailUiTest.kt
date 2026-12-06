@@ -35,6 +35,7 @@ import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.feature.cash.CashDetail
 import dev.valnook.feature.cash.CashViewModel
+import dev.valnook.feature.cash.R as CashR
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -116,7 +117,8 @@ class CashDetailUiTest {
     private fun bounds(tag: String): Rect = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
     private fun px(value: androidx.compose.ui.unit.Dp) = with(rule.density) { value.toPx() }
     private fun label() = rule.onNodeWithTag("cash-trend-date")
-    private fun editButtons() = rule.onAllNodesWithContentDescription("编辑余额")
+    private fun editButtons() =
+        rule.onAllNodesWithContentDescription(rule.activity.getString(CashR.string.cash_edit_balance))
 
     private fun collapse() {
         val height = bounds("cash-detail-header").height
@@ -214,7 +216,7 @@ class CashDetailUiTest {
 
     @Test fun savings_header_says_current_balance_and_a_touch_shows_the_day() {
         show(credit = false)
-        label().assertTextEquals("当前余额")
+        label().assertTextEquals(rule.activity.getString(CashR.string.cash_current_balance))
         rule.onAllNodesWithTag("cash-billing-tag", useUnmergedTree = true).assertCountEquals(0)
         val chart = rule.onNodeWithTag("cash-trend-chart")
         chart.performTouchInput { down(Offset(width * .3f, height * .5f)) }
@@ -224,7 +226,7 @@ class CashDetailUiTest {
                 .joinToString().contains("年"))
         chart.performTouchInput { up() }
         rule.waitForIdle()
-        label().assertTextEquals("当前余额")
+        label().assertTextEquals(rule.activity.getString(CashR.string.cash_current_balance))
         save("savings-light")
     }
 
@@ -326,6 +328,6 @@ class CashDetailUiTest {
         rule.onNodeWithTag("month-next").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("cash-month-empty").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("ledger-month").assertTextEquals("2026年10月")
-        rule.onNodeWithText("本月没有余额变化").assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(CashR.string.cash_month_empty)).assertIsDisplayed()
     }
 }

@@ -21,6 +21,7 @@ import dev.valnook.domain.ai.*
 import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.feature.ai.AiNotices
+import dev.valnook.feature.ai.R as AiR
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
@@ -251,7 +252,7 @@ class AiShareUiTest {
         // The bill opens here to be changed, not in the app.
         rule.onNodeWithTag("ai-draft-d1-edit-bill").performClick()
         waitTag("bill-editor")
-        rule.onNodeWithText("编辑账单").assertExists()
+        rule.onNodeWithText(context.getString(R.string.title_edit_bill)).assertExists()
         rule.onNodeWithTag("bill-account").performClick()
         waitTag("bill-account-picker")
         rule.onNodeWithTag("bill-account-$other").performClick()
@@ -281,7 +282,8 @@ class AiShareUiTest {
         waitTag("ai-draft-d1-confirmed")
         // Saved without it, the picture is gone from the device: the card shows the conversation's small copy instead.
         waitTag("ai-draft-d1-images-dropped")
-        rule.onNodeWithTag("ai-draft-d1-images-dropped").assertTextEquals("未保存图片")
+        rule.onNodeWithTag("ai-draft-d1-images-dropped")
+            .assertTextEquals(context.getString(AiR.string.ai_draft_images_dropped))
         rule.onAllNodesWithTag("ai-draft-picture-dropped", useUnmergedTree = true).assertCountEquals(1)
         rule.onAllNodesWithTag("bill-image-missing", useUnmergedTree = true).assertCountEquals(0)
         val bill = runBlocking { graph.bills!!.observeSearch("合成收据").first().single() }

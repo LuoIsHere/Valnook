@@ -40,6 +40,7 @@ import java.time.LocalDate
 import java.util.UUID
 import android.graphics.Bitmap
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.valnook.core.designsystem.R as DesignR
 
 /**
  * Screens and components rendered on their own at narrow and wide widths, light and dark, and with large text: nothing
@@ -348,7 +349,7 @@ class LayoutGalleryUiTest {
             val checkboxLabel = rule.onNodeWithTag("checkbox-label-联动该账户现金", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertEquals(checkbox.center.y, checkboxLabel.center.y, 1f)
             if (width in listOf(320,840) && scale == 2f) shot("checkbox-alignment-$width", "inputs", (width*density).toInt())
-            rule.onNodeWithText("保存").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText(rule.activity.getString(DesignR.string.save)).performScrollTo().assertIsDisplayed()
         }
     }
 }
