@@ -6,9 +6,10 @@ import java.io.OutputStream
 import java.time.Instant
 
 /**
- * A drive with backups and picture folders kept in memory, for picture tests. Each pool ([ImagePool.path]) holds its
- * pictures and lists by file name with the time they were made; names are checked and files never replaced, as
- * OneDrive does. [now] is the drive's clock in milliseconds.
+ * A drive with backups, picture folders and the backup key file kept in memory, for picture tests. Each pool
+ * ([ImagePool.path]) holds its pictures and lists by file name with the time they were made; names are checked and
+ * files never replaced, as OneDrive does. The key file is written only over the version a writer names. [now] is the
+ * drive's clock in milliseconds.
  */
 internal class PictureDrive(private val now: () -> Long) : CloudDriveApi {
     class Pool {
@@ -153,6 +154,42 @@ internal class PictureDrive(private val now: () -> Long) : CloudDriveApi {
     }
     override suspend fun readImageList(accessToken: String, imageFolder: String, pool: ImagePool, backupId: String) =
         at(imageFolder, pool).lists[pool.listName(backupId)]?.first
+    var keyFile: RemoteKeyFileBlob? = null
+    private var keyVersion = 0
+    /** Every key file request fails as if OneDrive could not be reached. */
+    var keyFileOffline = false
+    /** Runs once before the next key file write: a test changes the file there, as another device would first. */
+    var beforeKeyWrite: (() -> Unit)? = null
+    private fun keyRequest() { if (keyFileOffline) throw DriveRequestException(503, false) }
+    private fun beforeWrite() { keyRequest(); beforeKeyWrite?.also { beforeKeyWrite = null }?.invoke() }
+    /** Another device's write of [bytes]. */
+    fun writeKeyFile(bytes: ByteArray) { keyFile = RemoteKeyFileBlob(bytes, "key-${++keyVersion}") }
+
+    override suspend fun readKeyFile(accessToken: String, folderId: String): RemoteKeyFileBlob? {
+        keyRequest()
+        return keyFile
+    }
+    override suspend fun createKeyFile(accessToken: String, folderId: String, bytes: ByteArray,
+        beforeRemoteSideEffect: suspend () -> Unit): String {
+        beforeWrite()
+        if (keyFile != null) throw KeyFileExists()
+        writeKeyFile(bytes)
+        return keyFile!!.eTag
+    }
+    override suspend fun replaceKeyFile(accessToken: String, folderId: String, bytes: ByteArray, eTag: String,
+        beforeRemoteSideEffect: suspend () -> Unit): String {
+        beforeWrite()
+        if (keyFile?.eTag != eTag) throw KeyFileChanged()
+        writeKeyFile(bytes)
+        return keyFile!!.eTag
+    }
+    override suspend fun deleteKeyFile(accessToken: String, folderId: String, eTag: String,
+        beforeRemoteSideEffect: suspend () -> Unit) {
+        beforeWrite()
+        if (keyFile != null && keyFile?.eTag != eTag) throw KeyFileChanged()
+        keyFile = null
+    }
+
     override suspend fun listImageLists(accessToken: String, imageFolder: String, pool: ImagePool, pageToken: String?) =
         RemoteImagePage(at(imageFolder, pool).lists.map { (name, value) ->
             RemoteImageFile("list-$name", name, value.first.size.toLong(), null, value.second, null)

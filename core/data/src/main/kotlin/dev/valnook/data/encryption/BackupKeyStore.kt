@@ -89,6 +89,11 @@ class KeyProgress(
     val restoreMarker: String? = null,
     /** For [KeyOperation.SWITCH]: whether the file to cache is in OneDrive. */
     val uploaded: Boolean = false,
+    /**
+     * For [KeyOperation.CHANGE]: a change the app made on its own (an image key added to a key file that had none),
+     * not one the user asked for. Losing it to another device's change needs no notice.
+     */
+    val quiet: Boolean = false,
 )
 
 /** The non-secret summary screens follow. */
@@ -266,7 +271,8 @@ class BackupKeyStore internal constructor(
             KeyProgress(
                 KeyOperation.valueOf(json.getString("operation")),
                 text("file")?.let { Base64.getDecoder().decode(it) },
-                text("baseETag"), text("keyId"), text("restoreMarker"), json.optBoolean("uploaded"))
+                text("baseETag"), text("keyId"), text("restoreMarker"), json.optBoolean("uploaded"),
+                json.optBoolean("quiet"))
         }.getOrNull()
     }
 
@@ -276,6 +282,7 @@ class BackupKeyStore internal constructor(
                 .put("file", it.file?.let { bytes -> Base64.getEncoder().encodeToString(bytes) } ?: JSONObject.NULL)
                 .put("baseETag", it.baseETag ?: JSONObject.NULL).put("keyId", it.keyId ?: JSONObject.NULL)
                 .put("restoreMarker", it.restoreMarker ?: JSONObject.NULL).put("uploaded", it.uploaded)
+                .put("quiet", it.quiet)
         })
         publish()
     }

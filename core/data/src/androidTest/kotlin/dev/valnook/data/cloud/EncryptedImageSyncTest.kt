@@ -1,0 +1,401 @@
+package dev.valnook.data.cloud
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.valnook.crypto.ImageKey
+import dev.valnook.crypto.KdfParams
+import dev.valnook.crypto.KeyFile
+import dev.valnook.crypto.KeyId
+import dev.valnook.crypto.Passphrase
+import dev.valnook.crypto.RootKey
+import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.data.encryption.BackupKeyStore
+import dev.valnook.data.encryption.KeyOperation
+import dev.valnook.data.encryption.RoomBackupEncryptionService
+import dev.valnook.data.image.BillImageStore
+import dev.valnook.data.portability.RoomPortabilityEngine
+import dev.valnook.data.repository.EncryptedPrivateRecords
+import dev.valnook.data.repository.RoomOverview
+import dev.valnook.data.testBuild
+import dev.valnook.data.transaction.RoomFinancialCommands
+import dev.valnook.domain.cloud.BackupAttemptState
+import dev.valnook.domain.cloud.CloudAccessProvider
+import dev.valnook.domain.cloud.CloudAccessResult
+import dev.valnook.domain.cloud.CloudAuthorizationGrant
+import dev.valnook.domain.cloud.CloudImageProblem
+import dev.valnook.domain.cloud.CloudImageStatus
+import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.model.BillDraft
+import dev.valnook.domain.model.BillImage
+import dev.valnook.domain.model.BillImageRules
+import dev.valnook.domain.model.BillType
+import dev.valnook.domain.repository.CashBalanceChange
+import dev.valnook.domain.repository.DeleteBill
+import dev.valnook.domain.repository.SaveAccount
+import dev.valnook.domain.repository.SaveBill
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.SecureRandom
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Bill pictures while backups are encrypted: they go up sealed with the key file's image key under names that do not
+ * show them, come back opened and checked, and are cleaned up only where this device can read. A key file made before
+ * pictures were encrypted gets its image key at the next backup. Synthetic pictures and passphrases only.
+ */
+@RunWith(AndroidJUnit4::class)
+class EncryptedImageSyncTest {
+    private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private val start = Instant.parse("2026-10-03T06:00:00Z")
+    private val clock = Clock.fixed(start, ZoneOffset.UTC)
+    private val time = MutableNetworkClock(start.toEpochMilli())
+    private val drive = PictureDrive { time.value }
+    private val network = MutableNetwork(true)
+    private val scheduler = FakeScheduler()
+    private val databases = mutableListOf<ValnookDatabase>()
+    private val keyNames = mutableListOf<String>()
+    private val dirs = mutableListOf<File>()
+    private val first = "Synthetic pass one 1"
+    private val second = "Synthetic pass two 2"
+
+    @Before fun prepare() {
+        context.getSharedPreferences("valnook_cloud_images", 0).edit().clear().commit()
+    }
+
+    @After fun clean() {
+        databases.forEach { it.close() }
+        dirs.forEach { it.deleteRecursively() }
+        keyNames.forEach { name ->
+            BackupKeyStore.create(context, name, name).clear()
+            File(context.noBackupFilesDir, name).deleteRecursively()
+            context.deleteSharedPreferences(name)
+        }
+    }
+
+    /** One device with its own database, pictures, key store, cloud backups and encryption service. */
+    private inner class Device {
+        val db: ValnookDatabase = Room.inMemoryDatabaseBuilder(context, ValnookDatabase::class.java)
+            .addCallback(ValnookDatabase.seed).build().also { databases += it }
+        private val keyName = "picture-key-test-${UUID.randomUUID()}".also { keyNames += it }
+        val keys = BackupKeyStore(context, File(context.noBackupFilesDir, keyName),
+            EncryptedPrivateRecords(File(context.noBackupFilesDir, keyName), "${context.packageName}.$keyName") {
+                it == BackupKeyStore.ROOT || it == BackupKeyStore.NEXT_ROOT
+            }, keyName)
+        val store = BillImageStore(File(context.cacheDir, "encrypted-pictures-${UUID.randomUUID()}").also { dirs += it },
+            db, clock)
+        private val commands = RoomFinancialCommands(db, clock, store)
+        val cloud = CloudBackupCoordinator(context, db, RoomPortabilityEngine(context, db, clock, testBuild(), keys = keys),
+            CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, drive, scheduler, time, network,
+            store, keys)
+        val service = RoomBackupEncryptionService(keys, cloud, Clock.systemUTC()) {
+            KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(16).also(SecureRandom()::nextBytes))
+        }
+        private var cash = 0L
+
+        suspend fun setUp() = apply {
+            val bank = commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "Synthetic Bank", "",
+                listOf(CashBalanceChange("CNY", 100_000, null, name = "A")))).id
+            cash = RoomOverview(db).snapshot().cash.single { it.account_id == bank }.id
+            cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+            cloud.acknowledgeImageNotice()
+        }
+
+        suspend fun stored(vararg shades: Int): List<BillImage> =
+            shades.map { store.put(picture(it)) }.also { list -> store.unpin(list.map { it.key }) }
+
+        suspend fun bill(images: List<BillImage>): Long {
+            val food = db.openHelper.readableDatabase.query("SELECT id FROM bill_categories WHERE builtin_key='food'")
+                .use { it.moveToFirst(); it.getLong(0) }
+            return commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE,
+                clock.millis(), 1_000, "CNY", 0, cash, 1_000, categoryId = food, note = "Synthetic", images = images))).id
+        }
+
+        suspend fun deleteBill(id: Long) =
+            commands.execute(DeleteBill(UUID.randomUUID().toString(), id, db.bills().bill(id)!!.revision))
+
+        suspend fun backUp() {
+            cloud.manualBackup()
+            assertEquals(BackupAttemptState.SUCCEEDED, cloud.observeState().first().attemptState)
+        }
+
+        suspend fun status() = cloud.observeImages().first()
+
+        /** The pool the folder's key file sends new pictures to. */
+        fun pool() = ImagePool.Encrypted(KeyFile.parse(drive.keyFile!!.bytes).currentImageKeyId!!)
+
+        /** The current image key of the folder's key file, opened with this device's root key; the caller closes it. */
+        fun imageKey(): ImageKey = keys.root()!!.use { root ->
+            KeyFile.parse(drive.keyFile!!.bytes).let { it.openImageKey(root, it.currentImageKeyId!!)!! }
+        }
+    }
+
+    private suspend fun device() = Device().setUp()
+
+    private fun picture(shade: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(200, 300, Bitmap.Config.ARGB_8888)
+        Canvas(bitmap).apply {
+            drawColor(Color.WHITE)
+            drawRect(10f, 10f, 190f, 40f + shade, Paint().apply { color = Color.rgb(shade, 70, 140) })
+        }
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it); bitmap.recycle() }
+            .toByteArray()
+    }
+
+    private fun lastBackupId() = drive.files.filter { !it.trashed }.maxBy { it.id.removePrefix("new-").toIntOrNull() ?: 0 }
+        .properties.getValue("backupId")
+
+    private fun stamp() = Instant.ofEpochMilli(time.value).toString()
+
+    // The key file fixture made before pictures were encrypted: it has no image key.
+    private val assets get() = InstrumentationRegistry.getInstrumentation().context.assets
+    private val fixture: ByteArray get() = assets.open("keyfile-v1/${KeyFile.FILE_NAME}").use { it.readBytes() }
+    private val secrets: JSONObject
+        get() = JSONObject(assets.open("keyfile-v1/fixture.json").use { it.readBytes() }.toString(Charsets.UTF_8))
+    private fun fixtureRoot() = RootKey.fromBytes(secrets.getString("rootKeyHex").chunked(2).map { it.toInt(16).toByte() }
+        .toByteArray())
+
+    /** A device that joined the fixture's folder with its passphrase. */
+    private suspend fun joinedFixture(): Device {
+        drive.writeKeyFile(fixture)
+        val device = device()
+        device.service.unlock(BackupUnlock.Passphrase(secrets.getString("passphrase").toCharArray()))
+        assertNull(KeyFile.parse(drive.keyFile!!.bytes).currentImageKeyId)
+        return device
+    }
+
+    @Test fun encrypted_backups_send_pictures_and_lists_only_under_names_that_do_not_show_them() = runBlocking {
+        val a = device()
+        a.service.enable(first.toCharArray())
+        val pictures = a.stored(10, 80)
+        a.bill(pictures)
+        a.backUp()
+        // No plain pool is made, and the key file's image key seals everything.
+        assertFalse(ImagePool.Plain.path in drive.pools)
+        val pool = a.pool()
+        val files = drive.pool(pool).pictures
+        assertEquals(2, files.size)
+        a.imageKey().use { key ->
+            pictures.forEach { picture ->
+                val name = pool.pictureName(key, picture.key)
+                assertFalse(name.contains(picture.key))
+                val plain = a.store.file(picture.key).readBytes()
+                assertArrayEquals(plain, key.open(picture.key, files.getValue(name).first))
+            }
+            val list = drive.pool(pool).lists.getValue(pool.listName(lastBackupId())).first
+            assertEquals(pictures.map { it.key }.toSet(), pool.decodeList(key, list, lastBackupId()))
+            pictures.forEach { assertFalse(String(list, Charsets.ISO_8859_1).contains(it.key)) }
+        }
+        assertTrue(a.db.bills().imageFiles().all {
+            it.cloud_pool == pool.keyId.hex && it.cloud_size == a.store.file(it.image_key).length() + ImageKey.SEAL_OVERHEAD
+        })
+        // Nothing goes again; a new picture goes alone.
+        val sent = drive.pictureUploads
+        a.backUp()
+        assertEquals(sent, drive.pictureUploads)
+        a.bill(a.stored(40))
+        a.backUp()
+        assertEquals(sent + 1, drive.pictureUploads)
+        assertEquals(CloudImageStatus(onDevice = 3), a.status())
+    }
+
+    @Test fun a_key_file_from_before_picture_encryption_gets_its_first_image_key_at_the_next_backup() = runBlocking {
+        val a = joinedFixture()
+        val before = KeyFile.parse(drive.keyFile!!.bytes)
+        a.bill(a.stored(10))
+        a.backUp()
+        val file = KeyFile.parse(drive.keyFile!!.bytes)
+        val id = file.currentImageKeyId!!
+        assertTrue(file.revision > before.revision)
+        fixtureRoot().use { root ->
+            assertTrue(file.verify(root))
+            file.openImageKey(root, id)!!.close()
+        }
+        // The passphrase still opens it, and this device took it as its own.
+        Passphrase.derive(secrets.getString("passphrase").toCharArray(), file.kdf).use { file.openRoot(it).close() }
+        assertTrue(a.keys.cache()!!.parsed()!!.sameAs(file))
+        assertNull(a.keys.progress())
+        assertFalse(a.service.observeChangeDropped().first())
+        assertEquals(1, drive.pool(ImagePool.Encrypted(id)).pictures.size)
+        assertFalse(ImagePool.Plain.path in drive.pools)
+    }
+
+    @Test fun an_image_key_that_loses_to_another_devices_change_is_dropped_quietly_and_pictures_wait() = runBlocking {
+        val a = joinedFixture()
+        // Another device gives the file its image key first.
+        val other = fixtureRoot().use { KeyFile.parse(fixture).withNewImageKey(it) }
+        drive.beforeKeyWrite = { drive.writeKeyFile(other.encode()) }
+        a.bill(a.stored(10))
+        a.backUp()
+        // The data went up; the picture waits rather than going up in the clear or under a key no one else has.
+        assertTrue(drive.pools.isEmpty())
+        assertEquals(CloudImageProblem.INCOMPLETE, a.status().problem)
+        assertEquals(1, a.status().notUploaded)
+        assertNull(a.keys.progress())
+        assertFalse(a.service.observeChangeDropped().first())
+        // The next backup takes the other device's file and its image key.
+        a.backUp()
+        assertTrue(a.keys.cache()!!.parsed()!!.sameAs(other))
+        assertEquals(listOf(ImagePool.Encrypted(other.currentImageKeyId!!).path), drive.pools.keys.toList())
+        assertEquals(1, drive.pool(a.pool()).pictures.size)
+        assertEquals(CloudImageStatus(onDevice = 1), a.status())
+    }
+
+    @Test fun an_image_key_saved_while_onedrive_cannot_be_reached_goes_up_with_the_next_backup() = runBlocking {
+        val a = joinedFixture()
+        a.bill(a.stored(10))
+        a.service.afterStep = { if (it == "image-key-local") drive.keyFileOffline = true }
+        a.backUp()
+        a.service.afterStep = {}
+        val waiting = a.keys.progress()!!
+        assertEquals(KeyOperation.CHANGE, waiting.operation)
+        assertTrue(waiting.quiet)
+        assertNull(KeyFile.parse(drive.keyFile!!.bytes).currentImageKeyId)
+        assertTrue(drive.pools.isEmpty())
+        drive.keyFileOffline = false
+        a.backUp()
+        assertNull(a.keys.progress())
+        assertArrayEquals(waiting.file, drive.keyFile!!.bytes)
+        assertEquals(1, drive.pool(a.pool()).pictures.size)
+        assertFalse(a.service.observeChangeDropped().first())
+    }
+
+    @Test fun a_waiting_image_key_change_gives_way_to_the_users_change() = runBlocking {
+        val a = joinedFixture()
+        a.bill(a.stored(10))
+        a.service.afterStep = { if (it == "image-key-local") drive.keyFileOffline = true }
+        a.backUp()
+        a.service.afterStep = {}
+        assertTrue(a.keys.progress()!!.quiet)
+        // Still offline: the user's change is saved to go up later instead of failing on the app's own change.
+        a.service.changePassphrase(secrets.getString("passphrase").toCharArray(), second.toCharArray())
+        assertEquals(false, a.keys.progress()?.quiet)
+        drive.keyFileOffline = false
+        a.service.resumePending()
+        assertNull(a.keys.progress())
+        val changed = KeyFile.parse(drive.keyFile!!.bytes)
+        assertNull(changed.currentImageKeyId)
+        Passphrase.derive(second.toCharArray(), changed.kdf).use { changed.openRoot(it).close() }
+        assertFalse(a.service.observeChangeDropped().first())
+        // The next backup adds the image key on top of the user's change.
+        a.backUp()
+        val file = KeyFile.parse(drive.keyFile!!.bytes)
+        assertNotNull(file.currentImageKeyId)
+        Passphrase.derive(second.toCharArray(), file.kdf).use { file.openRoot(it).close() }
+        assertEquals(1, drive.pool(a.pool()).pictures.size)
+    }
+
+    @Test fun encrypted_pictures_come_back_opened_and_damaged_swapped_or_oversized_copies_are_refused() = runBlocking {
+        val a = device()
+        a.service.enable(first.toCharArray())
+        val pictures = a.stored(10, 40, 70, 100)
+        a.bill(pictures)
+        a.backUp()
+        val (good, damaged, swapped, large) = pictures.map { it.key }
+        val original = a.store.file(good).readBytes()
+        val pool = a.pool()
+        val files = drive.pool(pool).pictures
+        a.imageKey().use { key ->
+            fun name(image: String) = pool.pictureName(key, image)
+            val bytes = files.getValue(name(damaged))
+            files[name(damaged)] = bytes.first.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() } to bytes.second
+            files[name(swapped)] = files.getValue(name(large))
+            files[name(large)] = ByteArray(BillImageRules.MAX_BYTES + ImageKey.SEAL_OVERHEAD + 1) to bytes.second
+        }
+        assertEquals(4, a.store.clearDevice(null).removed)
+        assertEquals(1, a.cloud.fetchImages(pictures.map { it.key }))
+        assertArrayEquals(original, a.store.file(good).readBytes())
+        // Refused copies are not taken for gone: OneDrive still holds something under their names.
+        listOf(damaged, swapped, large).forEach {
+            assertFalse(a.store.has(it))
+            assertNotNull(a.db.bills().imageFile(it)!!.cloud_size)
+        }
+        // One no longer in OneDrive is missing.
+        a.imageKey().use { files.remove(pool.pictureName(it, damaged)) }
+        assertEquals(0, a.cloud.fetchImages(listOf(damaged)))
+        assertNull(a.db.bills().imageFile(damaged)?.cloud_size)
+        assertEquals(1, a.status().missing)
+    }
+
+    @Test fun pictures_from_before_encryption_stay_readable_and_serve_when_an_encrypted_copy_is_gone() = runBlocking {
+        val a = device()
+        val pictures = a.stored(10, 40)
+        a.bill(pictures)
+        a.backUp()
+        assertEquals(2, drive.pictures.size)
+        a.service.enable(first.toCharArray())
+        a.backUp()
+        val pool = a.pool()
+        // Sealed copies go up; the plain ones stay, still held by the first backup.
+        assertEquals(2, drive.pool(pool).pictures.size)
+        assertEquals(2, drive.pictures.size)
+        assertTrue(a.db.bills().imageFiles().all { it.cloud_pool == pool.keyId.hex })
+        a.imageKey().use { drive.pool(pool).pictures.remove(pool.pictureName(it, pictures[0].key)) }
+        assertEquals(2, a.store.clearDevice(null).removed)
+        assertEquals(2, a.cloud.fetchImages(pictures.map { it.key }))
+        pictures.forEach { assertTrue(a.store.has(it.key)) }
+        // The listing at the next backup records the plain copy for the picture the encrypted pool lost, and sends
+        // it sealed again.
+        a.backUp()
+        assertEquals(2, drive.pool(pool).pictures.size)
+    }
+
+    @Test fun clean_up_keeps_what_a_recent_list_names_and_never_touches_pools_it_cannot_read() = runBlocking {
+        val a = device()
+        a.service.enable(first.toCharArray())
+        val kept = a.stored(10)
+        val dropped = a.stored(40)
+        a.bill(kept)
+        val droppedBill = a.bill(dropped)
+        a.backUp()
+        val pool = a.pool()
+        val firstList = pool.listName(lastBackupId())
+        // A pool of an image key this device does not hold, with an old file in it.
+        val stranger = ImagePool.Encrypted(KeyId.generate())
+        val strangerFile = "ab".repeat(32) + ".bin"
+        drive.pool(stranger).pictures[strangerFile] = byteArrayOf(1) to "2026-01-01T00:00:00Z"
+        a.deleteBill(droppedBill)
+        drive.files.replaceAll { it.copy(trashed = true) }
+        time.value += ImagePool.GRACE_MS + 60_000
+        // Another device's list for a backup still on its way names the dropped picture.
+        val elsewhere = UUID.randomUUID().toString()
+        a.imageKey().use {
+            drive.pool(pool).lists[pool.listName(elsewhere)] = pool.encodeList(it, elsewhere, setOf(dropped[0].key)) to stamp()
+        }
+        a.backUp()
+        a.imageKey().use { key ->
+            assertTrue(pool.pictureName(key, dropped[0].key) in drive.pool(pool).pictures)
+        }
+        assertFalse(firstList in drive.pool(pool).lists)
+        assertTrue(pool.listName(elsewhere) in drive.pool(pool).lists)
+        // Once that list is old and its backup never came, the picture and the list go.
+        time.value += ImagePool.GRACE_MS + 60_000
+        a.backUp()
+        a.imageKey().use { key ->
+            assertEquals(setOf(pool.pictureName(key, kept[0].key)), drive.pool(pool).pictures.keys)
+        }
+        assertFalse(pool.listName(elsewhere) in drive.pool(pool).lists)
+        assertTrue(strangerFile in drive.pool(stranger).pictures)
+    }
+}

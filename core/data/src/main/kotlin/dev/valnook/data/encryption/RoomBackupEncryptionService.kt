@@ -69,6 +69,7 @@ class RoomBackupEncryptionService internal constructor(
     init {
         cloud.keySteps = { folder, inRun -> resumeIn(folder, interactive = false, inRun = inRun) }
         cloud.keyResume = { resume(schedule = false) }
+        cloud.imageKeySteps = { folder -> addImageKey(folder) }
     }
 
     override val available: Boolean = true
@@ -494,6 +495,24 @@ class RoomBackupEncryptionService internal constructor(
     private fun signedHere(file: KeyFile): Boolean = keys.root()?.use { file.verify(it) } == true
 
     /**
+     * Gives a key file made before pictures were encrypted its first image key and writes it to the folder, as a
+     * quiet CHANGE: only with no other change waiting and this device's active file the one in the folder. When another
+     * device changed the file first, the change is dropped without a notice; the next backup run takes that file and
+     * adds an image key again if it still has none. A failure to reach OneDrive leaves the change for the next run.
+     */
+    private suspend fun addImageKey(folder: CloudBackupCoordinator.KeyFolder) {
+        if (!keys.enabled || keys.progress() != null) return
+        val cache = keys.cache()?.takeIf { it.uploaded } ?: return
+        val file = cache.parsed()?.takeIf {
+            it.keyId == keys.keyId && it.status == KeyFileStatus.ACTIVE && it.currentImageKeyId == null
+        } ?: return
+        val updated = keys.root()?.use { root -> if (file.verify(root)) file.withNewImageKey(root) else null } ?: return
+        keys.saveProgress(KeyProgress(KeyOperation.CHANGE, updated.encode(), cache.eTag, quiet = true))
+        afterStep("image-key-local")
+        pushChange(folder, interactive = false)
+    }
+
+    /**
      * Writes the waiting file of a CHANGE, then makes it this device's. Written only over the version the change was
      * made against, or the file this device last had; otherwise another device changed it first and the change is
      * dropped.
@@ -617,6 +636,8 @@ class RoomBackupEncryptionService internal constructor(
         val progress = keys.progress()
         if (progress?.operation == KeyOperation.ROTATE_WRITE) keys.deleteRoot(BackupKeyStore.NEXT_ROOT)
         keys.saveProgress(null)
+        // The app's own change was never reported to the user, so neither is its loss.
+        if (progress?.quiet == true) return
         if (interactive) fail(EncryptionError.CHANGED_ELSEWHERE)
         keys.markChangeDropped()
     }
@@ -698,6 +719,11 @@ class RoomBackupEncryptionService internal constructor(
             settleWaitingKey()
             if (!keys.enabled) fail(EncryptionError.STATE_CHANGED)
             if (pendingChange(overCleanup)) resumePending()
+            // The app's own image key change gives way to the user's instead of holding it up while OneDrive cannot
+            // be reached: the change builds on the folder's file, and a later backup run adds the image key again.
+            if (keys.progress()?.quiet == true) {
+                cloud.exclusive { if (keys.progress()?.quiet == true) keys.saveProgress(null) }
+            }
             if (keys.progress()?.operation?.cleanup == true && !cloud.folderConnected()) {
                 cloud.exclusive { if (keys.progress()?.operation?.cleanup == true) endRotation() }
             }
