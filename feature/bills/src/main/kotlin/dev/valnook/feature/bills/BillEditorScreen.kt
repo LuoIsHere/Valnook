@@ -57,9 +57,11 @@ import java.time.format.DateTimeFormatter
 /**
  * The bill form. The figures and categories scroll; under them, always in the same place, a row of pills (account,
  * time, whether it counts), a low note box with notes used before, and the keypad. The keypad gives way to the
- * system keyboard while the note is typed; the pills and the note stay above it.
+ * system keyboard while the note is typed; the pills and the note stay above it. Without [balances] the accounts show
+ * their currency only, in the picker and on a transfer's two sides.
  */
-@Composable fun BillEditorScreen(vm: BillEditorViewModel, onDone: () -> Unit, onManageCategories: () -> Unit) {
+@Composable fun BillEditorScreen(vm: BillEditorViewModel, onDone: () -> Unit, onManageCategories: () -> Unit,
+    balances: Boolean = true) {
     val state by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.phase) { if (vm.consumeSaved()) onDone() }
     if (state.failed) { EmptyState(stringResource(R.string.bill_unavailable)); return }
@@ -81,7 +83,7 @@ import java.time.format.DateTimeFormatter
                 // An edit stays the kind of bill it is between expense and income; a transfer stays a transfer.
                 if (state.editing) BillTab.entries.filter { (it == BillTab.TRANSFER) == (f.tab == BillTab.TRANSFER) } else BillTab.entries,
                 f.tab, vm::selectTab, optionModifier = { Modifier.testTag("bill-tab-${it.name}") }) { Text(stringResource(it.label)) }
-            if (f.tab == BillTab.TRANSFER) TransferFields(state, accounts, vm, onPick = { picking = it })
+            if (f.tab == BillTab.TRANSFER) TransferFields(state, accounts, vm, balances, onPick = { picking = it })
             else SpendingFields(state, vm, onManageCategories)
             if (pictures.available && (f.images.isNotEmpty() || state.imagesWorking > 0 || state.imageFailed))
                 EditorImages(state, vm, onAdd = { pictures.menu = true })
@@ -111,7 +113,7 @@ import java.time.format.DateTimeFormatter
                     AccountPickTarget.TO -> vm.chooseTransferTarget(id)
                 }
                 picking = null
-            }, onFavorites = vm::saveFavorites, onDismiss = { picking = null })
+            }, onFavorites = vm::saveFavorites, onDismiss = { picking = null }, balances = balances)
     }
     if (timeOpen) TimeDialog(f.occurredAt, onDaysAgo = vm::setDaysAgo, onChange = vm::setTime, onDismiss = { timeOpen = false })
 }
@@ -282,7 +284,7 @@ private const val CATEGORY_COLUMNS = 5
     }
 }
 
-/** A transfer side: [label], the account chosen and, under it, [balance] (its currency and balance) when there is one. */
+/** A transfer side: [label], the account chosen and, under it, [balance]: its currency, and its balance when shown. */
 @Composable private fun AccountChip(label: String, value: String, balance: String?, onClick: () -> Unit, tag: String) {
     GlassSurface(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).testTag(tag),
         shape = RoundedCornerShape(18.dp)) {
@@ -302,17 +304,17 @@ private const val CATEGORY_COLUMNS = 5
 }
 
 @Composable private fun TransferFields(state: BillEditorState, accounts: Map<Long, BillAccountChoice>,
-    vm: BillEditorViewModel, onPick: (AccountPickTarget) -> Unit) {
+    vm: BillEditorViewModel, balances: Boolean, onPick: (AccountPickTarget) -> Unit) {
     val f = state.form
     val p = state.preview
     val external = stringResource(R.string.bill_external_account)
     val from = if (f.fromExternal) null else f.cashAccountId?.let(accounts::get)
     val to = if (f.toExternal) null else f.toCashAccountId?.let(accounts::get)
     AccountChip(stringResource(R.string.bill_transfer_from), if (f.fromExternal) external
-        else from?.label() ?: stringResource(R.string.bill_choose_account), from?.let { accountBalanceText(it) },
+        else from?.label() ?: stringResource(R.string.bill_choose_account), from?.let { accountBalanceText(it, balances) },
         { onPick(AccountPickTarget.FROM) }, "bill-transfer-from")
     AccountChip(stringResource(R.string.bill_transfer_to), if (f.toExternal) external
-        else to?.label() ?: stringResource(R.string.bill_choose_account), to?.let { accountBalanceText(it) },
+        else to?.label() ?: stringResource(R.string.bill_choose_account), to?.let { accountBalanceText(it, balances) },
         { onPick(AccountPickTarget.TO) }, "bill-transfer-to")
     if (f.fromExternal || f.toExternal) GlassTextField(f.counterparty, vm::setCounterparty, stringResource(R.string.bill_counterparty),
         Modifier.fillMaxWidth().testTag("bill-counterparty"))

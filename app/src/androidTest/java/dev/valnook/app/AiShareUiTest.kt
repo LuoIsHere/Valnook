@@ -35,6 +35,7 @@ import dev.valnook.feature.ai.AiNotices
 import dev.valnook.feature.ai.R as AiR
 import kotlinx.coroutines.flow.first
 import dev.valnook.feature.bills.BillPrefill
+import dev.valnook.feature.bills.plainAmount
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
@@ -92,6 +93,7 @@ class AiShareUiTest {
         scenario?.close()
         host?.close()
         stores.forEach { it.clear() }
+        runBlocking { sessions.exitDemo() }
         ScriptedAiTransport.reset()
     }
 
@@ -191,6 +193,54 @@ class AiShareUiTest {
     }
 
     private fun conversations() = runBlocking { graph.assistant!!.observeConversations().first() }
+
+    private val accountRow = SemanticsMatcher("a sub-account in the picker") {
+        it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)?.matches(Regex("bill-account-\\d+")) == true
+    }
+
+    /** What the open account picker shows that looks like an amount, once it lists its sub-accounts. */
+    private fun pickerAmounts(): List<String> {
+        waitTag("bill-account-picker")
+        rule.waitUntil(8_000) { rule.onAllNodes(accountRow).fetchSemanticsNodes().isNotEmpty() }
+        return rule.onAllNodes(accountRow).fetchSemanticsNodes()
+            .flatMap { node -> node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty() }
+            .map { it.text }.filter { Regex("\\d\\.\\d\\d").containsMatchIn(it) }
+    }
+
+    @Test fun a_share_while_locked_shows_no_balance_on_the_bill_page() {
+        shareWhileLocked("合成停车费 15")
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-account").performClick()
+        assertEquals(emptyList<String>(), pickerAmounts())
+        // Each sub-account still says its currency.
+        rule.onNodeWithTag("bill-account-$cashId").assert(hasText("CNY"))
+        rule.onNodeWithTag("bill-account-$cashId").performClick()
+        // A transfer's sides too.
+        rule.onNodeWithTag("bill-tab-TRANSFER").performClick()
+        rule.onNodeWithTag("bill-transfer-from").performClick()
+        assertEquals(emptyList<String>(), pickerAmounts())
+        rule.onNodeWithTag("bill-account-$cashId").performClick()
+        rule.onNodeWithTag("bill-transfer-from-balance", useUnmergedTree = true).assertTextEquals("CNY")
+    }
+
+    @Test fun in_demo_a_share_while_locked_shows_no_balance_either() {
+        runBlocking { sessions.enterDemo() }
+        shareWhileLocked("合成停车费 15")
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-account").performClick()
+        assertEquals(emptyList<String>(), pickerAmounts())
+    }
+
+    @Test fun a_draft_opened_from_a_share_while_locked_shows_no_balance() {
+        enableAi(pictures = false)
+        drafts("""{"type":"EXPENSE","amount":"25","currency":"CNY","category_id":${category("food")},"account_id":$cashId,"note":"合成午餐"}""")
+        shareWhileLocked("合成午餐 25 元")
+        waitTag("ai-draft-d1-pending")
+        rule.onNodeWithTag("ai-draft-d1-edit").performClick()
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-account").performClick()
+        assertEquals(emptyList<String>(), pickerAmounts())
+    }
 
     @Test fun a_share_while_locked_starts_its_own_conversation_and_looks_nothing_up() {
         enableAi(pictures = false)
@@ -374,6 +424,8 @@ class AiShareUiTest {
         rule.onNodeWithText(context.getString(R.string.title_edit_bill)).assertExists()
         rule.onNodeWithTag("bill-account").performClick()
         waitTag("bill-account-picker")
+        // Not locked: the balances show as in the app.
+        assertTrue(pickerAmounts().any { plainAmount(50_000, 2) in it })
         rule.onNodeWithTag("bill-account-$other").performClick()
         rule.onNodeWithTag("bill-confirm").performClick()
         // Saved, the share goes back to the chat, and the card follows the bill.

@@ -49,10 +49,12 @@ enum class PickerOption { NO_ACCOUNT, EXTERNAL }
  * Picks a bill's sub-account in a sheet over the lower half of the screen: the pinned sub-accounts (or, with none
  * pinned, all of them). "All accounts" at its top right pulls it up to nearly the whole screen with every account,
  * a search and a star on each to pin it. [option] is "no account" for expense and income, "outside account" for a
- * transfer's side, or none (refunds and reimbursements only go to the user's own sub-accounts).
+ * transfer's side, or none (refunds and reimbursements only go to the user's own sub-accounts). Without [balances]
+ * each sub-account shows its currency only: no balance and no credit left to spend.
  */
 @Composable fun BillAccountPicker(accounts: List<BillAccountChoice>, selected: Long?, option: PickerOption?,
-    optionSelected: Boolean, onPick: (Long?) -> Unit, onFavorites: (List<Long>) -> Unit, onDismiss: () -> Unit) {
+    optionSelected: Boolean, onPick: (Long?) -> Unit, onFavorites: (List<Long>) -> Unit, onDismiss: () -> Unit,
+    balances: Boolean = true) {
     val favorites = accounts.filter { it.favorite }.sortedBy { it.favoriteOrder }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var arranging by rememberSaveable { mutableStateOf(false) }
@@ -129,16 +131,18 @@ enum class PickerOption { NO_ACCOUNT, EXTERNAL }
                             LazyColumn(Modifier.weight(1f), contentPadding = listEnd, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 if (query.isBlank() && option != null) item { OptionRow(option, optionSelected) { onPick(null) } }
                                 allAccounts(accounts.filter { query.isBlank() || it.label().contains(query.trim(), ignoreCase = true) },
-                                    selected.takeIf { !optionSelected }, favorites, onPick, onFavorites, stars = true)
+                                    selected.takeIf { !optionSelected }, favorites, onPick, onFavorites, stars = true, balances)
                             }
                         }
                         else -> LazyColumn(Modifier.weight(1f), contentPadding = listEnd, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             if (option != null) item { OptionRow(option, optionSelected) { onPick(null) } }
                             if (favorites.isEmpty()) {
                                 item { HintMessage(stringResource(R.string.bill_favorites_hint)) }
-                                allAccounts(accounts, selected.takeIf { !optionSelected }, favorites, onPick, onFavorites, stars = true)
+                                allAccounts(accounts, selected.takeIf { !optionSelected }, favorites, onPick, onFavorites, stars = true,
+                                    balances)
                             } else items(favorites, key = { it.cashAccountId }) { choice ->
-                                AccountRow(choice, choice.cashAccountId == selected && !optionSelected, { onPick(choice.cashAccountId) }) {}
+                                AccountRow(choice, choice.cashAccountId == selected && !optionSelected, { onPick(choice.cashAccountId) },
+                                    balances) {}
                             }
                         }
                     }
@@ -150,7 +154,7 @@ enum class PickerOption { NO_ACCOUNT, EXTERNAL }
 
 /** Every sub-account under its account's name; those kept off the accounts page come last in their group. */
 private fun LazyListScope.allAccounts(accounts: List<BillAccountChoice>, selected: Long?, favorites: List<BillAccountChoice>,
-    onPick: (Long?) -> Unit, onFavorites: (List<Long>) -> Unit, stars: Boolean) {
+    onPick: (Long?) -> Unit, onFavorites: (List<Long>) -> Unit, stars: Boolean, balances: Boolean) {
     val sorted = accounts.sortedWith(compareBy({ it.accountOrder }, { it.accountId }, { !it.shownOnAccountsPage }, { it.cashOrder }))
     var lastAccount: Long? = null
     sorted.forEach { choice ->
@@ -162,7 +166,7 @@ private fun LazyListScope.allAccounts(accounts: List<BillAccountChoice>, selecte
             }
         }
         item(key = choice.cashAccountId) {
-            AccountRow(choice, choice.cashAccountId == selected, { onPick(choice.cashAccountId) }) {
+            AccountRow(choice, choice.cashAccountId == selected, { onPick(choice.cashAccountId) }, balances) {
                 if (stars) {
                     val pinned = choice.favorite
                     IconButton({
@@ -195,8 +199,12 @@ private fun LazyListScope.allAccounts(accounts: List<BillAccountChoice>, selecte
     }
 }
 
-/** "CNY · 1 000.00": the sub-account's currency and balance, or what is left to spend on a credit one. */
-@Composable internal fun accountBalanceText(choice: BillAccountChoice): String {
+/**
+ * The sub-account's currency code and balance, or what is left to spend on a credit one. Without [balance], the
+ * currency code alone.
+ */
+@Composable internal fun accountBalanceText(choice: BillAccountChoice, balance: Boolean = true): String {
+    if (!balance) return choice.currency.code
     val digits = choice.currency.fraction_digits
     val amount = if (choice.isCredit) choice.availableCreditMinor?.let {
         stringResource(R.string.bill_available_credit, plainAmount(it, digits))
@@ -204,8 +212,8 @@ private fun LazyListScope.allAccounts(accounts: List<BillAccountChoice>, selecte
     return "${choice.currency.code} · $amount"
 }
 
-/** A sub-account with its currency and balance, or what is left to spend on a credit one. */
-@Composable private fun AccountRow(choice: BillAccountChoice, selected: Boolean, onClick: () -> Unit,
+/** A sub-account with its currency and, with [balances], its balance or what is left to spend on a credit one. */
+@Composable private fun AccountRow(choice: BillAccountChoice, selected: Boolean, onClick: () -> Unit, balances: Boolean,
     trailing: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)
         .semantics { this.selected = selected }.padding(horizontal = 8.dp, vertical = 8.dp).testTag("bill-account-${choice.cashAccountId}"),
@@ -213,7 +221,7 @@ private fun LazyListScope.allAccounts(accounts: List<BillAccountChoice>, selecte
         AccountAvatar(choice.iconSymbol, choice.iconImageKey, size = 36.dp)
         Column(Modifier.weight(1f)) {
             Text(choice.label(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(accountBalanceText(choice), style = MaterialTheme.typography.bodySmall,
+            Text(accountBalanceText(choice, balances), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (selected) FaIcon(FaIcons.check, null, Modifier.size(14.dp))

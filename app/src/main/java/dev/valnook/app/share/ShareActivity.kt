@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -52,6 +53,7 @@ import dev.valnook.feature.bills.BillPrefill
 import dev.valnook.feature.bills.BillTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import javax.inject.Inject
 
@@ -82,8 +84,13 @@ class ShareActivity : ComponentActivity() {
             finish()
             return
         }
-        // Shared while the main screen would be locked: no earlier conversation is shown, and nothing is looked up.
-        restricted = savedInstanceState?.getBoolean(RESTRICTED) ?: AppLock.of(this).restrictsShare()
+        // Shared while the main screen would be locked: no earlier conversation and no balance is shown, and
+        // nothing is looked up.
+        val lock = AppLock.of(this)
+        restricted = savedInstanceState?.getBoolean(RESTRICTED) ?: lock.restrictsShare()
+        // This page sits in the sharing app's task, and its recents picture would keep what it showed; with the
+        // lock on, none is kept.
+        lifecycleScope.launch { lock.enabled.collect { setRecentsScreenshotEnabled(!it) } }
         setContent { ShareRoot(sessions, shared, restricted) { saved -> close(saved) } }
     }
 
@@ -198,7 +205,7 @@ internal fun ShareRoot(sessions: AppSessionManager, shared: SharedContent, restr
                         } })
                         BillEditorScreen(editorVm, onDone = {
                             if (request.closesShare) onClose(true) else { editor = null; chat?.refresh() }
-                        }, onManageCategories = {})
+                        }, onManageCategories = {}, balances = !restricted)
                     } else if (chat != null) AiChatScreen(chat,
                         onEdit = { prefill, operation -> editor = EditorRequest(++nextKey, prefill, operation, closesShare = false) },
                         // The bill details live in the app itself; here a saved draft only says so.
