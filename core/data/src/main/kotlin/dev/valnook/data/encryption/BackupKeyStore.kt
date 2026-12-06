@@ -4,12 +4,15 @@ import android.content.Context
 import android.util.AtomicFile
 import dev.valnook.crypto.ImageKey
 import dev.valnook.crypto.KeyFile
+import dev.valnook.crypto.KeyFileStatus
 import dev.valnook.crypto.KeyId
 import dev.valnook.crypto.LocalKeyState
 import dev.valnook.crypto.RootKey
 import dev.valnook.data.repository.EncryptedPrivateRecords
 import dev.valnook.data.repository.PrivateRecords
 import dev.valnook.data.repository.RecordLostException
+import dev.valnook.data.repository.WalletCopyKeys
+import dev.valnook.data.repository.WalletCopyTarget
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
@@ -118,6 +121,8 @@ data class KeyStoreSummary(
  * - the root key: [EncryptedPrivateRecords] under its own keystore alias (not bound to user authentication, so
  *   scheduled backups run while the phone is locked), in the slots "root" and "next-root";
  * - the key file cache and the progress of a change: plain JSON beside it. The key file holds only locks and is signed.
+ * - key files of earlier root keys, while passphrase copies of card backs may still be sealed to them (see
+ *   [WalletCopyKeys]): beside the cache, until the copies are written again or encryption is turned off.
  *
  * Not for demo data. Methods are synchronous file and keystore work: call them off the main thread. Every change is
  * made while holding [changes]; reads are safe at any time.
@@ -127,7 +132,7 @@ class BackupKeyStore internal constructor(
     private val directory: File,
     private val records: PrivateRecords,
     preferencesName: String,
-) {
+) : WalletCopyKeys {
     private val prefs = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
     private val lock = Any()
     private val summaryFlow = MutableStateFlow(KeyStoreSummary())
@@ -143,7 +148,7 @@ class BackupKeyStore internal constructor(
         publish()
     }
 
-    val enabled: Boolean get() = prefs.getBoolean(ENABLED, false)
+    override val enabled: Boolean get() = prefs.getBoolean(ENABLED, false)
     val keyId: KeyId? get() = prefs.getString(KEY_ID, null)?.let { runCatching { KeyId.parse(it) }.getOrNull() }
     val enabledAtMs: Long get() = prefs.getLong(ENABLED_AT, 0)
 
@@ -231,12 +236,56 @@ class BackupKeyStore internal constructor(
                     ?.let { KeyFileVersion(it.revision, it.keyId.hex) }
             }
         }
+        // Another root key's file replaces the cache: keep the old one while copies of card backs may be sealed to it,
+        // so they still open with its passphrase or recovery key. Its last version here has the newest locks.
+        val old = previous?.let { runCatching { KeyFile.parse(it.getString("file").toByteArray(Charsets.UTF_8)) } }
+            ?.getOrNull()
+        val newId = cache?.parsed()?.keyId
+        if (old != null && newId != null && newId != old.keyId) writeKept(old.keyId, old.encode())
         writeJson(CACHE_FILE, cache?.let {
             JSONObject().put("file", it.bytes.toString(Charsets.UTF_8)).put("eTag", it.eTag ?: JSONObject.NULL)
                 .put("uploaded", !it.changedHere).put(FOLDER_FIELD, folder ?: JSONObject.NULL)
                 .put("baseRevision", base?.revision ?: JSONObject.NULL).put("baseKeyId", base?.keyId ?: JSONObject.NULL)
         })
         publish()
+    }
+
+    override fun copyTarget(): WalletCopyTarget? = synchronized(lock) {
+        if (!enabled) return null
+        val file = cache()?.parsed() ?: return null
+        if (file.keyId != keyId || file.status != KeyFileStatus.ACTIVE) return null
+        WalletCopyTarget(file.keyId, file.walletPublicKey)
+    }
+
+    override fun walletKeyFile(keyId: KeyId): KeyFile? = synchronized(lock) {
+        cache()?.parsed()?.takeIf { it.keyId == keyId }
+            ?: keptFile(keyId).takeIf { it.baseFile.exists() || File(it.baseFile.path + ".bak").exists() }
+                ?.let { runCatching { KeyFile.parse(it.readFully()) }.getOrNull() }
+    }
+
+    override fun keepWalletKeyFiles(used: Set<KeyId>) = synchronized(lock) {
+        keptIds().filter { it !in used }.forEach { keptFile(it).delete() }
+    }
+
+    private fun keptFile(keyId: KeyId) = AtomicFile(File(directory, "$KEPT_PREFIX${keyId.hex}.json"))
+
+    private fun keptIds(): Set<KeyId> = directory.listFiles().orEmpty().mapNotNull { file ->
+        file.name.removeSuffix(".bak").removeSuffix(".new")
+            .takeIf { it.startsWith(KEPT_PREFIX) && it.endsWith(".json") }
+            ?.removePrefix(KEPT_PREFIX)?.removeSuffix(".json")?.let { runCatching { KeyId.parse(it) }.getOrNull() }
+    }.toSet()
+
+    private fun writeKept(keyId: KeyId, bytes: ByteArray) {
+        check(directory.isDirectory || directory.mkdirs())
+        val file = keptFile(keyId)
+        val stream = file.startWrite()
+        try {
+            stream.write(bytes)
+            file.finishWrite(stream)
+        } catch (error: Exception) {
+            file.failWrite(stream)
+            throw error
+        }
     }
 
     private fun JSONObject.base(): KeyFileVersion? =
@@ -556,6 +605,8 @@ class BackupKeyStore internal constructor(
         AtomicFile(File(directory, PROGRESS_FILE)).delete()
         AtomicFile(File(directory, CACHE_FILE)).delete()
         AtomicFile(File(directory, ACKNOWLEDGED_FILE)).delete()
+        // The copies of card backs go with encryption; so do the key files kept for them.
+        keptIds().forEach { keptFile(it).delete() }
         records.names().filter { !keepRetired || it != RETIRED_IMAGE_KEYS }.forEach { records.delete(it) }
     }
 
@@ -636,6 +687,9 @@ class BackupKeyStore internal constructor(
         private const val CACHE_FILE = "keyfile.json"
         private const val PROGRESS_FILE = "progress.json"
         private const val ACKNOWLEDGED_FILE = "disabled-keyfile.json"
+
+        /** Followed by the key id: a key file kept for older copies of card backs. */
+        private const val KEPT_PREFIX = "wallet-keyfile-"
 
         /** The names of the keystore-protected records the store keeps. */
         internal fun isRecordName(name: String): Boolean =

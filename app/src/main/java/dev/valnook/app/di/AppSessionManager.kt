@@ -16,7 +16,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.InputStream
@@ -97,6 +100,16 @@ class AppSessionManager @Inject internal constructor(
                         java.io.File(context.cacheDir, "valnook-portability").listFiles()
                             ?.filter { it.lastModified() < started }?.forEach { it.deleteRecursively() }
                 }
+            }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            // Passphrase copies of card backs go with backup encryption: once it is turned off, cleanup deletes them.
+            var wasOn = false
+            realDatabaseGraph.backupKeys?.summary?.collect { summary ->
+                if (wasOn && !summary.enabled) {
+                    runCatching { writeMutex.withLock { realDatabaseGraph.walletPrivate.cleanup() } }
+                }
+                wasOn = summary.enabled
             }
         }
     }

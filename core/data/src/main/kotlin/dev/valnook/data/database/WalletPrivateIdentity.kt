@@ -17,6 +17,7 @@ data class WalletPrivateIdentity(@PrimaryKey val card_id: Long, val token: Strin
 interface WalletPrivateIdentityDao {
     @Query("SELECT token FROM local_wallet_identity WHERE card_id=:id") suspend fun token(id: Long): String?
     @Query("SELECT token FROM local_wallet_identity") suspend fun tokens(): List<String>
+    @Query("SELECT * FROM local_wallet_identity") suspend fun all(): List<WalletPrivateIdentity>
     @Insert suspend fun insert(identity: WalletPrivateIdentity)
 }
 

@@ -7,10 +7,13 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import androidx.room.withTransaction
+import dev.valnook.crypto.KeyId
+import dev.valnook.crypto.WalletCopy
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.database.WalletPrivateIdentity
 import dev.valnook.domain.repository.WalletPrivateContent
 import dev.valnook.domain.repository.WalletPrivateRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -32,6 +35,12 @@ import javax.crypto.spec.GCMParameterSpec
  * 安全边界：卡号、有效期、CVV、持卡人和配色只能进入此加密存储，禁止写入普通数据库、日志或导出模型。
  * `persistent=false` is exclusively for isolated tests/disabled demo sessions; never use it as a crypto fallback.
  * persistent=false 仅用于隔离测试及不提供卡背功能的演示会话；真实模式始终加密，失败必须报错。
+ *
+ * With [copyKeys], each card back also gets a passphrase copy ([WalletCopy]) while backup encryption is on: sealed to
+ * the wallet public key of the key file in use, so writing one needs no passphrase, and only the passphrase or the
+ * recovery key opens it. It is what brings card backs back when the device key behind the primary record is lost. A
+ * copy is written after its primary; one missing or behind (another revision or key) is written again after the next
+ * successful read or save, the moments the primary can be opened.
  */
 class LocalWalletPrivateRepository(
     context: Context,
@@ -39,6 +48,8 @@ class LocalWalletPrivateRepository(
     persistent: Boolean = true,
     directoryName: String = "wallet-private-v1",
     preferencesName: String = "valnook_wallet",
+    private val copyKeys: WalletCopyKeys? = null,
+    copiesDirectoryName: String = "wallet-copies-v1",
 ) : WalletPrivateRepository {
     private val mutex = Mutex()
     private val records: PrivateRecords = if (persistent) EncryptedPrivateRecords(
@@ -48,6 +59,11 @@ class LocalWalletPrivateRepository(
     private val preferences =
         if (persistent) context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE) else null
     private var memoryWarningDismissed = false
+    // SECURITY: copies are already encrypted, but stay in noBackupFilesDir like the primaries.
+    private val copies = if (persistent && copyKeys != null)
+        WalletCopyFiles(File(context.noBackupFilesDir, copiesDirectoryName)) else null
+    // The key every card's copy was last found current for in this process; null until checked. Guarded by mutex.
+    private var copiesCurrentFor: KeyId? = null
 
     override suspend fun read(cardId: Long): WalletPrivateContent = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -58,23 +74,35 @@ class LocalWalletPrivateRepository(
                 db.walletPrivateIdentity().token(cardId)
             } ?: return@withLock WalletPrivateContent()
             decode(requireNotNull(records.read(token)) { "Private card storage unavailable" })
+                .also { tryRefreshCopies() }
         }
     }
 
     override suspend fun save(cardId: Long, content: WalletPrivateContent): WalletPrivateContent {
         content.validated()
-        return withContext(Dispatchers.IO + NonCancellable) { mutex.withLock { db.withTransaction {
-            checkReadable(cardId)
-            val existing = db.walletPrivateIdentity().token(cardId)
-            val previous = existing?.let { decode(requireNotNull(records.read(it))) } ?: WalletPrivateContent()
-            // Changed elsewhere since the editor opened: an ordinary conflict, named as one.
-            if (content.revision != previous.revision) throw DomainException(ErrorCode.STALE_RECORD)
-            val token = existing ?: UUID.randomUUID().toString()
-            val next = content.copy(revision = previous.revision + 1)
-            if (existing == null) db.walletPrivateIdentity().insert(WalletPrivateIdentity(cardId, token))
-            records.write(token, encode(next))
+        return withContext(Dispatchers.IO + NonCancellable) { mutex.withLock {
+            val (token, next) = db.withTransaction {
+                checkReadable(cardId)
+                val existing = db.walletPrivateIdentity().token(cardId)
+                val previous = existing?.let { decode(requireNotNull(records.read(it))) } ?: WalletPrivateContent()
+                // Changed elsewhere since the editor opened: an ordinary conflict, named as one.
+                if (content.revision != previous.revision) throw DomainException(ErrorCode.STALE_RECORD)
+                val token = existing ?: UUID.randomUUID().toString()
+                val next = content.copy(revision = previous.revision + 1)
+                if (existing == null) db.walletPrivateIdentity().insert(WalletPrivateIdentity(cardId, token))
+                records.write(token, encode(next))
+                token to next
+            }
+            // The save stands even when its copy fails: that copy is then behind, and the refresh retries it.
+            try {
+                val target = copyKeys?.copyTarget()
+                if (copies != null && target != null) copies.write(token, seal(target, cardId, next))
+            } catch (error: Exception) {
+                copiesCurrentFor = null
+            }
+            tryRefreshCopies()
             next
-        } } }
+        } }
     }
 
     override suspend fun warningDismissed(): Boolean = withContext(Dispatchers.IO) {
@@ -102,7 +130,75 @@ class LocalWalletPrivateRepository(
                 // An old warning record that could not be read just now stays for the next try.
                 records.names().filter { it !in live && it != LEGACY_WARNING }.forEach(records::delete)
                 if (clearPreferences && live.isEmpty()) records.destroyKey()
+                cleanCopies(live)
             }
+        }
+    }
+
+    /**
+     * Deletes copies no card links to any more, or all of them once backup encryption is off, and then the key files
+     * no copy left is sealed to. Holds mutex.
+     */
+    private fun cleanCopies(live: Set<String>) {
+        val copies = copies ?: return
+        val keys = copyKeys ?: return
+        copiesCurrentFor = null
+        if (keys.enabled) copies.names().filter { it !in live }.forEach(copies::delete) else copies.deleteAll()
+        val used = copies.names().mapNotNull { runCatching { copies.read(it)?.keyId }.getOrNull() }
+        keys.keepWalletKeyFiles(used.toSet())
+    }
+
+    /** [refreshCopies], whose failures never fail the read or the save it follows: the next one tries again. */
+    private suspend fun tryRefreshCopies() {
+        try {
+            refreshCopies()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            copiesCurrentFor = null
+        }
+    }
+
+    /**
+     * Brings every card's copy up to its primary: one missing, unreadable, or sealed to another key, card or revision
+     * is sealed again to the current key. Opens the primaries, so it runs only right after one was opened. Once all
+     * are current, it is not repeated in this process until the key changes or a copy fails, and the key files kept
+     * for older copies go. A card whose primary cannot be read keeps its copy, and the key file that opens it.
+     */
+    private suspend fun refreshCopies() {
+        val copies = copies ?: return
+        val keys = copyKeys ?: return
+        val target = keys.copyTarget() ?: return
+        if (copiesCurrentFor == target.keyId) return
+        val used = mutableSetOf(target.keyId)
+        var current = true
+        for (identity in db.walletPrivateIdentity().all()) {
+            val copy = runCatching { copies.read(identity.token) }.getOrNull()
+            try {
+                val content = records.read(identity.token)?.let(::decode)
+                if (content == null) {
+                    copy?.let { used += it.keyId }
+                } else if (copy?.keyId != target.keyId || copy.cardId != identity.card_id ||
+                    copy.revision != content.revision) {
+                    copies.write(identity.token, seal(target, identity.card_id, content))
+                }
+            } catch (error: Exception) {
+                current = false
+                copy?.let { used += it.keyId }
+            }
+        }
+        keys.keepWalletKeyFiles(used)
+        if (current) copiesCurrentFor = target.keyId
+    }
+
+    private fun seal(target: WalletCopyTarget, cardId: Long, content: WalletPrivateContent): WalletCopy {
+        val details = WalletCopySections.details(content)
+        val cvv = WalletCopySections.cvv(content)
+        try {
+            return WalletCopy.seal(target.publicKey, target.keyId, cardId, content.revision, details, cvv)
+        } finally {
+            details.fill(0)
+            cvv.fill(0)
         }
     }
 

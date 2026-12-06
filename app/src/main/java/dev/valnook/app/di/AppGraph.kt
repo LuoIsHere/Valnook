@@ -142,7 +142,7 @@ internal fun createDatabaseGraph(
         webAdminReads = dev.valnook.data.webadmin.RoomWebAdminReadRepository(
             database, RoomOverview(database), RoomStatistics(database, clock),
             deposits, RoomInvestments(database)),
-        walletPrivate = LocalWalletPrivateRepository(context, database, persistentPrivateCards),
+        walletPrivate = LocalWalletPrivateRepository(context, database, persistentPrivateCards, copyKeys = backupKeys),
         bills = bills,
         images = images,
         billImages = dev.valnook.data.image.LocalBillImageLibrary(images,
