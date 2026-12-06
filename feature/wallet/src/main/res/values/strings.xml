@@ -98,6 +98,11 @@
     <string name="wallet_discard">Discard</string>
     <string name="wallet_private_details_unavailable">Private details unavailable</string>
     <string name="wallet_could_not_securely_read_save">Could not securely read or save these details. Retry after closing the editor. If the local key or encrypted file is lost, backups cannot recover it.</string>
+    <string name="wallet_private_not_confirmed">Could not confirm it\'s you. Try again later.</string>
+    <string name="wallet_private_needs_screen_lock">Set a screen lock to view and edit the card back.</string>
+    <string name="wallet_private_open_settings">Open settings</string>
+    <string name="wallet_private_key_invalidated">The key protecting these details is no longer valid, for example because the screen lock was removed. They can no longer be read.</string>
+    <string name="wallet_private_changed_elsewhere">These details were changed elsewhere, so this edit was not saved. Turn the card over again to see the latest.</string>
     <string name="wallet_ok_2">OK</string>
     <string name="wallet_card_back_colors">Card back colors</string>
     <string name="wallet_private_card_details_2">Edit card back</string>

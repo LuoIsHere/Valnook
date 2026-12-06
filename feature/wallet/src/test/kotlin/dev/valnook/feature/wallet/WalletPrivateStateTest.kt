@@ -1,7 +1,11 @@
 package dev.valnook.feature.wallet
 
 import androidx.compose.runtime.MonotonicFrameClock
+import dev.valnook.domain.model.DomainException
+import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.repository.WalletPrivateContent
+import dev.valnook.domain.repository.WalletPrivateException
+import dev.valnook.domain.repository.WalletPrivateProblem
 import dev.valnook.domain.repository.WalletPrivateRepository
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
@@ -33,8 +37,12 @@ class WalletPrivateStateTest {
         var dismissDelay = 0L
         var saveDelay = 0L
         var failSave = false
+        /** Thrown one per call, before the calls after them succeed. */
+        val readFailures = ArrayDeque<Exception>()
+        val saveFailures = ArrayDeque<Exception>()
         override suspend fun read(cardId: Long): WalletPrivateContent {
             withContext(NonCancellable) { delay(readDelay) }
+            readFailures.removeFirstOrNull()?.let { throw it }
             return value
         }
         override suspend fun warningDismissed() = false
@@ -42,18 +50,33 @@ class WalletPrivateStateTest {
         override suspend fun save(cardId: Long, content: WalletPrivateContent): WalletPrivateContent {
             withContext(NonCancellable) { delay(saveDelay) }
             check(!failSave) { "Injected storage failure" }
+            saveFailures.removeFirstOrNull()?.let { throw it }
             return content.copy(revision = content.revision + 1).also { value = it }
         }
     }
 
-    private fun TestScope.state(vault: Vault): WalletPrivateState {
+    /** Answers with [answer] after [delayMillis]; counts the prompts and notes one closed by cancellation. */
+    private class Prompt(var answer: WalletAuthentication = WalletAuthentication.CONFIRMED,
+        private val delayMillis: Long = 0) : WalletAuthenticator {
+        var asked = 0
+        var cancelled = false
+        override suspend fun authenticate(): WalletAuthentication {
+            asked++
+            try { delay(delayMillis) } catch (cancel: CancellationException) { cancelled = true; throw cancel }
+            return answer
+        }
+    }
+
+    private fun authenticationRequired() = WalletPrivateException(WalletPrivateProblem.AUTHENTICATION_REQUIRED)
+
+    private fun TestScope.state(vault: Vault, prompt: WalletAuthenticator? = null): WalletPrivateState {
         val frames = object : MonotonicFrameClock {
             override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
                 delay(16)
                 return onFrame(testScheduler.currentTime * 1_000_000)
             }
         }
-        return WalletPrivateState(1, vault, CoroutineScope(coroutineContext + frames))
+        return WalletPrivateState(1, vault, CoroutineScope(coroutineContext + frames), prompt)
     }
 
     @Test fun rapid_flip_reverses_from_current_angle_and_finishes_on_last_requested_face() = runTest {
@@ -98,10 +121,11 @@ class WalletPrivateStateTest {
         state.confirmWarning(false); advanceUntilIdle()
         val draft = state.draft!!.copy(number = "NEW-TEST-ONLY")
         state.draft = draft; state.save(); advanceUntilIdle()
-        assertTrue(state.error); assertFalse(state.saving); assertEquals(draft, state.draft)
+        assertEquals(WalletPrivateNotice.UNAVAILABLE, state.notice); assertFalse(state.saving)
+        assertEquals(draft, state.draft)
         assertEquals("TEST-ONLY", state.content!!.number); assertEquals(state.content, vault.value)
         vault.failSave = false; state.save(); advanceUntilIdle()
-        assertFalse(state.error); assertNull(state.draft); assertEquals(draft.number, state.content!!.number)
+        assertNull(state.notice); assertNull(state.draft); assertEquals(draft.number, state.content!!.number)
     }
 
     @Test fun completed_save_after_backgrounding_does_not_reopen_private_ui() = runTest {
@@ -130,5 +154,89 @@ class WalletPrivateStateTest {
         assertFalse(returned); assertTrue(state.angle.value > 0f)
         advanceUntilIdle()
         assertTrue(returned); assertEquals(0f, state.angle.value, .01f); assertNull(state.content)
+    }
+
+    @Test fun a_read_that_needs_the_user_asks_once_and_then_shows_the_details() = runTest {
+        val vault = Vault().apply { readFailures += authenticationRequired() }
+        val prompt = Prompt()
+        val state = state(vault, prompt)
+        state.flip(); advanceUntilIdle()
+        assertEquals(1, prompt.asked); assertEquals(vault.value, state.content)
+        assertEquals(180f, state.angle.value, .01f); assertNull(state.notice)
+        // Editing what is already shown asks nothing more.
+        state.edit(); advanceUntilIdle(); state.confirmWarning(false); advanceUntilIdle()
+        assertEquals(vault.value, state.draft); assertEquals(1, prompt.asked)
+    }
+
+    @Test fun closing_the_prompt_keeps_the_front_or_the_draft_and_reports_nothing() = runTest {
+        val vault = Vault().apply { readFailures += authenticationRequired() }
+        val prompt = Prompt(WalletAuthentication.CANCELLED)
+        val state = state(vault, prompt)
+        state.flip(); advanceUntilIdle()
+        assertNull(state.content); assertFalse(state.desiredBack); assertFalse(state.loading)
+        assertEquals(0f, state.angle.value, .01f); assertNull(state.notice)
+        state.flip(); advanceUntilIdle()
+        state.edit(); advanceUntilIdle(); state.confirmWarning(false); advanceUntilIdle()
+        val draft = state.draft!!.copy(number = "NEW-TEST-ONLY")
+        state.draft = draft
+        vault.saveFailures += authenticationRequired()
+        state.save(); advanceUntilIdle()
+        assertEquals(draft, state.draft); assertFalse(state.saving); assertNull(state.notice)
+        assertEquals("TEST-ONLY", vault.value.number)
+        // Saved once the user confirms on the next try.
+        vault.saveFailures += authenticationRequired(); prompt.answer = WalletAuthentication.CONFIRMED
+        state.save(); advanceUntilIdle()
+        assertNull(state.draft); assertEquals("NEW-TEST-ONLY", state.content!!.number); assertEquals(3, prompt.asked)
+    }
+
+    @Test fun each_failure_is_explained_by_its_reason_and_the_card_stays_on_its_front() = runTest {
+        fun notice(prompt: Prompt?, vararg failures: Exception): WalletPrivateNotice? {
+            val state = state(Vault().apply { readFailures += failures }, prompt)
+            state.flip(); advanceUntilIdle()
+            assertNull(state.content); assertFalse(state.desiredBack); assertEquals(0f, state.angle.value, .01f)
+            return state.notice
+        }
+        fun problem(reason: WalletPrivateProblem) = WalletPrivateException(reason)
+        val unused = Prompt()
+        assertEquals(WalletPrivateNotice.KEY_INVALIDATED, notice(unused, problem(WalletPrivateProblem.KEY_INVALIDATED)))
+        assertEquals(WalletPrivateNotice.NO_SCREEN_LOCK, notice(unused, problem(WalletPrivateProblem.NO_SCREEN_LOCK)))
+        assertEquals(WalletPrivateNotice.UNAVAILABLE, notice(unused, IllegalStateException("Injected")))
+        assertEquals(0, unused.asked)
+        assertEquals(WalletPrivateNotice.NOT_CONFIRMED,
+            notice(Prompt(WalletAuthentication.FAILED), authenticationRequired()))
+        assertEquals(WalletPrivateNotice.NO_SCREEN_LOCK,
+            notice(Prompt(WalletAuthentication.NO_SCREEN_LOCK), authenticationRequired()))
+        assertEquals(WalletPrivateNotice.NOT_CONFIRMED, notice(null, authenticationRequired()))
+        // Still refused after the user confirmed: reported, never asked a second time.
+        val confirmed = Prompt()
+        assertEquals(WalletPrivateNotice.NOT_CONFIRMED,
+            notice(confirmed, authenticationRequired(), authenticationRequired()))
+        assertEquals(1, confirmed.asked)
+    }
+
+    @Test fun a_save_overtaken_elsewhere_closes_the_editor_and_turns_to_the_front() = runTest {
+        val vault = Vault()
+        val state = state(vault)
+        state.flip(); advanceUntilIdle()
+        state.edit(); advanceUntilIdle(); state.confirmWarning(false); advanceUntilIdle()
+        state.draft = state.draft!!.copy(number = "NEW-TEST-ONLY")
+        vault.saveFailures += DomainException(ErrorCode.STALE_RECORD)
+        state.save(); advanceUntilIdle()
+        assertEquals(WalletPrivateNotice.CHANGED_ELSEWHERE, state.notice)
+        assertNull(state.draft); assertNull(state.content); assertFalse(state.saving); assertFalse(state.desiredBack)
+        assertEquals(0f, state.angle.value, .01f); assertEquals("TEST-ONLY", vault.value.number)
+        // Turning over again reads the details anew.
+        state.notice = null; state.flip(); advanceUntilIdle()
+        assertEquals(vault.value, state.content)
+    }
+
+    @Test fun backgrounding_while_the_prompt_is_open_closes_it_and_reveals_nothing() = runTest {
+        val vault = Vault().apply { readFailures += authenticationRequired() }
+        val prompt = Prompt(delayMillis = 5_000)
+        val state = state(vault, prompt)
+        state.flip(); advanceTimeBy(1_000); runCurrent()
+        assertEquals(1, prompt.asked); assertTrue(state.loading)
+        state.conceal(); advanceUntilIdle()
+        assertTrue(prompt.cancelled); assertNull(state.content); assertFalse(state.sensitive); assertNull(state.notice)
     }
 }

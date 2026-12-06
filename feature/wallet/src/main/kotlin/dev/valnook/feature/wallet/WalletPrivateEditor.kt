@@ -4,6 +4,8 @@ import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -79,13 +81,29 @@ private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPoli
             TextButton(state::discardEdit,Modifier.testTag("wallet-private-discard")){Text(stringResource(R.string.wallet_discard))}
         }) {}
     }
-    if(state.error) AnimatedGlassDialog(true,{state.error=false},properties=PrivateDialogProperties) {
+    state.notice?.let { shown -> AnimatedGlassDialog(true,{state.notice=null},properties=PrivateDialogProperties) {
+        val context=LocalContext.current
         DialogCard(stringResource(R.string.wallet_private_details_unavailable),buttons={
-            TextButton({state.error=false}){Text(stringResource(R.string.wallet_ok_2))}
+            TextButton({state.notice=null},Modifier.testTag("wallet-private-notice-ok")){
+                Text(stringResource(R.string.wallet_ok_2))
+            }
+            if(shown==WalletPrivateNotice.NO_SCREEN_LOCK) TextButton({
+                state.notice=null
+                // Not every device has the screen lock page; then the button only closes the dialog.
+                runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+            },Modifier.testTag("wallet-private-notice-settings")){
+                Text(stringResource(R.string.wallet_private_open_settings))
+            }
         }) {
-            Text(stringResource(R.string.wallet_could_not_securely_read_save))
+            Text(stringResource(when(shown) {
+                WalletPrivateNotice.UNAVAILABLE -> R.string.wallet_could_not_securely_read_save
+                WalletPrivateNotice.NOT_CONFIRMED -> R.string.wallet_private_not_confirmed
+                WalletPrivateNotice.NO_SCREEN_LOCK -> R.string.wallet_private_needs_screen_lock
+                WalletPrivateNotice.KEY_INVALIDATED -> R.string.wallet_private_key_invalidated
+                WalletPrivateNotice.CHANGED_ELSEWHERE -> R.string.wallet_private_changed_elsewhere
+            }),Modifier.testTag("wallet-private-notice-${shown.name.lowercase()}"))
         }
-    }
+    } }
 }
 
 @Composable private fun PrivateEditor(state:WalletPrivateState,value:WalletPrivateContent) {

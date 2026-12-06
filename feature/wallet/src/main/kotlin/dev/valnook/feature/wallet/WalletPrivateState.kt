@@ -3,21 +3,37 @@ package dev.valnook.feature.wallet
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
+import dev.valnook.domain.model.DomainException
+import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.repository.WalletPrivateContent
+import dev.valnook.domain.repository.WalletPrivateException
+import dev.valnook.domain.repository.WalletPrivateProblem
 import dev.valnook.domain.repository.WalletPrivateRepository
 import kotlinx.coroutines.*
+
+/** Why a read or save of the private details failed, as the error dialog explains it. */
+internal enum class WalletPrivateNotice {
+    /** Any failure that may pass if tried again. */
+    UNAVAILABLE,
+    /** The user could not be confirmed: the prompt failed, or the device still refused afterwards. */
+    NOT_CONFIRMED,
+    NO_SCREEN_LOCK,
+    KEY_INVALIDATED,
+    /** Saved elsewhere since they were read: the edit was not saved and the card turned back to its front. */
+    CHANGED_ELSEWHERE,
+}
 
 /** Ephemeral only: never put these values into saved state, logging or the overview cache. */
 @Stable
 internal class WalletPrivateState(private val cardId: Long?, private val repository: WalletPrivateRepository?,
-    private val scope: CoroutineScope) {
+    private val scope: CoroutineScope, private val authenticator: WalletAuthenticator? = null) {
     val angle = Animatable(0f)
     var content by mutableStateOf<WalletPrivateContent?>(null); private set
     var draft by mutableStateOf<WalletPrivateContent?>(null)
     var warning by mutableStateOf(false); private set
     var loading by mutableStateOf(false); private set
     var saving by mutableStateOf(false); private set
-    var error by mutableStateOf(false)
+    var notice by mutableStateOf<WalletPrivateNotice?>(null)
     var discard by mutableStateOf(false)
     var desiredBack by mutableStateOf(false); private set
     var copyNotice by mutableStateOf<Boolean?>(null); private set
@@ -47,8 +63,10 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
             try {
                 if (desiredBack && content == null) {
                     loading = true
-                    val value = repository!!.read(cardId!!)
+                    val value = confirmed { repository!!.read(cardId!!) }
                     if (generation != ticket) return@launch
+                    // The prompt was closed: the card stays on its front, with nothing to report.
+                    if (value == null) { desiredBack = false; return@launch }
                     content = value
                 }
                 loading = false
@@ -56,8 +74,39 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
                 angle.animateTo(if (desiredBack) 180f else 0f, tween(560, easing = WalletSelectionEasing))
                 if (!desiredBack) content = null
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { if (generation == ticket) { error = true; desiredBack = false } }
+            catch (failure: Exception) {
+                if (generation == ticket) { notice = noticeFor(failure); desiredBack = false }
+            }
             finally { if (generation == ticket) loading = false }
+        }
+    }
+
+    /**
+     * Runs [action]; when the device first wants the user confirmed, asks once and runs it again. Null when the user
+     * closed the prompt. A prompt that could not be completed throws, like a second refusal does.
+     */
+    private suspend fun <T> confirmed(action: suspend () -> T): T? {
+        try {
+            return action()
+        } catch (failure: WalletPrivateException) {
+            if (failure.problem != WalletPrivateProblem.AUTHENTICATION_REQUIRED) throw failure
+        }
+        return when (authenticator?.authenticate()) {
+            WalletAuthentication.CONFIRMED -> action()
+            WalletAuthentication.CANCELLED -> null
+            WalletAuthentication.NO_SCREEN_LOCK -> throw WalletPrivateException(WalletPrivateProblem.NO_SCREEN_LOCK)
+            WalletAuthentication.FAILED, null ->
+                throw WalletPrivateException(WalletPrivateProblem.AUTHENTICATION_REQUIRED)
+        }
+    }
+
+    private fun noticeFor(failure: Exception): WalletPrivateNotice = when {
+        failure is DomainException && failure.code == ErrorCode.STALE_RECORD -> WalletPrivateNotice.CHANGED_ELSEWHERE
+        failure !is WalletPrivateException -> WalletPrivateNotice.UNAVAILABLE
+        else -> when (failure.problem) {
+            WalletPrivateProblem.AUTHENTICATION_REQUIRED -> WalletPrivateNotice.NOT_CONFIRMED
+            WalletPrivateProblem.NO_SCREEN_LOCK -> WalletPrivateNotice.NO_SCREEN_LOCK
+            WalletPrivateProblem.KEY_INVALIDATED -> WalletPrivateNotice.KEY_INVALIDATED
         }
     }
 
@@ -77,7 +126,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
                 val dismissed = repository!!.warningDismissed()
                 if (generation == ticket) { if (dismissed) draft = content else warning = true }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { if (generation == ticket) error = true }
+            catch (failure: Exception) { if (generation == ticket) notice = noticeFor(failure) }
         }
     }
     fun confirmWarning(dismissForever: Boolean) {
@@ -87,7 +136,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
                 if (dismissForever) repository!!.dismissWarning()
                 if (generation == ticket) { warning = false; draft = content }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { if (generation == ticket) error = true }
+            catch (failure: Exception) { if (generation == ticket) notice = noticeFor(failure) }
         }
     }
     fun cancelWarning() {
@@ -109,17 +158,29 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
         saving = true
         job = scope.launch {
             try {
-                val saved = repository!!.save(cardId!!, value)
-                if (generation == ticket) { content = saved; draft = null; error = false }
+                // A closed prompt leaves the draft open to save again.
+                val saved = confirmed { repository!!.save(cardId!!, value) } ?: return@launch
+                if (generation == ticket) { content = saved; draft = null; notice = null }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { if (generation == ticket) error = true }
+            catch (failure: Exception) {
+                if (generation != ticket) return@launch
+                val reason = noticeFor(failure)
+                notice = reason
+                // What is on the back is out of date, and saving this draft again would only fail again: close
+                // it and turn to the front, so the next turn over reads the details anew.
+                if (reason == WalletPrivateNotice.CHANGED_ELSEWHERE) {
+                    draft = null; desiredBack = false
+                    angle.animateTo(0f, tween(420, easing = WalletSelectionEasing))
+                    content = null
+                }
+            }
             finally { if (generation == ticket) saving = false }
         }
     }
     fun conceal() {
         clearCopyNotice()
         ++ticket; job?.cancel(); content = null; draft = null; warning = false; discard = false
-        loading = false; saving = false; error = false; desiredBack = false
+        loading = false; saving = false; notice = null; desiredBack = false
         scope.launch(start = CoroutineStart.UNDISPATCHED) { angle.snapTo(0f) }
     }
 }

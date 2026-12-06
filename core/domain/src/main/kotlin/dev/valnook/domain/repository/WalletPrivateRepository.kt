@@ -31,12 +31,29 @@ data class WalletPrivateContent(
     }
 }
 
+/**
+ * [read] and [save] throw [WalletPrivateException] when they fail for one of these reasons, and
+ * DomainException(STALE_RECORD) when the details changed since they were read. Any other failure may pass later.
+ */
 interface WalletPrivateRepository {
     suspend fun read(cardId: Long): WalletPrivateContent
     suspend fun save(cardId: Long, content: WalletPrivateContent): WalletPrivateContent
     suspend fun warningDismissed(): Boolean
     suspend fun dismissWarning()
 }
+
+/** Why private details could not be read or saved; the wallet explains each one differently. */
+enum class WalletPrivateProblem {
+    /** The user has to confirm it is them first (fingerprint or screen lock); then the same call can be repeated. */
+    AUTHENTICATION_REQUIRED,
+    /** No screen lock is set: the details are kept behind one and cannot be opened or saved without it. */
+    NO_SCREEN_LOCK,
+    /** The key that protected the details is gone for good, as after the screen lock was removed. */
+    KEY_INVALIDATED,
+}
+
+class WalletPrivateException(val problem: WalletPrivateProblem, cause: Throwable? = null) :
+    IllegalStateException(problem.name, cause)
 
 /** The name field length on a card's magnetic stripe. */
 const val WALLET_HOLDER_MAX = 26

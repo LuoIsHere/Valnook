@@ -55,7 +55,10 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
     val draft by vm.draft.collectAsStateWithLifecycle()
     val cache=imageCache?:remember(vm.sessionId){WalletImageCache(vm.repository)}
     val privateScope=rememberCoroutineScope()
-    val privateState=remember(vm.sessionId,selected){WalletPrivateState(selected,vm.privateRepository,privateScope)}
+    val authenticator=LocalWalletAuthenticator.current
+    val privateState=remember(vm.sessionId,selected,authenticator){
+        WalletPrivateState(selected,vm.privateRepository,privateScope,authenticator)
+    }
     WalletPrivateProtection(privateState)
     var preparingReturn by remember(selected){mutableStateOf(false)}
     var returning by remember { mutableStateOf(false) }
