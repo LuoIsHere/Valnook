@@ -170,6 +170,29 @@ class WalletPrivateStateTest {
         assertEquals(vault.value, state.draft); assertEquals(1, prompt.asked)
     }
 
+    @Test fun saved_details_ask_on_every_turn_over_even_while_the_key_would_open_without() = runTest {
+        val vault = Vault()
+        val prompt = Prompt()
+        val state = state(vault, prompt)
+        state.flip(); advanceUntilIdle()
+        assertEquals(1, prompt.asked); assertEquals(vault.value, state.content)
+        state.flip(); advanceUntilIdle(); state.flip(); advanceUntilIdle()
+        assertEquals(2, prompt.asked); assertEquals(vault.value, state.content)
+        // Closed: nothing is shown or reported, and the card stays on its front.
+        state.flip(); advanceUntilIdle(); prompt.answer = WalletAuthentication.CANCELLED
+        state.flip(); advanceUntilIdle()
+        assertEquals(3, prompt.asked); assertNull(state.content); assertFalse(state.desiredBack)
+        assertEquals(0f, state.angle.value, .01f); assertNull(state.notice)
+        // Not completed: explained, as for a refusal.
+        prompt.answer = WalletAuthentication.FAILED
+        state.flip(); advanceUntilIdle()
+        assertEquals(WalletPrivateNotice.NOT_CONFIRMED, state.notice); assertNull(state.content)
+        // An empty back has nothing to protect.
+        state.notice = null; vault.value = WalletPrivateContent()
+        state.flip(); advanceUntilIdle()
+        assertEquals(4, prompt.asked); assertEquals(WalletPrivateContent(), state.content)
+    }
+
     @Test fun closing_the_prompt_keeps_the_front_or_the_draft_and_reports_nothing() = runTest {
         val vault = Vault().apply { readFailures += authenticationRequired() }
         val prompt = Prompt(WalletAuthentication.CANCELLED)
@@ -177,18 +200,19 @@ class WalletPrivateStateTest {
         state.flip(); advanceUntilIdle()
         assertNull(state.content); assertFalse(state.desiredBack); assertFalse(state.loading)
         assertEquals(0f, state.angle.value, .01f); assertNull(state.notice)
+        prompt.answer = WalletAuthentication.CONFIRMED
         state.flip(); advanceUntilIdle()
         state.edit(); advanceUntilIdle(); state.confirmWarning(false); advanceUntilIdle()
         val draft = state.draft!!.copy(number = "NEW-TEST-ONLY")
         state.draft = draft
-        vault.saveFailures += authenticationRequired()
+        vault.saveFailures += authenticationRequired(); prompt.answer = WalletAuthentication.CANCELLED
         state.save(); advanceUntilIdle()
         assertEquals(draft, state.draft); assertFalse(state.saving); assertNull(state.notice)
         assertEquals("TEST-ONLY", vault.value.number)
         // Saved once the user confirms on the next try.
         vault.saveFailures += authenticationRequired(); prompt.answer = WalletAuthentication.CONFIRMED
         state.save(); advanceUntilIdle()
-        assertNull(state.draft); assertEquals("NEW-TEST-ONLY", state.content!!.number); assertEquals(3, prompt.asked)
+        assertNull(state.draft); assertEquals("NEW-TEST-ONLY", state.content!!.number); assertEquals(4, prompt.asked)
     }
 
     @Test fun each_failure_is_explained_by_its_reason_and_the_card_stays_on_its_front() = runTest {

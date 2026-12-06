@@ -69,7 +69,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
                     loading = true
                     var locked = false
                     val value = try {
-                        confirmed { repository!!.read(cardId!!) }
+                        readConfirmed()
                     } catch (failure: WalletPrivateException) {
                         if (failure.problem != WalletPrivateProblem.NO_SCREEN_LOCK) throw failure
                         locked = true
@@ -106,13 +106,34 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
         } catch (failure: WalletPrivateException) {
             if (failure.problem != WalletPrivateProblem.AUTHENTICATION_REQUIRED) throw failure
         }
-        return when (authenticator?.authenticate()) {
-            WalletAuthentication.CONFIRMED -> action()
-            WalletAuthentication.CANCELLED -> null
-            WalletAuthentication.NO_SCREEN_LOCK -> throw WalletPrivateException(WalletPrivateProblem.NO_SCREEN_LOCK)
-            WalletAuthentication.FAILED, null ->
-                throw WalletPrivateException(WalletPrivateProblem.AUTHENTICATION_REQUIRED)
+        return if (ask()) action() else null
+    }
+
+    /**
+     * Reads the back to turn it over. Saved details show only once the user is confirmed for this turn: the key may
+     * still open from an earlier confirmation or from unlocking the phone, and that window is not a reason to skip the
+     * prompt. An empty back has nothing to protect and asks nothing; neither does a state without an authenticator,
+     * whose key is not bound to the user. Null when the user closed the prompt.
+     */
+    private suspend fun readConfirmed(): WalletPrivateContent? {
+        val read = suspend { repository!!.read(cardId!!) }
+        val value = try {
+            read()
+        } catch (failure: WalletPrivateException) {
+            if (failure.problem != WalletPrivateProblem.AUTHENTICATION_REQUIRED) throw failure
+            // The prompt the key asked for is the one for this turn.
+            return if (ask()) read() else null
         }
+        if (value.revision == 0L || authenticator == null) return value
+        return if (ask()) value else null
+    }
+
+    /** Shows the prompt: true when confirmed, false when closed; any other answer throws as a refusal would. */
+    private suspend fun ask(): Boolean = when (authenticator?.authenticate()) {
+        WalletAuthentication.CONFIRMED -> true
+        WalletAuthentication.CANCELLED -> false
+        WalletAuthentication.NO_SCREEN_LOCK -> throw WalletPrivateException(WalletPrivateProblem.NO_SCREEN_LOCK)
+        WalletAuthentication.FAILED, null -> throw WalletPrivateException(WalletPrivateProblem.AUTHENTICATION_REQUIRED)
     }
 
     private fun noticeFor(failure: Exception): WalletPrivateNotice = when {
