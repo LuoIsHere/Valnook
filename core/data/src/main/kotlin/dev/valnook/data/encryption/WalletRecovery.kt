@@ -18,6 +18,9 @@ import dev.valnook.data.repository.RestoredBack
 import dev.valnook.data.repository.WalletCopySections
 import dev.valnook.domain.cloud.CloudBackupException
 import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.encryption.CardBackRecovery
+import dev.valnook.domain.encryption.CardBackStatus
+import dev.valnook.domain.encryption.OpenedCardBacks
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.EncryptionException
 import java.io.IOException
@@ -40,7 +43,11 @@ class WalletRecovery internal constructor(
     private val keys: BackupKeyStore,
     private val cloud: CloudBackupCoordinator,
     private val wallet: LocalWalletPrivateRepository,
-) {
+) : CardBackRecovery {
+    override suspend fun status(): CardBackStatus = wallet.cardBackStatus()
+
+    override suspend fun clearLost(): Int = wallet.clearLostBacks()
+
     /**
      * Opens the copies of the lost card backs with [secret], which is cleared. Lost backs with no copy, a damaged one,
      * or one sealed to a key the secret does not open are left out and counted in [OpenedWalletBacks.remaining].
@@ -51,7 +58,7 @@ class WalletRecovery internal constructor(
      *   not signed by its key; INVALID_RECOVERY_KEY and NOT_ENOUGH_MEMORY as elsewhere; KEY_STORE_UNAVAILABLE when
      *   the card backs could not be checked just now.
      */
-    suspend fun open(secret: BackupUnlock): OpenedWalletBacks = try {
+    override suspend fun open(secret: BackupUnlock): OpenedWalletBacks = try {
         if (!keys.enabled) fail(EncryptionError.STATE_CHANGED)
         val lost = try {
             wallet.lostBacks()
@@ -187,14 +194,14 @@ class OpenedWalletBacks internal constructor(
     private val wallet: LocalWalletPrivateRepository,
     private val backs: List<RestoredBack>,
     /** Lost card backs not among them: no copy, a damaged one, or one sealed to a key the secret did not open. */
-    val remaining: Int,
-) {
-    /** How many card backs were opened. */
-    val count: Int get() = backs.size
+    override val remaining: Int,
+) : OpenedCardBacks {
+    override val count: Int get() = backs.size
 
-    /**
-     * Writes them back, each read back and compared. Repeatable; a back that reads again meanwhile is left alone.
-     * Returns how many were written.
-     */
-    suspend fun restore(): Int = wallet.restoreBacks(backs)
+    /** Each one is read back and compared. A back that reads again meanwhile is left alone. */
+    override suspend fun restore(): Int = wallet.restoreBacks(backs)
 }
+
+/** Recovery of [wallet]'s card backs, with the backup keys of [keys] and the OneDrive folder of [cloud]. */
+fun createCardBackRecovery(keys: BackupKeyStore, cloud: CloudBackupCoordinator,
+    wallet: LocalWalletPrivateRepository): CardBackRecovery = WalletRecovery(keys, cloud, wallet)

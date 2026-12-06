@@ -51,7 +51,8 @@ class AppSessionManager @Inject internal constructor(
         dev.valnook.app.onboarding.OnboardingPreferences(context),
     private val fxEngine: dev.valnook.data.fx.FxSyncEngine = dev.valnook.data.fx.DisabledFxSyncEngine,
     private val encryption: dev.valnook.domain.encryption.BackupEncryptionService =
-        dev.valnook.domain.encryption.UnavailableBackupEncryptionService
+        dev.valnook.domain.encryption.UnavailableBackupEncryptionService,
+    private val cardBacks: dev.valnook.domain.encryption.CardBackRecovery? = null,
 ) {
     /** Single non-reentrant boundary for writes, switches, and destructive maintenance. */
     private val writeMutex = Mutex()
@@ -375,6 +376,7 @@ class AppSessionManager @Inject internal constructor(
         cloudBackup = SessionCloudBackup(sessionId, mode, cloudCoordinator),
         encryption = if (mode == DataMode.REAL && encryption.available) SessionBackupEncryption(sessionId, encryption)
             else dev.valnook.domain.encryption.UnavailableBackupEncryptionService,
+        cardBacks = if (mode == DataMode.REAL) cardBacks?.let { SessionCardBacks(sessionId, it) } else null,
         fxSync = SessionFxSync(sessionId, mode),
         bills = source.bills,
         billImageStorage = source.imageStorage,
@@ -475,6 +477,40 @@ class AppSessionManager @Inject internal constructor(
         override fun stopImageTransfer() = delegate.stopImageTransfer()
         override fun acknowledgeImageNotice() { if (mode == DataMode.REAL) delegate.acknowledgeImageNotice() }
         override suspend fun refreshImages() { check(); delegate.refreshImages() }
+    }
+
+    /**
+     * The real data's card back recovery, refused while the web admin holds the data or after a session switch.
+     * Writing the backs back and clearing them wait for the other writes; opening the copies writes nothing.
+     */
+    private inner class SessionCardBacks(
+        private val sessionId: String,
+        private val delegate: dev.valnook.domain.encryption.CardBackRecovery
+    ) : dev.valnook.domain.encryption.CardBackRecovery {
+        override suspend fun status() = delegate.status()
+        override suspend fun open(secret: dev.valnook.domain.encryption.BackupUnlock):
+            dev.valnook.domain.encryption.OpenedCardBacks {
+            try {
+                requireMobileWrite(sessionId)
+            } catch (error: Exception) {
+                when (secret) {
+                    is dev.valnook.domain.encryption.BackupUnlock.Passphrase -> secret.chars.fill('\u0000')
+                    is dev.valnook.domain.encryption.BackupUnlock.RecoveryKey -> secret.chars.fill('\u0000')
+                }
+                throw error
+            }
+            val opened = delegate.open(secret)
+            return object : dev.valnook.domain.encryption.OpenedCardBacks {
+                override val count get() = opened.count
+                override val remaining get() = opened.remaining
+                override suspend fun restore() = writeMutex.withLock {
+                    requireMobileWrite(sessionId); opened.restore()
+                }
+            }
+        }
+        override suspend fun clearLost() = writeMutex.withLock {
+            requireMobileWrite(sessionId); delegate.clearLost()
+        }
     }
 
     /** The real data's backup encryption, refused while the web admin holds the data or after a session switch. */

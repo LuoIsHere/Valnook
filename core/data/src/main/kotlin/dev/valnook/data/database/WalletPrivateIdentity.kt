@@ -19,6 +19,7 @@ interface WalletPrivateIdentityDao {
     @Query("SELECT token FROM local_wallet_identity") suspend fun tokens(): List<String>
     @Query("SELECT * FROM local_wallet_identity") suspend fun all(): List<WalletPrivateIdentity>
     @Insert suspend fun insert(identity: WalletPrivateIdentity)
+    @Query("DELETE FROM local_wallet_identity WHERE card_id=:id") suspend fun delete(id: Long)
 }
 
 val MIGRATION_16_17 = object : androidx.room.migration.Migration(16, 17) {

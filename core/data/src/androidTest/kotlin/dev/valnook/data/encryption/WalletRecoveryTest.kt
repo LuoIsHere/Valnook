@@ -4,8 +4,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.data.repository.LocalWalletPrivateRepository
 import dev.valnook.data.repository.RoomWallet
 import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.encryption.CardBackState
+import dev.valnook.domain.encryption.CardBackStatus
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.repository.WalletPrivateContent
+import dev.valnook.domain.repository.WalletPrivateException
+import dev.valnook.domain.repository.WalletPrivateProblem
 import java.io.File
 import java.security.KeyStore
 import java.util.UUID
@@ -13,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,6 +64,11 @@ internal class WalletRecoveryTest : EncryptionTestBase() {
             .flatMap { it.listFiles().orEmpty().toList() }.associate { it.path to it.readBytes().toList() }
     }
 
+    private suspend fun expectInvalidated(block: suspend () -> Unit) {
+        val failure = runCatching { block() }.exceptionOrNull()
+        assertEquals(WalletPrivateProblem.KEY_INVALIDATED, (failure as? WalletPrivateException)?.problem)
+    }
+
     private suspend fun enabled(): Pair<Device, Backs> {
         val device = Device()
         device.connect()
@@ -88,6 +98,42 @@ internal class WalletRecoveryTest : EncryptionTestBase() {
             assertEquals(0, opened.restore())
             assertEquals(2L, backs.repository.save(one, saved.getValue(one)).revision)
         }
+
+    @Test fun backs_that_can_never_be_read_say_so_and_clearing_them_keeps_the_cards_with_empty_backs() = runBlocking {
+        val (device, backs) = enabled()
+        val one = backs.card()
+        val two = backs.card()
+        val bare = backs.card()
+        val saved = listOf(one, two).associateWith { backs.repository.save(it, fixture) }
+        assertEquals(CardBackStatus(CardBackState.PROTECTED), backs.recovery.status())
+        // One damaged record: only that card reads as invalidated.
+        val kept = backs.primary(one).readBytes()
+        backs.primary(one).writeBytes(byteArrayOf(2, 0, 0))
+        expectInvalidated { backs.repository.read(one) }
+        assertEquals(saved.getValue(two), backs.repository.read(two))
+        assertEquals(CardBackStatus(CardBackState.LOST, lost = 1, recoverable = 1), backs.recovery.status())
+        backs.primary(one).writeBytes(kept)
+
+        // The key lost: no back reads or saves, not even a first one, since no new key is made over old records.
+        backs.loseKey()
+        expectInvalidated { backs.repository.read(one) }
+        expectInvalidated { backs.repository.save(two, saved.getValue(two)) }
+        expectInvalidated { backs.repository.save(bare, fixture) }
+        assertEquals(WalletPrivateContent(), backs.repository.read(bare))
+        assertEquals(CardBackStatus(CardBackState.LOST, lost = 2, recoverable = 2), backs.recovery.status())
+
+        // Cleared: the cards stay with empty backs, the copies are gone, and backs save again under a new key.
+        assertEquals(2, backs.recovery.clearLost())
+        assertEquals(CardBackStatus(CardBackState.PROTECTED), backs.recovery.status())
+        listOf(one, two).forEach { id ->
+            assertNotNull(device.db.wallet().card(id))
+            assertEquals(WalletPrivateContent(), backs.repository.read(id))
+        }
+        assertTrue(File(context.noBackupFilesDir, "${backs.name}-copies").listFiles().orEmpty().isEmpty())
+        assertEquals(1L, backs.repository.save(one, fixture).revision)
+        assertEquals(1L, backs.repository.save(bare, fixture).revision)
+        assertEquals(0, backs.recovery.clearLost())
+    }
 
     @Test fun the_recovery_key_alone_brings_them_back() = runBlocking {
         val device = Device()

@@ -12,6 +12,8 @@ import dev.valnook.crypto.KeyId
 import dev.valnook.crypto.WalletCopy
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.database.WalletPrivateIdentity
+import dev.valnook.domain.encryption.CardBackState
+import dev.valnook.domain.encryption.CardBackStatus
 import dev.valnook.domain.repository.WalletPrivateContent
 import dev.valnook.domain.repository.WalletPrivateException
 import dev.valnook.domain.repository.WalletPrivateProblem
@@ -99,9 +101,14 @@ class LocalWalletPrivateRepository(
                 checkReadable(cardId)
                 db.walletPrivateIdentity().token(cardId)
             } ?: return@withLock WalletPrivateContent()
-            migrate()
-            decode(requireNotNull(records.read(token)) { "Private card storage unavailable" })
-                .also { tryRefreshCopies() }
+            val content = try {
+                migrate()
+                decode(requireNotNull(records.read(token)) { "Private card storage unavailable" })
+            } catch (error: Exception) {
+                throw invalidated(cardId, error)
+            }
+            tryRefreshCopies()
+            content
         }
     }
 
@@ -109,18 +116,22 @@ class LocalWalletPrivateRepository(
         content.validated()
         return withContext(Dispatchers.IO + NonCancellable) { mutex.withLock {
             requireScreenLock()
-            migrate()
-            val (token, next) = db.withTransaction {
-                checkReadable(cardId)
-                val existing = db.walletPrivateIdentity().token(cardId)
-                val previous = existing?.let { decode(requireNotNull(records.read(it))) } ?: WalletPrivateContent()
-                // Changed elsewhere since the editor opened: an ordinary conflict, named as one.
-                if (content.revision != previous.revision) throw DomainException(ErrorCode.STALE_RECORD)
-                val token = existing ?: UUID.randomUUID().toString()
-                val next = content.copy(revision = previous.revision + 1)
-                if (existing == null) db.walletPrivateIdentity().insert(WalletPrivateIdentity(cardId, token))
-                records.write(token, encode(next), next.revision)
-                token to next
+            val (token, next) = try {
+                migrate()
+                db.withTransaction {
+                    checkReadable(cardId)
+                    val existing = db.walletPrivateIdentity().token(cardId)
+                    val previous = existing?.let { decode(requireNotNull(records.read(it))) } ?: WalletPrivateContent()
+                    // Changed elsewhere since the editor opened: an ordinary conflict, named as one.
+                    if (content.revision != previous.revision) throw DomainException(ErrorCode.STALE_RECORD)
+                    val token = existing ?: UUID.randomUUID().toString()
+                    val next = content.copy(revision = previous.revision + 1)
+                    if (existing == null) db.walletPrivateIdentity().insert(WalletPrivateIdentity(cardId, token))
+                    records.write(token, encode(next), next.revision)
+                    token to next
+                }
+            } catch (error: Exception) {
+                throw invalidated(cardId, error)
             }
             // The save stands even when its copy fails: that copy is then behind, and the refresh retries it.
             try {
@@ -166,6 +177,65 @@ class LocalWalletPrivateRepository(
                 cleanCopies(live)
             }
         }
+    }
+
+    /** How this device's card backs stand. Needs neither the user nor the screen lock. */
+    suspend fun cardBackStatus(): CardBackStatus = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val lost = lostBacksLocked()
+            val state = when {
+                bound && !screenLockSet() -> CardBackState.NO_SCREEN_LOCK
+                lost.isNotEmpty() -> CardBackState.LOST
+                else -> CardBackState.PROTECTED
+            }
+            // Copies left while backup encryption is off are about to be deleted and cannot be opened.
+            val recoverable = if (copyKeys?.enabled == true) lost.count { it.copy != null } else 0
+            CardBackStatus(state, lost.size, recoverable)
+        }
+    }
+
+    /**
+     * Deletes the card backs this device can never read again, with their copies; the cards and their faces stay,
+     * with empty backs that save as new ones. When the key is gone or invalid for good, every record goes with it,
+     * so the next save makes a new key. The links go first, so a stop part way leaves only files no card links to,
+     * which [cleanup] deletes. Needs neither the user nor the screen lock. Returns how many were cleared.
+     */
+    suspend fun clearLostBacks(): Int = withContext(Dispatchers.IO + NonCancellable) {
+        mutex.withLock {
+            check(!db.audit().maintenanceState().maintenance_in_progress) { "Maintenance in progress" }
+            val keyLost = records.keyLost()
+            val lost = db.withTransaction {
+                lostBacksLocked().onEach { db.walletPrivateIdentity().delete(it.cardId) }
+            }
+            for (back in lost) {
+                records.delete(back.token)
+                legacy?.delete(back.token)
+                copies?.delete(back.token)
+            }
+            if (keyLost) {
+                records.names().forEach(records::delete)
+                records.destroyKey()
+            }
+            cleanCopies(db.walletPrivateIdentity().tokens().toSet())
+            lost.size
+        }
+    }
+
+    /**
+     * [failure], or [WalletPrivateProblem.KEY_INVALIDATED] in its place when it came from card backs this device can
+     * never read again: the key is gone or invalid for good (then no card back can be written either), or the record
+     * of [cardId] is damaged or missing. Holds mutex.
+     */
+    private suspend fun invalidated(cardId: Long, failure: Exception): Exception {
+        if (failure is WalletPrivateException || failure is DomainException || failure is CancellationException) {
+            return failure
+        }
+        val lost = try {
+            records.keyLost() || lostBacksLocked().any { it.cardId == cardId }
+        } catch (error: Exception) {
+            false
+        }
+        return if (lost) WalletPrivateException(WalletPrivateProblem.KEY_INVALIDATED, failure) else failure
     }
 
     /** A key bound to the user needs a secure lock screen; without one, card backs stay where they are, unread. */

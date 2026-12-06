@@ -40,6 +40,8 @@ class AppGraph(
     /** Real data only; demo data cannot be encrypted. */
     val encryption: dev.valnook.domain.encryption.BackupEncryptionService =
         dev.valnook.domain.encryption.UnavailableBackupEncryptionService,
+    /** Card backs this device can no longer read; real data only. */
+    val cardBacks: dev.valnook.domain.encryption.CardBackRecovery? = null,
     val wallet: WalletRepository? = null,
     val accountGroupWriter: AccountGroupWriter? = null,
     val walletPrivate: WalletPrivateRepository? = null,
@@ -194,6 +196,14 @@ internal object EncryptionModule {
         dev.valnook.domain.encryption.BackupEncryptionService =
         graph.backupKeys?.let { dev.valnook.data.encryption.createBackupEncryptionService(it, coordinator) }
             ?: dev.valnook.domain.encryption.UnavailableBackupEncryptionService
+
+    /** Null where there is no key store, like the encryption service's absence above. */
+    @Provides
+    @Singleton
+    fun cardBacks(graph: DatabaseGraph, coordinator: dev.valnook.data.cloud.CloudBackupCoordinator):
+        dev.valnook.domain.encryption.CardBackRecovery? = graph.backupKeys?.let {
+        dev.valnook.data.encryption.createCardBackRecovery(it, coordinator, graph.walletPrivate)
+    }
 }
 
 @Module
