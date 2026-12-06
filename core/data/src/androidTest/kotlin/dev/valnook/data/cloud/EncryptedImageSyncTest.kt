@@ -71,7 +71,7 @@ class EncryptedImageSyncTest {
     private val start = Instant.parse("2026-10-03T06:00:00Z")
     private val clock = Clock.fixed(start, ZoneOffset.UTC)
     private val time = MutableNetworkClock(start.toEpochMilli())
-    private val drive = PictureDrive { time.value }
+    private var drive = PictureDrive { time.value }
     private val network = MutableNetwork(true)
     private val scheduler = FakeScheduler()
     private val databases = mutableListOf<ValnookDatabase>()
@@ -489,5 +489,82 @@ class EncryptedImageSyncTest {
         // Three plain uploads, then each picture sealed once.
         assertEquals(6, drive.pictureUploads)
         assertEquals(3, a.cloud.fetchImages(keys))
+    }
+
+    @Test fun replacing_the_root_key_keeps_earlier_pictures_readable_here_and_elsewhere() = runBlocking {
+        val a = device()
+        a.service.enable(first.toCharArray())
+        val before = a.stored(10)
+        a.bill(before)
+        a.backUp()
+        val oldPool = a.pool()
+        val sent = drive.pictureUploads
+        a.service.rotateRootKey(first.toCharArray(), second.toCharArray())
+        val file = KeyFile.parse(drive.keyFile!!.bytes)
+        val newPool = a.pool()
+        assertEquals(listOf(oldPool.keyId, newPool.keyId), file.imageKeyIds)
+        // Nothing is sent again, and the earlier picture stays in its pool.
+        assertEquals(sent, drive.pictureUploads)
+        val after = a.stored(40)
+        a.bill(after)
+        a.backUp()
+        assertEquals(1, drive.pool(oldPool).pictures.size)
+        assertEquals(1, drive.pool(newPool).pictures.size)
+        val keys = (before + after).map { it.key }
+        assertEquals(2, a.store.clearDevice(null).removed)
+        assertEquals(2, a.cloud.fetchImages(keys))
+        // Another device with the new passphrase reads both generations.
+        val b = device()
+        b.service.unlock(BackupUnlock.Passphrase(second.toCharArray()))
+        assertEquals(2, b.cloud.fetchImages(keys))
+    }
+
+    @Test fun a_replacement_cut_short_at_any_step_leaves_pictures_readable() = runBlocking {
+        for (point in listOf("rotate-local", "rotate-written", "rotate-switched")) {
+            drive = PictureDrive { time.value }
+            val a = device()
+            a.service.enable(first.toCharArray())
+            val before = a.stored(10)
+            a.bill(before)
+            a.backUp()
+            val oldPool = a.pool()
+            a.service.afterStep = { if (it == point) throw IllegalStateException("synthetic kill") }
+            try {
+                a.service.rotateRootKey(first.toCharArray(), second.toCharArray())
+            } catch (_: IllegalStateException) {
+            }
+            a.service.afterStep = {}
+            a.service.resumePending()
+            a.backUp()
+            assertNull(point, a.keys.progress())
+            val file = KeyFile.parse(drive.keyFile!!.bytes)
+            assertEquals(point, 2, file.imageKeyIds.size)
+            assertEquals(point, oldPool.keyId, file.imageKeyIds.first())
+            val after = a.stored(40)
+            a.bill(after)
+            a.backUp()
+            assertEquals(point, 1, drive.pool(a.pool()).pictures.size)
+            assertEquals(point, 2, a.store.clearDevice(null).removed)
+            assertEquals(point, 2, a.cloud.fetchImages((before + after).map { it.key }))
+        }
+    }
+
+    @Test fun a_root_key_replaced_while_no_folder_is_connected_keeps_its_image_keys() = runBlocking {
+        val a = device()
+        a.service.enable(first.toCharArray())
+        val before = a.stored(10)
+        a.bill(before)
+        a.backUp()
+        val oldPool = a.pool()
+        a.cloud.disconnect()
+        a.service.rotateRootKey(first.toCharArray(), second.toCharArray())
+        val local = a.keys.cache()!!.parsed()!!
+        assertEquals(2, local.imageKeyIds.size)
+        assertEquals(oldPool.keyId, local.imageKeyIds.first())
+        a.cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        a.backUp()
+        assertTrue(KeyFile.parse(drive.keyFile!!.bytes).sameAs(a.keys.cache()!!.parsed()!!))
+        assertEquals(1, a.store.clearDevice(null).removed)
+        assertEquals(1, a.cloud.fetchImages(before.map { it.key }))
     }
 }

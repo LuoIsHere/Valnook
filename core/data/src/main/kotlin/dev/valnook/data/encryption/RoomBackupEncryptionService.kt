@@ -3,6 +3,7 @@ package dev.valnook.data.encryption
 import dev.valnook.crypto.KdfParams
 import dev.valnook.crypto.KeyDecisions
 import dev.valnook.crypto.KeyFile
+import dev.valnook.crypto.ImageKey
 import dev.valnook.crypto.KeyFileStatus
 import dev.valnook.crypto.KeyId
 import dev.valnook.crypto.Passphrase
@@ -320,17 +321,33 @@ class RoomBackupEncryptionService internal constructor(
     override suspend fun rotateRootKey(passphrase: CharArray, newPassphrase: CharArray): NewRecoveryKey {
         requireStrong(newPassphrase, passphrase)
         val (base, checked) = startChange(passphrase, newPassphrase)
-        try {
-            open(base, BackupUnlock.Passphrase(passphrase), checked).close()
+        // Every image key generation goes over to the new root key: pictures already in OneDrive stay where they are
+        // and stay readable, and new ones go to the generation the new file adds.
+        val imageKeys = try {
+            open(base, BackupUnlock.Passphrase(passphrase), checked).use { opened -> openImageKeys(base, opened.root) }
         } catch (error: Exception) {
             newPassphrase.fill('\u0000')
             throw error
         }
-        val key = try { NewKey.generate() } catch (error: Throwable) { newPassphrase.fill('\u0000'); throw error }
+        val key = try {
+            NewKey.generate()
+        } catch (error: Throwable) {
+            newPassphrase.fill('\u0000')
+            imageKeys.forEach { it.close() }
+            throw error
+        }
         key.use { _ ->
-            val kdf = try { newKdf() } catch (error: Throwable) { newPassphrase.fill('\u0000'); throw error }
-            val file = derive(newPassphrase, kdf).use {
-                KeyFile.create(key.root, key.keyId, kdf, it, key.recovery, key.wallet, after = base)
+            val file = try {
+                val kdf = newKdf()
+                derive(newPassphrase, kdf).use {
+                    KeyFile.create(key.root, key.keyId, kdf, it, key.recovery, key.wallet, after = base,
+                        imageKeys = imageKeys)
+                }
+            } catch (error: Throwable) {
+                newPassphrase.fill('\u0000')
+                throw error
+            } finally {
+                imageKeys.forEach { it.close() }
             }
             cloud.exclusive {
                 requireBase(base)
@@ -490,6 +507,18 @@ class RoomBackupEncryptionService internal constructor(
         if (file.keyId != local.keyId) {
             keys.saveProgress(KeyProgress(KeyOperation.ROTATE_BACKUP, keyId = local.keyId.hex))
         }
+    }
+
+    /** [file]'s image keys, every generation, opened with its root key [root]; the caller closes them. */
+    private fun openImageKeys(file: KeyFile, root: RootKey): List<ImageKey> {
+        val opened = mutableListOf<ImageKey>()
+        try {
+            file.imageKeyIds.forEach { id -> opened += checkNotNull(file.openImageKey(root, id)) }
+        } catch (error: Throwable) {
+            opened.forEach { it.close() }
+            throw error
+        }
+        return opened
     }
 
     private fun signedHere(file: KeyFile): Boolean = keys.root()?.use { file.verify(it) } == true
