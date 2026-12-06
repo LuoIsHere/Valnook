@@ -222,7 +222,10 @@ class RoomBackupEncryptionService internal constructor(
             val cache = keys.cache()
             // No folder connected to turn it off in. A connected one is checked by the step: it may hold this key's
             // file even when this device has not written there.
-            if (cache == null || !cloud.folderConnected()) { keys.clear(); return@exclusive }
+            if (cache == null || !cloud.folderConnected()) {
+                retiring().use { keys.clear(retire = it.keys) }
+                return@exclusive
+            }
             keys.saveProgress(KeyProgress(KeyOperation.DISABLE, disabled.encode(), cache.eTag))
             afterStep("disable-local")
             tryNow { folder()?.let { pushDisable(it, interactive = true) } }
@@ -572,16 +575,38 @@ class RoomBackupEncryptionService internal constructor(
     private suspend fun pushDisable(folder: CloudBackupCoordinator.KeyFolder, interactive: Boolean) {
         val progress = keys.progress()?.takeIf { it.operation == KeyOperation.DISABLE } ?: return
         val target = progress.file ?: return drop(interactive)
-        val remote = read(folder)
-        // Another key's file, or none: nothing of this device's to turn off there.
-        if (remote?.file != null && remote.file.keyId != keys.keyId) return keys.clear()
-        if (remote != null && !remote.blob.bytes.contentEquals(target)) {
-            if (!unchanged(remote.blob, progress)) return drop(interactive)
-            try { folder.replace(target, remote.blob.eTag) } catch (_: KeyFileChanged) { return drop(interactive) }
-            afterStep("disable-written")
+        retiring().use { retired ->
+            val remote = read(folder)
+            // Another key's file, or none: nothing of this device's to turn off there.
+            if (remote?.file != null && remote.file.keyId != keys.keyId) return keys.clear(retire = retired.keys)
+            if (remote != null && !remote.blob.bytes.contentEquals(target)) {
+                if (!unchanged(remote.blob, progress)) return drop(interactive)
+                try { folder.replace(target, remote.blob.eTag) } catch (_: KeyFileChanged) { return drop(interactive) }
+                afterStep("disable-written")
+            }
+            // This device wrote the turned-off file, so it keeps backing up in the clear into this folder.
+            keys.clear(acknowledgedDisabled = target.takeIf { remote != null }, retire = retired.keys)
         }
-        // This device wrote the turned-off file, so it keeps backing up in the clear into this folder.
-        keys.clear(acknowledgedDisabled = target.takeIf { remote != null })
+    }
+
+    /** Image keys opened for [BackupKeyStore.clear] to keep; closed after it. */
+    private class Retiring(val keys: List<ImageKey>) : Closeable {
+        override fun close() = keys.forEach { it.close() }
+    }
+
+    /**
+     * The image keys of this device's key file, opened to be kept while encryption goes off: pictures encrypted with
+     * them go back to the plain pool after that, and this device is the one that moves them. Fails with
+     * [EncryptionError.KEY_STORE_UNAVAILABLE] while the root key cannot be read just now, so the step waits instead of
+     * losing them; none when the root key is lost for good or the file has none.
+     */
+    private fun retiring(): Retiring {
+        val file = keys.cache()?.parsed()?.takeIf { it.imageKeyIds.isNotEmpty() } ?: return Retiring(emptyList())
+        val root = keys.root() ?: run {
+            if (keys.rootLost()) return Retiring(emptyList())
+            fail(EncryptionError.KEY_STORE_UNAVAILABLE)
+        }
+        return root.use { Retiring(if (file.verify(it)) openImageKeys(file, it) else emptyList()) }
     }
 
     /**

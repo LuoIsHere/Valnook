@@ -92,12 +92,14 @@ class CloudBackupCoordinator internal constructor(
 
     /**
      * The encrypted picture folders this device can read, by image key id: those of the image keys in its key file,
-     * while encryption is on here and the root key is at hand. Pictures whose cloud copy is elsewhere stay on the device.
+     * while encryption is on here and the root key is at hand, and those of image keys retired here whose pictures
+     * are on their way back. Pictures whose cloud copy is elsewhere stay on the device.
      */
     private fun readableImagePools(): Set<String> {
-        val keys = keys?.takeIf { it.enabled } ?: return emptySet()
-        if (keys.root()?.also { it.close() } == null) return emptySet()
-        return keys.cache()?.parsed()?.imageKeyIds?.mapTo(mutableSetOf()) { it.hex } ?: emptySet()
+        val keys = keys ?: return emptySet()
+        val retired = keys.retiredIds().mapTo(mutableSetOf()) { it.hex }
+        if (!keys.enabled || keys.root()?.also { it.close() } == null) return retired
+        return retired + keys.cache()?.parsed()?.imageKeyIds?.map { it.hex }.orEmpty()
     }
 
     override fun observeState(): Flow<CloudBackupRuntimeState> =
@@ -380,11 +382,17 @@ class CloudBackupCoordinator internal constructor(
      * run, a file without an image key gets one first.
      */
     private suspend fun picturePools(token: String, folderId: String, addKey: Boolean): PicturePools? {
-        val keys = keys?.takeIf { it.enabled } ?: return PicturePools.plain()
+        val keys = keys ?: return PicturePools.plain()
+        if (!keys.enabled) return PicturePools.plain(keys.retiredImageKeys(folderId))
         fun current(): PicturePools? {
             val file = keys.cache()?.takeIf { it.uploaded }?.parsed()
                 ?.takeIf { it.keyId == keys.keyId && it.status == dev.valnook.crypto.KeyFileStatus.ACTIVE } ?: return null
-            return keys.root()?.use { root -> if (file.verify(root)) PicturePools.encrypting(file, root) else null }
+            return keys.root()?.use { root ->
+                if (!file.verify(root)) return@use null
+                // Generations the key file holds again (encryption turned back on with the same key) are its own.
+                keys.dropRetired(file.imageKeyIds)
+                PicturePools.encrypting(file, root, keys.retiredImageKeys(folderId))
+            }
         }
         current()?.let { return it }
         if (!addKey) return null
@@ -503,8 +511,8 @@ class CloudBackupCoordinator internal constructor(
                         imageProgress.update { it.copy(uploading = index + 1 to wanted.size) }
                     }
                     imageProgress.update { it.copy(uploading = null, problem = null) }
-                    if (pools.encrypting) try {
-                        migratePictures(token, folderId, pools, listed, listed.filter { it.pool == ImagePool.Plain },
+                    if (pools.migrating.isNotEmpty()) try {
+                        migratePictures(token, folderId, pools, listed, listed.filter { it.pool in pools.migrating },
                             generation, cycleId, automatic)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -513,6 +521,7 @@ class CloudBackupCoordinator internal constructor(
                     }
                     try {
                         cleanImages(token, folderId, pools, listed, generation, cycleId, automatic)
+                        finishRetired(token, pools, listed) { assertGeneration(generation, cycleId, automatic) }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -535,15 +544,18 @@ class CloudBackupCoordinator internal constructor(
     internal var migrationSteps = 200
 
     /**
-     * Moves the pictures and lists of [sources] into the target pool, picture by picture: the copy on this device when
-     * it is sound, else the source's, downloaded, opened and checked; then sealed for the target, uploaded and checked
-     * like any upload, and only then deleted from its source. A picture already in the target, or while encrypting in
-     * any encrypted pool, of the right size, is only deleted from its source. A damaged source copy is left where it
-     * is. Every step can be done again, so a run cut short goes on next time.
+     * Moves the lists and pictures of [sources] into the target pool.
      *
-     * Lists of backups still in the folder, or written in the last three days, are written into the target (merged
-     * with one already there) before they leave their source; older lists of gone backups are left to [cleanImages].
-     * Pools are never deleted: emptied ones stay, as an older app may still use the plain one.
+     * Lists first: those of backups still in the folder, or written in the last three days, are written into the
+     * target (merged with one already there) before they leave their source; older lists of gone backups are left to
+     * [cleanImages]. The pictures they name are among those whose encrypted names can be told.
+     *
+     * Then pictures, one by one: the copy on this device when it is sound, else the source's, downloaded, opened and
+     * checked; sealed for the target, uploaded and checked like any upload, and only then deleted from its source. A
+     * picture already in the target, or while encrypting in any encrypted pool that stays, of the right size, is only
+     * deleted from its source. A damaged source copy is left where it is. Every step can be done again, so a run cut
+     * short goes on next time. Emptied pools are left to [finishRetired]; the plain one stays, as an older app may
+     * still use it.
      */
     private suspend fun migratePictures(token: String, folderId: String, pools: PicturePools, listed: List<PoolFiles>,
         sources: List<PoolFiles>, generation: Generation, cycleId: String, automatic: Boolean) {
@@ -551,7 +563,30 @@ class CloudBackupCoordinator internal constructor(
         if (sources.isEmpty()) return
         val target = listed.first { it.pool == pools.target }
         val guard: suspend () -> Unit = { assertGeneration(generation, cycleId, automatic) }
-        val candidates = candidates() + sources.flatMap { it.byImage(pools, emptySet()).keys }
+        val named = mutableSetOf<String>()
+        trustedNow(token)?.let { now ->
+            val backups = listManaged(token, folderId).mapNotNull { it.properties["backupId"] }.toSet()
+            for (source in sources) {
+                for ((id, file) in listAllLists(token, source.folder, source.pool)) {
+                    if (imageStop) return
+                    val recent = runCatching {
+                        now - Instant.parse(file.createdTime).toEpochMilli() < ImagePool.GRACE_MS
+                    }.getOrDefault(true)
+                    if (id !in backups && !recent) continue
+                    val images = drive.readImageList(token, source.folder, source.pool, id)
+                        ?.let { pools.decodeList(source.pool, it, id) } ?: continue
+                    named += images
+                    val there = drive.readImageList(token, target.folder, target.pool, id)
+                        ?.let { pools.decodeList(target.pool, it, id) }.orEmpty()
+                    if (!there.containsAll(images)) {
+                        drive.writeImageList(token, target.folder, target.pool, id,
+                            pools.encodeList(target.pool, id, there + images), guard)
+                    }
+                    drive.deleteImageFile(token, source.pool, file, guard)
+                }
+            }
+        }
+        val candidates = candidates() + named + sources.flatMap { it.byImage(pools, emptySet()).keys }
         val found = listed.filter { it !in sources }.associate { it.pool to it.byImage(pools, candidates) }
         var uploads = 0
         var steps = 0
@@ -583,25 +618,21 @@ class CloudBackupCoordinator internal constructor(
                 source.remove(file)
             }
         }
-        val now = trustedNow(token) ?: return
-        val backups = listManaged(token, folderId).mapNotNull { it.properties["backupId"] }.toSet()
-        for (source in sources) {
-            for ((id, file) in listAllLists(token, source.folder, source.pool)) {
-                if (imageStop) return
-                val recent = runCatching { now - Instant.parse(file.createdTime).toEpochMilli() < ImagePool.GRACE_MS }
-                    .getOrDefault(true)
-                if (id !in backups && !recent) continue
-                val images = drive.readImageList(token, source.folder, source.pool, id)
-                    ?.let { pools.decodeList(source.pool, it, id) } ?: continue
-                val there = drive.readImageList(token, target.folder, target.pool, id)
-                    ?.let { pools.decodeList(target.pool, it, id) }.orEmpty()
-                if (!there.containsAll(images)) {
-                    drive.writeImageList(token, target.folder, target.pool, id,
-                        pools.encodeList(target.pool, id, there + images), guard)
-                }
-                drive.deleteImageFile(token, source.pool, file, guard)
-            }
+    }
+
+    /**
+     * Forgets the retired image keys whose pools hold nothing any more (no folder, or no picture and no list left),
+     * deleting those folders first. Until then the keys stay, so no picture they sealed becomes unreadable.
+     */
+    private suspend fun finishRetired(token: String, pools: PicturePools, listed: List<PoolFiles>,
+        guard: suspend () -> Unit) {
+        val keys = keys ?: return
+        val done = pools.retired.filter { id ->
+            val listing = listed.firstOrNull { it.pool == ImagePool.Encrypted(id) } ?: return@filter true
+            listing.files.isEmpty() && listAllLists(token, listing.folder, listing.pool).isEmpty() &&
+                drive.deleteImageFolder(token, listing.folder, listing.pool, guard)
         }
+        if (done.isNotEmpty()) keys.dropRetired(done)
     }
 
     /**

@@ -2,6 +2,7 @@ package dev.valnook.data.encryption
 
 import android.content.Context
 import android.util.AtomicFile
+import dev.valnook.crypto.ImageKey
 import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.KeyId
 import dev.valnook.crypto.LocalKeyState
@@ -346,15 +347,114 @@ class BackupKeyStore internal constructor(
      * is the turned-off key file this device wrote or checked, kept so it can keep backing up in the clear into that
      * directory (see [dev.valnook.crypto.LocalKeyState.acknowledgedDisabled]); null when it has none.
      */
-    fun clear(acknowledgedDisabled: ByteArray? = null) = synchronized(lock) {
+    fun clear(acknowledgedDisabled: ByteArray? = null, retire: List<ImageKey> = emptyList()) = synchronized(lock) {
         // The connected folder and a notice the user has yet to read are not encryption state.
         val folder = currentFolder()
         val dropped = prefs.getBoolean(CHANGE_DROPPED, false)
-        check(prefs.edit().clear().putString(FOLDER, folder).putBoolean(CHANGE_DROPPED, dropped).commit())
-        clearFiles()
-        records.destroyKey()
+        // Image keys retired before, and [retire] for the folder connected now, outlive the keystore key.
+        val kept = readRetired().orEmpty()
+        try {
+            check(prefs.edit().clear().putString(FOLDER, folder).putBoolean(CHANGE_DROPPED, dropped).commit())
+            clearFiles()
+            records.destroyKey()
+            val added = retire.filter { key -> kept.none { it.key.id == key.id } }
+            val retired = kept + added.map { RetiredKey(folder, it) }
+            if (retired.isNotEmpty()) writeRetired(retired)
+        } finally {
+            kept.forEach { it.key.close() }
+        }
         acknowledgedDisabled?.let(::acknowledgeDisabled)
         publish()
+    }
+
+    /** An image key of a key file this device turned off while connected to [folder]. */
+    class RetiredKey(val folder: String?, val key: ImageKey)
+
+    /**
+     * The image keys of key files this device turned off whose pictures may still be encrypted in [folder]: those
+     * retired while it was connected, or with no folder known. They stay, apart from the root key and through [clear],
+     * until those pictures are back in the plain pool ([dropRetired]). Empty when there are none or they cannot be
+     * read right now; the caller closes them.
+     */
+    fun retiredImageKeys(folder: String): List<ImageKey> = synchronized(lock) {
+        val all = readRetired().orEmpty()
+        all.filter { it.folder != null && it.folder != folder }.forEach { it.key.close() }
+        all.filter { it.folder == null || it.folder == folder }.map { it.key }
+    }
+
+    /** The ids of [retiredImageKeys] for the folder connected now. */
+    fun retiredIds(): Set<KeyId> = synchronized(lock) {
+        val all = readRetired().orEmpty()
+        val folder = currentFolder()
+        try {
+            all.filter { it.folder == null || it.folder == folder }.mapTo(mutableSetOf()) { it.key.id }
+        } finally {
+            all.forEach { it.key.close() }
+        }
+    }
+
+    /** Forgets the retired image keys [ids]: their pictures are no longer encrypted with them. */
+    fun dropRetired(ids: Collection<KeyId>) = synchronized(lock) {
+        val all = readRetired() ?: return
+        try {
+            val left = all.filter { it.key.id !in ids }
+            if (left.size == all.size) return
+            if (left.isEmpty()) records.delete(RETIRED_IMAGE_KEYS) else writeRetired(left)
+        } finally {
+            all.forEach { it.key.close() }
+        }
+    }
+
+    /** One entry per key: the folder (2-byte length, 0xFFFF for none, then UTF-8), the id in hex, then the key. */
+    private fun writeRetired(keys: List<RetiredKey>) {
+        val folders = keys.map { it.folder?.toByteArray(Charsets.UTF_8) }
+        val bytes = ByteArray(1 + keys.indices.sumOf { 2 + (folders[it]?.size ?: 0) + 32 + ImageKey.SIZE })
+        bytes[0] = RETIRED_VERSION
+        var at = 1
+        keys.forEachIndexed { index, retired ->
+            val folder = folders[index]
+            val length = folder?.size ?: 0xFFFF
+            bytes[at++] = (length shr 8).toByte()
+            bytes[at++] = length.toByte()
+            folder?.copyInto(bytes, at)?.also { at += folder.size }
+            retired.key.id.hex.toByteArray(Charsets.US_ASCII).copyInto(bytes, at).also { at += 32 }
+            val key = retired.key.copyBytes()
+            key.copyInto(bytes, at)
+            key.fill(0)
+            at += ImageKey.SIZE
+        }
+        records.write(RETIRED_IMAGE_KEYS, bytes)
+    }
+
+    /** The retired keys; null when there are none, they cannot be read right now, or the record is damaged. */
+    private fun readRetired(): List<RetiredKey>? {
+        val bytes = try { records.read(RETIRED_IMAGE_KEYS) } catch (_: Exception) { null } ?: return null
+        val keys = mutableListOf<RetiredKey>()
+        try {
+            if (bytes.isEmpty() || bytes[0] != RETIRED_VERSION) return null
+            var at = 1
+            while (at < bytes.size) {
+                if (at + 2 > bytes.size) return null
+                val length = ((bytes[at].toInt() and 0xFF) shl 8) or (bytes[at + 1].toInt() and 0xFF)
+                at += 2
+                val folder = if (length == 0xFFFF) null else {
+                    if (at + length > bytes.size) return null
+                    String(bytes, at, length, Charsets.UTF_8).also { at += length }
+                }
+                if (at + 32 + ImageKey.SIZE > bytes.size) return null
+                val hex = String(bytes, at, 32, Charsets.US_ASCII)
+                val id = runCatching { KeyId.parse(hex) }.getOrNull() ?: return null
+                at += 32
+                val key = bytes.copyOfRange(at, at + ImageKey.SIZE)
+                at += ImageKey.SIZE
+                keys += RetiredKey(folder, ImageKey.fromBytes(id, key))
+                key.fill(0)
+            }
+            return keys.toList().also { keys.clear() }
+        } finally {
+            bytes.fill(0)
+            keys.forEach { it.key.close() }
+        }
     }
 
     /** While encryption is off: [file] is a turned-off key file this device checked or the user accepted. */
@@ -493,6 +593,10 @@ class BackupKeyStore internal constructor(
         /** A root key that is not in use yet: a rotation's new key, or one a restore brought. */
         const val NEXT_ROOT = "next-root"
 
+        /** The image keys of turned-off key files, see [retiredImageKeys]. */
+        private const val RETIRED_IMAGE_KEYS = "retired-image-keys"
+        private const val RETIRED_VERSION: Byte = 1
+
         private const val DIRECTORY = "backup-key-v1"
         private const val PREFERENCES = "valnook_backup_encryption"
         private const val ENABLED = "enabled"
@@ -506,6 +610,10 @@ class BackupKeyStore internal constructor(
         private const val PROGRESS_FILE = "progress.json"
         private const val ACKNOWLEDGED_FILE = "disabled-keyfile.json"
 
+        /** The names of the keystore-protected records the store keeps. */
+        internal fun isRecordName(name: String): Boolean =
+            name == ROOT || name == NEXT_ROOT || name == RETIRED_IMAGE_KEYS
+
         /** The real store; [directoryName] and [preferencesName] change only in tests. */
         fun create(
             context: Context,
@@ -513,9 +621,7 @@ class BackupKeyStore internal constructor(
             preferencesName: String = PREFERENCES,
         ): BackupKeyStore {
             val directory = File(context.noBackupFilesDir, directoryName)
-            val records = EncryptedPrivateRecords(directory, "${context.packageName}.$directoryName") {
-                it == ROOT || it == NEXT_ROOT
-            }
+            val records = EncryptedPrivateRecords(directory, "${context.packageName}.$directoryName", ::isRecordName)
             return BackupKeyStore(context.applicationContext, directory, records, preferencesName)
         }
     }

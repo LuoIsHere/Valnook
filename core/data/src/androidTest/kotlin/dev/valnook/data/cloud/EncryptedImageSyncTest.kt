@@ -25,6 +25,7 @@ import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.testBuild
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.cloud.BackupAttemptState
+import dev.valnook.domain.cloud.BackupPauseReason
 import dev.valnook.domain.cloud.CloudAccessProvider
 import dev.valnook.domain.cloud.CloudAccessResult
 import dev.valnook.domain.cloud.CloudAuthorizationGrant
@@ -100,9 +101,8 @@ class EncryptedImageSyncTest {
             .addCallback(ValnookDatabase.seed).build().also { databases += it }
         private val keyName = "picture-key-test-${UUID.randomUUID()}".also { keyNames += it }
         val keys = BackupKeyStore(context, File(context.noBackupFilesDir, keyName),
-            EncryptedPrivateRecords(File(context.noBackupFilesDir, keyName), "${context.packageName}.$keyName") {
-                it == BackupKeyStore.ROOT || it == BackupKeyStore.NEXT_ROOT
-            }, keyName)
+            EncryptedPrivateRecords(File(context.noBackupFilesDir, keyName), "${context.packageName}.$keyName",
+                { BackupKeyStore.isRecordName(it) }), keyName)
         val store = BillImageStore(File(context.cacheDir, "encrypted-pictures-${UUID.randomUUID()}").also { dirs += it },
             db, clock)
         private val commands = RoomFinancialCommands(db, clock, store)
@@ -473,7 +473,9 @@ class EncryptedImageSyncTest {
         a.service.enable(first.toCharArray())
         a.cloud.migrationUploads = 1
         // Cut short after the first sealed copy went up, before its plain copy was deleted.
-        drive.beforeDelete = { pool, _ -> if (pool == ImagePool.Plain) throw DriveRequestException(503, false) }
+        drive.beforeDelete = { pool, name ->
+            if (pool == ImagePool.Plain && pool.isPicture(name)) throw DriveRequestException(503, false)
+        }
         a.backUp()
         val pool = a.pool()
         assertEquals(3, drive.pictures.size)
@@ -566,5 +568,134 @@ class EncryptedImageSyncTest {
         assertTrue(KeyFile.parse(drive.keyFile!!.bytes).sameAs(a.keys.cache()!!.parsed()!!))
         assertEquals(1, a.store.clearDevice(null).removed)
         assertEquals(1, a.cloud.fetchImages(before.map { it.key }))
+    }
+
+    /** A device with encryption on and [shades] pictures on a bill, backed up and then cleared from the device. */
+    private suspend fun encryptedWithPictures(vararg shades: Int): Pair<Device, List<String>> {
+        val a = device()
+        a.service.enable(first.toCharArray())
+        val pictures = a.stored(*shades)
+        a.bill(pictures)
+        a.backUp()
+        assertEquals(shades.size, a.store.clearDevice(null).removed)
+        return a to pictures.map { it.key }
+    }
+
+    @Test fun turning_encryption_off_moves_pictures_back_then_forgets_the_image_keys_and_the_pool() = runBlocking {
+        val (a, keys) = encryptedWithPictures(10, 40)
+        val pool = a.pool()
+        val encryptedBackup = lastBackupId()
+        a.service.disable(first.toCharArray())
+        assertFalse(a.keys.enabled)
+        // The image keys outlive the root key until the pictures are back.
+        assertEquals(setOf(pool.keyId), a.keys.retiredIds())
+        assertNull(a.keys.root())
+        a.backUp()
+        assertEquals(keys.map { ImagePool.Plain.pictureName(it) }.toSet(), drive.pictures.keys)
+        assertEquals(keys.toSet(), drive.plainList(encryptedBackup))
+        assertFalse(pool.path in drive.pools)
+        assertTrue(a.keys.retiredIds().isEmpty())
+        assertTrue(a.db.bills().imageFiles().all { it.cloud_pool == null && it.cloud_size != null })
+        assertEquals(2, a.cloud.fetchImages(keys))
+    }
+
+    @Test fun a_move_back_spread_over_runs_keeps_the_image_keys_until_it_is_done() = runBlocking {
+        val (a, keys) = encryptedWithPictures(10, 40, 70)
+        val pool = a.pool()
+        a.service.disable(first.toCharArray())
+        a.cloud.migrationUploads = 1
+        // Cut short after a plain copy went up, before its encrypted one was deleted.
+        drive.beforeDelete = { at, name ->
+            if (at == pool && at.isPicture(name)) throw DriveRequestException(503, false)
+        }
+        a.backUp()
+        drive.beforeDelete = { _, _ -> }
+        assertEquals(1, drive.pictures.size)
+        assertEquals(3, drive.pool(pool).pictures.size)
+        // One more picture a run: the keys stay until the last one is back.
+        repeat(2) {
+            assertEquals(setOf(pool.keyId), a.keys.retiredIds())
+            a.backUp()
+        }
+        assertEquals(3, drive.pictures.size)
+        assertFalse(pool.path in drive.pools)
+        assertTrue(a.keys.retiredIds().isEmpty())
+        assertEquals(3, a.cloud.fetchImages(keys))
+    }
+
+    @Test fun a_device_that_follows_the_turning_off_reads_the_pictures_once_they_are_back() = runBlocking {
+        val (a, keys) = encryptedWithPictures(10, 40)
+        val b = device()
+        b.service.unlock(BackupUnlock.Passphrase(first.toCharArray()))
+        a.service.disable(first.toCharArray())
+        b.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_DISABLED_ELSEWHERE, b.cloud.observeState().first().pauseReason)
+        b.service.disableHere(first.toCharArray())
+        // Following keeps no image key: the device that turned it off moves the pictures.
+        assertTrue(b.keys.retiredIds().isEmpty())
+        assertEquals(0, b.cloud.fetchImages(keys))
+        a.backUp()
+        assertEquals(2, b.cloud.fetchImages(keys))
+    }
+
+    @Test fun turning_encryption_on_again_during_the_move_back_loses_no_picture() = runBlocking {
+        val (a, keys) = encryptedWithPictures(10, 40, 70)
+        val old = a.pool()
+        a.service.disable(first.toCharArray())
+        a.cloud.migrationUploads = 1
+        a.backUp()
+        assertEquals(1, drive.pictures.size)
+        a.service.reenable(BackupUnlock.Passphrase(first.toCharArray()))
+        a.cloud.migrationUploads = 50
+        a.backUp()
+        // The old generation is the key file's again; the picture moved back goes to the new one.
+        val file = KeyFile.parse(drive.keyFile!!.bytes)
+        assertEquals(old.keyId, file.imageKeyIds.first())
+        assertTrue(a.keys.retiredIds().isEmpty())
+        assertTrue(drive.pictures.isEmpty())
+        assertEquals(2, drive.pool(old).pictures.size)
+        assertEquals(1, drive.pool(a.pool()).pictures.size)
+        assertEquals(3, a.cloud.fetchImages(keys))
+    }
+
+    @Test fun another_device_that_keeps_encrypting_during_the_move_back_loses_no_picture() = runBlocking {
+        val (a, keys) = encryptedWithPictures(10, 40, 70)
+        val b = device()
+        b.service.unlock(BackupUnlock.Passphrase(first.toCharArray()))
+        a.service.disable(first.toCharArray())
+        a.cloud.migrationUploads = 1
+        a.backUp()
+        b.cloud.manualBackup()
+        b.service.keepEncrypting(first.toCharArray())
+        b.backUp()
+        // That device holds no picture, so it leaves them where they are: one plain, two in the old generation,
+        // which is the key file's own again.
+        assertEquals(1, drive.pictures.size)
+        assertEquals(3, b.cloud.fetchImages(keys))
+        // This device waits for the passphrase, then moves the plain one into the new generation.
+        a.cloud.manualBackup()
+        assertEquals(BackupPauseReason.KEY_REQUIRED, a.cloud.observeState().first().pauseReason)
+        a.service.unlock(BackupUnlock.Passphrase(first.toCharArray()))
+        a.backUp()
+        assertTrue(drive.pictures.isEmpty())
+        assertTrue(a.keys.retiredIds().isEmpty())
+        assertEquals(3, a.cloud.fetchImages(keys))
+    }
+
+    @Test fun turning_encryption_off_offline_moves_the_pictures_back_once_onedrive_is_reached() = runBlocking {
+        val (a, keys) = encryptedWithPictures(10)
+        val pool = a.pool()
+        drive.keyFileOffline = true
+        a.service.disable(first.toCharArray())
+        assertEquals(KeyOperation.DISABLE, a.keys.progress()?.operation)
+        assertTrue(a.keys.retiredIds().isEmpty())
+        drive.keyFileOffline = false
+        a.service.resumePending()
+        assertFalse(a.keys.enabled)
+        assertEquals(setOf(pool.keyId), a.keys.retiredIds())
+        a.backUp()
+        assertEquals(1, drive.pictures.size)
+        assertTrue(a.keys.retiredIds().isEmpty())
+        assertEquals(1, a.cloud.fetchImages(keys))
     }
 }

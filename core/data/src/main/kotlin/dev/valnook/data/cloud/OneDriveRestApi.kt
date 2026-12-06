@@ -319,6 +319,32 @@ internal class OneDriveRestApi(
         else page(accessToken, drive, lists.getString("id"), null) { pool.backupOf(it) != null }
     }
 
+    override suspend fun deleteImageFolder(accessToken: String, imageFolder: String, pool: ImagePool,
+        beforeRemoteSideEffect: suspend () -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }
+        val page = json(request("GET",
+            "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}/children?\$top=200&\$select=id,name,file,folder",
+            accessToken))
+        if (page.optString("@odata.nextLink").isNotBlank()) return@withContext false
+        val items = page.getJSONArray("value")
+        val left = (0 until items.length()).map { items.getJSONObject(it) }.all { item ->
+            when (item.getString("name")) {
+                ImagePool.NOTICE -> item.has("file")
+                ImagePool.LISTS -> item.optJSONObject("folder")?.optInt("childCount", -1) == 0
+                else -> false
+            }
+        }
+        if (!left || !(noticeOf(accessToken, drive, folder, pool) ?: true)) return@withContext false
+        beforeRemoteSideEffect()
+        try {
+            request("DELETE", "$GRAPH/drives/${segment(drive)}/items/${segment(folder)}", accessToken,
+                guard = beforeRemoteSideEffect)
+        } catch (error: DriveRequestException) {
+            if (error.statusCode != 404) throw error
+        }
+        true
+    }
+
     // Backup encryption's key file, beside the backup directories. Listings only take UUID-named folders, so it is
     // never taken for a backup.
 

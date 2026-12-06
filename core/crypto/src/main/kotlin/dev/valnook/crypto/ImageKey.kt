@@ -84,6 +84,12 @@ class ImageKey private constructor(val id: KeyId, private val bytes: SecretBytes
         withWrapKey(root) { it.encrypt(raw, lockData(rootId, id)) }
     }
 
+    /**
+     * A copy of the key, for this device's keystore-protected storage only (a turned-off key file's image keys, kept
+     * until its pictures are back in the plain pool). The caller clears it.
+     */
+    fun copyBytes(): ByteArray = bytes.copy()
+
     override fun close() = bytes.close()
 
     private fun derive(label: String, size: Int): ByteArray = bytes.read { hkdfSha256(it, label, size) }
@@ -132,7 +138,7 @@ class ImageKey private constructor(val id: KeyId, private val bytes: SecretBytes
             return ImageKey(id, SecretBytes.taking(ByteArray(SIZE).also(random::nextBytes)))
         }
 
-        /** Takes a copy of [bytes]; the caller still owns and clears its array. For fixtures and tools. */
+        /** Takes a copy of [bytes]; the caller still owns and clears its array. For stored keys, fixtures and tools. */
         fun fromBytes(id: KeyId, bytes: ByteArray): ImageKey {
             if (bytes.size != SIZE) throw IncompatibleFormatException("Image key must be $SIZE bytes")
             return ImageKey(id, SecretBytes(bytes))

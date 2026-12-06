@@ -109,6 +109,13 @@ internal interface CloudDriveApi {
     // The key file of backup encryption, one per backup folder. A drive without it has none and refuses writes.
 
     /**
+     * Deletes [pool]'s folder [imageFolder] when it holds nothing but its notice and an empty lists folder. False,
+     * deleting nothing, when anything else is there.
+     */
+    suspend fun deleteImageFolder(accessToken: String, imageFolder: String, pool: ImagePool,
+        beforeRemoteSideEffect: suspend () -> Unit): Boolean = false
+
+    /**
      * The key file in the backup folder [folderId], or null when there is none. Bytes beyond the key file limit, or
      * something that is not a file under that name, come back as bytes that do not parse.
      */

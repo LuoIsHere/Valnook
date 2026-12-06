@@ -91,7 +91,7 @@ internal abstract class EncryptionTestBase {
     ) {
         /** Fails key store reads or writes on demand, like a busy or broken keystore. */
         val records = FlakyRecords(EncryptedPrivateRecords(File(context.noBackupFilesDir, keyName),
-            "${context.packageName}.$keyName") { it == BackupKeyStore.ROOT || it == BackupKeyStore.NEXT_ROOT })
+            "${context.packageName}.$keyName", { BackupKeyStore.isRecordName(it) }))
         val keys = BackupKeyStore(context, File(context.noBackupFilesDir, keyName), records, keyName)
         val engine = RoomPortabilityEngine(context, db, clock, build, keys = keys)
         val cloud = CloudBackupCoordinator(context, db, engine,

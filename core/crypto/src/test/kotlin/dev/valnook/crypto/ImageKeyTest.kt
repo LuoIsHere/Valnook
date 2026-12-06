@@ -39,6 +39,18 @@ class ImageKeyTest {
         assertArrayEquals(picture, key.open(image, sealed))
     }
 
+    @Test fun a_key_stored_as_bytes_and_read_back_opens_what_it_sealed() {
+        val sealed = key.seal(image, picture)
+        val copy = key.copyBytes()
+        ImageKey.fromBytes(key.id, copy).use { stored ->
+            assertArrayEquals(picture, stored.open(image, sealed))
+            assertEquals(key.name(image), stored.name(image))
+        }
+        // A copy: clearing it leaves the key as it was.
+        copy.fill(0)
+        assertArrayEquals(picture, key.open(image, sealed))
+    }
+
     @Test fun another_key_or_another_picture_gives_other_names_and_bytes() {
         assertNotEquals(key.name(image), other.name(image))
         assertNotEquals(key.name(image), key.name(secondImage))

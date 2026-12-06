@@ -253,4 +253,25 @@ class OneDriveImagePoolTest {
         assertEquals(encrypted, ImagePool.of(imageKey.id.hex))
         assertNull(ImagePool.of("not an id"))
     }
+
+    @Test fun an_emptied_pool_folder_is_deleted_only_when_its_notice_and_an_empty_lists_folder_are_all_that_is_left() =
+        runBlocking {
+            val graph = Graph(); val api = OneDriveRestApi(graph)
+            val folder = api.claimImageFolder("synthetic", "drive|root", encrypted) {}
+            val id = folder.substringAfter('|')
+            val picture = graph.add(id, encrypted.pictureName(imageKey, key), false, byteArrayOf(1))
+            assertFalse(api.deleteImageFolder("synthetic", folder, encrypted) {})
+            graph.items.remove(picture.id)
+            val lists = graph.add(id, ImagePool.LISTS, true)
+            val list = graph.add(lists.id, "${java.util.UUID.randomUUID()}.bin", false, byteArrayOf(1))
+            assertFalse(api.deleteImageFolder("synthetic", folder, encrypted) {})
+            graph.items.remove(list.id)
+            // Something of the user's is never deleted with it.
+            val notes = graph.add(id, "notes.txt", false, byteArrayOf(1))
+            assertFalse(api.deleteImageFolder("synthetic", folder, encrypted) {})
+            graph.items.remove(notes.id)
+            assertNotNull(graph.items[id])
+            assertTrue(api.deleteImageFolder("synthetic", folder, encrypted) {})
+            assertNull(graph.items[id])
+        }
 }

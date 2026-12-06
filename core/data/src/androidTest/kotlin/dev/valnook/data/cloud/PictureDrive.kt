@@ -157,6 +157,14 @@ internal class PictureDrive(private val now: () -> Long) : CloudDriveApi {
     }
     override suspend fun readImageList(accessToken: String, imageFolder: String, pool: ImagePool, backupId: String) =
         at(imageFolder, pool).lists[pool.listName(backupId)]?.first
+    override suspend fun deleteImageFolder(accessToken: String, imageFolder: String, pool: ImagePool,
+        beforeRemoteSideEffect: suspend () -> Unit): Boolean {
+        val target = at(imageFolder, pool)
+        if (target.pictures.isNotEmpty() || target.lists.isNotEmpty()) return false
+        pools.remove(pool.path)
+        return true
+    }
+
     var keyFile: RemoteKeyFileBlob? = null
     private var keyVersion = 0
     /** Every key file request fails as if OneDrive could not be reached. */
