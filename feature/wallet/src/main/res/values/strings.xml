@@ -102,7 +102,8 @@
     <string name="wallet_private_needs_screen_lock">Set a screen lock to view and edit the card back.</string>
     <string name="wallet_private_open_settings">Open settings</string>
     <string name="wallet_private_confirm_title">Verify it\'s you</string>
-    <string name="wallet_private_key_invalidated">The key protecting these details is no longer valid, for example because the screen lock was removed. They can no longer be read.</string>
+    <string name="wallet_private_key_invalidated">The key protecting these details is no longer valid, for example because the screen lock was removed, so this device cannot read them. On the Encryption page you can bring them back with the backup passphrase or clear them.</string>
+    <string name="wallet_private_resolve">Resolve</string>
     <string name="wallet_private_changed_elsewhere">These details were changed elsewhere, so this edit was not saved. Turn the card over again to see the latest.</string>
     <string name="wallet_ok_2">OK</string>
     <string name="wallet_card_back_colors">Card back colors</string>

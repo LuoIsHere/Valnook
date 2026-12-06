@@ -540,7 +540,9 @@ private fun SessionRoot(
                                     graph.overview, graph.cashPages, graph.clock, createSavedStateHandle(),walletOverview.cards,graph.walletPrivate,graph.cash) }, updateWalletToolbar,
                                     { parent, cash, id -> open(CashEntryKey(parent,cash,id)) },
                                     { parent, cash -> open(CashBalanceEditKey(parent,cash)) },walletCashSlots,walletOverview.scroll,
-                                    maxOf(systemBottom,with(density){overlayHeightPx.toDp()}),walletOverview.cache)
+                                    maxOf(systemBottom,with(density){overlayHeightPx.toDp()}),walletOverview.cache,
+                                    onResolveCardBacks = if (graph.cardBacks != null && graph.encryption.available)
+                                        ({ open(EncryptionKey) }) else null)
                             }
                             entry<WalletKey> { walletPage() }
                             // Opened at [day] from the statistics page, on that day's month.
@@ -705,8 +707,9 @@ private fun SessionRoot(
                             }
                             entry<EncryptionKey> {
                                 dev.valnook.feature.encryption.EncryptionScreen(pageViewModel {
-                                    dev.valnook.feature.encryption.EncryptionViewModel(graph.encryption, graph.cloudBackup)
-                                })
+                                    dev.valnook.feature.encryption.EncryptionViewModel(graph.encryption, graph.cloudBackup,
+                                        graph.cardBacks)
+                                }, LocalWalletAuthenticator.current)
                             }
                             entry<AiSettingsKey> {
                                 val ai = graph.ai

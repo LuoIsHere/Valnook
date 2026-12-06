@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.HintMessage
@@ -37,15 +39,21 @@ import dev.valnook.domain.cloud.CloudImageMove
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.PassphraseIssue
+import dev.valnook.domain.repository.WalletAuthenticator
 
 /**
- * Backup encryption: its state, turning it on, the actions while it is on and the way out of key problems. The window
- * is kept out of screenshots meanwhile.
+ * Backup encryption: its state, turning it on, the actions while it is on and the way out of key problems, then how
+ * this device's card backs are protected. The window is kept out of screenshots meanwhile. [authenticator] shows the
+ * system prompt before card backs are written back.
  */
 @Composable
-fun EncryptionScreen(vm: EncryptionViewModel) {
+fun EncryptionScreen(vm: EncryptionViewModel, authenticator: WalletAuthenticator? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
     SecureWindow()
+    // The screen lock is changed in the system settings, so the card backs are checked each time the page is back.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.refreshCardBacks() }
+    // Not on pause: the system prompt pauses the activity, and the opened backs must outlive it.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.pageHidden() }
     val setup = state.setup
     val action = state.action
     BackHandler(state.backStaysOnPage) { vm.back() }
@@ -54,7 +62,7 @@ fun EncryptionScreen(vm: EncryptionViewModel) {
         when {
             setup != null -> EnableEncryptionFlow(setup, state.busy, state.error, vm)
             action != null -> ActionFlow(action, state.busy, state.error, vm)
-            else -> Status(state, vm)
+            else -> Status(state, vm, authenticator)
         }
     }
     if (state.notice == EncryptionNotice.LOCAL_EXPORTS_PLAIN) {
@@ -65,8 +73,10 @@ fun EncryptionScreen(vm: EncryptionViewModel) {
 }
 
 @Composable
-private fun Status(state: EncryptionUiState, vm: EncryptionViewModel) {
+private fun Status(state: EncryptionUiState, vm: EncryptionViewModel, authenticator: WalletAuthenticator?) {
     val status = state.status ?: return
+    // Encryption is not changed while card backs are being brought back.
+    val locked = state.busy || state.cardBackRecovery != null
     GlassCard(Modifier.testTag("encryption-status")) {
         Column(Modifier.padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -112,12 +122,13 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel) {
     }
     when (status) {
         BackupEncryptionState.Off -> PrimaryButton(stringResource(R.string.encryption_turn_on), vm::startSetup,
-            Modifier.fillMaxWidth().testTag("encryption-turn-on"), enabled = !state.busy)
-        is BackupEncryptionState.On -> OnActions(enabled = !state.busy, vm)
-        BackupEncryptionState.Syncing -> state.syncFailure?.let { SyncFailure(it, state.busy, vm) }
+            Modifier.fillMaxWidth().testTag("encryption-turn-on"), enabled = !locked)
+        is BackupEncryptionState.On -> OnActions(enabled = !locked, vm)
+        BackupEncryptionState.Syncing -> state.syncFailure?.let { SyncFailure(it, locked, vm) }
         is BackupEncryptionState.NeedsAction -> ProblemSection(status.problem, state.busy, vm)
     }
     state.error?.let { HintMessage(errorText(it), Modifier.testTag("encryption-error"), isError = true) }
+    CardBackSection(state, vm, authenticator)
 }
 
 /**

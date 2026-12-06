@@ -3,6 +3,8 @@ package dev.valnook.feature.wallet
 import androidx.compose.runtime.MonotonicFrameClock
 import dev.valnook.domain.model.DomainException
 import dev.valnook.domain.model.ErrorCode
+import dev.valnook.domain.repository.WalletAuthentication
+import dev.valnook.domain.repository.WalletAuthenticator
 import dev.valnook.domain.repository.WalletPrivateContent
 import dev.valnook.domain.repository.WalletPrivateException
 import dev.valnook.domain.repository.WalletPrivateProblem

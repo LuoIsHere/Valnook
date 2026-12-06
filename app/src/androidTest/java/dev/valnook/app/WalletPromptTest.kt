@@ -15,11 +15,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.repository.LocalWalletPrivateRepository
 import dev.valnook.data.repository.RoomWallet
+import dev.valnook.domain.repository.WalletAuthentication
 import dev.valnook.domain.repository.WalletPrivateContent
 import dev.valnook.domain.repository.WalletPrivateException
 import dev.valnook.domain.repository.WalletPrivateProblem
 import dev.valnook.feature.wallet.SystemWalletAuthenticator
-import dev.valnook.feature.wallet.WalletAuthentication
 import java.io.File
 import java.security.KeyStore
 import java.time.Clock

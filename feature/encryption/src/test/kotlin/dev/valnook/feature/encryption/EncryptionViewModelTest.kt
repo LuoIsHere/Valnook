@@ -10,12 +10,19 @@ import dev.valnook.domain.encryption.BackupEncryptionService
 import dev.valnook.domain.encryption.EncryptionProblem
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.encryption.CardBackRecovery
+import dev.valnook.domain.encryption.CardBackState
+import dev.valnook.domain.encryption.CardBackStatus
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.EncryptionException
 import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
+import dev.valnook.domain.encryption.OpenedCardBacks
 import dev.valnook.domain.encryption.PassphraseIssue
 import dev.valnook.domain.encryption.UnavailableBackupEncryptionService
+import dev.valnook.domain.repository.WalletAuthentication
+import dev.valnook.domain.repository.WalletPrivateException
+import dev.valnook.domain.repository.WalletPrivateProblem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -482,5 +489,142 @@ class EncryptionViewModelTest {
         assertEquals(SetupStep.INTRO, vm.state.value.setup?.step)
         vm.back()
         assertNull(vm.state.value.setup)
+    }
+
+    /** Three lost card backs, two of them with a copy the right secret opens. */
+    private class FakeCardBacks : CardBackRecovery {
+        var status = CardBackStatus(CardBackState.LOST, lost = 3, recoverable = 2)
+        var secretError: EncryptionError? = null
+        val restoreErrors = mutableListOf<WalletPrivateProblem>()
+        val typed = mutableListOf<String>()
+        var given: CharArray? = null
+        var restored = 0
+        var cleared = 0
+
+        override suspend fun status() = status
+        override suspend fun open(secret: BackupUnlock): OpenedCardBacks {
+            val chars = when (secret) {
+                is BackupUnlock.Passphrase -> secret.chars
+                is BackupUnlock.RecoveryKey -> secret.chars
+            }
+            given = chars
+            typed += String(chars)
+            secretError?.let { throw EncryptionException(it) }
+            return object : OpenedCardBacks {
+                override val count = 2
+                override val remaining = 1
+                override suspend fun restore(): Int {
+                    restoreErrors.removeFirstOrNull()?.let { throw WalletPrivateException(it) }
+                    restored += count
+                    status = CardBackStatus(CardBackState.LOST, lost = 1)
+                    return count
+                }
+            }
+        }
+        override suspend fun clearLost(): Int = status.lost.also {
+            cleared += it
+            status = CardBackStatus(CardBackState.PROTECTED)
+        }
+    }
+
+    @Test fun lost_card_backs_come_back_once_the_secret_opens_them_and_the_user_confirms() {
+        val backs = FakeCardBacks()
+        val vm = EncryptionViewModel(FakeService().apply { status.value = BackupEncryptionState.On(1L) },
+            cardBacks = backs)
+        assertNull("checked only when the page asks", vm.state.value.cardBacks)
+        vm.refreshCardBacks()
+        assertEquals(backs.status, vm.state.value.cardBacks)
+
+        vm.startCardBackRecovery()
+        assertEquals(CardBackStep.SECRET, vm.state.value.cardBackRecovery?.step)
+        assertTrue(vm.state.value.backStaysOnPage)
+        vm.startAction(ActionKind.CHANGE_PASSPHRASE)
+        assertNull("encryption is not changed meanwhile", vm.state.value.action)
+
+        backs.secretError = EncryptionError.WRONG_SECRET
+        vm.submitCardBackSecret(BackupUnlock.Passphrase(chars("wrong passphrase")))
+        assertEquals(EncryptionError.WRONG_SECRET, vm.state.value.cardBackError)
+        assertNull(vm.state.value.error)
+        assertEquals(CardBackStep.SECRET, vm.state.value.cardBackRecovery?.step)
+        assertTrue("the secret is cleared", backs.given!!.all { it == '\u0000' })
+        vm.secretEdited()
+        assertNull(vm.state.value.cardBackError)
+
+        backs.secretError = null
+        vm.submitCardBackSecret(BackupUnlock.RecoveryKey(chars("abcde-fghij")))
+        assertEquals(listOf("wrong passphrase", "abcde-fghij"), backs.typed)
+        assertEquals(CardBackRecoveryState(CardBackStep.CONFIRM, opened = 2, remaining = 1, prompt = 1,
+            prompting = true), vm.state.value.cardBackRecovery)
+
+        // Closing the prompt says nothing; it is asked for again.
+        vm.cardBacksConfirmed(WalletAuthentication.CANCELLED)
+        assertEquals(false, vm.state.value.cardBackRecovery?.prompting)
+        assertNull(vm.state.value.cardBackNotice)
+        vm.promptCardBacks()
+        assertEquals(2, vm.state.value.cardBackRecovery?.prompt)
+
+        // The key wanted the user again: the opened backs wait for another try.
+        backs.restoreErrors += WalletPrivateProblem.AUTHENTICATION_REQUIRED
+        vm.cardBacksConfirmed(WalletAuthentication.CONFIRMED)
+        assertEquals(CardBackNotice(CardBackOutcome.NOT_CONFIRMED), vm.state.value.cardBackNotice)
+        assertEquals(CardBackStep.CONFIRM, vm.state.value.cardBackRecovery?.step)
+        assertEquals(0, backs.restored)
+
+        vm.promptCardBacks()
+        vm.cardBacksConfirmed(WalletAuthentication.CONFIRMED)
+        assertEquals(2, backs.restored)
+        assertNull(vm.state.value.cardBackRecovery)
+        assertEquals(CardBackNotice(CardBackOutcome.RESTORED, 2, 1), vm.state.value.cardBackNotice)
+        assertEquals("checked again after", CardBackStatus(CardBackState.LOST, lost = 1), vm.state.value.cardBacks)
+        assertFalse(vm.state.value.backStaysOnPage)
+    }
+
+    @Test fun opened_card_backs_are_dropped_when_the_page_goes_out_of_view() {
+        val backs = FakeCardBacks()
+        val vm = EncryptionViewModel(FakeService(), cardBacks = backs)
+        vm.refreshCardBacks()
+        vm.startCardBackRecovery()
+        vm.pageHidden()
+        assertEquals("the form stays, for a password manager", CardBackStep.SECRET,
+            vm.state.value.cardBackRecovery?.step)
+
+        vm.submitCardBackSecret(BackupUnlock.Passphrase(chars("the passphrase")))
+        vm.cardBacksConfirmed(WalletAuthentication.FAILED)
+        assertEquals(CardBackNotice(CardBackOutcome.NOT_CONFIRMED), vm.state.value.cardBackNotice)
+        vm.promptCardBacks()
+        vm.cardBacksConfirmed(WalletAuthentication.NO_SCREEN_LOCK)
+        assertEquals(CardBackNotice(CardBackOutcome.NO_SCREEN_LOCK), vm.state.value.cardBackNotice)
+
+        vm.promptCardBacks()
+        vm.pageHidden()
+        assertNull(vm.state.value.cardBackRecovery)
+        vm.cardBacksConfirmed(WalletAuthentication.CONFIRMED)
+        assertEquals("a late answer writes nothing", 0, backs.restored)
+    }
+
+    @Test fun lost_card_backs_are_cleared_but_not_while_they_are_being_brought_back() {
+        val backs = FakeCardBacks()
+        val vm = EncryptionViewModel(FakeService(), cardBacks = backs)
+        vm.refreshCardBacks()
+        vm.startCardBackRecovery()
+        vm.clearCardBacks()
+        assertEquals(0, backs.cleared)
+        vm.back()
+        assertNull(vm.state.value.cardBackRecovery)
+
+        vm.clearCardBacks()
+        assertEquals(3, backs.cleared)
+        assertEquals(CardBackNotice(CardBackOutcome.CLEARED, 3), vm.state.value.cardBackNotice)
+        assertEquals(CardBackStatus(CardBackState.PROTECTED), vm.state.value.cardBacks)
+        vm.startCardBackRecovery()
+        assertNull("nothing is left to bring back", vm.state.value.cardBackRecovery)
+    }
+
+    @Test fun without_card_backs_to_check_there_is_nothing_to_show() {
+        val vm = EncryptionViewModel(FakeService())
+        vm.refreshCardBacks()
+        vm.startCardBackRecovery()
+        assertNull(vm.state.value.cardBacks)
+        assertNull(vm.state.value.cardBackRecovery)
     }
 }

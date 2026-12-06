@@ -59,7 +59,8 @@ private fun Context.activity(): Activity? = when(this) {
 
 private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn)
 
-@Composable internal fun WalletPrivateDialogs(state:WalletPrivateState) {
+/** [onResolve] opens where card backs that can never be read again are brought back or cleared; null hides it. */
+@Composable internal fun WalletPrivateDialogs(state:WalletPrivateState,onResolve:(()->Unit)?=null) {
     // The text is in res/values and res/values-b+zh+Hans (wallet_*): edit both translations together. Keep the encryption
     // algorithm and exclusions aligned with docs/PRIVACY_POLICY_{CN,EN}.md and feature/settings/src/main/res/raw*/privacy_policy.txt.
     // 英文在 values、中文在 values-b+zh+Hans。风险提示保留 Keystore / AES-GCM，不写“及背面、侧面配色”；
@@ -93,6 +94,12 @@ private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPoli
                 runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
             },Modifier.testTag("wallet-private-notice-settings")){
                 Text(stringResource(R.string.wallet_private_open_settings))
+            }
+            if(shown==WalletPrivateNotice.KEY_INVALIDATED&&onResolve!=null) TextButton({
+                state.notice=null
+                onResolve()
+            },Modifier.testTag("wallet-private-notice-resolve")){
+                Text(stringResource(R.string.wallet_private_resolve))
             }
         }) {
             Text(stringResource(when(shown) {

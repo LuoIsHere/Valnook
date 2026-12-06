@@ -24,14 +24,21 @@ import dev.valnook.domain.cloud.UnavailableCloudBackupService
 import dev.valnook.domain.encryption.BackupEncryptionService
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.encryption.CardBackRecovery
+import dev.valnook.domain.encryption.CardBackState
+import dev.valnook.domain.encryption.CardBackStatus
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.EncryptionException
 import dev.valnook.domain.encryption.EncryptionProblem
 import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
+import dev.valnook.domain.encryption.OpenedCardBacks
 import dev.valnook.domain.encryption.PassphraseIssue
 import dev.valnook.domain.encryption.UnavailableBackupEncryptionService
+import dev.valnook.domain.repository.WalletAuthentication
+import dev.valnook.domain.repository.WalletAuthenticator
 import dev.valnook.feature.encryption.EncryptionScreen
+import dev.valnook.feature.encryption.R as EncryptionR
 import dev.valnook.feature.encryption.EncryptionViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import android.view.WindowManager
@@ -45,7 +52,7 @@ class EncryptionScreenUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val text = InstrumentationRegistry.getInstrumentation().targetContext.resources
-    private fun string(id: Int) = text.getString(id)
+    private fun string(id: Int, vararg args: Any) = text.getString(id, *args)
 
     /** Made-up groups; the check asks for groups 3 and 9. */
     private val key = NewRecoveryKey(List(11) { "K${('A' + it)}${it}Q".padEnd(5, 'Z') }, listOf(2, 8))
@@ -325,5 +332,103 @@ class EncryptionScreenUiTest {
         open.value = false
         rule.waitForIdle()
         assertFalse(secure())
+    }
+
+    /** Lost card backs as [status] says; the right secret opens two, and "wrong passphrase" opens none. */
+    private class FakeCardBacks(var status: CardBackStatus) : CardBackRecovery {
+        var restored = 0
+        var cleared = 0
+        override suspend fun status() = status
+        override suspend fun open(secret: BackupUnlock): OpenedCardBacks {
+            val typed = String((secret as BackupUnlock.Passphrase).chars)
+            secret.chars.fill('\u0000')
+            if (typed == "wrong passphrase") throw EncryptionException(EncryptionError.WRONG_SECRET)
+            return object : OpenedCardBacks {
+                override val count = 2
+                override val remaining = status.lost - 2
+                override suspend fun restore(): Int {
+                    restored += count
+                    status = CardBackStatus(CardBackState.LOST, lost = remaining)
+                    return count
+                }
+            }
+        }
+        override suspend fun clearLost(): Int = status.lost.also {
+            cleared += it
+            status = CardBackStatus(CardBackState.PROTECTED)
+        }
+    }
+
+    private fun showCardBacks(backs: FakeCardBacks, authenticator: WalletAuthenticator? = null): EncryptionViewModel {
+        val vm = EncryptionViewModel(onService(), cardBacks = backs)
+        rule.setContent { ValnookTheme { EncryptionScreen(vm, authenticator) } }
+        return vm
+    }
+
+    @Test fun device_verification_shows_how_the_card_backs_stand() {
+        val backs = FakeCardBacks(CardBackStatus(CardBackState.PROTECTED))
+        val vm = showCardBacks(backs)
+        rule.onNodeWithTag("card-backs").performScrollTo()
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_protected)).assertExists()
+        rule.onNodeWithTag("card-backs-clear").assertDoesNotExist()
+        rule.onNodeWithTag("card-backs-settings").assertDoesNotExist()
+
+        backs.status = CardBackStatus(CardBackState.NO_SCREEN_LOCK, lost = 2, recoverable = 2)
+        rule.runOnIdle { vm.refreshCardBacks() }
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_no_screen_lock)).assertExists()
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_lost_without_lock, 2)).assertExists()
+        rule.onNodeWithTag("card-backs-settings").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("card-backs-recover").assertDoesNotExist()
+
+        backs.status = CardBackStatus(CardBackState.LOST, lost = 3)
+        rule.runOnIdle { vm.refreshCardBacks() }
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_lost)).assertExists()
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_unrecoverable)).assertExists()
+        rule.onNodeWithTag("card-backs-clear").performScrollTo().assertIsEnabled()
+        rule.onNodeWithTag("card-backs-recover").assertDoesNotExist()
+        rule.onNodeWithTag("card-backs-settings").assertDoesNotExist()
+    }
+
+    @Test fun lost_card_backs_come_back_after_the_secret_and_the_prompt() {
+        val backs = FakeCardBacks(CardBackStatus(CardBackState.LOST, lost = 3, recoverable = 2))
+        val answers = ArrayDeque(listOf(WalletAuthentication.CANCELLED, WalletAuthentication.CONFIRMED))
+        var asked = 0
+        showCardBacks(backs) {
+            asked++
+            answers.removeFirst()
+        }
+        rule.onNodeWithTag("card-backs-recover").performScrollTo().performClick()
+        rule.onNodeWithTag("action-change_passphrase").assertIsNotEnabled()
+        rule.onNodeWithTag("card-backs-secret").performScrollTo().performTextInput("wrong passphrase")
+        rule.onNodeWithTag("card-backs-open").performScrollTo().performClick()
+        rule.onNodeWithText(string(EncryptionR.string.error_wrong_secret)).assertExists()
+        assertEquals(0, asked)
+
+        rule.onNodeWithTag("card-backs-secret").performTextReplacement("the passphrase")
+        rule.onNodeWithTag("card-backs-open").performScrollTo().performClick()
+        // The prompt comes up at once; closing it leaves the opened backs waiting.
+        rule.onNodeWithTag("card-backs-opened").performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, asked) }
+        assertEquals(0, backs.restored)
+
+        rule.onNodeWithTag("card-backs-confirm").performScrollTo().performClick()
+        rule.onNodeWithTag("card-backs-notice").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_restored_some, 2, 1)).assertExists()
+        assertEquals(2, asked)
+        assertEquals(2, backs.restored)
+        rule.onNodeWithTag("card-backs-confirm").assertDoesNotExist()
+        rule.onNodeWithTag("action-change_passphrase").assertIsEnabled()
+    }
+
+    @Test fun lost_card_backs_are_cleared_after_a_confirmation() {
+        val backs = FakeCardBacks(CardBackStatus(CardBackState.LOST, lost = 3, recoverable = 2))
+        showCardBacks(backs)
+        rule.onNodeWithTag("card-backs-clear").performScrollTo().performClick()
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_clear_recover_first)).assertIsDisplayed()
+        rule.onNodeWithTag("card-backs-clear-confirm").performClick()
+        rule.onNodeWithTag("card-backs-notice").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_cleared, 3)).assertExists()
+        rule.onNodeWithText(string(EncryptionR.string.card_backs_protected)).assertExists()
+        assertEquals(3, backs.cleared)
     }
 }

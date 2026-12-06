@@ -12,11 +12,17 @@ import dev.valnook.domain.cloud.UnavailableCloudBackupService
 import dev.valnook.domain.encryption.BackupEncryptionService
 import dev.valnook.domain.encryption.BackupEncryptionState
 import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.encryption.CardBackRecovery
+import dev.valnook.domain.encryption.CardBackStatus
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.EncryptionException
 import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
+import dev.valnook.domain.encryption.OpenedCardBacks
 import dev.valnook.domain.encryption.PassphraseIssue
+import dev.valnook.domain.repository.WalletAuthentication
+import dev.valnook.domain.repository.WalletPrivateException
+import dev.valnook.domain.repository.WalletPrivateProblem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +95,35 @@ enum class EncryptionNotice {
     DISABLED_CONFIRMED,
 }
 
+/** Bringing lost card backs back: the passphrase or recovery key first, then the user confirms it is them. */
+enum class CardBackStep { SECRET, CONFIRM }
+
+data class CardBackRecoveryState(
+    val step: CardBackStep = CardBackStep.SECRET,
+    /** Card backs opened from their copies, waiting to be written back. */
+    val opened: Int = 0,
+    /** Lost card backs the secret did not open. */
+    val remaining: Int = 0,
+    /** Counts the times the system prompt was asked for; the page shows it once for each. */
+    val prompt: Int = 0,
+    /** The prompt asked for by [prompt] has not ended yet. */
+    val prompting: Boolean = false,
+)
+
+/** What a card back action came to. */
+enum class CardBackOutcome {
+    /** [CardBackNotice.count] written back; [CardBackNotice.remaining] could not be. */
+    RESTORED,
+    /** [CardBackNotice.count] deleted. */
+    CLEARED,
+    /** The user could not be confirmed; the opened backs wait to be written back. */
+    NOT_CONFIRMED,
+    NO_SCREEN_LOCK,
+    FAILED,
+}
+
+data class CardBackNotice(val outcome: CardBackOutcome, val count: Int = 0, val remaining: Int = 0)
+
 data class EncryptionUiState(
     /** Null until the first state is read. */
     val status: BackupEncryptionState? = null,
@@ -110,22 +145,32 @@ data class EncryptionUiState(
      * change has not got there: every backup takes such a change on first.
      */
     val syncFailure: CloudBackupError? = null,
+    /** How this device's card backs stand; null without real card backs to check, or until checked. */
+    val cardBacks: CardBackStatus? = null,
+    val cardBackRecovery: CardBackRecoveryState? = null,
+    val cardBackNotice: CardBackNotice? = null,
+    /** Why the secret typed for the card backs' copies did not open them. */
+    val cardBackError: EncryptionError? = null,
 ) {
     /**
      * Whether back stays on the page: a step back inside a flow, or nothing while work runs. A shown recovery key is
      * already in use, so back leaves the page there, and [recoveryUnconfirmed] keeps asking for it to be saved.
      */
     val backStaysOnPage: Boolean
-        get() = busy || action?.let { it.step != ActionStep.SHOW_KEY }
+        get() = busy || cardBackRecovery != null || action?.let { it.step != ActionStep.SHOW_KEY }
             ?: setup?.let { it.step != SetupStep.SHOW_KEY } ?: false
 }
 
 class EncryptionViewModel(
     private val service: BackupEncryptionService,
     private val cloud: CloudBackupService = UnavailableCloudBackupService,
+    private val cardBacks: CardBackRecovery? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(EncryptionUiState())
     val state = mutable.asStateFlow()
+
+    // Card backs opened from their copies, in memory only until written back or dropped.
+    private var opened: OpenedCardBacks? = null
 
     init {
         viewModelScope.launch {
@@ -185,14 +230,162 @@ class EncryptionViewModel(
         }
     }
 
-    fun startSetup() = act {
-        val mode = service.setupMode()
-        mutable.update { it.copy(setup = SetupState(mode), notice = null) }
+    /** Checks the card backs again: whenever the page comes into view, since the screen lock is changed elsewhere. */
+    fun refreshCardBacks() {
+        val recovery = cardBacks ?: return
+        viewModelScope.launch {
+            val status = try {
+                recovery.status()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            mutable.update { it.copy(cardBacks = status) }
+        }
+    }
+
+    /** Starts bringing the lost card backs back, when some have a copy to come from. */
+    fun startCardBackRecovery() {
+        val current = state.value
+        if (current.busy || current.setup != null || current.action != null || current.cardBackRecovery != null) return
+        if ((current.cardBacks?.recoverable ?: 0) == 0) return
+        mutable.update {
+            it.copy(cardBackRecovery = CardBackRecoveryState(), cardBackNotice = null, cardBackError = null)
+        }
+    }
+
+    /** Leaves the recovery; backs opened and not yet written back are dropped. Not while work runs. */
+    fun cancelCardBackRecovery() {
+        if (state.value.busy) return
+        opened = null
+        mutable.update { it.copy(cardBackRecovery = null, cardBackError = null) }
+    }
+
+    /** The page went out of view: backs opened and waiting for the prompt are not kept in memory meanwhile. */
+    fun pageHidden() {
+        if (state.value.cardBackRecovery?.step == CardBackStep.CONFIRM) cancelCardBackRecovery()
+    }
+
+    /** Opens the copies with [secret], which is cleared, then asks for the system prompt. */
+    fun submitCardBackSecret(secret: BackupUnlock) {
+        val recovery = cardBacks
+        val current = state.value
+        if (recovery == null || current.busy || current.cardBackRecovery?.step != CardBackStep.SECRET) {
+            secret.clear()
+            return
+        }
+        cardBackAct {
+            val result = try {
+                recovery.open(secret)
+            } finally {
+                secret.clear()
+            }
+            if (result.count == 0) {
+                // The copies there were could not be opened: nothing to write back.
+                finishCardBacks(CardBackNotice(CardBackOutcome.RESTORED, 0, result.remaining))
+            } else {
+                opened = result
+                mutable.update { state ->
+                    state.copy(cardBackRecovery = state.cardBackRecovery?.let {
+                        it.copy(step = CardBackStep.CONFIRM, opened = result.count, remaining = result.remaining,
+                            prompt = it.prompt + 1, prompting = true)
+                    })
+                }
+            }
+        }
+    }
+
+    /** Asks for the system prompt again, after it was closed or did not confirm the user. */
+    fun promptCardBacks() = mutable.update { current ->
+        val recovery = current.cardBackRecovery?.takeIf { it.step == CardBackStep.CONFIRM && !it.prompting }
+        if (recovery == null || current.busy) return@update current
+        current.copy(cardBackRecovery = recovery.copy(prompt = recovery.prompt + 1, prompting = true),
+            cardBackNotice = null)
+    }
+
+    /** What the system prompt asked for by the recovery came to; once confirmed, the backs are written back. */
+    fun cardBacksConfirmed(result: WalletAuthentication) {
+        val recovery = state.value.cardBackRecovery?.takeIf { it.step == CardBackStep.CONFIRM && it.prompting }
+            ?: return
+        mutable.update { it.copy(cardBackRecovery = recovery.copy(prompting = false)) }
+        when (result) {
+            WalletAuthentication.CONFIRMED -> restoreCardBacks(recovery.remaining)
+            WalletAuthentication.CANCELLED -> Unit
+            WalletAuthentication.NO_SCREEN_LOCK ->
+                mutable.update { it.copy(cardBackNotice = CardBackNotice(CardBackOutcome.NO_SCREEN_LOCK)) }
+            WalletAuthentication.FAILED ->
+                mutable.update { it.copy(cardBackNotice = CardBackNotice(CardBackOutcome.NOT_CONFIRMED)) }
+        }
+    }
+
+    private fun restoreCardBacks(remaining: Int) {
+        val pending = opened ?: return
+        cardBackAct {
+            try {
+                finishCardBacks(CardBackNotice(CardBackOutcome.RESTORED, pending.restore(), remaining))
+            } catch (error: WalletPrivateException) {
+                // The opened backs stay, so confirming again can still write them back.
+                mutable.update {
+                    it.copy(cardBackNotice = CardBackNotice(when (error.problem) {
+                        WalletPrivateProblem.AUTHENTICATION_REQUIRED -> CardBackOutcome.NOT_CONFIRMED
+                        WalletPrivateProblem.NO_SCREEN_LOCK -> CardBackOutcome.NO_SCREEN_LOCK
+                        WalletPrivateProblem.KEY_INVALIDATED -> CardBackOutcome.FAILED
+                    }))
+                }
+            }
+        }
+    }
+
+    /** Deletes the lost card backs and their copies; the cards and their faces stay. */
+    fun clearCardBacks() {
+        val recovery = cardBacks ?: return
+        val current = state.value
+        if (current.busy || current.setup != null || current.action != null || current.cardBackRecovery != null) return
+        cardBackAct { finishCardBacks(CardBackNotice(CardBackOutcome.CLEARED, recovery.clearLost())) }
+    }
+
+    private suspend fun finishCardBacks(notice: CardBackNotice) {
+        opened = null
+        mutable.update { it.copy(cardBackRecovery = null, cardBackNotice = notice) }
+        val status = runCatching { cardBacks?.status() }.getOrNull() ?: return
+        mutable.update { it.copy(cardBacks = status) }
+    }
+
+    /**
+     * Runs one card back call, like [act]: not cancelled with the page, so a write back is never left half done. An
+     * [EncryptionException] is about the secret and shows by its form; any other failure as [CardBackOutcome.FAILED].
+     */
+    private fun cardBackAct(block: suspend () -> Unit) {
+        if (state.value.busy) return
+        mutable.update { it.copy(busy = true, cardBackError = null, cardBackNotice = null) }
+        viewModelScope.launch {
+            try {
+                withContext(NonCancellable) { block() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: EncryptionException) {
+                mutable.update { it.copy(cardBackError = e.error) }
+            } catch (_: Exception) {
+                mutable.update { it.copy(cardBackNotice = CardBackNotice(CardBackOutcome.FAILED)) }
+            } finally {
+                mutable.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    fun startSetup() {
+        if (state.value.cardBackRecovery != null) return
+        act {
+            val mode = service.setupMode()
+            mutable.update { it.copy(setup = SetupState(mode), notice = null) }
+        }
     }
 
     fun startAction(kind: ActionKind) {
         val current = state.value
-        if (current.busy || current.setup != null || current.status !is BackupEncryptionState.On) return
+        if (current.busy || current.setup != null || current.cardBackRecovery != null ||
+            current.status !is BackupEncryptionState.On) return
         mutable.update { it.copy(action = ActionState(kind), error = null, notice = null) }
     }
 
@@ -204,6 +397,10 @@ class EncryptionViewModel(
     /** One step back; leaves a flow from its first steps, but never goes back past a new recovery key. */
     fun back() {
         if (state.value.busy) return
+        if (state.value.cardBackRecovery != null) {
+            cancelCardBackRecovery()
+            return
+        }
         val action = state.value.action
         if (action != null) {
             val previous = when (action.step) {
@@ -400,13 +597,15 @@ class EncryptionViewModel(
 
     /** The form's inputs were made again, empty: marks about what was typed before no longer apply. */
     fun inputsCleared() = mutable.update { current ->
-        current.copy(error = null,
+        current.copy(error = null, cardBackError = null,
             setup = current.setup?.copy(issue = null, mismatch = false, checkFailed = false),
             action = current.action?.copy(issue = null, mismatch = false, checkFailed = false))
     }
 
     /** A secret is being typed again: an error about the one sent before no longer applies. */
-    fun secretEdited() = mutable.update { if (it.error == null) it else it.copy(error = null) }
+    fun secretEdited() = mutable.update {
+        if (it.error == null && it.cardBackError == null) it else it.copy(error = null, cardBackError = null)
+    }
 
     fun dismissNotice() = mutable.update { it.copy(notice = null) }
     fun dismissError() = mutable.update { it.copy(error = null) }
@@ -420,7 +619,7 @@ class EncryptionViewModel(
     /** An action on the status page itself, outside the setup and action flows; [secrets] are its input. */
     private fun problemAct(vararg secrets: CharArray, block: suspend () -> EncryptionNotice) {
         val current = state.value
-        if (current.busy || current.setup != null || current.action != null) {
+        if (current.busy || current.setup != null || current.action != null || current.cardBackRecovery != null) {
             secrets.forEach { it.fill('\u0000') }
             return
         }

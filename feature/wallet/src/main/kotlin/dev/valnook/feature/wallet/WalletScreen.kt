@@ -44,7 +44,7 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
 @Composable fun WalletScreen(vm:WalletViewModel,onToolbar:(WalletToolbar?)->Unit,
     onEntry:(Long,Long,Long)->Unit,onBalance:(Long,Long)->Unit,cashSlots:WalletCashSlots,
     overviewScroll:LazyListState=rememberLazyListState(),overviewBottomSpace:Dp=LocalPageBottomSpace.current,
-    imageCache:WalletImageCache?=null) {
+    imageCache:WalletImageCache?=null,onResolveCardBacks:(()->Unit)?=null) {
     val cards by vm.cards.collectAsStateWithLifecycle()
     val failed by vm.failed.collectAsStateWithLifecycle()
     val visit by vm.visit.collectAsStateWithLifecycle()
@@ -207,7 +207,7 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
         }}
     }
     draft?.let { WalletEditor(vm,cache,it) }
-    WalletPrivateDialogs(privateState)
+    WalletPrivateDialogs(privateState,onResolveCardBacks)
 }
 
 @Composable private fun WalletStack(cards:List<WalletCard>,busy:Boolean,cache:WalletImageCache,

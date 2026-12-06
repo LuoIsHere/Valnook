@@ -5,6 +5,8 @@ import android.app.KeyguardManager
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
+import dev.valnook.domain.repository.WalletAuthentication
+import dev.valnook.domain.repository.WalletAuthenticator
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
