@@ -91,6 +91,9 @@ class LocalWalletPrivateRepository(
         WalletCopyFiles(File(context.noBackupFilesDir, copiesDirectoryName)) else null
     // The key every card's copy was last found current for in this process; null until checked. Guarded by mutex.
     private var copiesCurrentFor: KeyId? = null
+    // Records whose body failed its check when opened in this process: the key works, but they can never be read, so
+    // their cards count as lost. Found only by opening, which needs the user. Guarded by mutex.
+    private val damaged = mutableSetOf<String>()
 
     override suspend fun read(cardId: Long): WalletPrivateContent = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -103,7 +106,7 @@ class LocalWalletPrivateRepository(
             } ?: return@withLock WalletPrivateContent()
             val content = try {
                 migrate()
-                decode(requireNotNull(records.read(token)) { "Private card storage unavailable" })
+                decode(readRecord(token))
             } catch (error: Exception) {
                 throw invalidated(cardId, error)
             }
@@ -121,7 +124,7 @@ class LocalWalletPrivateRepository(
                 db.withTransaction {
                     checkReadable(cardId)
                     val existing = db.walletPrivateIdentity().token(cardId)
-                    val previous = existing?.let { decode(requireNotNull(records.read(it))) } ?: WalletPrivateContent()
+                    val previous = existing?.let { decode(readRecord(it)) } ?: WalletPrivateContent()
                     // Changed elsewhere since the editor opened: an ordinary conflict, named as one.
                     if (content.revision != previous.revision) throw DomainException(ErrorCode.STALE_RECORD)
                     val token = existing ?: UUID.randomUUID().toString()
@@ -133,10 +136,12 @@ class LocalWalletPrivateRepository(
             } catch (error: Exception) {
                 throw invalidated(cardId, error)
             }
-            // The save stands even when its copy fails: that copy is then behind, and the refresh retries it.
+            // The save stands even when its copy fails or has no key to be sealed to just now: that copy is then
+            // behind, and the refresh checks every card again.
             try {
                 val target = copyKeys?.copyTarget()
                 if (copies != null && target != null) copies.write(token, seal(target, cardId, next))
+                else copiesCurrentFor = null
             } catch (error: Exception) {
                 copiesCurrentFor = null
             }
@@ -211,10 +216,12 @@ class LocalWalletPrivateRepository(
                 records.delete(back.token)
                 legacy?.delete(back.token)
                 copies?.delete(back.token)
+                damaged -= back.token
             }
             if (keyLost) {
                 records.names().forEach(records::delete)
                 records.destroyKey()
+                damaged.clear()
             }
             cleanCopies(db.walletPrivateIdentity().tokens().toSet())
             lost.size
@@ -238,6 +245,14 @@ class LocalWalletPrivateRepository(
         return if (lost) WalletPrivateException(WalletPrivateProblem.KEY_INVALIDATED, failure) else failure
     }
 
+    /** The record [token] names, decrypted; one whose body fails its check is noted as damaged. Holds mutex. */
+    private fun readRecord(token: String): ByteArray = try {
+        requireNotNull(records.read(token)) { "Private card storage unavailable" }
+    } catch (error: AEADBadTagException) {
+        damaged += token
+        throw error
+    }
+
     /** A key bound to the user needs a secure lock screen; without one, card backs stay where they are, unread. */
     private fun requireScreenLock() {
         if (bound && !screenLockSet()) throw WalletPrivateException(WalletPrivateProblem.NO_SCREEN_LOCK)
@@ -247,7 +262,8 @@ class LocalWalletPrivateRepository(
      * Moves the card backs earlier versions kept into [records]: each one written, read back and compared, then the
      * old files and, last, the old key. One already moved is skipped, so a move cut short (by a kill, or by the user
      * having to be confirmed first) goes on where it stopped; while both stores hold a card, [records] is the one
-     * read. An old record that can never be read is left behind: its card counts as lost, for its copy to bring back.
+     * read. An old record that can never be read is not moved but deleted with the rest: its card counts as lost, for
+     * its copy to bring back.
      * Holds mutex. Throws like a write does, [WalletPrivateProblem.AUTHENTICATION_REQUIRED] included.
      */
     private suspend fun migrate() {
@@ -292,8 +308,9 @@ class LocalWalletPrivateRepository(
         val oldKeyLost = old.isNotEmpty() && legacy?.keyLost() == true
         return db.walletPrivateIdentity().all().filter { identity ->
             when (identity.token) {
-                // A damaged header shows without the key; a damaged body only when the user opens it.
-                in moved -> keyLost || runCatching { records.revision(identity.token) }.isFailure
+                // A damaged header shows without the key; a damaged body only once it failed to open (see damaged).
+                in moved -> keyLost || identity.token in damaged ||
+                    runCatching { records.revision(identity.token) }.isFailure
                 in old -> oldKeyLost || legacyLost(identity.token)
                 else -> true
             }
@@ -338,6 +355,7 @@ class LocalWalletPrivateRepository(
             for (back in todo) {
                 records.write(back.token, encode(back.content), back.content.revision)
                 check(decode(requireNotNull(records.read(back.token))) == back.content) { "Card back not restored" }
+                damaged -= back.token
             }
             // Copies of the backs written back may be sealed to an older key: the next refresh checks them all.
             copiesCurrentFor = null
@@ -386,13 +404,13 @@ class LocalWalletPrivateRepository(
         for (identity in db.walletPrivateIdentity().all()) {
             val copy = runCatching { copies.read(identity.token) }.getOrNull()
             val revision = runCatching { records.revision(identity.token) }.getOrNull()
-            if (revision == null) {
+            if (revision == null || identity.token in damaged) {
                 copy?.let { used += it.keyId }
                 continue
             }
             if (copy?.keyId == target.keyId && copy.cardId == identity.card_id && copy.revision == revision) continue
             try {
-                val content = decode(requireNotNull(records.read(identity.token)))
+                val content = decode(readRecord(identity.token))
                 copies.write(identity.token, seal(target, identity.card_id, content))
             } catch (error: Exception) {
                 current = false

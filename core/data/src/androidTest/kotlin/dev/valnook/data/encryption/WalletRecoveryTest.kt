@@ -170,6 +170,37 @@ internal class WalletRecoveryTest : EncryptionTestBase() {
         assertEquals(saved, backs.repository.read(id))
     }
 
+    @Test fun a_back_whose_contents_fail_their_check_is_lost_once_opened_and_comes_back_or_is_cleared() = runBlocking {
+        val (_, backs) = enabled()
+        val one = backs.card()
+        val two = backs.card()
+        val saved = listOf(one, two).associateWith { backs.repository.save(it, fixture) }
+        // The header still reads; only opening the record shows the change.
+        suspend fun damage() {
+            val file = backs.primary(one)
+            file.writeBytes(file.readBytes().apply { this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte() })
+        }
+        damage()
+        assertEquals(CardBackStatus(CardBackState.PROTECTED), backs.recovery.status())
+        expectInvalidated { backs.repository.read(one) }
+        expectInvalidated { backs.repository.save(one, saved.getValue(one)) }
+        assertEquals(saved.getValue(two), backs.repository.read(two))
+        assertEquals(CardBackStatus(CardBackState.LOST, lost = 1, recoverable = 1), backs.recovery.status())
+
+        // Its copy was left as it was, and brings it back.
+        assertEquals(1, backs.recovery.open(pass(first)).restore())
+        assertEquals(saved.getValue(one), backs.repository.read(one))
+        assertEquals(CardBackStatus(CardBackState.PROTECTED), backs.recovery.status())
+
+        // Damaged again and cleared: the card keeps an empty back, which saves as a new one.
+        damage()
+        expectInvalidated { backs.repository.read(one) }
+        assertEquals(1, backs.recovery.clearLost())
+        assertEquals(WalletPrivateContent(), backs.repository.read(one))
+        assertEquals(1L, backs.repository.save(one, fixture).revision)
+        assertEquals(saved.getValue(two), backs.repository.read(two))
+    }
+
     @Test fun a_restore_cut_short_runs_again_and_leaves_backs_that_read_alone() = runBlocking {
         val (_, backs) = enabled()
         val one = backs.card()

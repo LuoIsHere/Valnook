@@ -149,14 +149,19 @@ class WalletPrivateDataTest {
         val second=card();vault.save(second,fixture)
         val secondToken=db.walletPrivateIdentity().token(second)!!
         File(context.noBackupFilesDir,"$directoryName/$secondToken.bin").writeBytes(encrypted)
-        // Swapped card files must fail authentication.
-        expectFailure<javax.crypto.AEADBadTagException>{vault.read(second)}
+        // Swapped card files must fail authentication; that card's back then counts as one that can never be read.
+        assertFailedCheck{vault.read(second)}
+    }
+    private inline fun assertFailedCheck(block:()->Unit) {
+        val failure=expectFailure<WalletPrivateException>(block)
+        assertEquals(WalletPrivateProblem.KEY_INVALIDATED,failure.problem)
+        assertTrue(failure.cause is javax.crypto.AEADBadTagException)
     }
     @Test fun corrupted_ciphertext_and_missing_key_fail_closed_without_plaintext_fallback()=runBlocking {
         val id=card();vault.save(id,fixture)
         val token=db.walletPrivateIdentity().token(id)!!;val file=File(context.noBackupFilesDir,"$directoryName/$token.bin")
         val original=file.readBytes();file.writeBytes(original.copyOf().apply{this[lastIndex]=(this[lastIndex].toInt() xor 1).toByte()})
-        expectFailure<javax.crypto.AEADBadTagException>{vault.read(id)}
+        assertFailedCheck{vault.read(id)}
         file.writeBytes(original)
         java.security.KeyStore.getInstance("AndroidKeyStore").apply{load(null);deleteEntry("${context.packageName}.$directoryName")}
         expectFailure<IllegalStateException>{vault.read(id)}

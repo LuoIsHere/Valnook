@@ -168,6 +168,20 @@ class WalletCopyDataTest {
         assertEquals(older, open(copy(one)!!, first))
     }
 
+    @Test fun a_save_with_no_key_to_seal_its_copy_to_is_caught_up_once_there_is_one_again() = runBlocking {
+        turnOn(first)
+        val id = card()
+        vault.save(id, fixture)
+        // Another key's file arrived and is not in use here yet: nothing to seal to just now.
+        keys.saveCache(CachedKeyFile(second.file.encode(), null, false))
+        val newer = vault.save(id, fixture.copy(revision = 1))
+        assertEquals(1L, copy(id)!!.revision)
+        // The key in use is back: the next read brings the copy up to that save.
+        keys.saveCache(CachedKeyFile(first.file.encode(), null, false))
+        assertEquals(newer, vault.read(id))
+        assertEquals(newer, open(copy(id)!!, first))
+    }
+
     @Test fun after_a_key_change_old_copies_open_with_the_old_passphrase_until_a_read_seals_them_again() = runBlocking {
         turnOn(first)
         val id = card()

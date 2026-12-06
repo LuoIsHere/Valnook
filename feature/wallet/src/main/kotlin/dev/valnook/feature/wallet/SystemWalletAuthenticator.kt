@@ -41,11 +41,12 @@ class SystemWalletAuthenticator(private val activity: Activity) : WalletAuthenti
     }
 
     private fun outcome(errorCode: Int): WalletAuthentication = when (errorCode) {
-        BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED, BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
-        BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT -> WalletAuthentication.CANCELLED
+        BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED, BiometricPrompt.BIOMETRIC_ERROR_CANCELED ->
+            WalletAuthentication.CANCELLED
         // The lock was removed while the prompt was open.
         BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL -> WalletAuthentication.NO_SCREEN_LOCK
-        // Lockout, unavailable hardware and the rest: the prompt could not be completed.
+        // Timeout, lockout, unavailable hardware and the rest: the system ended the prompt, not the user, so it is
+        // reported rather than taken for a cancel.
         else -> WalletAuthentication.FAILED
     }
 }
