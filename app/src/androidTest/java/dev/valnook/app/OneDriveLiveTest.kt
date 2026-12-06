@@ -78,6 +78,36 @@ class OneDriveLiveTest {
     }
 
     /**
+     * Read-only: counts what the picture folders of the connected backup folder hold (see
+     * LiveOneDrivePicturePoolProbe), and checks that no encrypted picture name is a picture key this device knows.
+     */
+    @Test fun picture_pools_hold_no_names_that_show_pictures() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("liveOneDrivePools") == "true")
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        var known = emptySet<String>()
+        val (reference, folder) = SQLiteDatabase.openDatabase(context.getDatabasePath("valnook.db").path,
+            null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            known = db.rawQuery("SELECT image_key FROM bill_image_files", null).use { rows ->
+                buildSet { while (rows.moveToNext()) add(rows.getString(0)) }
+            }
+            db.rawQuery("SELECT account_reference,folder_id FROM cloud_backup_state " +
+                "WHERE id=1 AND provider='ONEDRIVE' AND folder_id IS NOT NULL", null).use {
+                if (!it.moveToFirst() || it.isNull(0)) throw AssertionError("CONNECT_VALNOOK_FIRST")
+                it.getString(0) to it.getString(1)
+            }
+        }
+        val access = MicrosoftAuthorizationGateway(context).access(reference)
+        if (access !is CloudAccessResult.Granted) throw AssertionError("MICROSOFT_REAUTH_REQUIRED")
+        val result = try { dev.valnook.data.cloud.LiveOneDrivePicturePoolProbe(folder, known).run(access.accessToken) }
+            catch (error: Throwable) { throw AssertionError("POOL_PROBE_FAILED ${error.message}") }
+        instrumentation.sendStatus(0, Bundle().apply {
+            putString("live_pools", "$result known=${known.size}")
+        })
+        assertEquals(result.toString(), 0, result.revealing)
+    }
+
+    /**
      * Writes to the connected OneDrive, in a folder of its own that is removed again: the key file is created only
      * when absent, and replaced or deleted only at the version last read.
      */
