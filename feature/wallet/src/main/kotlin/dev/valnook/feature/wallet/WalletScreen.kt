@@ -383,33 +383,30 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
         }
         LazyColumn(Modifier.fillMaxSize().onPlaced{places.list=it}.drawWithContent {
                 drawContent()
-                // The held card keeps its place among the cards: the ones after it still cover it, all but the one
-                // it is changing places with, which passes under it. Their layers can only swap while that card is
-                // out of sight, so the held card covers it bit by bit, all of it by the time the slots change. At
-                // rest it shows just what the stack shows of it, so picking it up and landing change nothing.
+                // The held card keeps its place among the cards, so moving down it slides under the card after it, and
+                // the two change layers at once as they change places, like cards in a real stack. Only a card it
+                // passed moving up, still on its way down to its slot, goes under it here; see below.
                 val id=dragging?:settling?:return@drawWithContent
                 val index=order.indexOf(id)
                 // The last card is drawn over all the others anyway.
                 val next=order.getOrNull(index+1)?:return@drawWithContent
                 val after=order.getOrNull(index+2)
-                // Read what moves the held card and the two after it, so this draws again whenever one of them moves.
-                val below=(if(id==dragging)dragPosition() else releasePosition.value)-index*peek
+                // Read what moves the two cards after it, so this draws again whenever one of them moves.
                 places.follow(next);places.follow(after)
+                val slot=(index+1)*peek
+                if((places.slots[next]?.value?:slot)>=slot-1f)return@drawWithContent
                 val list=places.list?.takeIf{it.isAttached}?:return@drawWithContent
                 val card=places.cards[id]?.takeIf{it.isAttached}?:return@drawWithContent
                 fun top(other:Long?)=other?.let{places.cards[it]}?.takeIf{it.isAttached}?.let{card.localPositionOf(it,Offset.Zero).y}
                 val first=top(next)?:return@drawWithContent
                 val second=top(after)?:card.size.height.toFloat()
-                // Below its slot it heads for the next card, which walletDropIndex swaps with it once it is half a
-                // slot and the opening past it.
-                val heading=(below/(peek/2f+opening)).coerceIn(0f,1f)
                 // A card it moved up past slides down under it: covered while part of it is still above the held
                 // card, and out from under it as it reaches the gap it rests at. Never above and below the held card
                 // at once, as if it went through it.
                 val scroll=pinScroll()
-                val rest=(maxOf((index+1)*peek,scroll)-maxOf(index*peek,scroll)).coerceAtLeast(1f)
+                val rest=(maxOf(slot,scroll)-maxOf(index*peek,scroll)).coerceAtLeast(1f)
                 val under=(1f-first/rest).coerceIn(0f,1f)
-                val bottom=first+(second-first).coerceAtLeast(0f)*maxOf(heading,under)
+                val bottom=first+(second-first).coerceAtLeast(0f)*under
                 if(bottom<=0f)return@drawWithContent
                 val at=list.localPositionOf(card,Offset.Zero)
                 val visible=WalletStackVisibleShape(true,bottom/peek,0.dp).path(card.size.toSize(),this)

@@ -623,7 +623,7 @@ class WalletUiTest {
         assertEquals("The moved card swaps with the card stored after it",
             before.toMutableList().apply{add(indexOf(moved)+1,removeAt(indexOf(moved)))},runBlocking{wallet.observeCards().first()}.map{it.id})
     }
-    @Test fun a_held_card_covers_only_the_card_it_passes_and_lands_without_a_jump() {
+    @Test fun a_held_card_slides_under_the_card_below_it_and_over_the_card_above_it() {
         val colors=listOf(0xffb0ac7a.toInt(),0xff2754b8.toInt(),0xff406658.toInt(),0xff86543a.toInt(),0xff635680.toInt())
         val ids=colors.mapIndexed{index,color->card("Hold $index",color=color)}
         root();rule.onNodeWithTag("nav-wallet").performClick()
@@ -638,7 +638,7 @@ class WalletUiTest {
             val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
             try{return bitmap.getPixel(x,y.toInt())}finally{bitmap.recycle()}
         }
-        // Low on the held card's lip: the card after it would cover this first as the held card moves down to it.
+        // Low on the held card's lip: the card after it covers this first as the held card moves down under it.
         fun lip()=pixel(top(held)+peek*.8f)
         /** How many rows of the card after the held one show below the held card's top, and the last card's lip. */
         fun passing():Pair<Int,Int> {
@@ -675,15 +675,18 @@ class WalletUiTest {
             repeat(60){rule.mainClock.advanceTimeByFrame();rule.waitForIdle();way+=lip();shown+=passing()}
         }finally{rule.mainClock.autoAdvance=true}
         rule.waitForIdle()
-        assertTrue("The held card stays over the card it passes: ${way.map(Integer::toHexString)}",
-            way.all{near(it,colors[2],12)})
-        // Not over all the cards: until the two change places, the card after the one it passes keeps covering it.
+        // The held card moves as a whole under the card after it, which covers more of it the further it goes.
+        assertTrue("The held card slides under the card after it: ${way.map(Integer::toHexString)}",
+            way.any{near(it,colors[1],12)})
+        // The cards after it stay over it all the way, so the last card always shows its lip.
         assertTrue("The last card keeps its lip: ${shown.map{Integer.toHexString(it.second)}}",
-            shown.take(6).all{near(it.second,colors[0],12)})
-        // The card it passes goes under it bit by bit and never vanishes at once when the two change places.
+            shown.all{near(it.second,colors[0],12)})
+        // The card after it shows its whole lip until the two change places, and goes under the held card then.
         val rows=shown.map{it.first}
-        assertTrue("The passed card goes under the held card bit by bit: $rows",
-            rows.first()>peek*.9f&&rows.zipWithNext{a,b->a-b}.all{it<=peek/4f})
+        val swap=rows.indexOfFirst{it<peek*.9f}
+        assertTrue("The card after it shows its whole lip until the two change places: $rows",swap>3)
+        assertTrue("The card after it goes under the held card as the two change places: $rows",
+            rows.drop(swap).all{it<=2})
         assertEquals("The held card lands one place lower",start+peek,top(held),2f)
         assertTrue("The card after it moved up over the held card's place",top(after)<top(held))
         assertTrue("The held card shows its lip once landed",near(lip(),colors[2],12))
