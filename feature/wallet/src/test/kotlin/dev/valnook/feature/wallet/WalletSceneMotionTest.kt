@@ -104,6 +104,23 @@ class WalletSceneMotionTest {
         assertTrue(moving.frontBlur>0f)
     }
 
+    @Test fun cards_blur_and_the_panel_content_fades_while_they_move() = runTest {
+        val state=WalletSceneState(open=false)
+        val opening=record(state){enter()}.map{it.frame}
+        val leaving=record(state){leave()}.map{it.frame}
+        for(trace in listOf(opening,leaving)) {
+            assertTrue(trace.maxOf{it.backBlur}>.5f)
+            assertTrue(trace.maxOf{it.frontBlur}>.5f)
+            assertEquals(0f,trace.last().backBlur,0f)
+            assertEquals(0f,trace.last().frontBlur,0f)
+        }
+        // The content only ever fades one way per direction, so it never flickers.
+        assertTrue(opening.map{it.contentAlpha}.zipWithNext().all{(a,b)->b>=a})
+        assertTrue(leaving.map{it.contentAlpha}.zipWithNext().all{(a,b)->b<=a})
+        assertEquals(1f,opening.last().contentAlpha,0f)
+        assertEquals(0f,leaving.last().contentAlpha,0f)
+    }
+
     @Test fun opening_overshoots_the_card_but_never_the_fold_or_the_panel() = runTest {
         val samples=record(WalletSceneState(open=false)){enter()}
         val peak=samples.maxOf{it.card}

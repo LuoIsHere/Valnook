@@ -121,7 +121,12 @@ import java.time.*
                 GlassSurface(Modifier.fillMaxWidth().weight(1f,fill=false).padding(horizontal=16.dp).then(panelMotion),RoundedCornerShape(panelCorner),tintAlpha=1f) {
                     // Cards in the panel take a deeper colour than it, as on the page background.
                     CompositionLocalProvider(LocalGlassInset provides true) {
-                    LazyColumn(Modifier.fillMaxWidth().testTag("wallet-ledger"),state=list,
+                    // The panel arrives solid; only its content fades in as it nears its place, and out as it leaves.
+                    LazyColumn(Modifier.fillMaxWidth().testTag("wallet-ledger").graphicsLayer {
+                        val shown=frame().contentAlpha
+                        alpha=shown
+                        translationY=(1f-shown)*12.dp.toPx()
+                    },state=list,
                         contentPadding=PaddingValues(start=18.dp,end=18.dp,top=16.dp,bottom=24.dp)) {
                         if(card.boundCashAccountId==null) {
                             item("unbound") {

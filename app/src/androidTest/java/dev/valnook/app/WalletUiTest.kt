@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.lifecycleScope
 import androidx.test.platform.io.PlatformTestStorageRegistry
@@ -85,8 +86,11 @@ class WalletUiTest {
         }};rule.waitForIdle()
         rule.waitUntil(15000){rule.onAllNodesWithTag("nav-wallet").fetchSemanticsNodes().isNotEmpty()}
     }
-    private fun card(name:String,bound:Long?=null,color:Int=0xff566775.toInt()):Long=runBlocking{
+    /** Saves a card whose face is [color], or [color] on its left half and [right] on its right half. */
+    private fun card(name:String,bound:Long?=null,color:Int=0xff566775.toInt(),right:Int=color):Long=runBlocking{
         val bitmap=Bitmap.createBitmap(1000,631,Bitmap.Config.ARGB_8888);bitmap.eraseColor(color)
+        val half=android.graphics.Paint().apply{this.color=right}
+        if(right!=color)android.graphics.Canvas(bitmap).drawRect(500f,0f,1000f,631f,half)
         val image=WalletImageCodec.encode(bitmap,1f,0f,0f);bitmap.recycle()
         wallet.save(null,null,name,bound,image.key,image)
     }
@@ -1126,6 +1130,110 @@ class WalletUiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("wallet-detail").assertDoesNotExist()
         assertEquals(inStack.toFloat(),top().toFloat(),2f)
+    }
+    @Test fun moving_cards_blur_and_are_sharp_again_once_they_stop() {
+        // Each face is dark on its left half and light on its right; a blur shows as in-between colours at the seam.
+        val lefts=listOf(0xff283040.toInt(),0xff402830.toInt(),0xff304028.toInt(),0xff383818.toInt(),0xff182838.toInt())
+        val light=0xffd8d0c0.toInt()
+        val ids=lefts.mapIndexed{index,color->card("Blur $index",color=color,right=light)}
+        root();rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+        val selected=ids[1];val back=ids[2]
+        val selectedBounds=rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+        val backBounds=rule.onNodeWithTag("wallet-card-$back",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+        val dp=rule.density.density
+        // The back card folds about the scene's middle, so its seam stays there; a quarter in, its left half shows.
+        val seam=selectedBounds.center.x.toInt()
+        val quarter=(selectedBounds.left+selectedBounds.width/4f).toInt()
+        val baseline=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+        val selectedLeft=baseline.getPixel(quarter,(selectedBounds.top+30f).toInt())
+        val backLeft=baseline.getPixel(quarter,(backBounds.top+30f).toInt())
+        val backRight=baseline.getPixel(seam+(selectedBounds.width/4f).toInt(),(backBounds.top+30f).toInt())
+        /** How many pixels of [row] around the seam are neither the back card's left nor its right colour. */
+        fun blended(bitmap:Bitmap,row:Int)=((seam-40*dp).toInt()..(seam+40*dp).toInt()).count {
+            val pixel=bitmap.getPixel(it,row);!near(pixel,backLeft,40)&&!near(pixel,backRight,40)
+        }
+        /** The same count halfway down the back card's lip, or null once too little of the lip shows. */
+        fun blendedInLip():Int? {
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try {
+                fun first(color:Int)=(0 until bitmap.height).firstOrNull{near(bitmap.getPixel(quarter,it),color,12)}
+                val lip=first(backLeft)?:return null
+                val front=first(selectedLeft)?:return null
+                return if(front-lip<8)null else blended(bitmap,(lip+front)/2)
+            }finally{bitmap.recycle()}
+        }
+        val still=try{blended(baseline,(backBounds.top+30f).toInt())}finally{baseline.recycle()}
+        rule.mainClock.autoAdvance=false
+        try {
+            rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).performTouchInput{click(androidx.compose.ui.geometry.Offset(center.x,20f))}
+            // The blur grows as the cards fold; the most of it shows just before they are hidden.
+            rule.mainClock.advanceTimeBy(80)
+            val samples=(0..8).mapNotNull{if(it>0)rule.mainClock.advanceTimeBy(16);blendedInLip()}
+            save("wallet-selection-blur-208ms")
+            android.util.Log.i("WalletBlurTest","still=$still moving=$samples")
+            val moving=samples.max()
+            assertTrue("The folding cards blur: $moving at the seam, $still at rest",moving>=still+6)
+            rule.mainClock.advanceTimeBy(1000)
+        }finally{rule.mainClock.autoAdvance=true}
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance=false
+        try {
+            rule.onNode(hasTestTag("wallet-card-$selected") and hasAnyAncestor(hasTestTag("wallet-detail")),useUnmergedTree=true).performClick()
+            rule.mainClock.advanceTimeBy(1500)
+        }finally{rule.mainClock.autoAdvance=true}
+        rule.waitForIdle()
+        rule.onNodeWithTag("wallet-detail").assertDoesNotExist()
+        val stack=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+        val stopped=try{blended(stack,(backBounds.top+30f).toInt())}finally{stack.recycle()}
+        android.util.Log.i("WalletBlurTest","stopped=$stopped")
+        assertTrue("Back on the stack the cards are sharp again: $stopped at the seam, $still before",stopped<=still+1)
+    }
+    @Test fun the_panel_arrives_solid_and_only_its_content_fades_in() {
+        val id=card("Fade")
+        root();rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+        val dp=rule.density.density
+        /**
+         * The panel's colour and how far the ledger's top rows stray from it at most, or null while those rows are
+         * not on the screen yet or still under the navigation bar. The rows skip the panel's rounded corners.
+         */
+        fun look():Pair<Int,Int>? {
+            // Not boundsInRoot: that is clipped to the screen, and empty while the panel is still below it.
+            val node=rule.onAllNodesWithTag("wallet-ledger").fetchSemanticsNodes().singleOrNull()?:return null
+            val ledger=androidx.compose.ui.geometry.Rect(node.positionInRoot,node.size.toSize())
+            val scene=rule.onNodeWithTag("wallet-scene").fetchSemanticsNode().boundsInRoot
+            val bar=rule.onAllNodesWithTag("root-capsule").fetchSemanticsNodes().singleOrNull()?.boundsInRoot?.top
+            val bottom=minOf(scene.bottom,bar?:scene.bottom)-8*dp
+            if(ledger.width<100*dp||ledger.top+64*dp>bottom)return null
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try {
+                val top=(ledger.top-scene.top+4*dp).toInt()
+                val pixels=(top until top+(60*dp).toInt()).flatMap{y->
+                    ((ledger.left-scene.left+24*dp).toInt() until (ledger.right-scene.left-24*dp).toInt()).map{bitmap.getPixel(it,y)}
+                }
+                val panel=pixels.groupingBy{it}.eachCount().maxBy{it.value}.key
+                val channels=listOf(android.graphics.Color::red,android.graphics.Color::green,android.graphics.Color::blue)
+                return panel to pixels.maxOf{pixel->channels.maxOf{kotlin.math.abs(it(pixel)-it(panel))}}
+            }finally{bitmap.recycle()}
+        }
+        var arriving:Pair<Int,Int>?=null
+        rule.mainClock.autoAdvance=false
+        try {
+            rule.onNodeWithTag("wallet-card-$id",useUnmergedTree=true).performTouchInput{click(androidx.compose.ui.geometry.Offset(center.x,20f))}
+            repeat(60){if(arriving==null){rule.mainClock.advanceTimeByFrame();arriving=look()}}
+            save("wallet-selection-panel-arriving")
+            rule.mainClock.advanceTimeBy(1500)
+        }finally{rule.mainClock.autoAdvance=true}
+        rule.waitForIdle()
+        val (panel,faint)=requireNotNull(arriving){"The ledger's top never came into view"}
+        val (settled,clear)=requireNotNull(look())
+        android.util.Log.i("WalletFadeTest","arriving=$faint settled=$clear")
+        assertTrue("The panel is solid as it comes in",near(panel,settled,6))
+        assertTrue("The settled ledger shows its text: $clear",clear>80)
+        assertTrue("The ledger's text is still faint as the panel comes in: $faint against $clear",faint<clear/2)
     }
     @Test fun with_animations_off_a_card_opens_and_returns_at_once() {
         ReducedMotion.override=true

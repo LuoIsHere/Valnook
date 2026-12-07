@@ -1,6 +1,9 @@
 @file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 package dev.valnook.feature.wallet
 
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
@@ -19,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -167,6 +171,14 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                                     val extra=if(layer==selectedLayer-1)now.lipExtra*(selectedTop-detailTop).coerceAtLeast(0f)/peek else 0f
                                     shape=if(back)WalletStackVisibleShape(true,(1f-fold+extra)/scale)else visibleFace
                                     clip=selected!=null&&card.id!=selected
+                                    // The cards stay opaque while they move; only the blur shows it, and it is gone
+                                    // once they stop.
+                                    val blur=when {
+                                        front->now.frontBlur*WalletMotion.frontBlurRadius.toPx()
+                                        back->now.backBlur*WalletMotion.backBlurRadius.toPx()
+                                        else->0f
+                                    }
+                                    renderEffect=if(blur<.5f)null else opaqueCardBlur(blur)
                                 }
                         },cardGlow={card->
                             // The returning card takes over the detail card's glow and fades it with the same motion.
@@ -370,3 +382,15 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
         }
     }
 }
+
+private val FillAlpha=ColorMatrixColorFilter(floatArrayOf(
+    1f,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f,0f,0f, 0f,0f,0f,0f,255f))
+
+/**
+ * Blurs a moving card by [radius] pixels without letting the page show through it. A blur mixes the transparent
+ * pixels around the face's rounded corners and edges into the face, so on its own it leaves them half see-through.
+ * The colour matrix then sets every pixel opaque again; it works on unpremultiplied colours, so those pixels keep
+ * the face's own colour. The card's outline clips after the effect and cuts the corners back to shape.
+ */
+private fun opaqueCardBlur(radius:Float)=RenderEffect.createChainEffect(RenderEffect.createColorFilterEffect(FillAlpha),
+    RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)).asComposeRenderEffect()

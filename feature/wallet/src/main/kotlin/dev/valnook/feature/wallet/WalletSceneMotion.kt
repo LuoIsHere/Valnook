@@ -58,6 +58,14 @@ internal object WalletMotion {
     const val GLOW_ENTER_DELAY = 140
     fun glowReturn(): AnimationSpec<Float> = spring(1f, 500f, GLOW)
 
+    /**
+     * How far the cards behind and in front of the selected one blur at the height of their motion. They stay opaque
+     * all the way: the blur alone says they are moving, and it is gone once they stop. The detail panel arrives solid
+     * as well; only its content fades in.
+     */
+    val backBlurRadius = 8.dp
+    val frontBlurRadius = 6.dp
+
     /** A card let go after a drag. It starts with the finger's speed, so a flick carries it past its slot and back. */
     fun release(): AnimationSpec<Float> = spring(.60f, 220f, .5f)
     /**
