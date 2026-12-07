@@ -12,6 +12,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -49,6 +50,16 @@ internal object WalletMotion {
     fun glowEnter(): AnimationSpec<Float> = spring(1f, 140f, GLOW)
     const val GLOW_ENTER_DELAY = 140
     fun glowReturn(): AnimationSpec<Float> = spring(1f, 500f, GLOW)
+
+    /** A card let go after a drag. It starts with the finger's speed, so a flick carries it past its slot and back. */
+    fun release(): AnimationSpec<Float> = spring(.60f, 220f, .5f)
+    /**
+     * The other cards moving to their slots and opening the gap for a dragged card. Both parts use this spec, so
+     * their sum moves exactly like one animated slot.
+     */
+    fun slot(): AnimationSpec<Float> = spring(.70f, 260f, .5f)
+    /** The fastest a released card may start; a harder flick would throw it a long way past its slot. */
+    val releaseSpeedLimit = 900.dp
 }
 
 /**

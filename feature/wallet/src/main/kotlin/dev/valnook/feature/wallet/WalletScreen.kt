@@ -20,7 +20,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -240,6 +243,10 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
     var startScroll by remember { mutableFloatStateOf(0f) }
     var settling by remember { mutableStateOf<Long?>(null) }
     val releasePosition=remember { Animatable(0f) }
+    // Kept apart from releasePosition, which forgets its speed when its animation is cut short: a settle restarted
+    // by an order change goes on at the speed the card had.
+    var releaseSpeed by remember { mutableFloatStateOf(0f) }
+    val tracker=remember { VelocityTracker() }
     val scope=rememberCoroutineScope()
     LaunchedEffect(original,busy,dragging,settling){if(!busy && dragging==null&&settling==null)order=original.reversed()}
     val lookup=cards.associateBy{it.id}
@@ -270,7 +277,10 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
         fun finishDrag(cancelled:Boolean) {
             val id=dragging?:return
             val position=dragPosition()
+            val limit=with(density){WalletMotion.releaseSpeedLimit.toPx()}
+            val speed=if(cancelled)0f else tracker.calculateVelocity().y.coerceIn(-limit,limit)
             scope.launch(start=CoroutineStart.UNDISPATCHED) {
+                releaseSpeed=speed
                 releasePosition.snapTo(position)
                 settling=id
                 dragging=null
@@ -284,8 +294,9 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
             val index=order.indexOf(id)
             if(index>=0) {
                 if(reduced)releasePosition.snapTo(index*peek)
-                else releasePosition.animateTo(index*peek,spring(dampingRatio=.92f,stiffness=480f))
+                else releasePosition.animateTo(index*peek,WalletMotion.release(),releaseSpeed){releaseSpeed=velocity}
             }
+            releaseSpeed=0f
             settling=null
         }
         LaunchedEffect(dragging) {
@@ -306,11 +317,8 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
                 lookup[id]?.let { card ->
                     val dragIndex=order.indexOf(dragging)
                     val gap=when {dragIndex<0||id==dragging->0f;index<dragIndex->-opening;else->opening}
-                    // Same spring for both parts, so their sum moves exactly like one animated slot.
-                    val slot by animateFloatAsState(index*peek,
-                        if(reduced)snap() else spring(dampingRatio=.92f,stiffness=480f),label="wallet-slot")
-                    val opened by animateFloatAsState(gap,
-                        if(reduced)snap() else spring(dampingRatio=.92f,stiffness=480f),label="wallet-opening")
+                    val slot by animateFloatAsState(index*peek,if(reduced)snap() else WalletMotion.slot(),label="wallet-slot")
+                    val opened by animateFloatAsState(gap,if(reduced)snap() else WalletMotion.slot(),label="wallet-opening")
                     val priority=original.indexOf(id)
                     // The drag opening shifts held cards too instead of being absorbed by the top edge.
                     fun held()=if(id==settling)releasePosition.value else slot
@@ -323,13 +331,31 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
                             // Fully covered cards would only stack their shadows at the top edge.
                             alpha=if(dragging==null&&settling==null&&index<order.lastIndex&&walletPinCovered(held(),scrollPosition(),peek))0f else 1f
                         }
+                        .pointerInput(id) {
+                            // The drag detector reports no movement for the lifting event, so it is sampled here,
+                            // before the detector ends the drag. Without it a finger that stops and then lifts
+                            // would still seem to be moving.
+                            awaitPointerEventScope {
+                                while(true) {
+                                    val up=awaitPointerEvent(PointerEventPass.Initial).changes
+                                        .firstOrNull{it.changedToUpIgnoreConsumed()}?:continue
+                                    if(dragging==id)tracker.addPosition(up.uptimeMillis,
+                                        Offset(0f,dragY+up.position.y-up.previousPosition.y))
+                                }
+                            }
+                        }
                         .pointerInput(id,busy,peek) {
                             if(!busy)detectDragGesturesAfterLongPress(onDragStart=start@{
                                 if(settling!=null)return@start
                                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                 startY=order.indexOf(id)*peek;startScroll=scrollPosition();dragY=0f;dragging=id
+                                tracker.resetTracking()
                             },onDragCancel={finishDrag(true)},onDragEnd={finishDrag(false)}){change,delta->
-                                if(dragging==id){change.consume();dragY+=delta.y;relocate()}
+                                if(dragging==id) {
+                                    change.consume();dragY+=delta.y
+                                    tracker.addPosition(change.uptimeMillis,Offset(0f,dragY))
+                                    relocate()
+                                }
                             }
                         }
                         .semantics { contentDescription=card.name; customActions=listOf(

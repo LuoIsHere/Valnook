@@ -29,7 +29,12 @@ import dev.valnook.domain.model.WalletFaceStyle
 import dev.valnook.domain.repository.*
 import dev.valnook.feature.wallet.*
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
 import org.junit.*
@@ -546,6 +551,46 @@ class WalletUiTest {
         rule.onNodeWithTag("wallet-card-$middle",useUnmergedTree=true).performTouchInput{click(androidx.compose.ui.geometry.Offset(center.x,20f))}
         rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isNotEmpty()}
     }
+    @Test fun a_flicked_card_runs_past_its_slot_and_settles() {
+        val ids=(1..5).map{card("Card $it",color=0xff000000.toInt() or ((60+it*22)*0x010101))}
+        val middle=ids[2]
+        root();rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
+        val original=runBlocking{wallet.observeCards().first()}.map{it.id}
+        val saved=java.util.Collections.synchronizedList(mutableListOf<List<Long>>())
+        val watcher=CoroutineScope(Dispatchers.Default).launch {
+            wallet.observeCards().map{cards->cards.map{it.id}}.distinctUntilChanged().collect{saved+=it}
+        }
+        try {
+            rule.waitUntil(5000){saved.isNotEmpty()}
+            fun top()=rule.onNodeWithTag("wallet-card-$middle",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot.top
+            val peek=with(rule.density){60.dp.toPx()}
+            // Moved up by one slot, the finger lifts right over the card's new place, so any run past it comes from
+            // the speed alone.
+            val slotTop=top()-peek
+            fun drag(block:TouchInjectionScope.()->Unit)=
+                rule.onNodeWithTag("wallet-card-$middle",useUnmergedTree=true).performTouchInput(block)
+            drag{down(androidx.compose.ui.geometry.Offset(center.x,20f));advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset(0f,1f))}
+            rule.waitForIdle()
+            val tops=mutableListOf<Float>()
+            rule.mainClock.autoAdvance=false
+            try {
+                repeat(3) {
+                    drag{moveBy(androidx.compose.ui.geometry.Offset(0f,-peek/4f),16)}
+                    rule.mainClock.advanceTimeByFrame();rule.waitForIdle()
+                }
+                drag{moveBy(androidx.compose.ui.geometry.Offset(0f,-peek/4f),16);up()}
+                repeat(60){rule.mainClock.advanceTimeByFrame();rule.waitForIdle();tops+=top()}
+            }finally{rule.mainClock.autoAdvance=true}
+            assertTrue("A flicked card must run past its slot: ${tops.min()} vs $slotTop",tops.min()<slotTop-4f)
+            assertEquals("The card must settle on its slot",slotTop,tops.last(),2f)
+            val shown=original.reversed().toMutableList().apply{add(1,removeAt(2))}
+            rule.waitUntil(5000){saved.size>1}
+            rule.mainClock.advanceTimeBy(500);rule.waitForIdle()
+            assertEquals("The new order must be saved once",listOf(original,shown.reversed()),saved.toList())
+        }finally{watcher.cancel()}
+    }
+
     @Test fun scrolled_cards_hold_under_the_toolbar_and_the_held_card_opens() {
         // Enough cards for the stack to scroll on a phone-sized screen.
         (1..16).forEach{card("Card $it",color=0xff000000.toInt() or ((40+it*10)*0x010101))}
