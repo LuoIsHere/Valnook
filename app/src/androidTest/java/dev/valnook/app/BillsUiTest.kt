@@ -127,6 +127,7 @@ class BillsUiTest {
         rule.onNodeWithTag("bill-external").performClick()
         rule.onAllNodesWithTag("bill-transfer-to-balance", useUnmergedTree = true).assertCountEquals(0)
         input("bill-counterparty", "合成房东")
+        rule.letKeyboardOpen()
         // Back to a figure: the system keyboard goes away and the bill keypad returns.
         rule.onNodeWithTag("bill-amount").performClick()
         waitTag("bill-keypad")

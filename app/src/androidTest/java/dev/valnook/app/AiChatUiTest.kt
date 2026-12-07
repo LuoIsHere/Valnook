@@ -76,11 +76,26 @@ class AiChatUiTest {
         ScriptedAiTransport.reset()
     }
 
-    private fun waitTag(tag: String, timeout: Long = 8_000) =
-        rule.waitUntil(timeout) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    /**
+     * Waits for [condition]. A reply goes through the scripted model, the database and a page change, which on a busy
+     * emulator can take longer than a few seconds. On a timeout the failure names the tags on screen, so it shows
+     * whether the page got stuck or the awaited card never came.
+     */
+    private fun await(what: String, timeout: Long = 15_000, condition: () -> Boolean) {
+        try {
+            rule.waitUntil(timeout, condition)
+        } catch (error: ComposeTimeoutException) {
+            val tags = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag), useUnmergedTree = true)
+                .fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] }.distinct().sorted()
+            throw AssertionError("Timed out waiting for $what. Tags on screen: $tags", error)
+        }
+    }
 
-    private fun gone(tag: String, timeout: Long = 8_000) =
-        rule.waitUntil(timeout) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+    private fun waitTag(tag: String, timeout: Long = 15_000) =
+        await(tag, timeout) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun gone(tag: String, timeout: Long = 15_000) =
+        await("$tag to go", timeout) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
 
     private fun category(key: String) = db.openHelper.readableDatabase
         .query("SELECT id FROM bill_categories WHERE builtin_key=?", arrayOf(key)).use { it.moveToFirst(); it.getLong(0) }
@@ -120,7 +135,7 @@ class AiChatUiTest {
             drafts("合成回复 $turn", """{"type":"EXPENSE","amount":"1$turn","currency":"CNY","category_id":${category("food")},
                 "account_id":$cashId,"note":"合成午餐 $turn"}""")
             send("合成午餐 1$turn 元")
-            rule.waitUntil(8_000) { rule.onAllNodes(hasText("合成午餐 $turn"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            await("message $turn") { rule.onAllNodes(hasText("合成午餐 $turn"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         }
         // Back up through the history, then down to the end by hand, as a reader would.
         val messages = rule.onNodeWithTag("ai-chat-messages")
@@ -230,7 +245,7 @@ class AiChatUiTest {
         // The AI's bubble never comes before the user's message: by the time it shows, the message is there.
         rule.onNode(hasText("合成午饭 25") and (hasAnyAncestor(tagStarting("ai-chat-user-")) or hasAnyAncestor(hasTestTag("ai-chat-pending")))).assertExists()
         // Stored, it stays one message.
-        rule.waitUntil(8_000) { rule.onAllNodes(hasText("合成午饭 25") and hasAnyAncestor(tagStarting("ai-chat-user-"))).fetchSemanticsNodes().size == 1 }
+        await("the first message, shown once") { rule.onAllNodes(hasText("合成午饭 25") and hasAnyAncestor(tagStarting("ai-chat-user-"))).fetchSemanticsNodes().size == 1 }
         rule.onNodeWithTag("ai-chat-pending").assertDoesNotExist()
         rule.onNodeWithTag("ai-draft-d1-pending").assertDoesNotExist()
         release.complete(Unit)
@@ -275,7 +290,7 @@ class AiChatUiTest {
         // A reply without drafts offers the bill page, with the words in the note.
         ScriptedAiTransport.reply { AiHttpResponse(200, """{"choices":[{"message":{"role":"assistant","content":"想记哪一笔？"}}]}""") }
         send("合成闲聊")
-        rule.waitUntil(8_000) { rule.onAllNodes(tagStarting("ai-chat-manual-")).fetchSemanticsNodes().isNotEmpty() }
+        await("a record-by-hand button") { rule.onAllNodes(tagStarting("ai-chat-manual-")).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodes(tagStarting("ai-chat-manual-")).onLast().performClick()
         waitTag("bill-editor")
         rule.onNodeWithTag("bill-note").assertTextContains("合成闲聊")
@@ -334,7 +349,7 @@ class AiChatUiTest {
             TestGraphs.real.aiChecks.save(AiCheckReport(fingerprint, 0, AiCheckItem.entries.associateWith { AiCheck(AiCheckState.PASSED) }))
         }
         // Once the check is in, the switch can be used, and one tap turns it on (tapping in a loop could turn it back off).
-        rule.waitUntil(8_000) { runCatching { rule.onNodeWithTag("ai-chat-thinking").assertIsEnabled() }.isSuccess }
+        await("the thinking switch to be enabled") { runCatching { rule.onNodeWithTag("ai-chat-thinking").assertIsEnabled() }.isSuccess }
         rule.onNodeWithTag("ai-chat-thinking").performClick()
         rule.waitUntil(5_000) { runCatching { rule.onNodeWithTag("ai-chat-thinking").assertIsOn() }.isSuccess }
         drafts("One bill", """{"type":"EXPENSE","amount":"12"}""")
@@ -346,7 +361,7 @@ class AiChatUiTest {
         rule.onNodeWithTag("ai-chat-thinking").assertIsOn()
         // A new conversation starts from the setting, which is still off.
         rule.onNodeWithTag("ai-chat-new").performClick()
-        rule.waitUntil(8_000) { runCatching { rule.onNodeWithTag("ai-chat-thinking").assertIsOff() }.isSuccess }
+        await("the thinking switch to be off") { runCatching { rule.onNodeWithTag("ai-chat-thinking").assertIsOff() }.isSuccess }
         runBlocking { assertTrue(!graph.ai!!.observeSettings().first().thinking) }
     }
 
@@ -370,7 +385,7 @@ class AiChatUiTest {
             .config[SemanticsProperties.TestTag].removePrefix("ai-chat-history-pending-")
         rule.onNodeWithTag("ai-chat-history-$row").performClick()
         waitTag("ai-draft-d1-pending")
-        rule.waitUntil(8_000) { rule.onAllNodesWithTag("ai-chat-history-dot", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        await("the history dot to go") { rule.onAllNodesWithTag("ai-chat-history-dot", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
     }
 
     /** A second synthetic sub-account, to move bills to. */
@@ -398,7 +413,7 @@ class AiChatUiTest {
         // Back in the chat the card shows the bill as saved, on the other account.
         waitTag("ai-chat")
         waitTag("ai-draft-d1-confirmed")
-        rule.waitUntil(8_000) {
+        await("the card to show the other account") {
             rule.onAllNodes(hasTestTag("ai-draft-details") and hasText("合成钱包 · 合成零钱", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -422,13 +437,16 @@ class AiChatUiTest {
         waitTag("bill-account-picker")
         rule.onNodeWithTag("bill-account-$other").performClick()
         rule.onNodeWithTag("bill-note").performTextReplacement("合成早餐加蛋")
+        rule.letKeyboardOpen()
         rule.onNodeWithTag("bill-amount").performClick()
+        // The note's system keyboard closes first; the bill keypad comes up after it.
+        waitTag("bill-key-BACKSPACE")
         repeat(5) { rule.onNodeWithTag("bill-key-BACKSPACE").performClick() }
         listOf("D1", "D5").forEach { rule.onNodeWithTag("bill-key-$it").performClick() }
         rule.onNodeWithTag("bill-category-transport").performClick()
         rule.onNodeWithTag("bill-confirm").performClick()
         waitTag("ai-chat")
-        rule.waitUntil(8_000) {
+        await("the card to show the other account") {
             rule.onAllNodes(hasTestTag("ai-draft-details") and hasText("合成钱包 · 合成零钱", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -490,7 +508,7 @@ class AiChatUiTest {
         rule.onNodeWithTag("bill-account-$dollars").performClick()
         rule.onNodeWithTag("bill-confirm").performClick()
         waitTag("ai-chat")
-        rule.waitUntil(8_000) {
+        await("the card to show the foreign currency account") {
             rule.onAllNodes(hasTestTag("ai-draft-details") and hasText("合成外币卡 · 合成美元", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
