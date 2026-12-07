@@ -24,12 +24,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Every timing of the wallet's motion in one place: the card scene, dragging cards into order, turning a card over,
- * the detail header and the copy notice. The scene runs on four springs that start at their own moments: the
- * selected card ([cardEnter], [cardReturn]), the cards in front of it, the detail panel and the card's glow. Only a
- * returning card and the front cards coming back with it bounce; an opening card stops on its place without running
- * past it, and the panel, the glow and the cards leaving the screen are critically damped as well. To tune the bounce
- * change only a damping ratio (.55 to .80 reads well); the stiffness and the delays keep the stages in order.
+ * Every timing of the wallet's motion in one place: the card scene, dragging cards into order, pulling the stack past
+ * its ends, turning a card over, the detail header and the copy notice. The scene runs on four springs that start at
+ * their own moments: the selected card ([cardEnter], [cardReturn]), the cards in front of it, the detail panel and the
+ * card's glow. Only a returning card and the front cards coming back with it bounce; an opening card stops on its
+ * place without running past it, and the panel, the glow and the cards leaving the screen are critically damped as
+ * well. To tune the bounce change only a damping ratio (.55 to .80 reads well); the stiffness and the delays keep the
+ * stages in order.
  *
  * Each card spec takes the visibility threshold of the value it drives (the 0..1 channel or the shared card bounds),
  * so the channel and the bounds move alike.
@@ -75,6 +76,19 @@ internal object WalletMotion {
     fun slot(): AnimationSpec<Float> = spring(.70f, 260f, .5f)
     /** The fastest a released card may start; a harder flick would throw it a long way past its slot. */
     val releaseSpeedLimit = 900.dp
+
+    /**
+     * Pulling the stack past its top or its bottom. The stack moves at most [stretchLimit], and the further the finger
+     * goes the less each step moves it; the first step moves it [STRETCH_RESISTANCE] of the way. Past the top each
+     * card drops [SPREAD] of the stretch further than the one above it, so the cards fan out.
+     */
+    val stretchLimit = 160.dp
+    const val STRETCH_RESISTANCE = .55f
+    const val SPREAD = .25f
+    /** The fastest the stack may leave on a stretch, from a release or a fling that hits an end. */
+    val stretchSpeedLimit = 1600.dp
+    /** Back from a stretch; it never runs past the end. */
+    fun stretchBack(): AnimationSpec<Float> = spring(1f, 300f, .5f)
 
     /**
      * Turning the card over either way, in degrees. It swings a few degrees past the face and back, so for a moment

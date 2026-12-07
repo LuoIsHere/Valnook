@@ -25,4 +25,23 @@ class WalletStackMotionTest {
         assertFalse(walletPinCovered(120f,179f,60f))
         assertTrue(walletPinCovered(120f,180f,60f))
     }
+    @Test fun a_stretch_follows_less_of_the_finger_the_further_it_goes_and_stays_under_its_limit() {
+        val steps=(0..40).map{walletStretch(it*25f,160f,.55f)}
+        assertEquals(0f,steps[0],0f)
+        // The first step follows the finger by the resistance, and the share falls from there.
+        assertEquals(.55f,walletStretch(1f,160f,.55f),.005f)
+        val moves=steps.zipWithNext{a,b->b-a}
+        assertTrue(moves.all{it>0f})
+        assertTrue(moves.zipWithNext().all{(a,b)->b<a})
+        assertTrue(walletStretch(100000f,160f,.55f)<160f)
+        assertEquals(-steps[8],walletStretch(-200f,160f,.55f),0f)
+        for(pull in listOf(-900f,-40f,0f,3f,250f,1200f))
+            assertEquals(pull,walletStretchPull(walletStretch(pull,160f,.55f),160f,.55f),.01f*maxOf(1f,kotlin.math.abs(pull)))
+    }
+    @Test fun pulled_past_the_top_the_cards_fan_out_and_past_the_bottom_they_move_up_together() {
+        val down=(0..4).map{walletStretchShift(40f,it,.25f)}
+        assertEquals(listOf(40f,50f,60f,70f,80f),down)
+        assertEquals(listOf(-40f,-40f,-40f),(0..2).map{walletStretchShift(-40f,it,.25f)})
+        assertEquals(0f,walletStretchShift(0f,7,.25f),0f)
+    }
 }

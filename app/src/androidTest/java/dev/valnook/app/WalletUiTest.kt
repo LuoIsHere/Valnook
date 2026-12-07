@@ -595,6 +595,45 @@ class WalletUiTest {
         }finally{watcher.cancel()}
     }
 
+    @Test fun pulled_past_its_ends_the_stack_fans_out_or_moves_up_and_settles_without_bouncing() {
+        // Five cards fit on the screen, so the stack is at its top and its bottom at once.
+        (1..5).forEach{card("Pull $it",color=0xff000000.toInt() or ((60+it*22)*0x010101))}
+        root();rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+        val stack=runBlocking{wallet.observeCards().first()}.map{it.id}.reversed()
+        // Not boundsInRoot: the list clips it.
+        fun tops()=stack.map{rule.onNodeWithTag("wallet-card-$it",useUnmergedTree=true).fetchSemanticsNode().positionInRoot.y}
+        val rest=tops()
+        val pull=with(rule.density){86.dp.toPx()}
+        fun pullAndLetGo(down:Boolean,check:(List<Float>)->Unit) {
+            val step=if(down)pull/15f else -pull/15f
+            rule.onNodeWithTag("wallet-stack").performTouchInput{down(center);repeat(15){moveBy(androidx.compose.ui.geometry.Offset(0f,step),16)}}
+            rule.waitForIdle()
+            check(tops().zip(rest){top,start->top-start})
+            val way=mutableListOf<List<Float>>()
+            rule.mainClock.autoAdvance=false
+            try {
+                rule.onNodeWithTag("wallet-stack").performTouchInput{up()}
+                repeat(40){rule.mainClock.advanceTimeByFrame();way+=tops().zip(rest){top,start->top-start}}
+            }finally{rule.mainClock.autoAdvance=true}
+            rule.waitForIdle()
+            // Straight back to rest: no card runs past its place on the way.
+            val sign=if(down)1f else -1f
+            assertTrue("The stack must spring back without passing its end: $way",way.all{shifts->shifts.all{it*sign>=-1f}})
+            tops().zip(rest).forEach{(top,start)->assertEquals(start,top,1f)}
+        }
+        pullAndLetGo(true) { shifts ->
+            // The finger moves the stack less than itself, and each card further down drops more.
+            assertTrue("Pulled down: $shifts",shifts[0]>pull*.15f&&shifts[0]<pull*.55f)
+            shifts.zipWithNext().forEach{(upper,lower)->assertEquals("Fanned out: $shifts",shifts[0]*.25f,lower-upper,3f)}
+        }
+        pullAndLetGo(false) { shifts ->
+            // The top card stays at the edge; the cards below carry on up over it.
+            assertEquals("Pulled up: $shifts",0f,shifts[0],1f)
+            assertTrue("Pulled up: $shifts",shifts.last()<-pull*.15f&&shifts.last()>-pull*.55f)
+        }
+    }
     @Test fun scrolled_cards_hold_under_the_toolbar_and_the_held_card_opens() {
         // Enough cards for the stack to scroll on a phone-sized screen.
         (1..16).forEach{card("Card $it",color=0xff000000.toInt() or ((40+it*10)*0x010101))}

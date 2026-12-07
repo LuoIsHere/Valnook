@@ -24,6 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,6 +34,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -270,6 +274,29 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
         val opening=with(density){8.dp.toPx()}
         fun scrollPosition()=list.firstVisibleItemIndex*peek+list.firstVisibleItemScrollOffset
         fun dragPosition()=startY+dragY+scrollPosition()-startScroll
+        val stretch=remember(density) {
+            WalletStackStretch(scope,with(density){WalletMotion.stretchLimit.toPx()},
+                with(density){WalletMotion.stretchSpeedLimit.toPx()})
+        }
+        // A card that opened while the stack springs back would start from a place the scene does not know.
+        val stretching by remember{derivedStateOf{stretch.offset!=0f}}
+        // A list that cannot scroll, because its cards fit on the screen, hands no overscroll on; its leftover drag
+        // and speed come here instead. None of it counts as consumed, so the navigation bar does not fold for a pull.
+        val stretchWhenStill=remember(stretch) { object:NestedScrollConnection {
+            fun still()=!list.canScrollForward&&!list.canScrollBackward
+            override fun onPostScroll(consumed:Offset,available:Offset,source:NestedScrollSource):Offset {
+                // Only the finger: the release's speed is handed over once, in onPostFling.
+                if(still()&&source==NestedScrollSource.UserInput&&available.y!=0f)
+                    stretch.applyToScroll(available,source){Offset.Zero}
+                return Offset.Zero
+            }
+            override suspend fun onPostFling(consumed:Velocity,available:Velocity):Velocity {
+                if(still()&&stretch.isInProgress)stretch.applyToFling(available){Velocity.Zero}
+                return Velocity.Zero
+            }
+        } }
+        // Pulled up past the bottom, the stack scrolls on: held cards stay at the top edge, the rest carry on up.
+        fun pinScroll()=scrollPosition()-stretch.offset.coerceAtMost(0f)
         fun replaceOrder(next:List<Long>) {
             // A keyed LazyColumn otherwise follows the old first item when its index
             // changes, moving the viewport under a stationary finger.
@@ -321,8 +348,9 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                 delay(16)
             }
         }
-        LazyColumn(Modifier.fillMaxSize().testTag("wallet-stack"),state=list,contentPadding=pageContentPadding(),
-            userScrollEnabled=!busy&&dragging==null&&settling==null,
+        LazyColumn(Modifier.fillMaxSize().testTag("wallet-stack").then(if(reduced)Modifier else Modifier.nestedScroll(stretchWhenStill)),
+            state=list,contentPadding=pageContentPadding(),
+            userScrollEnabled=!busy&&dragging==null&&settling==null,overscrollEffect=if(reduced)null else stretch,
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(60.dp-height)) {
             itemsIndexed(order,key={_,id->id}) { index,id ->
                 lookup[id]?.let { card ->
@@ -336,11 +364,12 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                     fun position()=when(id){dragging->dragPosition();settling->releasePosition.value;else->slot+opened}
                     Box(Modifier.width(width).zIndex(index.toFloat())
                         // Hold cards under the toolbar so the cards below slide over them; the dragged card follows the finger.
-                        .offset{IntOffset(0,if(id==dragging)0 else walletPinOffset(held(),scrollPosition()).roundToInt())}
+                        .offset{IntOffset(0,if(id==dragging)0 else walletPinOffset(held(),pinScroll()).roundToInt())}
                         .graphicsLayer {
-                            translationY=position()-index*peek
+                            translationY=position()-index*peek+
+                                walletStretchShift(stretch.offset,index,WalletMotion.SPREAD)
                             // Fully covered cards would only stack their shadows at the top edge.
-                            alpha=if(dragging==null&&settling==null&&index<order.lastIndex&&walletPinCovered(held(),scrollPosition(),peek))0f else 1f
+                            alpha=if(dragging==null&&settling==null&&index<order.lastIndex&&walletPinCovered(held(),pinScroll(),peek))0f else 1f
                         }
                         .pointerInput(id) {
                             // The drag detector reports no movement for the lifting event, so it is sampled here,
@@ -374,7 +403,7 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                             CustomAccessibilityAction(downLabel){if(priority<original.lastIndex&&!busy){reorder(original,original.toMutableList().apply{add(priority+1,removeAt(priority))});true}else false}) }
                         .clip(RoundedCornerShape(18.dp))
                         .clickable(interactionSource=remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication=null,enabled=!busy&&dragging==null&&settling==null){select(id)}) {
+                            indication=null,enabled=!busy&&dragging==null&&settling==null&&!stretching){select(id)}) {
                         WalletCardView(card,cache,cardModifier(card),glow=cardGlow(card))
                     }
                 }
