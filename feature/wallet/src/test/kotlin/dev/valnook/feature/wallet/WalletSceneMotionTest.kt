@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.abs
 
 class WalletSceneMotionTest {
     @Test fun frame_clamps_structural_values_and_keeps_the_visible_bounce() {
@@ -101,6 +102,61 @@ class WalletSceneMotionTest {
         val moving=walletSceneFrame(.5f,.3f,.2f,0f)
         assertTrue(moving.backBlur>0f)
         assertTrue(moving.frontBlur>0f)
+    }
+
+    @Test fun opening_overshoots_the_card_but_never_the_fold_or_the_panel() = runTest {
+        val samples=record(WalletSceneState(open=false)){enter()}
+        val peak=samples.maxOf{it.card}
+        assertTrue("$peak",peak in 1.03f..1.10f)
+        assertTrue(samples.all{it.frame.backFold<=1f&&it.frame.panelOffset>=0f})
+        assertTrue(samples.map{it.frame.panelOffset}.zipWithNext().all{(a,b)->b<=a})
+        assertTrue(samples.filter{it.time>=520}.all{abs(it.card-1f)<=.01f})
+        // The controls wake once the card has nearly settled, before the last tails end, and stay awake.
+        val woke=samples.indexOfFirst{it.ready}
+        assertTrue("${samples[woke].time}",samples[woke].time in 450L..700L)
+        assertTrue(woke<samples.lastIndex)
+        assertTrue(samples.drop(woke).all{it.ready})
+    }
+
+    @Test fun return_brings_the_front_cards_slightly_past_their_slots() = runTest {
+        val samples=record(WalletSceneState(open=true)){leave()}
+        val lowest=samples.minOf{it.frame.frontOffset}
+        assertTrue("$lowest",lowest in -.05f..-.005f)
+        assertEquals(0f,samples.last().frame.frontOffset,0f)
+        // The card runs past its slot as well, and the lip behind it opens to cover that way.
+        assertTrue(samples.any{it.frame.lipExtra>0f})
+        assertEquals(0f,samples.last().frame.lipExtra,0f)
+        assertTrue(samples.dropLast(1).none{it.ready})
+        assertTrue(samples.last().ready)
+    }
+
+    @Test fun glow_changes_slowly_in_both_directions() = runTest {
+        val state=WalletSceneState(open=false)
+        val opening=listOf(0f)+record(state){enter()}.map{it.frame.glow}
+        val leaving=listOf(1f)+record(state){leave()}.map{it.frame.glow}
+        for(trace in listOf(opening,leaving)) {
+            // Two frames apart, as the device test samples it.
+            assertTrue("$trace",(2 until trace.size).all{abs(trace[it]-trace[it-2])<=.3f})
+        }
+        assertEquals(1f,opening.last(),0f)
+        assertEquals(0f,leaving.last(),0f)
+    }
+
+    private class Sample(val time:Long,val card:Float,val frame:WalletSceneFrame,val ready:Boolean)
+
+    /** Runs [motion] on the test frame clock and records the scene after each frame, timed from its start. */
+    private fun TestScope.record(state:WalletSceneState,motion:suspend WalletSceneState.()->Unit):List<Sample> {
+        val start=currentTime
+        var done=false
+        launch(frames()){state.motion();done=true}
+        runCurrent()
+        val samples=mutableListOf<Sample>()
+        while(!done) {
+            advanceTimeBy(16);runCurrent()
+            samples+=Sample(currentTime-start,state.card.value,state.frame,state.ready)
+            check(samples.size<200){"The motion never ended"}
+        }
+        return samples
     }
 
     private fun TestScope.frames()=object:MonotonicFrameClock {

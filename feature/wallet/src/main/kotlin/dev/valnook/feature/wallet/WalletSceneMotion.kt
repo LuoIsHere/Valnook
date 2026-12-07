@@ -2,10 +2,10 @@ package dev.valnook.feature.wallet
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -13,31 +13,41 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
- * Every timing of the card scene in one place. The scene runs on four channels that start at their own moments:
- * the selected card ([cardEnter], [cardReturn]), the cards in front of it, the detail panel and the card's glow.
- * Each spec takes the visibility threshold of the value it drives (a Float channel or the shared card bounds), so the
- * channel and the bounds always move alike.
+ * Every timing of the card scene in one place. The scene runs on four springs that start at their own moments: the
+ * selected card ([cardEnter], [cardReturn]), the cards in front of it, the detail panel and the card's glow. Only the
+ * selected card and the returning front cards bounce; the panel, the glow and the cards leaving the screen are
+ * critically damped. To tune the bounce change only a damping ratio (.55 to .80 reads well); the stiffness and the
+ * delays keep the stages in order.
+ *
+ * Each card spec takes the visibility threshold of the value it drives (the 0..1 channel or the shared card bounds),
+ * so the channel and the bounds move alike.
  */
 internal object WalletMotion {
-    private val smooth = Easing { it * it * (3f - 2f * it) }
+    /**
+     * Where a 0..1 channel counts as arrived. The default .01 of a front card's run of up to 2000px would end the
+     * motion with a visible 20px jump.
+     */
+    const val FRACTION = .001f
+    private const val GLOW = .01f
 
-    fun <T> cardEnter(threshold: T? = null): FiniteAnimationSpec<T> = tween(560, easing = WalletSelectionEasing)
-    fun <T> cardReturn(threshold: T? = null): FiniteAnimationSpec<T> =
-        tween(420, delayMillis = 80, easing = WalletSelectionEasing)
+    fun <T> cardEnter(threshold: T): FiniteAnimationSpec<T> = spring(.66f, 170f, threshold)
+    fun <T> cardReturn(threshold: T): FiniteAnimationSpec<T> = spring(.70f, 200f, threshold)
 
-    fun frontEnter(): AnimationSpec<Float> = tween(403, easing = WalletSelectionEasing)
-    fun frontReturn(): AnimationSpec<Float> = tween(409, easing = WalletSelectionEasing)
-    const val frontReturnDelay = 174
+    fun frontEnter(): AnimationSpec<Float> = spring(1f, 160f, FRACTION)
+    fun frontReturn(): AnimationSpec<Float> = spring(.78f, 190f, FRACTION)
+    /** Lets the returning card get ahead first; only waited for while the front cards are still off the screen. */
+    const val FRONT_RETURN_DELAY = 70
 
-    fun panelEnter(): AnimationSpec<Float> = tween(448, easing = WalletSelectionEasing)
-    const val panelEnterDelay = 112
-    fun panelReturn(): AnimationSpec<Float> = tween(236, easing = WalletSelectionEasing)
+    fun panelEnter(): AnimationSpec<Float> = spring(1f, 170f, FRACTION)
+    const val PANEL_ENTER_DELAY = 90
+    fun panelReturn(): AnimationSpec<Float> = spring(1f, 260f, FRACTION)
 
-    fun glowEnter(): AnimationSpec<Float> = tween(308, easing = smooth)
-    const val glowEnterDelay = 252
-    fun glowReturn(): AnimationSpec<Float> = tween(217, easing = smooth)
+    fun glowEnter(): AnimationSpec<Float> = spring(1f, 140f, GLOW)
+    const val GLOW_ENTER_DELAY = 140
+    fun glowReturn(): AnimationSpec<Float> = spring(1f, 500f, GLOW)
 }
 
 /**
@@ -89,9 +99,12 @@ internal fun walletSceneFrame(card: Float, front: Float, panel: Float, glow: Flo
 }
 
 /**
- * The card scene's four channels. Opening runs them from the stack to the detail, returning runs them back; [ready]
- * is false while either is under way, so the detail's controls wait for the card to arrive. With [reduced] motion
- * both jump to their end at once.
+ * The card scene's four channels. Opening runs them from the stack to the detail, returning runs them back. With
+ * [reduced] motion both jump to their end at once.
+ *
+ * [ready] tells the detail's controls that the card can be used. Opening sets it once the card is within 1% of its
+ * place and nearly still and the panel has arrived, a little before the springs' tails end, and it then stays set;
+ * returning clears it until every channel is back on the stack, so the cards in front never jump at the end.
  */
 @Stable
 internal class WalletSceneState(open: Boolean, private val reduced: Boolean = false) {
@@ -110,20 +123,30 @@ internal class WalletSceneState(open: Boolean, private val reduced: Boolean = fa
         ready = false
         for (channel in listOf(card, front, panel, glow)) channel.snapTo(0f)
         coroutineScope {
-            launch { card.animateTo(1f, WalletMotion.cardEnter()) }
+            launch { card.animateTo(1f, WalletMotion.cardEnter(WalletMotion.FRACTION)) { arrive() } }
             launch { front.animateTo(1f, WalletMotion.frontEnter()) }
-            launch { walletMotionDelay(WalletMotion.panelEnterDelay); panel.animateTo(1f, WalletMotion.panelEnter()) }
-            launch { walletMotionDelay(WalletMotion.glowEnterDelay); glow.animateTo(1f, WalletMotion.glowEnter()) }
+            launch {
+                walletMotionDelay(WalletMotion.PANEL_ENTER_DELAY)
+                panel.animateTo(1f, WalletMotion.panelEnter()) { arrive() }
+            }
+            launch { walletMotionDelay(WalletMotion.GLOW_ENTER_DELAY); glow.animateTo(1f, WalletMotion.glowEnter()) }
         }
         ready = true
+    }
+
+    private fun arrive() {
+        if (!ready && abs(card.value - 1f) < .01f && abs(card.velocity) < .2f && panel.value > .98f) ready = true
     }
 
     suspend fun leave() {
         if (reduced) return snap(open = false)
         ready = false
         coroutineScope {
-            launch { card.animateTo(0f, WalletMotion.cardReturn()) }
-            launch { walletMotionDelay(WalletMotion.frontReturnDelay); front.animateTo(0f, WalletMotion.frontReturn()) }
+            launch { card.animateTo(0f, WalletMotion.cardReturn(WalletMotion.FRACTION)) }
+            launch {
+                if (front.value > .98f) walletMotionDelay(WalletMotion.FRONT_RETURN_DELAY)
+                front.animateTo(0f, WalletMotion.frontReturn())
+            }
             launch { panel.animateTo(0f, WalletMotion.panelReturn()) }
             launch { glow.animateTo(0f, WalletMotion.glowReturn()) }
         }

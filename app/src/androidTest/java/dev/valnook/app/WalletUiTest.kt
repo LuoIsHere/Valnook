@@ -66,6 +66,9 @@ class WalletUiTest {
         if(TestShots.enabled)PlatformTestStorageRegistry.getInstance().openOutputFile("$name.png").use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
         bitmap.recycle()
     }
+    /** Whether two colours differ by at most [tolerance] in each of red, green and blue. */
+    private fun near(a:Int,b:Int,tolerance:Int)=listOf(android.graphics.Color::red,android.graphics.Color::green,
+        android.graphics.Color::blue).all{channel->kotlin.math.abs(channel(a)-channel(b))<=tolerance}
     private val copied=java.util.concurrent.atomic.AtomicReference<android.content.ClipData?>()
     private fun root(feedback:androidx.compose.ui.hapticfeedback.HapticFeedback?=null){
         rule.runOnUiThread{rule.activity.setContent{
@@ -958,7 +961,8 @@ class WalletUiTest {
             rule.mainClock.advanceTimeBy(16);save("wallet-selection-016ms")
             rule.mainClock.advanceTimeBy(80);save("wallet-selection-096ms")
             rule.mainClock.advanceTimeBy(144);save("wallet-selection-240ms")
-            rule.mainClock.advanceTimeBy(320);save("wallet-selection-560ms")
+            rule.mainClock.advanceTimeBy(256);save("wallet-selection-496ms")
+            rule.mainClock.advanceTimeBy(304);save("wallet-selection-800ms")
         }finally{rule.mainClock.autoAdvance=true}
         rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isNotEmpty()}
         rule.waitForIdle();rule.onNodeWithTag("root-toolbar-background").assertDoesNotExist()
@@ -967,12 +971,15 @@ class WalletUiTest {
             rule.onNode(hasTestTag("wallet-card-$visible") and hasAnyAncestor(hasTestTag("wallet-detail")),useUnmergedTree=true).performClick()
             rule.mainClock.advanceTimeBy(16);save("wallet-return-016ms")
             rule.mainClock.advanceTimeBy(144);save("wallet-return-160ms")
-            rule.mainClock.advanceTimeBy(160);save("wallet-return-320ms")
-            rule.mainClock.advanceTimeBy(80);save("wallet-return-400ms")
+            rule.mainClock.advanceTimeBy(80);save("wallet-return-240ms")
+            // Bounds are clipped to the card's slot in the list, so they read as empty while the card is still more
+            // than a card's height below it; by now it is within that, still on its way up.
+            rule.mainClock.advanceTimeBy(80);save("wallet-return-320ms")
             val rising=rule.onNodeWithTag("wallet-card-${ids[6]}",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
-            assertTrue("Foreground must still be rising from below",rising.top>frontBounds.top+20f)
+            assertTrue("Foreground must still be rising from below: $rising, at rest $frontBounds",rising.top>frontBounds.top+20f)
             assertEquals("Moving foreground must retain its fully opaque face",coveredPixel,frontPixel(rising))
-            rule.mainClock.advanceTimeBy(300);save("wallet-return-700ms")
+            rule.mainClock.advanceTimeBy(80);save("wallet-return-400ms")
+            rule.mainClock.advanceTimeBy(800);save("wallet-return-1200ms")
             assertEquals(coveredPixel,frontPixel())
         }finally{rule.mainClock.autoAdvance=true}
         rule.waitForIdle()
@@ -997,7 +1004,9 @@ class WalletUiTest {
         fun visibleGap():Float {
             val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
             try {
-                fun first(color:Int)=(0 until bitmap.height).firstOrNull{bitmap.getPixel(x,it)==color}
+                // Early in the return the card's fading glow still tints the lips a few levels; the five faces differ
+                // by 40 or more in some channel.
+                fun first(color:Int)=(0 until bitmap.height).firstOrNull{near(bitmap.getPixel(x,it),color,12)}
                     ?: throw AssertionError("Opaque card face disappeared instead of being occluded")
                 return (first(selectedColor)-first(backColor)).toFloat()
             }finally{bitmap.recycle()}
@@ -1005,24 +1014,32 @@ class WalletUiTest {
         rule.mainClock.autoAdvance=false
         try {
             rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).performTouchInput{click(androidx.compose.ui.geometry.Offset(center.x,20f))}
-            rule.mainClock.advanceTimeBy(240);save("wallet-selection-fold-240ms")
+            rule.mainClock.advanceTimeBy(128);save("wallet-selection-fold-128ms")
             val folded=visibleGap()
             assertTrue("Upper card lips must converge behind selection",folded>0f&&folded<originalGap*.85f)
-            rule.mainClock.advanceTimeBy(440)
+            rule.mainClock.advanceTimeBy(1000)
         }finally{rule.mainClock.autoAdvance=true}
         rule.waitForIdle()
+        val detailTop=rule.onNode(hasTestTag("wallet-card-$selected") and hasAnyAncestor(hasTestTag("wallet-detail")),useUnmergedTree=true)
+            .fetchSemanticsNode().boundsInRoot.top
+        val travel=selectedBounds.top-detailTop
         val detail=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
         try {assertFalse("No upper card face may remain exposed in detail",(0 until detail.height).any{detail.getPixel(x,it)==backColor})}
         finally{detail.recycle()}
         rule.mainClock.autoAdvance=false
         try {
             rule.onNode(hasTestTag("wallet-card-$selected") and hasAnyAncestor(hasTestTag("wallet-detail")),useUnmergedTree=true).performClick()
-            rule.mainClock.advanceTimeBy(240);save("wallet-return-unfold-240ms")
+            rule.mainClock.advanceTimeBy(96);save("wallet-return-unfold-096ms")
             val early=visibleGap()
-            rule.mainClock.advanceTimeBy(160);save("wallet-return-unfold-400ms")
+            rule.mainClock.advanceTimeBy(80);save("wallet-return-unfold-176ms")
             val later=visibleGap()
             assertTrue("Upper cards must spread with the returning selection",early>0f&&later>early&&later<originalGap)
-            rule.mainClock.advanceTimeBy(300)
+            // The card runs a little past its slot and comes back, while the card behind it covers the way.
+            rule.mainClock.advanceTimeBy(64)
+            val bounce=(0..10).map{if(it>0)rule.mainClock.advanceTimeBy(16);visibleGap()}
+            assertTrue("The returning card must bounce past its slot: $bounce of $originalGap",bounce.any{it>originalGap+2f})
+            assertTrue("The bounce stays small: $bounce of $originalGap over $travel",bounce.all{it<=originalGap+travel*.12f})
+            rule.mainClock.advanceTimeBy(800)
         }finally{rule.mainClock.autoAdvance=true}
         rule.waitForIdle()
         assertEquals(originalGap,visibleGap(),2f)
@@ -1144,7 +1161,7 @@ class WalletUiTest {
             rule.runOnUiThread{rule.activity.onBackPressedDispatcher.onBackPressed()}
             rule.mainClock.advanceTimeBy(160);save("wallet-return-collapsed-160ms")
             rule.mainClock.advanceTimeBy(240);save("wallet-return-collapsed-400ms")
-            rule.mainClock.advanceTimeBy(200)
+            rule.mainClock.advanceTimeBy(800)
         } finally {rule.mainClock.autoAdvance=true}
         rule.waitForIdle();rule.onNodeWithTag("wallet-detail").assertDoesNotExist()
         assertEquals(before,rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot.top,2f)
