@@ -1,32 +1,135 @@
 package dev.valnook.feature.wallet
 
-internal const val WalletEnterDuration=560
-internal const val WalletReturnDuration=620
-internal const val WalletReturnCardDelay=80
-internal const val WalletReturnCardDuration=420
-
-internal data class WalletSceneFrame(val backFold:Float,val frontOffset:Float,val panelOffset:Float)
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
- * Strength of the detail-only card glow. It comes in once the upper cards have mostly folded away, so it never
- * washes over them, and fades smoothly as soon as the card starts back. Both ends meet at 1 for the hand-over.
+ * Every timing of the card scene in one place. The scene runs on four channels that start at their own moments:
+ * the selected card ([cardEnter], [cardReturn]), the cards in front of it, the detail panel and the card's glow.
+ * Each spec takes the visibility threshold of the value it drives (a Float channel or the shared card bounds), so the
+ * channel and the bounds always move alike.
  */
-internal fun walletGlow(progress:Float,returning:Boolean):Float {
-    fun smooth(value:Float)=value.coerceIn(0f,1f).let{it*it*(3f-2f*it)}
-    return if(returning)1f-smooth(progress/.35f) else smooth((progress-.45f)/.55f)
+internal object WalletMotion {
+    private val smooth = Easing { it * it * (3f - 2f * it) }
+
+    fun <T> cardEnter(threshold: T? = null): FiniteAnimationSpec<T> = tween(560, easing = WalletSelectionEasing)
+    fun <T> cardReturn(threshold: T? = null): FiniteAnimationSpec<T> =
+        tween(420, delayMillis = 80, easing = WalletSelectionEasing)
+
+    fun frontEnter(): AnimationSpec<Float> = tween(403, easing = WalletSelectionEasing)
+    fun frontReturn(): AnimationSpec<Float> = tween(409, easing = WalletSelectionEasing)
+    const val frontReturnDelay = 174
+
+    fun panelEnter(): AnimationSpec<Float> = tween(448, easing = WalletSelectionEasing)
+    const val panelEnterDelay = 112
+    fun panelReturn(): AnimationSpec<Float> = tween(236, easing = WalletSelectionEasing)
+
+    fun glowEnter(): AnimationSpec<Float> = tween(308, easing = smooth)
+    const val glowEnterDelay = 252
+    fun glowReturn(): AnimationSpec<Float> = tween(217, easing = smooth)
 }
 
-/** The lower stack and detail panel move as solid surfaces, never cross-fade. */
-internal fun walletSceneFrame(progress:Float,returning:Boolean):WalletSceneFrame {
-    fun phase(start:Float,end:Float)=((progress-start)/(end-start)).coerceIn(0f,1f)
-    if(!returning) {
-        return WalletSceneFrame(WalletSelectionEasing.transform(progress.coerceIn(0f,1f)),
-            WalletSelectionEasing.transform(phase(0f,.72f)),
-            1f-WalletSelectionEasing.transform(phase(.2f,1f)))
+/**
+ * Waits [millis] on the frame clock. Springs take no start delay, and a plain delay() would ignore the system's
+ * animation duration scale, so slowed-down animations would run their stages out of order.
+ */
+internal suspend fun walletMotionDelay(millis: Int) {
+    if (millis > 0) animate(0f, 1f, animationSpec = tween(millis, easing = LinearEasing)) { _, _ -> }
+}
+
+/**
+ * What the card scene draws at one moment, from the four channels (0 is the stack, 1 is the detail).
+ * - [backFold]: how far the cards behind the selected one have folded towards the detail; never past either end.
+ * - [lipExtra]: how far a returning card has run past its slot, as a share of its travel; the card right behind it
+ *   shows that much more lip, so no gap opens between them.
+ * - [frontOffset]: the cards in front, as a share of their way off the screen; slightly below 0 when they come back
+ *   past their slots.
+ * - [panelOffset]: the detail panel, as a share of the viewport below its place.
+ * - [glow]: the detail card's glow.
+ * - [backBlur], [frontBlur]: how blurred the back and front cards are, 0 when they are still or out of sight.
+ * - [contentAlpha]: the panel's content, which fades in as the panel arrives.
+ * - [reveal]: how visible a returning detail card stays even when its header was collapsed.
+ */
+internal data class WalletSceneFrame(val backFold: Float, val lipExtra: Float, val frontOffset: Float,
+    val panelOffset: Float, val glow: Float, val backBlur: Float, val frontBlur: Float, val contentAlpha: Float,
+    val reveal: Float) {
+    companion object {
+        /** The stack with nothing selected. */
+        val Rest = walletSceneFrame(0f, 0f, 0f, 0f)
     }
-    return WalletSceneFrame(1f-WalletSelectionEasing.transform(phase(
-        WalletReturnCardDelay.toFloat()/WalletReturnDuration,
-        (WalletReturnCardDelay+WalletReturnCardDuration).toFloat()/WalletReturnDuration)),
-        1f-WalletSelectionEasing.transform(phase(.28f,.94f)),
-        WalletSelectionEasing.transform(phase(0f,.38f)))
+}
+
+/** Clamps every channel the same way in both directions, so stopping a motion half way never makes a value jump. */
+internal fun walletSceneFrame(card: Float, front: Float, panel: Float, glow: Float): WalletSceneFrame {
+    fun smooth(value: Float) = value.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+    val fold = card.coerceIn(0f, 1f)
+    val ahead = front.coerceAtLeast(0f)
+    return WalletSceneFrame(
+        backFold = fold,
+        lipExtra = (-card).coerceIn(0f, .2f),
+        frontOffset = front.coerceIn(-.1f, 1f),
+        panelOffset = (1f - panel).coerceIn(0f, 1f),
+        glow = glow.coerceIn(0f, 1f),
+        // Folded all the way, the back cards are hidden; gone off the screen, the front ones are.
+        backBlur = if (fold > 0f && fold < 1f) smooth(fold) else 0f,
+        frontBlur = if (ahead < .999f) smooth(ahead / .5f) else 0f,
+        contentAlpha = smooth((panel - .4f) / .6f),
+        reveal = ((1f - card) * 4f).coerceIn(0f, 1f))
+}
+
+/**
+ * The card scene's four channels. Opening runs them from the stack to the detail, returning runs them back; [ready]
+ * is false while either is under way, so the detail's controls wait for the card to arrive.
+ */
+@Stable
+internal class WalletSceneState(open: Boolean) {
+    private val start = if (open) 1f else 0f
+    val card = Animatable(start)
+    val front = Animatable(start)
+    val panel = Animatable(start)
+    val glow = Animatable(start)
+    var ready by mutableStateOf(true)
+        private set
+
+    val frame: WalletSceneFrame get() = walletSceneFrame(card.value, front.value, panel.value, glow.value)
+
+    suspend fun enter() {
+        ready = false
+        for (channel in listOf(card, front, panel, glow)) channel.snapTo(0f)
+        coroutineScope {
+            launch { card.animateTo(1f, WalletMotion.cardEnter()) }
+            launch { front.animateTo(1f, WalletMotion.frontEnter()) }
+            launch { walletMotionDelay(WalletMotion.panelEnterDelay); panel.animateTo(1f, WalletMotion.panelEnter()) }
+            launch { walletMotionDelay(WalletMotion.glowEnterDelay); glow.animateTo(1f, WalletMotion.glowEnter()) }
+        }
+        ready = true
+    }
+
+    suspend fun leave() {
+        ready = false
+        coroutineScope {
+            launch { card.animateTo(0f, WalletMotion.cardReturn()) }
+            launch { walletMotionDelay(WalletMotion.frontReturnDelay); front.animateTo(0f, WalletMotion.frontReturn()) }
+            launch { panel.animateTo(0f, WalletMotion.panelReturn()) }
+            launch { glow.animateTo(0f, WalletMotion.glowReturn()) }
+        }
+        ready = true
+    }
+
+    suspend fun snap(open: Boolean) {
+        val target = if (open) 1f else 0f
+        for (channel in listOf(card, front, panel, glow)) channel.snapTo(target)
+        ready = true
+    }
 }

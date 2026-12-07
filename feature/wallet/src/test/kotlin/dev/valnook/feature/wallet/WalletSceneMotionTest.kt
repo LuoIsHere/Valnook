@@ -1,50 +1,98 @@
 package dev.valnook.feature.wallet
 
+import androidx.compose.runtime.MonotonicFrameClock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
 class WalletSceneMotionTest {
-    @Test fun return_unfolds_back_cards_with_the_selected_card_and_settles_without_overshoot() {
-        val early=walletSceneFrame(.1f,true)
-        assertEquals(1f,early.backFold,0f)
-        assertEquals(1f,early.frontOffset,0f)
-        val moving=walletSceneFrame(.6f,true)
-        assertTrue(moving.frontOffset in 0f..1f)
-        assertTrue(moving.frontOffset<1f)
-        val finished=walletSceneFrame(1f,true)
-        assertEquals(0f,finished.backFold,.0001f)
-        assertEquals(0f,finished.frontOffset,.0001f)
-        assertEquals(1f,finished.panelOffset,.0001f)
-        // Solid cards must settle without overshooting their original overlap.
-        val positions=(0..100).map{walletSceneFrame(it/100f,true).frontOffset}
-        assertTrue(positions.all{it in 0f..1f})
-        assertTrue(positions.zipWithNext().all{(a,b)->b<=a})
-        val unfolded=(0..100).map{walletSceneFrame(it/100f,true).backFold}
-        assertTrue(unfolded.zipWithNext().all{(a,b)->b<=a})
-        assertTrue(walletSceneFrame(.5f,true).backFold in 0.01f..0.99f)
+    @Test fun frame_clamps_structural_values_and_keeps_the_visible_bounce() {
+        val past=walletSceneFrame(1.15f,1.1f,1.1f,1.2f)
+        // Back cards never fold past the detail, the panel never rises above its place and the glow never brightens.
+        assertEquals(1f,past.backFold,0f)
+        assertEquals(1f,past.frontOffset,0f)
+        assertEquals(0f,past.panelOffset,0f)
+        assertEquals(1f,past.glow,0f)
+        val under=walletSceneFrame(-.08f,-.06f,-.05f,-.1f)
+        assertEquals(0f,under.backFold,0f)
+        assertEquals(1f,under.panelOffset,0f)
+        assertEquals(0f,under.glow,0f)
+        // A card that runs past its slot shows it: the front cards dip below theirs and the lip behind opens.
+        assertEquals(-.06f,under.frontOffset,.0001f)
+        assertEquals(.08f,under.lipExtra,.0001f)
+        val far=walletSceneFrame(-.5f,-.5f,0f,0f)
+        assertEquals(.2f,far.lipExtra,.0001f)
+        assertEquals(-.1f,far.frontOffset,.0001f)
+        assertEquals(0f,walletSceneFrame(1f,1f,1f,1f).reveal,0f)
+        assertEquals(1f,walletSceneFrame(.75f,1f,1f,1f).reveal,.0001f)
+        assertEquals(1f,WalletSceneFrame.Rest.reveal,0f)
+        for(step in -10..110) {
+            val value=step/100f
+            val frame=walletSceneFrame(value,value,value,value)
+            for(share in listOf(frame.backFold,frame.panelOffset,frame.glow,frame.backBlur,frame.frontBlur,
+                frame.contentAlpha,frame.reveal)) assertTrue("$value",share in 0f..1f)
+            assertTrue(frame.frontOffset>=-.1f)
+            assertEquals(value<0f,frame.lipExtra>0f)
+        }
     }
 
-    @Test fun opening_moves_the_foreground_out_and_delays_the_detail_panel() {
-        val initial=walletSceneFrame(0f,false)
-        assertEquals(0f,initial.backFold,0f)
-        assertEquals(0f,initial.frontOffset,0f)
-        assertEquals(1f,walletSceneFrame(.19f,false).panelOffset,0f)
-        val finished=walletSceneFrame(1f,false)
-        assertEquals(1f,finished.backFold,0f)
-        assertEquals(1f,finished.frontOffset,.0001f)
-        assertEquals(0f,finished.panelOffset,.0001f)
+    @Test fun opening_and_return_end_on_their_targets() = runTest {
+        val state=WalletSceneState(open=false)
+        var opened=false
+        launch(frames()) { state.enter();opened=true }
+        advanceTimeBy(80);runCurrent()
+        assertFalse(state.ready)
+        // The card moves first; the panel and the glow wait for it.
+        assertTrue(state.card.value>0f)
+        assertEquals(0f,state.panel.value,0f)
+        assertEquals(0f,state.glow.value,0f)
+        advanceUntilIdle()
+        assertTrue(opened);assertTrue(state.ready)
+        val open=state.frame
+        assertEquals(1f,open.backFold,.001f)
+        assertEquals(1f,open.frontOffset,.001f)
+        assertEquals(0f,open.panelOffset,.001f)
+        assertEquals(1f,open.glow,.001f)
+        assertEquals(1f,open.contentAlpha,.001f)
+
+        var left=false
+        launch(frames()) { state.leave();left=true }
+        advanceTimeBy(80);runCurrent()
+        assertFalse(state.ready)
+        advanceUntilIdle()
+        assertTrue(left);assertTrue(state.ready)
+        val closed=state.frame
+        assertEquals(0f,closed.backFold,.001f)
+        assertEquals(0f,closed.frontOffset,.001f)
+        assertEquals(1f,closed.panelOffset,.001f)
+        assertEquals(0f,closed.glow,.001f)
+        assertEquals(0f,closed.lipExtra,.001f)
+
+        state.snap(open=true)
+        assertTrue(state.ready)
+        assertEquals(0f,state.frame.panelOffset,0f)
     }
 
-    @Test fun glow_waits_for_the_fold_and_hands_over_without_a_jump() {
-        val opening=(0..100).map{walletGlow(it/100f,false)}
-        // Dark while the upper cards are still folding (up to ~250ms of 560ms), fully lit when the card arrives.
-        assertTrue(opening.take(46).all{it==0f})
-        assertEquals(1f,opening.last(),0f)
-        assertTrue(opening.zipWithNext().all{(a,b)->b>=a&&b-a<=.03f})
-        val leaving=(0..100).map{walletGlow(it/100f,true)}
-        // The returning card starts exactly where the detail card was, then fades out in ~220ms of 620ms.
-        assertEquals(opening.last(),leaving.first(),0f)
-        assertTrue(leaving.drop(35).all{it==0f})
-        assertTrue(leaving.zipWithNext().all{(a,b)->b<=a&&a-b<=.05f})
+    @Test fun blur_is_zero_at_both_ends() {
+        for(frame in listOf(WalletSceneFrame.Rest,walletSceneFrame(1f,1f,1f,1f),walletSceneFrame(1.1f,1.05f,1f,1f),
+            walletSceneFrame(-.05f,-.05f,0f,0f))) {
+            assertEquals(0f,frame.backBlur,0f)
+            assertEquals(0f,frame.frontBlur,0f)
+        }
+        val moving=walletSceneFrame(.5f,.3f,.2f,0f)
+        assertTrue(moving.backBlur>0f)
+        assertTrue(moving.frontBlur>0f)
+    }
+
+    private fun TestScope.frames()=object:MonotonicFrameClock {
+        override suspend fun <R> withFrameNanos(onFrame:(Long)->R):R {
+            delay(16);return onFrame(testScheduler.currentTime*1_000_000)
+        }
     }
 }

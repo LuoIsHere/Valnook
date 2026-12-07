@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
@@ -62,17 +63,16 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
     WalletPrivateProtection(privateState)
     var preparingReturn by remember(selected){mutableStateOf(false)}
     var returning by remember { mutableStateOf(false) }
-    val scene=remember { Animatable(if(selected==null)0f else 1f) }
-    val closingScene=remember { Animatable(0f) }
+    val motion=remember { WalletSceneState(open=selected!=null) }
     var firstFrame by remember { mutableStateOf(true) }
     LaunchedEffect(selected,returning) {
         val restored=firstFrame&&selected!=null;firstFrame=false
-        if(selected==null){scene.snapTo(0f);closingScene.snapTo(0f);returning=false}
-        else if(returning){closingScene.animateTo(1f,tween(WalletReturnDuration,easing=LinearEasing));vm.select(null)}
-        else if(restored)scene.snapTo(1f)
-        else {scene.snapTo(0f);scene.animateTo(1f,tween(WalletEnterDuration,easing=LinearEasing))}
+        if(selected==null){motion.snap(open=false);returning=false}
+        else if(returning){motion.leave();vm.select(null)}
+        else if(restored)motion.snap(open=true)
+        else motion.enter()
     }
-    val returnToOverview:()->Unit={if(selected!=null&&!returning&&!preparingReturn&&!busy&&!privateState.editing&&!scene.isRunning){
+    val returnToOverview:()->Unit={if(selected!=null&&!returning&&!preparingReturn&&!busy&&!privateState.editing&&motion.ready){
         preparingReturn=true
         privateScope.launch { privateState.front();returning=true;preparingReturn=false }
     }}
@@ -86,11 +86,11 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
     val toolbarTitle=if(selected!=null) collapsedTitle?:current?.name?:title else title
     val scrolled=if(selected==null||returning)overviewScrolled else detailScrolled
     val latestReturn by rememberUpdatedState(returnToOverview)
-    DisposableEffect(vm,toolbarTitle,selected,current?.revision,busy,scrolled,returning,preparingReturn,scene.isRunning,
+    DisposableEffect(vm,toolbarTitle,selected,current?.revision,busy,scrolled,returning,preparingReturn,motion.ready,
         privateState.editing,privateState.loading,privateState.desiredBack) {
         onToolbar(WalletToolbar(toolbarTitle,selected!=null,{latestReturn()},{vm.edit()},
             {privateScope.launch { privateState.front();vm.currentCard?.let{vm.edit(it)} }},{deleting=vm.selected.value},
-            !busy&&!returning&&!preparingReturn&&!scene.isRunning&&!privateState.editing,scrolled,
+            !busy&&!returning&&!preparingReturn&&motion.ready&&!privateState.editing,scrolled,
             if(privateState.available)privateState::flip else null,privateState.desiredBack,privateState.loading,
             selected!=null&&!returning))
         onDispose{onToolbar(null)}
@@ -100,10 +100,8 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
     if(cards==null) { if(failed) HintMessage(stringResource(R.string.wallet_unable_load_cards_reopen_wallet),isError=true) else PageLoading();return }
     val holder=rememberSaveableStateHolder()
     SharedTransitionLayout(Modifier.testTag("wallet-scene")) {
-        val progress={if(returning)closingScene.value else scene.value}
-        val frame={if(selected==null)WalletSceneFrame(0f,0f,1f)else walletSceneFrame(progress(),returning)}
-        // Read `returning` and the progress together while drawing, so the hand-over never mixes old and new phases.
-        val glow={walletGlow(progress(),returning)}
+        val frame={if(selected==null)WalletSceneFrame.Rest else motion.frame}
+        val glow={frame().glow}
         val selectedLayer=cards.orEmpty().lastIndex-cards.orEmpty().indexOfFirst{it.id==selected}
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewportHeight=with(LocalDensity.current){maxHeight.toPx()}
@@ -140,11 +138,11 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
                             Modifier.renderInSharedTransitionScopeOverlay(layer.toFloat(),renderInOverlay={selected!=null&&!shared.isMatchFound})
                                 .sharedElementWithCallerManagedVisibility(shared,visible=card.id!=selected||returning,
                                     zIndexInOverlay=layer.toFloat(),boundsTransform={_,_->
-                                        if(returning)tween(WalletReturnCardDuration,delayMillis=WalletReturnCardDelay,easing=WalletSelectionEasing)else tween(WalletEnterDuration,easing=WalletSelectionEasing)})
+                                        if(returning)WalletMotion.cardReturn(Rect.VisibilityThreshold)else WalletMotion.cardEnter(Rect.VisibilityThreshold)})
                                 .graphicsLayer{
-                                    val motion=frame()
+                                    val now=frame()
                                     val back=selected!=null&&layer<selectedLayer
-                                    val fold=if(back)motion.backFold else 0f
+                                    val fold=if(back)now.backFold else 0f
                                     val scale=1f+(detailScale-1f)*fold
                                     val originalTop=(selectedTop-(selectedLayer-layer)*peek).coerceAtLeast(stackTop)
                                     alpha=1f
@@ -152,13 +150,15 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
                                     scaleX=scale;scaleY=scale
                                     translationX=size.width*(1f-scale)/2f
                                     translationY=when {
-                                        front->motion.frontOffset*frontTravel
+                                        front->now.frontOffset*frontTravel
                                         back->(detailTop-originalTop)*fold
                                         else->0f
                                     }
-                                    // Shrink each exposed lip together with the physical gap.
+                                    // Shrink each exposed lip together with the physical gap. The card right behind the
+                                    // selected one also covers the way a returning card runs past its slot.
                                     // Once stacked, even a collapsed detail cannot expose back cards.
-                                    shape=if(back)WalletStackVisibleShape(true,(1f-fold)/scale)else visibleFace
+                                    val extra=if(layer==selectedLayer-1)now.lipExtra*(selectedTop-detailTop).coerceAtLeast(0f)/peek else 0f
+                                    shape=if(back)WalletStackVisibleShape(true,(1f-fold+extra)/scale)else visibleFace
                                     clip=selected!=null&&card.id!=selected
                                 }
                         },cardGlow={card->
@@ -174,8 +174,8 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
                         {collapsedTitle=it},{detailScrolled=it},Modifier.sharedElementWithCallerManagedVisibility(
                             rememberSharedContentState("${vm.sessionId}:${card.id}"),visible=!returning,
                             zIndexInOverlay=(cards.orEmpty().lastIndex-cards.orEmpty().indexOfFirst{it.id==card.id}).toFloat(),
-                            boundsTransform={_,_->if(returning)tween(WalletReturnCardDuration,delayMillis=WalletReturnCardDelay,easing=WalletSelectionEasing)else tween(WalletEnterDuration,easing=WalletSelectionEasing)}),
-                        frame,returnToOverview,!busy&&!returning&&!preparingReturn&&!scene.isRunning,returning,progress,privateState,
+                            boundsTransform={_,_->if(returning)WalletMotion.cardReturn(Rect.VisibilityThreshold)else WalletMotion.cardEnter(Rect.VisibilityThreshold)}),
+                        frame,returnToOverview,!busy&&!returning&&!preparingReturn&&motion.ready,privateState,
                         glow,{detailGlowFade=it})
                 }
             }

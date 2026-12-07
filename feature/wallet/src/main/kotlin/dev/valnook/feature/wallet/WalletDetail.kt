@@ -35,7 +35,7 @@ import java.time.*
 @Composable internal fun WalletDetail(vm:WalletViewModel,card:WalletCard,cache:WalletImageCache,cashSlots:WalletCashSlots,
     onEntry:(Long,Long,Long)->Unit,onBalance:(Long,Long)->Unit,edit:()->Unit,
     onTitle:(String?)->Unit,onScrolled:(Boolean)->Unit,cardModifier:Modifier,frame:()->WalletSceneFrame,
-    onReturn:()->Unit,returnEnabled:Boolean,returning:Boolean,progress:()->Float,privateState:WalletPrivateState,
+    onReturn:()->Unit,returnEnabled:Boolean,privateState:WalletPrivateState,
     glow:()->Float,onGlowFade:(Float)->Unit) {
     key(card.id,card.boundCashAccountId) {
         val snapshot by vm.snapshot.collectAsStateWithLifecycle()
@@ -111,7 +111,8 @@ import java.time.*
                         // Stay opaque until the glow and shadow have faded: a translucent layer composites offscreen at the
                         // card's bounds and would cut them down to a rectangle. Still gone at 80% collapse, as before.
                         val visible=((.8f-collapse)/.7f).coerceIn(0f,1f)
-                        alpha=if(returning)maxOf(visible,(progress()*4).coerceIn(0f,1f))else visible
+                        // A returning card shows even if its header was collapsed.
+                        alpha=maxOf(visible,frame().reveal)
                     }.semantics{contentDescription=card.name}.clickable(interactionSource=remember{androidx.compose.foundation.interaction.MutableInteractionSource()},
                         indication=null,enabled=returnEnabled&&cardTappable&&privateState.angle.value==0f&&!privateState.desiredBack,
                         onClickLabel=stringResource(R.string.wallet_back_wallet),onClick=onReturn),returnEnabled,{glow()*glowFade()},::glowFade)
