@@ -1247,16 +1247,16 @@ class WalletUiTest {
         try {
             rule.onNode(hasTestTag("wallet-card-$visible") and hasAnyAncestor(hasTestTag("wallet-detail")),useUnmergedTree=true).performClick()
             rule.mainClock.advanceTimeBy(16);save("wallet-return-016ms")
-            rule.mainClock.advanceTimeBy(176);save("wallet-return-192ms")
-            rule.mainClock.advanceTimeBy(96);save("wallet-return-288ms")
+            rule.mainClock.advanceTimeBy(224);save("wallet-return-240ms")
+            rule.mainClock.advanceTimeBy(128);save("wallet-return-368ms")
             // Bounds are clipped to the card's slot in the list, so they read as empty while the card is still more
             // than a card's height below it; by now it is within that, still on its way up.
-            rule.mainClock.advanceTimeBy(96);save("wallet-return-384ms")
+            rule.mainClock.advanceTimeBy(112);save("wallet-return-480ms")
             val rising=rule.onNodeWithTag("wallet-card-${ids[6]}",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
             assertTrue("Foreground must still be rising from below: $rising, at rest $frontBounds",rising.top>frontBounds.top+20f)
             assertEquals("Moving foreground must retain its fully opaque face",coveredPixel,frontPixel(rising))
-            rule.mainClock.advanceTimeBy(96);save("wallet-return-480ms")
-            rule.mainClock.advanceTimeBy(960);save("wallet-return-1440ms")
+            rule.mainClock.advanceTimeBy(128);save("wallet-return-608ms")
+            rule.mainClock.advanceTimeBy(1200);save("wallet-return-1808ms")
             assertEquals(coveredPixel,frontPixel())
         }finally{rule.mainClock.autoAdvance=true}
         rule.waitForIdle()
@@ -1336,8 +1336,8 @@ class WalletUiTest {
             val later=visibleGap()
             assertTrue("Upper cards must spread with the returning selection",early>0f&&later>early&&later<originalGap)
             // The card runs a little past its slot and comes back, while the card behind it covers the way.
-            rule.mainClock.advanceTimeBy(64)
-            val bounce=(0..10).map{if(it>0)rule.mainClock.advanceTimeBy(16);visibleGap()}
+            rule.mainClock.advanceTimeBy(176)
+            val bounce=(0..16).map{if(it>0)rule.mainClock.advanceTimeBy(16);visibleGap()}
             assertTrue("The returning card must bounce past its slot: $bounce of $originalGap",bounce.any{it>originalGap+2f})
             assertTrue("The bounce stays small: $bounce of $originalGap over $travel",bounce.all{it<=originalGap+travel*.12f})
             rule.mainClock.advanceTimeBy(800)

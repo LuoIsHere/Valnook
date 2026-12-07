@@ -46,28 +46,28 @@ internal object WalletMotion {
     private const val GLOW = .01f
 
     fun <T> cardEnter(threshold: T): FiniteAnimationSpec<T> = spring(1f, 76f, threshold)
-    fun <T> cardReturn(threshold: T): FiniteAnimationSpec<T> = spring(.76f, 139f, threshold)
+    fun <T> cardReturn(threshold: T): FiniteAnimationSpec<T> = spring(.76f, 89f, threshold)
 
     fun frontEnter(): AnimationSpec<Float> = spring(1f, 73f, FRACTION)
-    fun frontReturn(): AnimationSpec<Float> = spring(.80f, 132f, FRACTION)
+    fun frontReturn(): AnimationSpec<Float> = spring(.80f, 84f, FRACTION)
     /** Lets the returning card get ahead first; only waited for while the front cards are still off the screen. */
-    const val FRONT_RETURN_DELAY = 84
+    const val FRONT_RETURN_DELAY = 105
 
     fun panelEnter(): AnimationSpec<Float> = spring(1f, 76f, FRACTION)
     const val PANEL_ENTER_DELAY = 132
-    fun panelReturn(): AnimationSpec<Float> = spring(1f, 181f, FRACTION)
+    fun panelReturn(): AnimationSpec<Float> = spring(1f, 116f, FRACTION)
 
     fun glowEnter(): AnimationSpec<Float> = spring(1f, 62f, GLOW)
     const val GLOW_ENTER_DELAY = 210
-    fun glowReturn(): AnimationSpec<Float> = spring(1f, 347f, GLOW)
+    fun glowReturn(): AnimationSpec<Float> = spring(1f, 222f, GLOW)
 
     /**
-     * How far the cards behind and in front of the selected one blur at the height of their motion. They stay opaque
-     * all the way: the blur alone says they are moving, and it is gone once they stop. The detail panel arrives solid
-     * as well; only its content fades in.
+     * How far the cards behind and in front of the selected one blur at the height of their motion; the cards in front
+     * stay sharp. They stay opaque all the way: the blur alone says they are moving, and it is gone once they stop. The
+     * detail panel arrives solid as well; only its content fades in.
      */
-    val backBlurRadius = 12.dp
-    val frontBlurRadius = 9.dp
+    val backBlurRadius = 6.dp
+    val frontBlurRadius = 0.dp
 
     /** A card let go after a drag. It starts with the finger's speed, so a flick carries it past its slot and back. */
     fun release(): AnimationSpec<Float> = spring(.60f, 220f, .5f)
