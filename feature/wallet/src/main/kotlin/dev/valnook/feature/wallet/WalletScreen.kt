@@ -150,8 +150,12 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                             val visibleFace=remember(layer,cards?.size){WalletStackVisibleShape(layer<cards.orEmpty().lastIndex)}
                             val front=layer>selectedLayer
                             // Both matched and unmatched cards participate in one ordered overlay.
-                            // The front cards occlude the moving card before it reaches its slot.
-                            Modifier.renderInSharedTransitionScopeOverlay(layer.toFloat(),renderInOverlay={selected!=null&&!shared.isMatchFound})
+                            // The front cards occlude the moving card before it reaches its slot. After a long run
+                            // the card's bounds can still be settling their last pixel in the overlay once the scene
+                            // has let it go, so the other cards stay there with it until it lands; drawn in place for
+                            // that moment, they would end up under it.
+                            Modifier.renderInSharedTransitionScopeOverlay(layer.toFloat(),
+                                renderInOverlay={(selected!=null||isTransitionActive)&&!shared.isMatchFound})
                                 .sharedElementWithCallerManagedVisibility(shared,visible=card.id!=selected||returning,
                                     zIndexInOverlay=layer.toFloat(),boundsTransform={_,_->cardBounds(Rect.VisibilityThreshold)})
                                 .graphicsLayer{

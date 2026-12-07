@@ -1099,10 +1099,32 @@ class WalletUiTest {
                 return (first(selectedColor)-first(backColor)).toFloat()
             }finally{bitmap.recycle()}
         }
+        /**
+         * Rows between the top card and the selected one that are lighter than the cards on both sides: the page
+         * showing through where one card's edge meets the next. The faces are flat, so a strip is one shade until its
+         * edge. The selected card's own edge row is left out: drawn in the transition overlay between pixels, its
+         * anti-aliased edge comes out a shade light whatever lies behind it.
+         */
+        fun seams():List<Int> {
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try {
+                fun light(y:Int)=bitmap.getPixel(x,y).let{
+                    .3f*android.graphics.Color.red(it)+.59f*android.graphics.Color.green(it)+.11f*android.graphics.Color.blue(it)}
+                val column=0 until bitmap.height
+                val top=column.first{y->colors.any{near(bitmap.getPixel(x,y),it,12)}}
+                val bottom=column.first{near(bitmap.getPixel(x,it),selectedColor,12)}
+                return (top+3 until bottom-1).filter{light(it)>maxOf(light(it-3),light(it+3))+12f}.onEach{y->
+                    android.util.Log.i("WalletSeamTest","top=$top selected=$bottom row=$y "+
+                        (y-6..y+6).joinToString{Integer.toHexString(bitmap.getPixel(x,it))})
+                }
+            }finally{bitmap.recycle()}
+        }
+        assertEquals("No seams in the resting stack",emptyList<Int>(),seams())
         rule.mainClock.autoAdvance=false
         try {
             rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).performTouchInput{click(androidx.compose.ui.geometry.Offset(center.x,20f))}
             rule.mainClock.advanceTimeBy(128);save("wallet-selection-fold-128ms")
+            assertEquals("No light line between the folding cards",emptyList<Int>(),seams())
             val folded=visibleGap()
             assertTrue("Upper card lips must converge behind selection",folded>0f&&folded<originalGap*.85f)
             rule.mainClock.advanceTimeBy(1000)
@@ -1118,8 +1140,10 @@ class WalletUiTest {
         try {
             rule.onNode(hasTestTag("wallet-card-$selected") and hasAnyAncestor(hasTestTag("wallet-detail")),useUnmergedTree=true).performClick()
             rule.mainClock.advanceTimeBy(96);save("wallet-return-unfold-096ms")
+            assertEquals("No light line between the unfolding cards",emptyList<Int>(),seams())
             val early=visibleGap()
             rule.mainClock.advanceTimeBy(80);save("wallet-return-unfold-176ms")
+            assertEquals("No light line between the unfolding cards",emptyList<Int>(),seams())
             val later=visibleGap()
             assertTrue("Upper cards must spread with the returning selection",early>0f&&later>early&&later<originalGap)
             // The card runs a little past its slot and comes back, while the card behind it covers the way.
@@ -1133,7 +1157,10 @@ class WalletUiTest {
         assertEquals(originalGap,visibleGap(),2f)
     }
     @Test fun back_while_a_card_is_opening_returns_it_from_where_it_is() {
-        val colors=listOf(0xffb0ac7a.toInt(),0xff2754b8.toInt(),0xff406658.toInt(),0xff86543a.toInt(),0xff635680.toInt())
+        // Enough cards that the selected one sits low and runs a long way: the longer the run, the later its shared
+        // bounds come to rest after the scene.
+        val colors=listOf(0xffb0ac7a.toInt(),0xff2754b8.toInt(),0xff406658.toInt(),0xff86543a.toInt(),0xff635680.toInt(),
+            0xff9c3d5c.toInt(),0xff3f8f99.toInt(),0xffc27c2c.toInt())
         val ids=colors.mapIndexed{index,color->card("Turn $index",color=color)}
         root();rule.onNodeWithTag("nav-wallet").performClick()
         rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
@@ -1151,6 +1178,14 @@ class WalletUiTest {
             finally{bitmap.recycle()}
         }
         val inStack=top()
+        fun pixel(y:Int):Int {
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try{return bitmap.getPixel(x,y)}finally{bitmap.recycle()}
+        }
+        // A point on the card in front of the selected one, below the selected card's lip.
+        val coverY=inStack+(80*rule.density.density).toInt()
+        val cover=pixel(coverY)
+        assertFalse("A card must lie in front of the selected one",near(cover,color,12))
         val tops=mutableListOf<Int>()
         rule.mainClock.autoAdvance=false
         try {
@@ -1164,6 +1199,10 @@ class WalletUiTest {
             val steps=tops.zipWithNext{a,b->kotlin.math.abs(b-a)}
             assertTrue("No jump when the card turns round: $tops",steps.drop(7).all{it<=steps.take(7).max()+4})
             assertTrue("The card keeps its speed into the turn: $tops",tops.drop(8).min()<tops[7])
+            // Let go, the card lands behind the cards in front of it and is never drawn over them, even for a frame.
+            repeat(150){if(rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isNotEmpty())rule.mainClock.advanceTimeByFrame()}
+            val landing=List(6){pixel(coverY).also{rule.mainClock.advanceTimeByFrame()}}
+            assertTrue("The card in front stays on top: ${landing.map(Integer::toHexString)}",landing.all{near(it,cover,12)})
             rule.mainClock.advanceTimeBy(1500)
         }finally{rule.mainClock.autoAdvance=true}
         rule.waitForIdle()
