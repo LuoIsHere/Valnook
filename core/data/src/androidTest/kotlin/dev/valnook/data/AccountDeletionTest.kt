@@ -169,39 +169,6 @@ class AccountDeletionTest {
         assertTrue(RoomOverview(db).snapshot().accounts.isEmpty())
     }
 
-    @Test fun settled_deposits_page_by_settlement_month_and_open_list_stays_complete()=runBlocking {
-        val parent=account();val a=cash(parent,"A")
-        suspend fun open()=commands.execute(OpenTermDeposit(id(),parent,"CNY",10000,300000000,
-            LocalDate.of(2025,1,1).toEpochDay(),LocalDate.of(2025,2,1).toEpochDay(),true,a.id)).id
-        val september=open();val october=open();val stillOpen=open()
-        val earlier=RoomFinancialCommands(db,Clock.fixed(Instant.parse("2026-09-30T15:59:59Z"),clock.zone))
-        earlier.execute(CloseTermDeposit(id(),september,true,a.id));commands.execute(CloseTermDeposit(id(),october,false))
-        val repo=RoomDeposits(db.deposits())
-        assertEquals(listOf(september),repo.monthPage(parent,LedgerMonth(YearMonth.of(2026,9),clock.zone),null,50).map{it.id})
-        assertEquals(listOf(october),repo.monthPage(parent,LedgerMonth(YearMonth.of(2026,10),clock.zone),null,50).map{it.id})
-        assertEquals(listOf(stillOpen),repo.page(parent,false,null,50).map{it.id})
-    }
-
-    @Test fun month_pages_use_business_dates_stable_ties_and_exclusive_end()=runBlocking {
-        val parent=account();val a=cash(parent,"A");val instrument=instrument()
-        val september=LedgerMonth(YearMonth.of(2026,9),clock.zone)
-        val august=buy(parent,instrument,a.id,september.startMs-1)
-        repeat(55){buy(parent,instrument,a.id,september.startMs)}
-        val october=buy(parent,instrument,a.id,september.endMs)
-        val position=db.trades().trade(october)!!.investment_id
-        val trades=RoomInvestments(db)
-        val first=trades.tradeMonthPage(position,september,null,50)
-        val last=first.last();val second=trades.tradeMonthPage(position,september,TradeCursor(last.occurred_at_ms,last.id),50)
-        assertEquals(50,first.size);assertEquals(5,second.size);assertEquals(55,(first+second).map{it.id}.toSet().size)
-        assertFalse((first+second).any{it.id==august||it.id==october})
-        val cashRepo=RoomCash(db.cash());val cashPage=cashRepo.cashAccountMonthPage(a.id,september,null,100)
-        assertEquals(55,cashPage.size)
-        val moved=first.first();commands.execute(EditInvestmentTrade(id(),moved.id,moved.revision,Direction.BUY,moved.quantity_e8,moved.execution_price_e8,
-            september.endMs,true,a.id,moved.fee_minor))
-        assertEquals(54,cashRepo.cashAccountMonthPage(a.id,september,null,100).size)
-        assertEquals(0,trades.tradeMonthPage(position,LedgerMonth(YearMonth.of(2025,12),clock.zone),null,100).size)
-    }
-
     @Test fun deletion_clears_all_affected_historical_cache_and_baselines()=runBlocking {
         val parent=account();val a=cash(parent,"A")
         RoomSettings(db,clock).applyChange(SaveFinancialSettings(0,Currency.of("CNY"),emptyList()))

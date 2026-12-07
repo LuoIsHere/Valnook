@@ -12,8 +12,10 @@ import dev.valnook.domain.model.*
 import dev.valnook.domain.money.DecimalRules as R
 import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -442,4 +444,21 @@ class LedgerDatabaseTest {
             disk.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use{assertFalse(it.moveToFirst())}
         } finally { disk.close(); context.deleteDatabase(name) }
     } }
+
+    @Test fun settled_deposits_page_by_settlement_month_and_open_list_stays_complete()=runBlocking {
+        // A deposit settles in the month of the zone it closed in: 23:59:59 on 30 September there is September.
+        val zone=ZoneId.of("Asia/Hong_Kong")
+        fun closingAt(instant:String)=RoomFinancialCommands(db,Clock.fixed(Instant.parse(instant),zone))
+        val parent=account();set(parent,1000000)
+        val cash=RoomOverview(db).snapshot().cash.single{it.account_id==parent}
+        suspend fun open()=commands.execute(OpenTermDeposit(id(),parent,"CNY",10000,300000000,
+            LocalDate.of(2025,1,1).toEpochDay(),LocalDate.of(2025,2,1).toEpochDay(),true,cash.id)).id
+        val september=open();val october=open();val stillOpen=open()
+        closingAt("2026-09-30T15:59:59Z").execute(CloseTermDeposit(id(),september,true,cash.id))
+        closingAt("2026-10-08T04:00:00Z").execute(CloseTermDeposit(id(),october,false))
+        val repo=RoomDeposits(db.deposits())
+        assertEquals(listOf(september),repo.monthPage(parent,LedgerMonth(YearMonth.of(2026,9),zone),null,50).map{it.id})
+        assertEquals(listOf(october),repo.monthPage(parent,LedgerMonth(YearMonth.of(2026,10),zone),null,50).map{it.id})
+        assertEquals(listOf(stillOpen),repo.page(parent,false,null,50).map{it.id})
+    }
 }

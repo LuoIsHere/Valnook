@@ -15,6 +15,7 @@ import dev.valnook.domain.portability.PortabilityErrorCode
 import dev.valnook.domain.repository.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -134,6 +135,42 @@ class WalletDataTest {
         val corrupt=out.toByteArray().copyOf(out.size()/2)
         expectPortabilityError(PortabilityErrorCode.INVALID_ARCHIVE){engine.prepareRestore(ByteArrayInputStream(corrupt),"broken.val_backup") {}}
         assertEquals(restored,wallet.observeCards().first())
+    }
+    @Test fun styles_round_trip_backup_and_legacy_cards_restore_without_style()=runBlocking {
+        val style=WalletFaceStyle(WalletFaceBackground.RADIAL,WalletFaceGeometry.BLOCKS)
+        val id=wallet.save(null,null,"Geometry",null,null,faceStyle=style)
+        val engine=RoomPortabilityEngine(ApplicationProvider.getApplicationContext(),db,clock,testBuild())
+        val output=ByteArrayOutputStream();engine.createBackup(UUID.randomUUID().toString(),output){}
+        wallet.save(id,1,"Changed",null,null)
+        restore(engine,output.toByteArray());assertEquals(style,wallet.observeCards().first().single().faceStyle)
+        restore(engine,rewriteFaceStyle(output.toByteArray(),legacy=true))
+        assertNull(wallet.observeCards().first().single().faceStyle)
+        assertEquals("Geometry",wallet.observeCards().first().single().name)
+        val before=wallet.observeCards().first()
+        expectPortabilityError(PortabilityErrorCode.INVALID_DATA){restore(engine,rewriteFaceStyle(output.toByteArray(),legacy=false))}
+        assertEquals(before,wallet.observeCards().first())
+    }
+    private suspend fun restore(engine:RoomPortabilityEngine,bytes:ByteArray) {
+        val staged=engine.prepareRestore(ByteArrayInputStream(bytes),"test.val_backup"){}
+        try{engine.commitRestore(staged){}}finally{engine.close(staged)}
+    }
+    /** Turns a backup into a version 6 one without card styles ([legacy]), or gives its cards an invalid style. */
+    private fun rewriteFaceStyle(bytes:ByteArray,legacy:Boolean):ByteArray=rewriteArchive(bytes){files,manifest->
+        files.rewriteJsonl("data/wallet_cards.jsonl"){if(legacy)it.remove("face_style")else it.put("face_style","invalid")}
+        if(legacy) {
+            // A version 6 archive has none of the files or columns later versions added.
+            val allowed=BackupContract.payloadPathsFor(6)
+            files.keys.retainAll{it=="manifest.json"||it in allowed}
+            BackupContract.tablesFor(6).filter{it.path in files}.forEach{table->
+                val columns=table.columns.map{it.name}.toSet()
+                files.rewriteJsonl(table.path){row->row.keys().asSequence().toList().filter{it !in columns}.forEach{row.remove(it)}}
+            }
+            val declared=manifest.getJSONArray("files")
+            manifest.put("files",JSONArray((0 until declared.length()).map{declared.getJSONObject(it)}.filter{it.getString("path") in allowed}))
+            manifest.put("dataSchemaVersion",6)
+            val old=manifest.getJSONArray("requiredFeatures")
+            manifest.put("requiredFeatures",JSONArray((0 until old.length()).map{old.getString(it)}.filter{it!="wallet-face-style-v1"}))
+        }
     }
     // Enough same-millisecond rows for several pages; the card limit has its own test.
     @Test fun same_millisecond_rows_page_through_the_selected_month_once_each()=runBlocking {

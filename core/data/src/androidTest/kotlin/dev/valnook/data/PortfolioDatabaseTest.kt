@@ -111,4 +111,19 @@ class PortfolioDatabaseTest {
         assertEquals(listOf(holding),repo.observe_investments(account,1,InvestmentSection.HOLDING).first().map{it.id})
         assertEquals(listOf(closed),repo.observe_investments(account,1,InvestmentSection.CLOSED).first().map{it.id})
     }}
+    @Test fun closed_read_model_keeps_account_identity_and_excludes_pending_positions() {runBlocking {
+        val other=commands.testAccount("B")
+        suspend fun closed(parent:Long,name:String):Long {
+            val position=commands.testInvestment(parent,name,name,type,"USD",100000000,100000000,100000000)
+            commands.execute(RecordInvestmentTrade(id(),position,Direction.SELL,100000000,100000000,clock.millis(),false))
+            return position
+        }
+        val own=closed(account,"Own");val theirs=closed(other,"Other")
+        val pending=commands.testInvestment(account,"Pending","Pending",type,"USD",0,100000000,null)
+        val rows=RoomOverview(db).snapshot().positions
+        assertEquals(listOf(own),rows.filter{it.account_id==account&&it.isClosed}.map{it.id})
+        assertTrue(rows.single{it.id==theirs}.isClosed)
+        assertFalse(rows.single{it.id==pending}.isClosed)
+        assertEquals(2,rows.count{it.isClosed})
+    }}
 }
