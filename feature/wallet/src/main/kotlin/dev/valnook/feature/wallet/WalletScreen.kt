@@ -128,10 +128,12 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
             val detailScale=stackWidth.coerceAtMost(maxHeight*.7f)/stackWidth
             // The overview holds scrolled cards at this edge, so the back cards start from it, not from their slots.
             val stackTop=remember(selected,viewportHeight){overviewScroll.layoutInfo.beforeContentPadding.toFloat()}
+            // The selected card's place in the overview, held at that edge too once it has scrolled past it.
             val selectedTop=remember(selected,viewportHeight) {
                 val info=overviewScroll.layoutInfo
                 val item=info.visibleItemsInfo.firstOrNull{it.index==selectedLayer}
-                (item?.offset?:((selectedLayer-overviewScroll.firstVisibleItemIndex)*peek-overviewScroll.firstVisibleItemScrollOffset).toInt())+info.beforeContentPadding
+                ((item?.offset?:((selectedLayer-overviewScroll.firstVisibleItemIndex)*peek-overviewScroll.firstVisibleItemScrollOffset).toInt())+
+                    info.beforeContentPadding).coerceAtLeast(info.beforeContentPadding)
             }
             // Translate the entire foreground stack together, starting below the viewport.
             // Freeze this distance for the visit so animation never feeds back into layout.
@@ -164,6 +166,7 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                                     val fold=if(back)now.backFold else 0f
                                     val scale=1f+(detailScale-1f)*fold
                                     val originalTop=(selectedTop-(selectedLayer-layer)*peek).coerceAtLeast(stackTop)
+                                    val nextTop=(selectedTop-(selectedLayer-layer-1)*peek).coerceAtLeast(stackTop)
                                     alpha=1f
                                     transformOrigin=TransformOrigin(0f,0f)
                                     scaleX=scale;scaleY=scale
@@ -173,11 +176,15 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                                         back->(detailTop-originalTop)*fold
                                         else->0f
                                     }
-                                    // Shrink each exposed lip together with the physical gap. The card right behind the
+                                    // Each exposed lip is the gap to the card ahead and shrinks as the cards fold.
+                                    // Cards held together at the edge have no gap. The stack hides them, but the
+                                    // overlay draws them past that, so only the shape keeps them from covering the
+                                    // selected card once it is drawn back in place. The card right behind the
                                     // selected one also covers the way a returning card runs past its slot.
                                     // Once stacked, even a collapsed detail cannot expose back cards.
+                                    val gap=((nextTop-originalTop)/peek).coerceIn(0f,1f)
                                     val extra=if(layer==selectedLayer-1)now.lipExtra*(selectedTop-detailTop).coerceAtLeast(0f)/peek else 0f
-                                    shape=if(back)WalletStackVisibleShape(true,(1f-fold+extra)/scale)else visibleFace
+                                    shape=if(back)WalletStackVisibleShape(true,(gap*(1f-fold)+extra)/scale)else visibleFace
                                     clip=selected!=null&&card.id!=selected
                                     // The cards stay opaque while they move; only the blur shows it, and it is gone
                                     // once they stop.

@@ -635,8 +635,10 @@ class WalletUiTest {
         }
     }
     @Test fun scrolled_cards_hold_under_the_toolbar_and_the_held_card_opens() {
-        // Enough cards for the stack to scroll on a phone-sized screen.
-        (1..16).forEach{card("Card $it",color=0xff000000.toInt() or ((40+it*10)*0x010101))}
+        // Enough cards for the stack to scroll on a phone-sized screen. The card that ends up held has a colour of its
+        // own, so its way back can be followed on the screen.
+        val heldColor=0xff2754b8.toInt()
+        (1..16).forEach{card("Card $it",color=if(it==15)heldColor else 0xff000000.toInt() or ((40+it*10)*0x010101))}
         root();rule.onNodeWithTag("nav-wallet").performClick()
         rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
         // The overview draws the last stored card at the top of the stack.
@@ -655,8 +657,26 @@ class WalletUiTest {
         rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isNotEmpty()}
         val held=runBlocking{wallet.observeCards().first()}.first{it.id==stack[1]}.name
         rule.onNode(hasText(held) and hasAnyAncestor(hasTestTag("root-toolbar"))).assertExists()
-        rule.onNodeWithContentDescription(rule.activity.getString(dev.valnook.app.R.string.nav_back)).performClick()
-        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isEmpty()}
+        rule.waitForIdle()
+        val x=rule.onNodeWithTag("wallet-scene").fetchSemanticsNode().boundsInRoot.center.x.toInt()
+        /** The held card's top edge down the middle of the scene, below the toolbar. */
+        fun heldTop():Int? {
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try{return (edge.toInt()-40 until bitmap.height).firstOrNull{near(bitmap.getPixel(x,it),heldColor,12)}}
+            finally{bitmap.recycle()}
+        }
+        val way=mutableListOf<Int?>()
+        rule.mainClock.autoAdvance=false
+        try {
+            rule.onNodeWithContentDescription(rule.activity.getString(dev.valnook.app.R.string.nav_back)).performClick()
+            repeat(150){if(rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isNotEmpty()){rule.mainClock.advanceTimeByFrame();way+=heldTop()}}
+            repeat(4){rule.mainClock.advanceTimeByFrame();way+=heldTop()}
+        }finally{rule.mainClock.autoAdvance=true}
+        // The card stays in sight all the way back: the cards held behind it at the edge never come over it.
+        assertTrue("The held card must stay in sight: $way",way.all{it!=null})
+        // It comes back onto the edge where it is held and stays there: it never lands lower and then jumps up.
+        assertTrue("The held card must land on the edge: $edge $way",way.takeLast(12).all{it!=null&&kotlin.math.abs(it-edge)<=4f})
+        rule.onNodeWithTag("wallet-detail").assertDoesNotExist()
         rule.waitForIdle()
         assertEquals(edge,top(stack[1]),2f)
         assertEquals(edge+peek*.5f,top(stack[2]),2f)
