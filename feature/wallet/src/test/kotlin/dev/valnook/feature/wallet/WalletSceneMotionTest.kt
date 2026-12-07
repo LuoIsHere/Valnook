@@ -128,10 +128,10 @@ class WalletSceneMotionTest {
         assertEquals(1f,cards.last(),0f)
         assertTrue(samples.all{it.frame.backFold<=1f&&it.frame.panelOffset>=0f})
         assertTrue(samples.map{it.frame.panelOffset}.zipWithNext().all{(a,b)->b<=a})
-        assertTrue(samples.filter{it.time>=600}.all{abs(it.card-1f)<=.01f})
+        assertTrue(samples.filter{it.time>=750}.all{abs(it.card-1f)<=.01f})
         // The controls wake once the card has nearly settled, before the last tails end, and stay awake.
         val woke=samples.indexOfFirst{it.ready}
-        assertTrue("${samples[woke].time}",samples[woke].time in 450L..700L)
+        assertTrue("${samples[woke].time}",samples[woke].time in 560L..880L)
         assertTrue(woke<samples.lastIndex)
         assertTrue(samples.drop(woke).all{it.ready})
     }

@@ -30,7 +30,8 @@ import kotlin.math.abs
  * card's glow. Only a returning card and the front cards coming back with it bounce; an opening card stops on its
  * place without running past it, and the panel, the glow and the cards leaving the screen are critically damped as
  * well. To tune the bounce change only a damping ratio (.55 to .80 reads well); the stiffness and the delays keep the
- * stages in order.
+ * stages in order. To make the opening slower or faster as a whole, scale its four stiffnesses by one factor and its
+ * delays by one over that factor's square root: a spring's time goes with one over the square root of its stiffness.
  *
  * Each card spec takes the visibility threshold of the value it drives (the 0..1 channel or the shared card bounds),
  * so the channel and the bounds move alike.
@@ -43,20 +44,20 @@ internal object WalletMotion {
     const val FRACTION = .001f
     private const val GLOW = .01f
 
-    fun <T> cardEnter(threshold: T): FiniteAnimationSpec<T> = spring(1f, 170f, threshold)
+    fun <T> cardEnter(threshold: T): FiniteAnimationSpec<T> = spring(1f, 110f, threshold)
     fun <T> cardReturn(threshold: T): FiniteAnimationSpec<T> = spring(.76f, 200f, threshold)
 
-    fun frontEnter(): AnimationSpec<Float> = spring(1f, 160f, FRACTION)
+    fun frontEnter(): AnimationSpec<Float> = spring(1f, 105f, FRACTION)
     fun frontReturn(): AnimationSpec<Float> = spring(.80f, 190f, FRACTION)
     /** Lets the returning card get ahead first; only waited for while the front cards are still off the screen. */
     const val FRONT_RETURN_DELAY = 70
 
-    fun panelEnter(): AnimationSpec<Float> = spring(1f, 170f, FRACTION)
-    const val PANEL_ENTER_DELAY = 90
+    fun panelEnter(): AnimationSpec<Float> = spring(1f, 110f, FRACTION)
+    const val PANEL_ENTER_DELAY = 110
     fun panelReturn(): AnimationSpec<Float> = spring(1f, 260f, FRACTION)
 
-    fun glowEnter(): AnimationSpec<Float> = spring(1f, 140f, GLOW)
-    const val GLOW_ENTER_DELAY = 140
+    fun glowEnter(): AnimationSpec<Float> = spring(1f, 90f, GLOW)
+    const val GLOW_ENTER_DELAY = 175
     fun glowReturn(): AnimationSpec<Float> = spring(1f, 500f, GLOW)
 
     /**
@@ -64,8 +65,8 @@ internal object WalletMotion {
      * all the way: the blur alone says they are moving, and it is gone once they stop. The detail panel arrives solid
      * as well; only its content fades in.
      */
-    val backBlurRadius = 8.dp
-    val frontBlurRadius = 6.dp
+    val backBlurRadius = 12.dp
+    val frontBlurRadius = 9.dp
 
     /** A card let go after a drag. It starts with the finger's speed, so a flick carries it past its slot and back. */
     fun release(): AnimationSpec<Float> = spring(.60f, 220f, .5f)
