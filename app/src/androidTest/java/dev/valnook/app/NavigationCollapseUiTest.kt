@@ -79,6 +79,10 @@ class NavigationCollapseUiTest {
         rule.onNodeWithTag("navigation-expand").performClick()
         waitFolded(false)
         rule.onNodeWithTag("nav-accounts").assertExists()
+        // Opened by a tap, the bar ignores the page's leftover coasting, but the next swipes count again.
+        scrollUp(300f)
+        scrollDown()
+        waitFolded(true)
     }
 
     @Test fun a_small_move_does_not_fold() {

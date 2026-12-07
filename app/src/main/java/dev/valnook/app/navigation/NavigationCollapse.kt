@@ -20,10 +20,16 @@ internal class NavigationCollapse(state: MutableState<Boolean>, private val thre
     var paused = false
     /** How far the content has moved down since the bar was last opened. */
     private var travelled = 0f
+    /**
+     * Set when [expand] opens the bar. The page may still be coasting from a fling, and that coasting would fold the
+     * bar again right after it opened; only scrolling the reader starts with a drag counts again.
+     */
+    private var opened = false
 
     val connection = object : NestedScrollConnection {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (paused || folded) return Offset.Zero
+            if (source == NestedScrollSource.UserInput) opened = false
+            if (paused || folded || opened) return Offset.Zero
             // A negative y means the content moved up: the reader is going down the page.
             if (consumed.y < 0f) {
                 travelled -= consumed.y
@@ -33,13 +39,19 @@ internal class NavigationCollapse(state: MutableState<Boolean>, private val thre
         }
     }
 
+    /** The reader tapped the folded capsule, or another root page opened. */
     fun expand() {
-        folded = false
-        travelled = 0f
+        open()
+        opened = true
     }
 
     /** At the top of the page there is nothing to fold for. */
     fun atTop() {
-        if (!paused) expand()
+        if (!paused) open()
+    }
+
+    private fun open() {
+        folded = false
+        travelled = 0f
     }
 }
