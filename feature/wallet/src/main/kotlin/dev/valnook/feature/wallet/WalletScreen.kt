@@ -386,11 +386,22 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
 private val FillAlpha=ColorMatrixColorFilter(floatArrayOf(
     1f,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f,0f,0f, 0f,0f,0f,0f,255f))
 
+/** The effects made so far, by radius in half pixels; only the main thread draws the cards, so no lock. */
+private val cardBlurs=HashMap<Int,androidx.compose.ui.graphics.RenderEffect>()
+
 /**
  * Blurs a moving card by [radius] pixels without letting the page show through it. A blur mixes the transparent
  * pixels around the face's rounded corners and edges into the face, so on its own it leaves them half see-through.
  * The colour matrix then sets every pixel opaque again; it works on unpremultiplied colours, so those pixels keep
  * the face's own colour. The card's outline clips after the effect and cuts the corners back to shape.
+ *
+ * The radius is rounded to half a pixel and each effect is made once: every moving card asks for one on every frame.
  */
-private fun opaqueCardBlur(radius:Float)=RenderEffect.createChainEffect(RenderEffect.createColorFilterEffect(FillAlpha),
-    RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)).asComposeRenderEffect()
+private fun opaqueCardBlur(radius:Float):androidx.compose.ui.graphics.RenderEffect {
+    val halves=(radius*2f).roundToInt()
+    return cardBlurs.getOrPut(halves) {
+        val rounded=halves/2f
+        RenderEffect.createChainEffect(RenderEffect.createColorFilterEffect(FillAlpha),
+            RenderEffect.createBlurEffect(rounded,rounded,Shader.TileMode.CLAMP)).asComposeRenderEffect()
+    }
+}
