@@ -68,6 +68,8 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
     fun <T> cardBounds(threshold:T):FiniteAnimationSpec<T> =
         if(reduced)snap() else if(returning)WalletMotion.cardReturn(threshold) else WalletMotion.cardEnter(threshold)
     var firstFrame by remember { mutableStateOf(true) }
+    // Going back restarts this effect, which cancels an opening still under way; leave() carries on from the channels'
+    // current values and speeds, and the card is let go only once every channel is back on the stack.
     LaunchedEffect(selected,returning) {
         val restored=firstFrame&&selected!=null;firstFrame=false
         if(selected==null){motion.snap(open=false);returning=false}
@@ -75,7 +77,8 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
         else if(restored)motion.snap(open=true)
         else motion.enter()
     }
-    val returnToOverview:()->Unit={if(selected!=null&&!returning&&!preparingReturn&&!busy&&!privateState.editing&&motion.ready){
+    // Unlike the other controls, going back does not wait for the card to arrive: the scene turns round where it is.
+    val returnToOverview:()->Unit={if(selected!=null&&!returning&&!preparingReturn&&!busy&&!privateState.editing){
         preparingReturn=true
         privateScope.launch { privateState.front();returning=true;preparingReturn=false }
     }}

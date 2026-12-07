@@ -2,6 +2,7 @@ package dev.valnook.feature.wallet
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
@@ -118,18 +119,31 @@ internal class WalletSceneState(open: Boolean, private val reduced: Boolean = fa
 
     val frame: WalletSceneFrame get() = walletSceneFrame(card.value, front.value, panel.value, glow.value)
 
+    /**
+     * Each channel's speed at its last frame. An Animatable forgets its speed when its animation is cancelled, which is
+     * how an opening ends when going back interrupts it; the return then starts from this speed instead of from rest.
+     */
+    private val speeds = HashMap<Animatable<Float, AnimationVector1D>, Float>()
+
+    private suspend fun Animatable<Float, AnimationVector1D>.run(target: Float, spec: AnimationSpec<Float>,
+        onFrame: () -> Unit = {}) {
+        animateTo(target, spec, initialVelocity = speeds[this] ?: 0f) { speeds[this] = velocity; onFrame() }
+        speeds[this] = 0f
+    }
+
     suspend fun enter() {
         if (reduced) return snap(open = true)
         ready = false
+        speeds.clear()
         for (channel in listOf(card, front, panel, glow)) channel.snapTo(0f)
         coroutineScope {
-            launch { card.animateTo(1f, WalletMotion.cardEnter(WalletMotion.FRACTION)) { arrive() } }
-            launch { front.animateTo(1f, WalletMotion.frontEnter()) }
+            launch { card.run(1f, WalletMotion.cardEnter(WalletMotion.FRACTION), ::arrive) }
+            launch { front.run(1f, WalletMotion.frontEnter()) }
             launch {
                 walletMotionDelay(WalletMotion.PANEL_ENTER_DELAY)
-                panel.animateTo(1f, WalletMotion.panelEnter()) { arrive() }
+                panel.run(1f, WalletMotion.panelEnter(), ::arrive)
             }
-            launch { walletMotionDelay(WalletMotion.GLOW_ENTER_DELAY); glow.animateTo(1f, WalletMotion.glowEnter()) }
+            launch { walletMotionDelay(WalletMotion.GLOW_ENTER_DELAY); glow.run(1f, WalletMotion.glowEnter()) }
         }
         ready = true
     }
@@ -142,19 +156,20 @@ internal class WalletSceneState(open: Boolean, private val reduced: Boolean = fa
         if (reduced) return snap(open = false)
         ready = false
         coroutineScope {
-            launch { card.animateTo(0f, WalletMotion.cardReturn(WalletMotion.FRACTION)) }
+            launch { card.run(0f, WalletMotion.cardReturn(WalletMotion.FRACTION)) }
             launch {
                 if (front.value > .98f) walletMotionDelay(WalletMotion.FRONT_RETURN_DELAY)
-                front.animateTo(0f, WalletMotion.frontReturn())
+                front.run(0f, WalletMotion.frontReturn())
             }
-            launch { panel.animateTo(0f, WalletMotion.panelReturn()) }
-            launch { glow.animateTo(0f, WalletMotion.glowReturn()) }
+            launch { panel.run(0f, WalletMotion.panelReturn()) }
+            launch { glow.run(0f, WalletMotion.glowReturn()) }
         }
         ready = true
     }
 
     suspend fun snap(open: Boolean) {
         val target = if (open) 1f else 0f
+        speeds.clear()
         for (channel in listOf(card, front, panel, glow)) channel.snapTo(target)
         ready = true
     }

@@ -142,6 +142,24 @@ class WalletSceneMotionTest {
         assertEquals(0f,leaving.last(),0f)
     }
 
+    @Test fun return_runs_from_the_current_values_without_a_jump() = runTest {
+        val state=WalletSceneState(open=false)
+        val values=mutableListOf<Float>()
+        val opening=launch(frames()){state.enter()}
+        runCurrent()
+        repeat(8){advanceTimeBy(16);runCurrent();values+=state.card.value}
+        // What restarting the screen's effect does: the opening is cancelled and the return takes over.
+        opening.cancel()
+        values+=record(state){leave()}.map{it.card}
+        val steps=values.zipWithNext{a,b->b-a}
+        // From the hand-over on, no frame moves much further than the two before it.
+        for(i in 7 until steps.size) assertTrue("$values",abs(steps[i])<=maxOf(abs(steps[i-1]),abs(steps[i-2]))+.02f)
+        // The card keeps its speed for a moment and only then turns back.
+        assertTrue("$values",values.drop(8).take(3).max()>values[7])
+        assertEquals(0f,values.last(),0f)
+        assertTrue(state.ready)
+    }
+
     private class Sample(val time:Long,val card:Float,val frame:WalletSceneFrame,val ready:Boolean)
 
     /** Runs [motion] on the test frame clock and records the scene after each frame, timed from its start. */

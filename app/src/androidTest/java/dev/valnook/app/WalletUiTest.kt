@@ -1044,6 +1044,44 @@ class WalletUiTest {
         rule.waitForIdle()
         assertEquals(originalGap,visibleGap(),2f)
     }
+    @Test fun back_while_a_card_is_opening_returns_it_from_where_it_is() {
+        val colors=listOf(0xffb0ac7a.toInt(),0xff2754b8.toInt(),0xff406658.toInt(),0xff86543a.toInt(),0xff635680.toInt())
+        val ids=colors.mapIndexed{index,color->card("Turn $index",color=color)}
+        root();rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+        val selected=ids[1]
+        val bounds=rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+        val x=bounds.center.x.toInt()
+        val baseline=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+        val color=baseline.getPixel(x,(bounds.top+30f).toInt())
+        baseline.recycle()
+        /** The selected card's top edge down the middle of the scene. */
+        fun top():Int {
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try {return requireNotNull((0 until bitmap.height).firstOrNull{near(bitmap.getPixel(x,it),color,12)})}
+            finally{bitmap.recycle()}
+        }
+        val inStack=top()
+        val tops=mutableListOf<Int>()
+        rule.mainClock.autoAdvance=false
+        try {
+            rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).performTouchInput{click(androidx.compose.ui.geometry.Offset(center.x,20f))}
+            repeat(8){rule.mainClock.advanceTimeByFrame();tops+=top()}
+            rule.runOnUiThread{rule.activity.onBackPressedDispatcher.onBackPressed()}
+            repeat(12){rule.mainClock.advanceTimeByFrame();tops+=top();if(it==0)rule.onNodeWithTag("wallet-detail").assertExists()}
+            android.util.Log.i("WalletReturnTest","stack=$inStack tops=$tops")
+            assertTrue("The card must be well on its way when going back: $inStack then $tops",inStack-tops[7]>40)
+            // Turning round, the card never moves faster than it already was, and it carries on up for a moment first.
+            val steps=tops.zipWithNext{a,b->kotlin.math.abs(b-a)}
+            assertTrue("No jump when the card turns round: $tops",steps.drop(7).all{it<=steps.take(7).max()+4})
+            assertTrue("The card keeps its speed into the turn: $tops",tops.drop(8).min()<tops[7])
+            rule.mainClock.advanceTimeBy(1500)
+        }finally{rule.mainClock.autoAdvance=true}
+        rule.waitForIdle()
+        rule.onNodeWithTag("wallet-detail").assertDoesNotExist()
+        assertEquals(inStack.toFloat(),top().toFloat(),2f)
+    }
     @Test fun with_animations_off_a_card_opens_and_returns_at_once() {
         ReducedMotion.override=true
         try {
