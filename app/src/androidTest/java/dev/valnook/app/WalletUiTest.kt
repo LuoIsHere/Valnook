@@ -805,6 +805,51 @@ class WalletUiTest {
         assertEquals(edge,top(stack[1]),2f)
         assertEquals(edge+peek*.5f,top(stack[2]),2f)
     }
+    @Test fun a_returned_card_keeps_its_top_edge_once_the_stack_takes_it_back() {
+        val colors=listOf(0xff3060c0.toInt(),0xff30a060.toInt(),0xffc03040.toInt(),0xff806020.toInt(),
+            0xff208080.toInt(),0xff6040a0.toInt(),0xff505050.toInt(),0xffa05080.toInt(),
+            0xff40a0c0.toInt(),0xff909030.toInt())
+        val ids=colors.mapIndexed{index,color->card("Edge $index",color=color)}
+        root();rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+        // The stack draws the last stored card at the top, so this is the eighth card down, seven cards behind it:
+        // a long way back, so the scene can let it go while its bounds still settle.
+        val selected=2
+        val id=ids[selected]
+        val slot=rule.onNodeWithTag("wallet-card-$id",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot.top
+        val x=rule.onNodeWithTag("wallet-scene").fetchSemanticsNode().boundsInRoot.center.x.toInt()
+        // Within the 2dp that the lip of the card behind reaches under this card's top edge.
+        val inside=slot+with(rule.density){1.dp.toPx()}
+        fun shown():Int {
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try{return bitmap.getPixel(x,inside.toInt())}finally{bitmap.recycle()}
+        }
+        assertTrue("The card shows its top edge at rest",near(shown(),colors[selected],12))
+        rule.onNodeWithTag("wallet-card-$id",useUnmergedTree=true).performTouchInput{click(androidx.compose.ui.geometry.Offset(center.x,20f))}
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+        val way=mutableListOf<Int>()
+        var gone=-1
+        rule.mainClock.autoAdvance=false
+        try {
+            rule.onNode(hasTestTag("wallet-card-$id") and hasAnyAncestor(hasTestTag("wallet-detail")),useUnmergedTree=true).performClick()
+            while(way.size<200&&(gone<0||way.size<gone+8)) {
+                rule.mainClock.advanceTimeByFrame();way+=shown()
+                if(gone<0&&rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isEmpty())gone=way.lastIndex
+            }
+        }finally{rule.mainClock.autoAdvance=true}
+        rule.waitForIdle()
+        assertTrue("The return ends",gone>=0)
+        // By the last frames of the scene the card has landed; only the cards in front are still settling. Its bounds
+        // can finish before them, so the stack draws it again while the scene still holds it, and the transition can
+        // end a few frames after the scene lets it go. Through all of that the card behind it stays behind it: its lip
+        // never covers the top edge of the card just handed back.
+        val landed=way.drop(gone-4)
+        assertTrue("The returned card keeps its top edge: ${landed.map(Integer::toHexString)}",
+            landed.all{near(it,colors[selected],12)})
+        assertTrue("The returned card keeps its top edge at rest",near(shown(),colors[selected],12))
+    }
     @Test fun a_one_line_title_replacing_a_two_line_one_stays_centred() {
         val cash=runBlocking {
             graph.commands.execute(SaveAccount(UUID.randomUUID().toString(),null,null,"Example bank","",

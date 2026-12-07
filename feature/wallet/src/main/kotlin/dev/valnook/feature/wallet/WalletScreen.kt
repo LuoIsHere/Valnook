@@ -130,6 +130,10 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
         val frame={if(selected==null)WalletSceneFrame.Rest else motion.frame}
         val glow={frame().glow}
         val selectedLayer=cards.orEmpty().lastIndex-cards.orEmpty().indexOfFirst{it.id==selected}
+        // The card the scene moves: the selected one, and once a return hands it back, the one just returned.
+        var leader by remember { mutableStateOf<Long?>(null) }
+        SideEffect{if(selected!=null)leader=selected}
+        val leaderLayer=cards.orEmpty().lastIndex-cards.orEmpty().indexOfFirst{it.id==(selected?:leader)}
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewportHeight=with(LocalDensity.current){maxHeight.toPx()}
             val edgeClearance=with(LocalDensity.current){24.dp.toPx()}
@@ -167,8 +171,15 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                             // the card's bounds can still be settling their last pixel in the overlay once the scene
                             // has let it go, so the other cards stay there with it until it lands; drawn in place for
                             // that moment, they would end up under it.
+                            // The cards behind it join it there only while the transition runs. Otherwise it is drawn
+                            // in place, under the overlay: by the detail at rest, or by the stack once its bounds have
+                            // landed, which on a return can be a few frames before the scene lets it go or after it
+                            // has. Their lips in the overlay would cover its top edge; in place they stay behind it.
                             Modifier.renderInSharedTransitionScopeOverlay(layer.toFloat(),
-                                renderInOverlay={(selected!=null||isTransitionActive)&&!shared.isMatchFound})
+                                renderInOverlay={
+                                    if(layer<leaderLayer)selected!=null&&isTransitionActive
+                                    else (selected!=null||isTransitionActive)&&!shared.isMatchFound
+                                })
                                 .sharedElementWithCallerManagedVisibility(shared,visible=card.id!=selected||returning,
                                     zIndexInOverlay=layer.toFloat(),boundsTransform={_,_->cardBounds(Rect.VisibilityThreshold)})
                                 .graphicsLayer{
