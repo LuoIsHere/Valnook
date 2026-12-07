@@ -21,7 +21,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -44,7 +53,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineStart
 
 data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,val add:()->Unit,val edit:()->Unit,val delete:()->Unit,val enabled:Boolean,val scrolled:Boolean,
@@ -277,6 +288,9 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
     var releaseSpeed by remember { mutableFloatStateOf(0f) }
     val tracker=remember { VelocityTracker() }
     val scope=rememberCoroutineScope()
+    // The held card as it draws in the stack, drawn once more over all the cards; see the list's own drawing.
+    val heldLayer=rememberGraphicsLayer()
+    val places=remember { WalletStackPlaces() }
     LaunchedEffect(original,busy,dragging,settling){if(!busy && dragging==null&&settling==null)order=original.reversed()}
     val lookup=cards.associateBy{it.id}
     val upLabel=stringResource(R.string.wallet_move_up);val downLabel=stringResource(R.string.wallet_move_down)
@@ -347,6 +361,11 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
             if(index>=0) {
                 if(reduced)releasePosition.snapTo(index*peek)
                 else releasePosition.animateTo(index*peek,WalletMotion.release(),releaseSpeed){releaseSpeed=velocity}
+                // The card after it may still be on its way out from under it, and the held card stays drawn over
+                // that card until it is in its place.
+                order.getOrNull(index+1)?.let{next->withTimeoutOrNull(1000) {
+                    snapshotFlow{places.slots[next]?.value?:((index+1)*peek)}.first{it==(index+1)*peek}
+                }}
             }
             releaseSpeed=0f
             settling=null
@@ -362,7 +381,40 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                 delay(16)
             }
         }
-        LazyColumn(Modifier.fillMaxSize().testTag("wallet-stack").then(if(reduced)Modifier else Modifier.nestedScroll(stretchWhenStill)),
+        LazyColumn(Modifier.fillMaxSize().onPlaced{places.list=it}.drawWithContent {
+                drawContent()
+                // The held card keeps its place among the cards: the ones after it still cover it, all but the one
+                // it is changing places with, which passes under it. Their layers can only swap while that card is
+                // out of sight, so the held card covers it bit by bit, all of it by the time the slots change. At
+                // rest it shows just what the stack shows of it, so picking it up and landing change nothing.
+                val id=dragging?:settling?:return@drawWithContent
+                val index=order.indexOf(id)
+                // The last card is drawn over all the others anyway.
+                val next=order.getOrNull(index+1)?:return@drawWithContent
+                val after=order.getOrNull(index+2)
+                // Read what moves the held card and the two after it, so this draws again whenever one of them moves.
+                val below=(if(id==dragging)dragPosition() else releasePosition.value)-index*peek
+                places.follow(next);places.follow(after)
+                val list=places.list?.takeIf{it.isAttached}?:return@drawWithContent
+                val card=places.cards[id]?.takeIf{it.isAttached}?:return@drawWithContent
+                fun top(other:Long?)=other?.let{places.cards[it]}?.takeIf{it.isAttached}?.let{card.localPositionOf(it,Offset.Zero).y}
+                val first=top(next)?:return@drawWithContent
+                val second=top(after)?:card.size.height.toFloat()
+                // Below its slot it heads for the next card, which walletDropIndex swaps with it once it is half a
+                // slot and the opening past it.
+                val heading=(below/(peek/2f+opening)).coerceIn(0f,1f)
+                // A card it moved up past slides down under it: covered while part of it is still above the held
+                // card, and out from under it as it reaches the gap it rests at. Never above and below the held card
+                // at once, as if it went through it.
+                val scroll=pinScroll()
+                val rest=(maxOf((index+1)*peek,scroll)-maxOf(index*peek,scroll)).coerceAtLeast(1f)
+                val under=(1f-first/rest).coerceIn(0f,1f)
+                val bottom=first+(second-first).coerceAtLeast(0f)*maxOf(heading,under)
+                if(bottom<=0f)return@drawWithContent
+                val at=list.localPositionOf(card,Offset.Zero)
+                val visible=WalletStackVisibleShape(true,bottom/peek,0.dp).path(card.size.toSize(),this)
+                clipRect { translate(at.x,at.y) { clipPath(visible) { drawLayer(heldLayer) } } }
+            }.testTag("wallet-stack").then(if(reduced)Modifier else Modifier.nestedScroll(stretchWhenStill)),
             state=list,contentPadding=pageContentPadding(),
             userScrollEnabled=!busy&&dragging==null&&settling==null,overscrollEffect=if(reduced)null else stretch,
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(60.dp-height)) {
@@ -370,8 +422,12 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                 lookup[id]?.let { card ->
                     val dragIndex=order.indexOf(dragging)
                     val gap=when {dragIndex<0||id==dragging->0f;index<dragIndex->-opening;else->opening}
-                    val slot by animateFloatAsState(index*peek,if(reduced)snap() else WalletMotion.slot(),label="wallet-slot")
-                    val opened by animateFloatAsState(gap,if(reduced)snap() else WalletMotion.slot(),label="wallet-opening")
+                    val slotMotion=animateFloatAsState(index*peek,if(reduced)snap() else WalletMotion.slot(),label="wallet-slot")
+                    val openMotion=animateFloatAsState(gap,if(reduced)snap() else WalletMotion.slot(),label="wallet-opening")
+                    val slot by slotMotion
+                    val opened by openMotion
+                    SideEffect{places.slots[id]=slotMotion;places.opens[id]=openMotion}
+                    DisposableEffect(id){onDispose{places.cards.remove(id);places.slots.remove(id);places.opens.remove(id)}}
                     val priority=original.indexOf(id)
                     // The drag opening shifts held cards too instead of being absorbed by the top edge.
                     fun held()=if(id==settling)releasePosition.value else slot
@@ -417,13 +473,31 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                             CustomAccessibilityAction(downLabel){if(priority<original.lastIndex&&!busy){reorder(original,original.toMutableList().apply{add(priority+1,removeAt(priority))});true}else false}) }
                         .clip(RoundedCornerShape(18.dp))
                         .clickable(interactionSource=remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication=null,enabled=!busy&&dragging==null&&settling==null&&!stretching){select(id)}) {
+                            indication=null,enabled=!busy&&dragging==null&&settling==null&&!stretching){select(id)}
+                        .onPlaced{places.cards[id]=it}
+                        .drawWithContent {
+                            if(id!=dragging&&id!=settling)drawContent()
+                            else{heldLayer.record{this@drawWithContent.drawContent()};drawLayer(heldLayer)}
+                        }) {
                         WalletCardView(card,cache,cardModifier(card),glow=cardGlow(card))
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Where the stack and its cards were last placed, and the motion of each card's slot. Plain fields: placed
+ * coordinates always tell where a card is now, and a drawing that reads them follows the motion with [follow].
+ */
+private class WalletStackPlaces {
+    var list:LayoutCoordinates?=null
+    val cards=HashMap<Long,LayoutCoordinates>()
+    val slots=HashMap<Long,State<Float>>()
+    val opens=HashMap<Long,State<Float>>()
+    /** Reads the card's slot motion, so the drawing or effect that calls this runs again whenever the card moves. */
+    fun follow(id:Long?):Float=id?.let{(slots[it]?.value?:0f)+(opens[it]?.value?:0f)}?:0f
 }
 
 private val FillAlpha=ColorMatrixColorFilter(floatArrayOf(

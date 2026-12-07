@@ -623,6 +623,98 @@ class WalletUiTest {
         assertEquals("The moved card swaps with the card stored after it",
             before.toMutableList().apply{add(indexOf(moved)+1,removeAt(indexOf(moved)))},runBlocking{wallet.observeCards().first()}.map{it.id})
     }
+    @Test fun a_held_card_covers_only_the_card_it_passes_and_lands_without_a_jump() {
+        val colors=listOf(0xffb0ac7a.toInt(),0xff2754b8.toInt(),0xff406658.toInt(),0xff86543a.toInt(),0xff635680.toInt())
+        val ids=colors.mapIndexed{index,color->card("Hold $index",color=color)}
+        root();rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+        // The stack draws the last stored card at the top, so the card after the held one is the one stored before it.
+        val held=ids[2];val after=ids[1];val before=ids[3];val last=ids[0]
+        val peek=with(rule.density){60.dp.toPx()}
+        fun top(id:Long)=rule.onNodeWithTag("wallet-card-$id",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot.top
+        val x=rule.onNodeWithTag("wallet-card-$held",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot.center.x.toInt()
+        fun pixel(y:Float):Int {
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try{return bitmap.getPixel(x,y.toInt())}finally{bitmap.recycle()}
+        }
+        // Low on the held card's lip: the card after it would cover this first as the held card moves down to it.
+        fun lip()=pixel(top(held)+peek*.8f)
+        /** How many rows of the card after the held one show below the held card's top, and the last card's lip. */
+        fun passing():Pair<Int,Int> {
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try {
+                val rows=(top(held).toInt() until top(last).toInt()).count{near(bitmap.getPixel(x,it),colors[1],12)}
+                return rows to bitmap.getPixel(x,(top(last)+peek*.5f).toInt())
+            } finally{bitmap.recycle()}
+        }
+        /** The middle of each neighbour's lip shows that neighbour. */
+        fun neighbours(moment:String) {
+            assertTrue("The card before keeps its lip $moment",near(pixel(top(before)+peek*.5f),colors[3],12))
+            assertTrue("The card after keeps its lip $moment",near(pixel(top(after)+peek*.5f),colors[1],12))
+        }
+        assertTrue("The held card shows its lip at rest",near(lip(),colors[2],12))
+        neighbours("at rest")
+        val start=top(held)
+        fun drag(block:TouchInjectionScope.()->Unit)=
+            rule.onNodeWithTag("wallet-card-$held",useUnmergedTree=true).performTouchInput(block)
+        drag{down(androidx.compose.ui.geometry.Offset(center.x,20f));advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset(0f,1f))}
+        rule.waitForIdle()
+        assertTrue("The held card shows its lip once picked up",near(lip(),colors[2],12))
+        neighbours("once the held card is picked up")
+        val way=mutableListOf<Int>()
+        val shown=mutableListOf(passing())
+        rule.mainClock.autoAdvance=false
+        try {
+            // Down past the card after it, a little at a time, then let go: the held card lands one place lower.
+            repeat(10) {
+                drag{moveBy(androidx.compose.ui.geometry.Offset(0f,peek/8f),16)}
+                rule.mainClock.advanceTimeByFrame();rule.waitForIdle();way+=lip();shown+=passing()
+            }
+            drag{up()}
+            repeat(60){rule.mainClock.advanceTimeByFrame();rule.waitForIdle();way+=lip();shown+=passing()}
+        }finally{rule.mainClock.autoAdvance=true}
+        rule.waitForIdle()
+        assertTrue("The held card stays over the card it passes: ${way.map(Integer::toHexString)}",
+            way.all{near(it,colors[2],12)})
+        // Not over all the cards: until the two change places, the card after the one it passes keeps covering it.
+        assertTrue("The last card keeps its lip: ${shown.map{Integer.toHexString(it.second)}}",
+            shown.take(6).all{near(it.second,colors[0],12)})
+        // The card it passes goes under it bit by bit and never vanishes at once when the two change places.
+        val rows=shown.map{it.first}
+        assertTrue("The passed card goes under the held card bit by bit: $rows",
+            rows.first()>peek*.9f&&rows.zipWithNext{a,b->a-b}.all{it<=peek/4f})
+        assertEquals("The held card lands one place lower",start+peek,top(held),2f)
+        assertTrue("The card after it moved up over the held card's place",top(after)<top(held))
+        assertTrue("The held card shows its lip once landed",near(lip(),colors[2],12))
+        assertTrue("The card now before it keeps its lip",near(pixel(top(after)+peek*.5f),colors[1],12))
+        /** Rows of the passed card just above the held card's top, and below it. */
+        fun sides():Pair<Int,Int> {
+            val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            try {
+                val edge=top(held).toInt()
+                fun count(rows:IntRange)=rows.count{near(bitmap.getPixel(x,it),colors[1],12)}
+                return count((edge-peek*1.5f).toInt() until edge) to count(edge until top(last).toInt())
+            } finally{bitmap.recycle()}
+        }
+        drag{down(androidx.compose.ui.geometry.Offset(center.x,20f));advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset(0f,-1f))}
+        rule.waitForIdle()
+        val back=mutableListOf<Pair<Int,Int>>()
+        rule.mainClock.autoAdvance=false
+        try {
+            // Back up past the same card, which then slides down under the held card to its place below it.
+            repeat(10) {
+                drag{moveBy(androidx.compose.ui.geometry.Offset(0f,-peek/8f),16)}
+                rule.mainClock.advanceTimeByFrame();rule.waitForIdle();back+=sides()
+            }
+            drag{up()}
+            repeat(60){rule.mainClock.advanceTimeByFrame();rule.waitForIdle();back+=sides()}
+        }finally{rule.mainClock.autoAdvance=true}
+        rule.waitForIdle()
+        assertTrue("The passed card is never above and below the held card at once: $back",back.none{(up,down)->up>2&&down>2})
+        assertEquals("The held card is back in its place: $back",start,top(held),2f)
+        assertTrue("The card after it shows its lip again",near(pixel(top(after)+peek*.5f),colors[1],12))
+    }
 
     @Test fun pulled_past_its_ends_the_stack_fans_out_or_moves_up_and_settles_without_bouncing() {
         // Five cards fit on the screen, so the stack is at its top and its bottom at once.
