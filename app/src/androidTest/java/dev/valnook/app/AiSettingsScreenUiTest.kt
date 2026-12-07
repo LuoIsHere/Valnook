@@ -99,7 +99,7 @@ class AiSettingsScreenUiTest {
         // The hint shows once the empty field is in use (the label holds the place before).
         rule.onNodeWithTag("ai-base-url").performClick()
         rule.onNodeWithText("例如 https://api.example.com/v1", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("ai-check").performScrollTo().assertIsNotEnabled()
+        rule.scrollToTag("ai-check").assertIsNotEnabled()
         rule.onNodeWithTag("ai-api-key-remove").assertDoesNotExist()
     }
 
@@ -123,7 +123,7 @@ class AiSettingsScreenUiTest {
         assertTrue(savedKeys.isEmpty())
         assertEquals("", settings.value.connection.baseUrl)
         rule.onNodeWithTag("ai-api-key").performTextInput("synthetic-test-key")
-        rule.onNodeWithTag("ai-connection-save").performScrollTo().performClick()
+        rule.scrollToTag("ai-connection-save").performClick()
         rule.waitUntil(5_000) { savedKeys.isNotEmpty() }
         assertEquals(AiConnection(null, "https://api.deepseek.com", "deepseek-flash", "",
             """{"thinking": {"type": "disabled"}}""", """{"thinking": {"type": "enabled"}}"""), settings.value.connection)
@@ -178,12 +178,12 @@ class AiSettingsScreenUiTest {
         rule.onNodeWithTag("ai-connection-save").assertIsNotEnabled()
         rule.onNodeWithTag("ai-base-url").performTextReplacement("http://192.0.2.10:11434/v1/chat/completions")
         rule.onNodeWithText("该地址未加密，请仅在可信网络中使用").assertExists()
-        rule.onNodeWithTag("ai-advanced").performScrollTo().performClick()
-        rule.onNodeWithTag("ai-extra-params").performScrollTo().performTextReplacement("[1]")
+        rule.scrollToTag("ai-advanced").performClick()
+        rule.scrollToTag("ai-extra-params").performTextReplacement("[1]")
         rule.onNodeWithText("须为一个 JSON 对象或留空").assertExists()
-        rule.onNodeWithTag("ai-connection-save").performScrollTo().assertIsNotEnabled()
+        rule.scrollToTag("ai-connection-save").assertIsNotEnabled()
         rule.onNodeWithTag("ai-extra-params").performTextReplacement("")
-        rule.onNodeWithTag("ai-connection-save").performScrollTo().assertIsEnabled().performClick()
+        rule.scrollToTag("ai-connection-save").assertIsEnabled().performClick()
         // Saved tidy: the pasted endpoint is cut back to the base, and it is no longer the preset.
         rule.waitUntil(5_000) { settings.value.connection.baseUrl == "http://192.0.2.10:11434/v1" }
         assertNull(settings.value.connection.presetId)
@@ -200,7 +200,7 @@ class AiSettingsScreenUiTest {
     @Test fun checks_save_first_and_show_each_result_with_its_reason() {
         show()
         rule.onNodeWithTag("ai-model").performTextReplacement("synthetic-medium")
-        rule.onNodeWithTag("ai-check").performScrollTo().assertTextEquals("保存并检测").performClick()
+        rule.scrollToTag("ai-check").assertTextEquals("保存并检测").performClick()
         rule.waitUntil(5_000) { checks == 1 }
         assertEquals("synthetic-medium", settings.value.connection.model)
         rule.waitUntil(5_000) { rule.onAllNodesWithText("通过").fetchSemanticsNodes().size == 2 }
@@ -210,32 +210,32 @@ class AiSettingsScreenUiTest {
         rule.onNodeWithText("请求超时，请重试").assertExists()
         rule.onNodeWithTag("ai-check").assertTextEquals("重新检测")
         // Changing the connection voids the report.
-        rule.onNodeWithTag("ai-model").performScrollTo().performTextReplacement("synthetic-large")
-        rule.onNodeWithTag("ai-connection-save").performScrollTo().performClick()
+        rule.scrollToTag("ai-model").performTextReplacement("synthetic-large")
+        rule.scrollToTag("ai-connection-save").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("未检测").fetchSemanticsNodes().size == 4 }
     }
 
     @Test fun defaults_save_at_once_and_personal_details_with_their_button() {
         show()
-        rule.onNodeWithTag("input-" + text(AiR.string.ai_default_account)).performScrollTo().performClick()
+        rule.scrollToTag("input-" + text(AiR.string.ai_default_account)).performClick()
         rule.onNode(hasText("Synthetic Bank · Savings · CNY") and hasAnyAncestor(isPopup())).performClick()
         rule.waitUntil(5_000) { settings.value.defaultCashAccountId == 4L }
-        rule.onNodeWithTag("input-" + text(AiR.string.ai_default_expense)).performScrollTo().performClick()
+        rule.scrollToTag("input-" + text(AiR.string.ai_default_expense)).performClick()
         rule.onNode(hasText("合成餐饮") and hasAnyAncestor(isPopup())).performClick()
         rule.waitUntil(5_000) { settings.value.defaultExpenseCategoryId == 2L }
         // Back to the catch-all is stored as no choice.
-        rule.onNodeWithTag("input-" + text(AiR.string.ai_default_expense)).performScrollTo().performClick()
+        rule.scrollToTag("input-" + text(AiR.string.ai_default_expense)).performClick()
         rule.onNode(hasText("其他") and hasAnyAncestor(isPopup())).performClick()
         rule.waitUntil(5_000) { settings.value.defaultExpenseCategoryId == null }
 
-        rule.onNodeWithTag("ai-my-rules").performScrollTo().performTextInput("合成规则")
-        rule.onNodeWithTag("ai-user-nickname").performScrollTo().performTextInput("小合")
+        rule.scrollToTag("ai-my-rules").performTextInput("合成规则")
+        rule.scrollToTag("ai-user-nickname").performTextInput("小合")
         rule.onNodeWithText("4/2000").assertExists()
-        rule.onNodeWithTag("ai-personal-save").performScrollTo().performClick()
+        rule.scrollToTag("ai-personal-save").performClick()
         rule.waitUntil(5_000) { settings.value.myRules == "合成规则" && settings.value.userNickname == "小合" }
-        rule.onNodeWithTag("ai-prompt-entry").performScrollTo().performClick()
+        rule.scrollToTag("ai-prompt-entry").performClick()
         assertEquals(1, prompts)
-        rule.onNodeWithTag("ai-disclaimer").performScrollTo().assertExists()
+        rule.scrollToTag("ai-disclaimer").assertExists()
     }
 
     @Test fun keeping_pictures_is_on_by_default_and_saves_at_once() {
@@ -243,7 +243,7 @@ class AiSettingsScreenUiTest {
         report.value = AiCheckReport(settings.value.connection.fingerprint, 0, mapOf(
             AiCheckItem.CONNECT to AiCheck(AiCheckState.PASSED), AiCheckItem.TOOLS to AiCheck(AiCheckState.PASSED)))
         show()
-        rule.onNodeWithTag("ai-feature-keep-images").performScrollTo().assertIsOn()
+        rule.scrollToTag("ai-feature-keep-images").assertIsOn()
         rule.onNodeWithText("图片默认保存到账单").assertExists()
         rule.onNodeWithTag("ai-feature-keep-images").performClick()
         rule.waitUntil(5_000) { !settings.value.defaultKeepImages }
@@ -254,9 +254,9 @@ class AiSettingsScreenUiTest {
         show()
         rule.onNodeWithTag("ai-enable").assertIsNotEnabled().assertIsOff()
         rule.onNodeWithText("连通与工具调用检测通过后方可开启").assertExists()
-        rule.onNodeWithTag("ai-check").performScrollTo().performClick()
+        rule.scrollToTag("ai-check").performClick()
         rule.waitUntil(5_000) { checks == 1 }
-        rule.onNodeWithTag("ai-enable").performScrollTo().assertIsEnabled().performClick()
+        rule.scrollToTag("ai-enable").assertIsEnabled().performClick()
         // It says where the data goes, as the privacy policy does; cancelling leaves it off.
         rule.onNodeWithTag("ai-enable-notice").assertExists()
         rule.onNodeWithTag("ai-enable-notice-text").assertExists()
@@ -283,10 +283,10 @@ class AiSettingsScreenUiTest {
         // Sharing is set in Settings → Quick bookkeeping, not here.
         rule.onNodeWithTag("ai-feature-share-image").assertDoesNotExist()
         rule.onNodeWithTag("ai-feature-share-text").assertDoesNotExist()
-        rule.onNodeWithTag("ai-feature-thinking").performScrollTo().assertIsNotEnabled()
-        rule.onNodeWithTag("ai-feature-chat").performScrollTo().assertIsOff().performClick()
+        rule.scrollToTag("ai-feature-thinking").assertIsNotEnabled()
+        rule.scrollToTag("ai-feature-chat").assertIsOff().performClick()
         rule.waitUntil(5_000) { settings.value.chat }
-        rule.onNodeWithTag("ai-feature-bill-chat").performScrollTo().assertIsOn().performClick()
+        rule.scrollToTag("ai-feature-bill-chat").assertIsOn().performClick()
         rule.waitUntil(5_000) { !settings.value.billChat }
     }
 }

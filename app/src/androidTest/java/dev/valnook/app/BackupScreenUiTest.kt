@@ -39,7 +39,7 @@ class BackupScreenUiTest {
         rule.setContent { ValnookTheme {
             Box(Modifier.width(280.dp)) { BackupScreen(vm, false) }
         } }
-        val node = rule.onNodeWithTag("cloud-account-display").performScrollTo().assertTextEquals(display)
+        val node = rule.scrollToTag("cloud-account-display").assertTextEquals(display)
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
         org.junit.Assert.assertEquals(2, layouts.single().lineCount)
@@ -72,15 +72,15 @@ class BackupScreenUiTest {
         val vm = BackupViewModel(UnavailableDataPortability, settings, false, cloud, auth)
         rule.setContent { ValnookTheme { BackupScreen(vm, false) } }
         // The notice comes first; turning it down does not connect.
-        rule.onNodeWithTag("cloud-connect").performScrollTo().performClick()
+        rule.scrollToTag("cloud-connect").performClick()
         rule.onNodeWithTag("cloud-notice").assertExists()
         rule.onNodeWithTag("cloud-notice-cancel").performClick()
         rule.waitForIdle()
         org.junit.Assert.assertEquals(0, connections)
-        rule.onNodeWithTag("cloud-connect").performScrollTo().performClick()
+        rule.scrollToTag("cloud-connect").performClick()
         rule.onNodeWithTag("cloud-notice-accept").performClick()
-        rule.onNodeWithTag("cloud-disconnect").performScrollTo().performClick()
-        rule.onNodeWithTag("cloud-connect").performScrollTo().performClick()
+        rule.scrollToTag("cloud-disconnect").performClick()
+        rule.scrollToTag("cloud-connect").performClick()
         rule.onNodeWithTag("cloud-notice-accept").performClick()
         rule.waitForIdle()
         org.junit.Assert.assertEquals(2, connections)
@@ -98,12 +98,12 @@ class BackupScreenUiTest {
         val settings = object : SettingsRepository { override fun observeSettings() = flowOf(AppSettings()) }
         val vm = BackupViewModel(UnavailableDataPortability, settings, false, cloud)
         rule.setContent { ValnookTheme { BackupScreen(vm, false) } }
-        rule.onNodeWithTag("cloud-backups-empty").performScrollTo()
+        rule.scrollToTag("cloud-backups-empty")
         rule.onNodeWithText(context.getString(dev.valnook.feature.backup.R.string.cloud_backups_not_fetched)).assertExists()
         rule.onNodeWithTag("cloud-backups-refreshed").assertDoesNotExist()
         cloudState.value = cloudState.value.copy(backupsRefreshedAtUtc = "2026-11-05T01:02:03Z")
         rule.waitForIdle()
-        rule.onNodeWithTag("cloud-backups-empty").performScrollTo()
+        rule.scrollToTag("cloud-backups-empty")
         rule.onNodeWithText(context.getString(dev.valnook.feature.backup.R.string.cloud_no_backups)).assertExists()
         rule.onNodeWithTag("cloud-backups-refreshed").assertExists()
     }
@@ -139,11 +139,11 @@ class BackupScreenUiTest {
         rule.setContent { ValnookTheme { BackupScreen(vm, demoMode = false) } }
         rule.onNodeWithTag("cloud-title-icon", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("cloud-backup-detail-first").assertDoesNotExist()
-        rule.onNodeWithTag("cloud-backup-first").performScrollTo().performClick()
+        rule.scrollToTag("cloud-backup-first").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("cloud-backup-detail-first").assertExists()
 
-        rule.onNodeWithTag("cloud-backup-first").performScrollTo().performClick()
+        rule.scrollToTag("cloud-backup-first").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("cloud-backup-detail-first").assertDoesNotExist()
         // A lazy list only composes what is near the screen, so scroll the list rather than the node.
@@ -178,11 +178,11 @@ class BackupScreenUiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("backup-restore-preview").assertIsDisplayed()
         // The automatic exchange rate switch is device-local and stays as it is.
-        rule.onNodeWithTag("backup-preview-fx").performScrollTo().assertIsDisplayed()
+        rule.scrollToTag("backup-preview-fx").assertIsDisplayed()
 
-        rule.onNodeWithTag("backup-continue").performScrollTo().performClick()
+        rule.scrollToTag("backup-continue").performClick()
         rule.runOnIdle { vm.updateConfirmation("123456") }
-        rule.onNodeWithTag("backup-confirm-restore").performScrollTo().performClick()
+        rule.scrollToTag("backup-confirm-restore").performClick()
         rule.waitForIdle()
         val confirm = rule.onNodeWithTag("backup-confirm-restore").assertIsDisplayed().getUnclippedBoundsInRoot()
         val error = rule.onNodeWithTag("backup-error").assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -200,7 +200,7 @@ class BackupScreenUiTest {
         val vm = BackupViewModel(UnavailableDataPortability, emptySettings, demo = false, cloudBackup = cloud)
         rule.setContent { ValnookTheme { BackupScreen(vm, demoMode = false) } }
         val resources = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.resources
-        rule.onNodeWithTag("cloud-latest-reason").performScrollTo()
+        rule.scrollToTag("cloud-latest-reason")
             .assertTextEquals(resources.getString(dev.valnook.feature.backup.R.string.cloud_reason_upload))
 
         cloudState.value = cloudState.value.copy(latestError = dev.valnook.domain.cloud.CloudBackupError.DRIVE_PERMISSION)
@@ -234,43 +234,43 @@ class BackupScreenUiTest {
         val vm = BackupViewModel(FakePortability(), emptySettings, demo = false, cloudBackup = cloud)
         rule.setContent { ValnookTheme { BackupScreen(vm, demoMode = false) } }
         // Pictures wait for the notice, which can be read from the line saying so.
-        rule.onNodeWithTag("cloud-images-notice-needed").performScrollTo().assertIsDisplayed()
+        rule.scrollToTag("cloud-images-notice-needed").assertIsDisplayed()
         rule.onNodeWithTag("cloud-images-read-notice").performClick()
         rule.onNodeWithTag("cloud-notice-accept").performClick()
         rule.waitUntil(5_000) { read == 1 }
-        rule.onNodeWithTag("cloud-images-pending").performScrollTo().assertIsDisplayed()
+        rule.scrollToTag("cloud-images-pending").assertIsDisplayed()
 
         // Many pictures to send: first a reminder to keep the screen on; cancelling sends nothing.
         images.value = images.value.copy(onDevice = 30, notUploaded = 30)
-        rule.onNodeWithTag("cloud-backup-now").performScrollTo().performClick()
+        rule.scrollToTag("cloud-backup-now").performClick()
         rule.onNodeWithTag("cloud-foreground-reminder").assertExists()
         rule.onNodeWithTag("cloud-foreground-cancel").performClick()
         rule.waitForIdle()
         org.junit.Assert.assertEquals(0, backups)
-        rule.onNodeWithTag("cloud-backup-now").performScrollTo().performClick()
+        rule.scrollToTag("cloud-backup-now").performClick()
         rule.onNodeWithTag("cloud-foreground-skip").performClick()
         rule.onNodeWithTag("cloud-foreground-continue").performClick()
         rule.waitUntil(5_000) { backups == 1 }
         // Not reminded again.
-        rule.onNodeWithTag("cloud-backup-now").performScrollTo().performClick()
+        rule.scrollToTag("cloud-backup-now").performClick()
         rule.waitUntil(5_000) { backups == 2 }
         rule.onNodeWithTag("cloud-foreground-reminder").assertDoesNotExist()
 
         images.value = images.value.copy(uploading = 3 to 30)
-        rule.onNodeWithTag("cloud-images-uploading").performScrollTo().assertIsDisplayed()
+        rule.scrollToTag("cloud-images-uploading").assertIsDisplayed()
         rule.onNodeWithTag("cloud-images-stop").performClick()
         org.junit.Assert.assertEquals(1, stopped)
         images.value = dev.valnook.domain.cloud.CloudImageStatus(problem = dev.valnook.domain.cloud.CloudImageProblem.FOLDER_CONFLICT,
             onDevice = 30, notUploaded = 30)
-        rule.onNodeWithTag("cloud-images-conflict").performScrollTo().assertIsDisplayed()
+        rule.scrollToTag("cloud-images-conflict").assertIsDisplayed()
         rule.onNodeWithTag("cloud-images-pending").assertDoesNotExist()
 
         images.value = dev.valnook.domain.cloud.CloudImageStatus(onlyInCloud = 40, missing = 2)
-        rule.onNodeWithTag("cloud-images-missing").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("cloud-images-fetch-all").performScrollTo().performClick()
+        rule.scrollToTag("cloud-images-missing").assertIsDisplayed()
+        rule.scrollToTag("cloud-images-fetch-all").performClick()
         rule.waitUntil(5_000) { fetched == 1 }
         // Disconnecting with pictures only in OneDrive asks first.
-        rule.onNodeWithTag("cloud-disconnect").performScrollTo().performClick()
+        rule.scrollToTag("cloud-disconnect").performClick()
         rule.onNodeWithTag("cloud-disconnect-pictures").assertExists()
         rule.onNodeWithTag("cloud-disconnect-anyway").performClick()
         rule.waitUntil(5_000) { disconnected == 1 }
@@ -278,9 +278,9 @@ class BackupScreenUiTest {
         // A data backup saved to a file says it holds no pictures; its restore preview says what happens to them.
         images.value = dev.valnook.domain.cloud.CloudImageStatus(onDevice = 5)
         rule.runOnIdle { vm.createBackup(vm.backupRequest(), { java.io.ByteArrayOutputStream() }) }
-        rule.onNodeWithTag("backup-no-pictures").performScrollTo().assertTextContains("5", substring = true)
+        rule.scrollToTag("backup-no-pictures").assertTextContains("5", substring = true)
         rule.runOnIdle { vm.prepareRestore("ok.val_backup") { java.io.ByteArrayInputStream(ByteArray(0)) } }
-        rule.onNodeWithTag("backup-preview-pictures").performScrollTo().assertIsDisplayed()
+        rule.scrollToTag("backup-preview-pictures").assertIsDisplayed()
         // No encrypted backup in the folder: its pictures need no key.
         rule.onNodeWithTag("backup-preview-pictures-encrypted").assertDoesNotExist()
     }
@@ -305,7 +305,7 @@ class BackupScreenUiTest {
         }
         val vm = BackupViewModel(UnavailableDataPortability, emptySettings, false, cloud, encryption = encryption)
         rule.setContent { ValnookTheme { BackupScreen(vm, false) } }
-        rule.onNodeWithTag("cloud-images-moving").performScrollTo()
+        rule.scrollToTag("cloud-images-moving")
             .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_images_encrypting, 2, 5))
         rule.onNodeWithTag("cloud-images-to-move").assertDoesNotExist()
         rule.onNodeWithTag("cloud-images-stop").performClick()
@@ -313,7 +313,7 @@ class BackupScreenUiTest {
 
         images.value = dev.valnook.domain.cloud.CloudImageStatus(toMove = 3,
             move = dev.valnook.domain.cloud.CloudImageMove.ENCRYPT)
-        rule.onNodeWithTag("cloud-images-to-move").performScrollTo()
+        rule.scrollToTag("cloud-images-to-move")
             .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_images_to_encrypt, 3))
         // Turned off since: the count is the old setting's until the next backup counts the other way.
         setting.value = dev.valnook.domain.encryption.BackupEncryptionState.Off
@@ -321,11 +321,11 @@ class BackupScreenUiTest {
 
         images.value = dev.valnook.domain.cloud.CloudImageStatus(moving = 0 to 3, toMove = 3,
             move = dev.valnook.domain.cloud.CloudImageMove.DECRYPT)
-        rule.onNodeWithTag("cloud-images-moving").performScrollTo()
+        rule.scrollToTag("cloud-images-moving")
             .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_images_decrypting, 0, 3))
         images.value = dev.valnook.domain.cloud.CloudImageStatus(toMove = 1,
             move = dev.valnook.domain.cloud.CloudImageMove.DECRYPT)
-        rule.onNodeWithTag("cloud-images-to-move").performScrollTo()
+        rule.scrollToTag("cloud-images-to-move")
             .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_images_to_decrypt, 1))
     }
 
@@ -341,7 +341,7 @@ class BackupScreenUiTest {
         val vm = BackupViewModel(FakePortability(), emptySettings, demo = false, cloudBackup = cloud)
         rule.setContent { ValnookTheme { BackupScreen(vm, demoMode = false) } }
         rule.runOnIdle { vm.prepareRestore("plain.val_backup") { java.io.ByteArrayInputStream(ByteArray(0)) } }
-        rule.onNodeWithTag("backup-preview-pictures-encrypted").performScrollTo().assertIsDisplayed()
+        rule.scrollToTag("backup-preview-pictures-encrypted").assertIsDisplayed()
     }
 
     private val emptySettings = object : SettingsRepository { override fun observeSettings() = flowOf(AppSettings()) }
@@ -416,7 +416,7 @@ class BackupScreenUiTest {
         rule.onNodeWithTag("cloud-backup-now").assertExists()
         rule.onNodeWithTag("cloud-plain-backups-left").assertDoesNotExist()
         backups.value = listOf(encrypted.copy(verificationState = "verified"), plain)
-        rule.onNodeWithTag("cloud-plain-backups-left").performScrollTo().assertIsDisplayed()
+        rule.scrollToTag("cloud-plain-backups-left").assertIsDisplayed()
     }
 
     @Test fun restoring_an_encrypted_cloud_backup_asks_for_the_passphrase() {
@@ -448,8 +448,8 @@ class BackupScreenUiTest {
         val settings = object : SettingsRepository { override fun observeSettings() = flowOf(AppSettings()) }
         val vm = BackupViewModel(portability, settings, false, cloud, encryption = encryptionOn())
         rule.setContent { ValnookTheme { BackupScreen(vm, false) } }
-        rule.onNodeWithTag("cloud-backup-first").performScrollTo().performClick()
-        rule.onNodeWithTag("cloud-restore-first").performScrollTo().performClick()
+        rule.scrollToTag("cloud-backup-first").performClick()
+        rule.scrollToTag("cloud-restore-first").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("backup-secret").fetchSemanticsNodes().isNotEmpty() }
 
         rule.onNodeWithTag("backup-secret-input").performTextInput("not it")
@@ -477,7 +477,7 @@ class BackupScreenUiTest {
         rule.setContent { ValnookTheme { BackupScreen(vm, false, onEncryption = { opened++ }) } }
         rule.onNodeWithText(text.getString(dev.valnook.feature.backup.R.string.cloud_paused_key_required))
             .performScrollTo().assertExists()
-        rule.onNodeWithTag("cloud-open-encryption").performScrollTo().performClick()
+        rule.scrollToTag("cloud-open-encryption").performClick()
         rule.runOnIdle { org.junit.Assert.assertEquals(1, opened) }
     }
 
