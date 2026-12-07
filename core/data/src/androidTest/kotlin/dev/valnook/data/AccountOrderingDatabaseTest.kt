@@ -19,12 +19,14 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class AccountOrderingDatabaseTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val clock = Clock.systemUTC()
+    private val clock = Clock.fixed(Instant.parse("2026-10-08T04:00:00Z"), ZoneOffset.UTC)
     private val databases = mutableListOf<ValnookDatabase>()
     @After fun close() { databases.forEach { it.close() } }
     private fun database() = ValnookDatabase.inMemory(context).also { databases += it }

@@ -55,7 +55,7 @@ class OneDriveRestApiTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val database = dev.valnook.data.database.ValnookDatabase.inMemory(context)
         val target = dev.valnook.data.database.ValnookDatabase.inMemory(context)
-        val clock = java.time.Clock.systemUTC()
+        val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-10-03T06:00:00Z"), java.time.ZoneOffset.UTC)
         val info = testBuild()
         val engine = dev.valnook.data.portability.RoomPortabilityEngine(context, database, clock, info)
         val targetEngine = dev.valnook.data.portability.RoomPortabilityEngine(context, target, clock, info)

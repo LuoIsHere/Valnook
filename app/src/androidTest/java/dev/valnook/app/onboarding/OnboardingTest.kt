@@ -31,6 +31,8 @@ import dev.valnook.feature.settings.FxRateDraft
 import dev.valnook.feature.settings.R as SettingsR
 import java.io.File
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -56,7 +58,7 @@ class OnboardingTest {
 
     @Before fun prepare() {
         db = ValnookDatabase.inMemory(context)
-        settings = RoomSettings(db, Clock.systemUTC())
+        settings = RoomSettings(db, Clock.fixed(Instant.parse("2026-10-08T04:00:00Z"), ZoneOffset.UTC))
         store.initialize(false)
     }
     @After fun close() {
@@ -274,7 +276,7 @@ class OnboardingTest {
     }
 
     @Test fun successful_clear_reopens_setup_but_cancel_and_failure_preserve_completion() {
-        val clock = Clock.systemUTC()
+        val clock = Clock.fixed(Instant.parse("2026-10-08T04:00:00Z"), ZoneOffset.UTC)
         val graph = dev.valnook.app.di.createDatabaseGraph(context, db, clock, dev.valnook.app.di.currentBuildInfo(), persistentPrivateCards = false)
         var failClear = false
         val maintenance = object : DataMaintenance {

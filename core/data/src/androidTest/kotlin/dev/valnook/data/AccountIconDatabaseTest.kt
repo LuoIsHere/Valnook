@@ -17,12 +17,14 @@ import org.junit.Assert.*
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 class AccountIconDatabaseTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val databases = mutableListOf<ValnookDatabase>()
-    private val clock = Clock.systemUTC()
+    private val clock = Clock.fixed(Instant.parse("2026-10-08T04:00:00Z"), ZoneOffset.UTC)
     @After fun close() { databases.forEach { it.close() } }
     private fun db() = ValnookDatabase.inMemory(context).also { databases += it }
     private fun operation() = UUID.randomUUID().toString()

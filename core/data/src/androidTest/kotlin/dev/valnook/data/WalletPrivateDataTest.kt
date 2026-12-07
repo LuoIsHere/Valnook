@@ -20,13 +20,15 @@ import org.junit.runner.RunWith
 import java.io.*
 import java.nio.ByteBuffer
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 import java.util.zip.ZipInputStream
 
 @RunWith(AndroidJUnit4::class)
 class WalletPrivateDataTest {
     private val context=ApplicationProvider.getApplicationContext<Context>()
-    private val clock=Clock.systemUTC()
+    private val clock=Clock.fixed(Instant.parse("2026-10-08T04:00:00Z"),ZoneOffset.UTC)
     private lateinit var db:ValnookDatabase
     private lateinit var wallet:RoomWallet
     private lateinit var vault:LocalWalletPrivateRepository

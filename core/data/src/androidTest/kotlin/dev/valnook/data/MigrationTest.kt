@@ -647,7 +647,8 @@ class MigrationTest {
             }
             val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31).build()
             try {
-                val faces = dev.valnook.data.repository.RoomWallet(db, java.time.Clock.systemUTC()).observeFaces().first()
+                val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-10-08T04:00:00Z"), java.time.ZoneOffset.UTC)
+                val faces = dev.valnook.data.repository.RoomWallet(db, clock).observeFaces().first()
                 assertEquals(listOf("shared", "orphan"), faces.map { it.key })
                 assertEquals(listOf("First", "Second"), faces.first().cardNames)
                 assertFalse(faces.last().inUse)

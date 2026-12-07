@@ -13,6 +13,8 @@ import dev.valnook.domain.fx.FxSyncNotice
 import dev.valnook.domain.fx.FxSyncStatus
 import dev.valnook.domain.model.Currency
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +52,7 @@ class OnboardingFxTest {
 
     @Before fun prepare() {
         db = ValnookDatabase.inMemory(context)
-        settings = RoomSettings(db, Clock.systemUTC())
+        settings = RoomSettings(db, Clock.fixed(Instant.parse("2026-10-08T04:00:00Z"), ZoneOffset.UTC))
         store.save(OnboardingDraft(step = OnboardingStep.FINANCE, accepted = true, introSeen = true))
     }
 

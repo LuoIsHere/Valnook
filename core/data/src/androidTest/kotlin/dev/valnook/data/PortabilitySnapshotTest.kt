@@ -16,6 +16,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -31,7 +33,7 @@ import org.junit.Test
  */
 class PortabilitySnapshotTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val clock = Clock.systemUTC()
+    private val clock = Clock.fixed(Instant.parse("2026-10-08T04:00:00Z"), ZoneOffset.UTC)
     private val build = AppBuildInfo("valnook", "0.0.18", 18, "20261108.1", "20261108.1", DATABASE_SCHEMA_VERSION)
     private val name = "snapshot-test-${UUID.randomUUID()}.db"
     private val opened = mutableListOf<ValnookDatabase>()
