@@ -22,6 +22,9 @@ import dev.valnook.app.navigation.ValnookRoot
 import dev.valnook.app.navigation.walletCashSlots
 import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.designsystem.ValnookTheme
+import dev.valnook.domain.model.WalletFaceBackground
+import dev.valnook.domain.model.WalletFaceGeometry
+import dev.valnook.domain.model.WalletFaceStyle
 import dev.valnook.domain.repository.*
 import dev.valnook.feature.wallet.*
 import javax.inject.Inject
@@ -440,6 +443,29 @@ class WalletUiTest {
         assertTrue("Reopened selection should be fully visible",rule.onNodeWithTag("wallet-face-geometry-5").fetchSemanticsNode().boundsInRoot.width>=firstWidth-2f)
         save(if(largeEnglish)"wallet-picker-selected-en-large" else "wallet-picker-selected-zh")
         rule.runOnUiThread { vm.draft.value=null }
+    }
+    @Test fun built_in_front_editor_persists_through_session_wrapper() {
+        fun waitTag(tag:String)=rule.waitUntil(15000){rule.onAllNodesWithTag(tag,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+        val id=runBlocking{wallet.save(null,null,"Geometry card",null,null,faceStyle=WalletFaceStyle())}
+        root();rule.onNodeWithTag("nav-wallet").performClick();waitTag("wallet-card-$id")
+        rule.onNodeWithTag("wallet-card-$id",useUnmergedTree=true).performClick();waitTag("wallet-edit")
+        rule.onNodeWithTag("wallet-edit").performClick();waitTag("wallet-name")
+        val zh=rule.activity.resources.configuration.locales[0].language=="zh"
+        // Option rows are lazy: off-screen chips are not composed until the row itself scrolls to them.
+        fun chooseFace(row:String,label:String) {
+            rule.onNodeWithTag(row).performScrollTo().performScrollToNode(hasText(label))
+            rule.onNodeWithText(label).performClick()
+        }
+        chooseFace("wallet-face-background",if(zh)"柔光"else"Glow")
+        chooseFace("wallet-face-geometry",if(zh)"方块"else"Blocks")
+        save("wallet-style-editor")
+        rule.onNodeWithTag("wallet-save").performClick()
+        rule.waitUntil(15000){rule.onAllNodesWithTag("wallet-save").fetchSemanticsNodes().isEmpty()}
+        runBlocking { val card=wallet.observeCards().first().single()
+            assertEquals(WalletFaceBackground.RADIAL,card.faceStyle!!.background)
+            assertEquals(WalletFaceGeometry.BLOCKS,card.faceStyle!!.geometry);assertNull(card.imageKey)
+        }
+        save("wallet-style-saved")
     }
     @Test fun stack_selection_month_switch_and_return_preserve_reading_state() {
         val cash=runBlocking{

@@ -16,20 +16,27 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.*
 import dev.valnook.app.di.AppSessionManager
+import dev.valnook.app.navigation.ValnookRoot
+import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.*
 import dev.valnook.domain.calculation.AssetValuation
+import dev.valnook.domain.repository.SaveAccount
+import dev.valnook.domain.repository.SetCashBalance
 import dev.valnook.feature.accounts.*
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
+import java.util.UUID
 
 @HiltAndroidTest
 class AccountBehaviorUiTest {
     @get:Rule(order=0) val hilt=HiltAndroidRule(this)
     @get:Rule(order=1) val rule=createAndroidComposeRule<ComponentActivity>()
     @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var webAdmin: AppWebAdminCoordinator
     @Before fun prepare() { hilt.inject(); rule.useAppWindow() }
     private fun scene(content: @Composable () -> Unit) {
         rule.runOnUiThread { rule.activity.setContent(content=content) };rule.waitForIdle()
@@ -147,5 +154,35 @@ class AccountBehaviorUiTest {
         rule.onAllNodesWithText("100.00 CNY",substring=true).assertCountEquals(2)
         rule.mainClock.advanceTimeBy(500)
         image("v0012-accounts-light")
+    }
+    @Test fun root_balance_editor_saves_note_and_returns_to_live_chart() {
+        val graph=sessions.session.value.graph
+        fun waitTag(tag:String)=rule.waitUntil(15000){rule.onAllNodesWithTag(tag,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+        val edit=rule.activity.getString(dev.valnook.feature.cash.R.string.cash_edit_balance)
+        scene { ValnookRoot(sessions,webAdmin) }
+        val parent=runBlocking {graph.commands.execute(SaveAccount(UUID.randomUUID().toString(),null,null,"Design account","",emptyList())).id}
+        val cash=runBlocking {
+            graph.commands.execute(SetCashBalance(UUID.randomUUID().toString(),parent,"CNY",438898,null,name="Everyday balance"))
+            graph.cash.observe_cash(parent).first().single()
+        }
+        waitTag("account-total-$parent")
+        rule.onNodeWithTag("account-total-$parent").performClick()
+        waitTag("account-section-ACCOUNTS")
+        rule.onNodeWithText("Everyday balance").performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithContentDescription(edit).fetchSemanticsNodes().isNotEmpty()}
+        image("root-cash-detail")
+        rule.onNodeWithContentDescription(edit).performClick()
+        waitTag("cash-balance-input")
+        rule.onNodeWithTag("cash-balance-input").performTextReplacement("4500.00")
+        rule.onNodeWithTag("cash-balance-note").performTextInput("Reconciled balance")
+        image("root-balance-editor")
+        rule.onNodeWithTag("cash-balance-save").assertIsEnabled().performClick()
+        rule.waitUntil(15000){rule.onAllNodesWithTag("cash-balance-input").fetchSemanticsNodes().isEmpty()}
+        runBlocking {
+            assertEquals(450000L,graph.cash.observeCashAccount(cash.id).first()!!.balance_minor)
+            assertTrue(graph.cash.observeCashEntries(cash.id,10).first().any{it.note=="Reconciled balance"&&it.delta_minor==11102L})
+        }
+        rule.onAllNodesWithTag("root-toolbar").assertCountEquals(1)
+        image("root-cash-saved")
     }
 }

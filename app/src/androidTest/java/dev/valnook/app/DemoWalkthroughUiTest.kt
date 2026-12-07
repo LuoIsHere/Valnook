@@ -22,6 +22,8 @@ import dev.valnook.domain.repository.SaveLanguage
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -30,6 +32,7 @@ import java.util.Locale
 /**
  * Walks the bundled demo in both languages and both themes: every root page, an account, a ledger with notes and a
  * wallet card. Checks that each demo text appears in the chosen language and saves a screenshot of every stop.
+ * Also checks that the demo's balance trends are drawn from its daily balances.
  */
 @HiltAndroidTest
 class DemoWalkthroughUiTest {
@@ -49,6 +52,46 @@ class DemoWalkthroughUiTest {
     // Both languages and both themes, in two walks: the checks are the same in every pairing.
     @Test fun demo_reads_in_chinese_light() = walk(english = false, dark = false)
     @Test fun demo_reads_in_english_dark() = walk(english = true, dark = true)
+
+    @Test fun bundled_demo_shows_real_daily_balances() {
+        runBlocking { sessions.enterDemo() }
+        try {
+            rule.runOnUiThread { rule.activity.setContent { ValnookRoot(sessions, webAdmin) } }
+            val graph = sessions.session.value.graph
+            val snapshot = runBlocking { graph.overview.snapshot() }
+            val savings = snapshot.cash.first { it.creditProfile == null }
+            val credit = snapshot.cash.first { it.account_id == savings.account_id && it.creditProfile != null }
+            val points = runBlocking {
+                graph.cash.observeTrends(savings.account_id, graph.clock.instant(), graph.clock.zone).first()
+            }
+            assertTrue(points.getValue(savings.id).count { it.balanceMinor != null } >= 90)
+            assertEquals(java.math.BigInteger.valueOf(savings.balance_minor),
+                points.getValue(savings.id).last().balanceMinor)
+            fun waitTrend(id: Long) = rule.waitUntil(15_000) {
+                rule.onAllNodes(hasContentDescription(points.getValue(id).first().date.toString(), substring = true))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            // The demo opens on Bills, as a new install does.
+            waitTag("nav-accounts")
+            rule.onNodeWithTag("nav-accounts").performClick()
+            waitTag("account-total-${savings.account_id}")
+            rule.onNodeWithTag("account-total-${savings.account_id}").performScrollTo().performClick()
+            rule.waitUntil(15_000) { rule.onAllNodesWithText(savings.name).fetchSemanticsNodes().isNotEmpty() }
+            capture("subaccounts")
+            rule.onNodeWithText(savings.name).performClick()
+            rule.waitForIdle()
+            waitTrend(savings.id)
+            capture("savings-trend")
+            back(rule.activity)
+            rule.onNodeWithText(credit.name).performScrollTo().performClick()
+            rule.waitForIdle()
+            waitTrend(credit.id)
+            rule.onNodeWithText(rule.activity.getString(dev.valnook.core.designsystem.R.string.credit_owed)).assertExists()
+            capture("debt-trend")
+        } finally {
+            runBlocking { sessions.exitDemo() }
+        }
+    }
 
     private fun walk(english: Boolean, dark: Boolean) {
         val words = if (english) this.english else chinese
