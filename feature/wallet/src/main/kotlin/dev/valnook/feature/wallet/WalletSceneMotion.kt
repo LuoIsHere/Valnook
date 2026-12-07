@@ -90,10 +90,11 @@ internal fun walletSceneFrame(card: Float, front: Float, panel: Float, glow: Flo
 
 /**
  * The card scene's four channels. Opening runs them from the stack to the detail, returning runs them back; [ready]
- * is false while either is under way, so the detail's controls wait for the card to arrive.
+ * is false while either is under way, so the detail's controls wait for the card to arrive. With [reduced] motion
+ * both jump to their end at once.
  */
 @Stable
-internal class WalletSceneState(open: Boolean) {
+internal class WalletSceneState(open: Boolean, private val reduced: Boolean = false) {
     private val start = if (open) 1f else 0f
     val card = Animatable(start)
     val front = Animatable(start)
@@ -105,6 +106,7 @@ internal class WalletSceneState(open: Boolean) {
     val frame: WalletSceneFrame get() = walletSceneFrame(card.value, front.value, panel.value, glow.value)
 
     suspend fun enter() {
+        if (reduced) return snap(open = true)
         ready = false
         for (channel in listOf(card, front, panel, glow)) channel.snapTo(0f)
         coroutineScope {
@@ -117,6 +119,7 @@ internal class WalletSceneState(open: Boolean) {
     }
 
     suspend fun leave() {
+        if (reduced) return snap(open = false)
         ready = false
         coroutineScope {
             launch { card.animateTo(0f, WalletMotion.cardReturn()) }

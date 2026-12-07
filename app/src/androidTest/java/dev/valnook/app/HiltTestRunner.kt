@@ -45,6 +45,9 @@ class HiltTestRunner:AndroidJUnitRunner() {
         dev.valnook.app.quick.QuickEntryPreferences.of(target).setLaunch(false)
         // Likewise the start-up lock, kept by an earlier run on the device, would put every main screen behind it.
         dev.valnook.app.lock.AppLock.of(target).setEnabled(false)
+        // Compose tests drive animations on their own clock, but a device with animations turned off would still make
+        // pages skip their motion and every motion check fail. Tests of that jump switch it on themselves.
+        dev.valnook.designsystem.ReducedMotion.override = false
         super.onStart()
     }
 

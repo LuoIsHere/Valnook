@@ -21,6 +21,7 @@ import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.ValnookRoot
 import dev.valnook.app.navigation.walletCashSlots
 import dev.valnook.app.webadmin.AppWebAdminCoordinator
+import dev.valnook.designsystem.ReducedMotion
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.model.WalletFaceBackground
 import dev.valnook.domain.model.WalletFaceGeometry
@@ -1025,6 +1026,52 @@ class WalletUiTest {
         }finally{rule.mainClock.autoAdvance=true}
         rule.waitForIdle()
         assertEquals(originalGap,visibleGap(),2f)
+    }
+    @Test fun with_animations_off_a_card_opens_and_returns_at_once() {
+        ReducedMotion.override=true
+        try {
+            val colors=listOf(0xffb0ac7a.toInt(),0xff2754b8.toInt(),0xff406658.toInt(),0xff86543a.toInt(),0xff635680.toInt())
+            val ids=colors.mapIndexed{index,color->card("Still $index",color=color)}
+            root();rule.onNodeWithTag("nav-wallet").performClick()
+            rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
+            rule.waitForIdle()
+            val selected=ids[1];val back=ids[2]
+            val selectedBounds=rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+            val backBounds=rule.onNodeWithTag("wallet-card-$back",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+            val x=selectedBounds.center.x.toInt()
+            val baseline=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            val selectedColor=baseline.getPixel(x,(selectedBounds.top+30f).toInt())
+            val backColor=baseline.getPixel(x,(backBounds.top+30f).toInt())
+            baseline.recycle()
+            /** The first row of [color] down the middle of the card, or null when none shows. */
+            fun top(color:Int):Int? {
+                val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+                try {return (0 until bitmap.height).firstOrNull{bitmap.getPixel(x,it)==color}}finally{bitmap.recycle()}
+            }
+            val inStack=requireNotNull(top(selectedColor))
+            // A few frames, against more than half a second of motion: the card must already be where it stays.
+            rule.mainClock.autoAdvance=false
+            val opened:Int?
+            try {
+                rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).performTouchInput{click(androidx.compose.ui.geometry.Offset(center.x,20f))}
+                rule.mainClock.advanceTimeBy(64)
+                opened=top(selectedColor)
+                assertNull("Upper cards must already be folded away",top(backColor))
+            }finally{rule.mainClock.autoAdvance=true}
+            rule.waitForIdle()
+            rule.onNodeWithTag("wallet-detail").assertExists()
+            assertEquals(requireNotNull(top(selectedColor)).toFloat(),requireNotNull(opened).toFloat(),1f)
+            rule.mainClock.autoAdvance=false
+            val returned:Int?
+            try {
+                rule.runOnUiThread{rule.activity.onBackPressedDispatcher.onBackPressed()}
+                rule.mainClock.advanceTimeBy(64)
+                returned=top(selectedColor)
+            }finally{rule.mainClock.autoAdvance=true}
+            rule.waitForIdle()
+            rule.onNodeWithTag("wallet-detail").assertDoesNotExist()
+            assertEquals(inStack.toFloat(),requireNotNull(returned).toFloat(),1f)
+        }finally{ReducedMotion.override=false}
     }
     @Test fun startup_preloads_card_faces_and_detail_retains_the_same_stack() {
         val ids=(1..15).map{card("Warm $it",color=0xff000000.toInt() or ((50+it*8)*0x010101))}

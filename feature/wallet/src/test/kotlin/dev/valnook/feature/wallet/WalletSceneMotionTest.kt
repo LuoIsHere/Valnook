@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -77,6 +78,18 @@ class WalletSceneMotionTest {
         state.snap(open=true)
         assertTrue(state.ready)
         assertEquals(0f,state.frame.panelOffset,0f)
+    }
+
+    @Test fun reduced_motion_jumps_to_the_end_at_once() = runTest {
+        // No frame clock here: waiting for a single frame would fail the test.
+        val state=WalletSceneState(open=false,reduced=true)
+        state.enter()
+        assertTrue(state.ready)
+        assertEquals(walletSceneFrame(1f,1f,1f,1f),state.frame)
+        state.leave()
+        assertTrue(state.ready)
+        assertEquals(WalletSceneFrame.Rest,state.frame)
+        assertEquals(0L,currentTime)
     }
 
     @Test fun blur_is_zero_at_both_ends() {

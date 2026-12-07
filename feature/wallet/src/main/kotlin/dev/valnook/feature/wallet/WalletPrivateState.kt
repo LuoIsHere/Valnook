@@ -1,6 +1,7 @@
 package dev.valnook.feature.wallet
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import dev.valnook.domain.model.DomainException
@@ -28,7 +29,9 @@ internal enum class WalletPrivateNotice {
 /** Ephemeral only: never put these values into saved state, logging or the overview cache. */
 @Stable
 internal class WalletPrivateState(private val cardId: Long?, private val repository: WalletPrivateRepository?,
-    private val scope: CoroutineScope, private val authenticator: WalletAuthenticator? = null) {
+    private val scope: CoroutineScope, private val authenticator: WalletAuthenticator? = null,
+    /** System animations are off: the card turns over at once and the header opens at once. */
+    val reduced: Boolean = false) {
     val angle = Animatable(0f)
     var content by mutableStateOf<WalletPrivateContent?>(null); private set
     var draft by mutableStateOf<WalletPrivateContent?>(null)
@@ -86,7 +89,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
                 }
                 loading = false
                 expand()
-                angle.animateTo(if (desiredBack) 180f else 0f, tween(560, easing = WalletSelectionEasing))
+                turn(if (desiredBack) 180f else 0f, tween(560, easing = WalletSelectionEasing))
                 if (!desiredBack) { content = null; needsScreenLock = false }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -146,10 +149,14 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
         }
     }
 
+    private suspend fun turn(target: Float, spec: AnimationSpec<Float>) {
+        if (reduced) angle.snapTo(target) else angle.animateTo(target, spec)
+    }
+
     suspend fun front() {
         clearCopyNotice()
         ++ticket; job?.cancelAndJoin(); loading = false; desiredBack = false
-        if(angle.value>0f) angle.animateTo(0f, tween(420, easing = WalletSelectionEasing))
+        if(angle.value>0f) turn(0f, tween(420, easing = WalletSelectionEasing))
         content = null; needsScreenLock = false
     }
 
@@ -206,7 +213,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
                 // it and turn to the front, so the next turn over reads the details anew.
                 if (reason == WalletPrivateNotice.CHANGED_ELSEWHERE) {
                     draft = null; desiredBack = false
-                    angle.animateTo(0f, tween(420, easing = WalletSelectionEasing))
+                    turn(0f, tween(420, easing = WalletSelectionEasing))
                     content = null
                 }
             }

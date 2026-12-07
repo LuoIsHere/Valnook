@@ -56,14 +56,17 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
     val draft by vm.draft.collectAsStateWithLifecycle()
     val cache=imageCache?:remember(vm.sessionId){WalletImageCache(vm.repository)}
     val privateScope=rememberCoroutineScope()
+    val reduced=rememberReducedMotion()
     val authenticator=LocalWalletAuthenticator.current
     val privateState=remember(vm.sessionId,selected,authenticator){
-        WalletPrivateState(selected,vm.privateRepository,privateScope,authenticator)
+        WalletPrivateState(selected,vm.privateRepository,privateScope,authenticator,reduced)
     }
     WalletPrivateProtection(privateState)
     var preparingReturn by remember(selected){mutableStateOf(false)}
     var returning by remember { mutableStateOf(false) }
-    val motion=remember { WalletSceneState(open=selected!=null) }
+    val motion=remember { WalletSceneState(open=selected!=null,reduced=reduced) }
+    fun <T> cardBounds(threshold:T):FiniteAnimationSpec<T> =
+        if(reduced)snap() else if(returning)WalletMotion.cardReturn(threshold) else WalletMotion.cardEnter(threshold)
     var firstFrame by remember { mutableStateOf(true) }
     LaunchedEffect(selected,returning) {
         val restored=firstFrame&&selected!=null;firstFrame=false
@@ -127,7 +130,7 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
             holder.SaveableStateProvider("overview") {
                 CompositionLocalProvider(LocalPageBottomSpace provides overviewBottomSpace) {
                     Box(if(selected==null)Modifier else Modifier.clearAndSetSemantics{}) {
-                    WalletStack(cards.orEmpty(),busy||selected!=null,cache,vm::select,vm::reorder,overviewScroll,
+                    WalletStack(cards.orEmpty(),busy||selected!=null,reduced,cache,vm::select,vm::reorder,overviewScroll,
                         {vm.edit()},cardModifier={card->
                             val shared=rememberSharedContentState("${vm.sessionId}:${card.id}")
                             val layer=cards.orEmpty().lastIndex-cards.orEmpty().indexOfFirst{it.id==card.id}
@@ -137,8 +140,7 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
                             // The front cards occlude the moving card before it reaches its slot.
                             Modifier.renderInSharedTransitionScopeOverlay(layer.toFloat(),renderInOverlay={selected!=null&&!shared.isMatchFound})
                                 .sharedElementWithCallerManagedVisibility(shared,visible=card.id!=selected||returning,
-                                    zIndexInOverlay=layer.toFloat(),boundsTransform={_,_->
-                                        if(returning)WalletMotion.cardReturn(Rect.VisibilityThreshold)else WalletMotion.cardEnter(Rect.VisibilityThreshold)})
+                                    zIndexInOverlay=layer.toFloat(),boundsTransform={_,_->cardBounds(Rect.VisibilityThreshold)})
                                 .graphicsLayer{
                                     val now=frame()
                                     val back=selected!=null&&layer<selectedLayer
@@ -174,14 +176,15 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
                         {collapsedTitle=it},{detailScrolled=it},Modifier.sharedElementWithCallerManagedVisibility(
                             rememberSharedContentState("${vm.sessionId}:${card.id}"),visible=!returning,
                             zIndexInOverlay=(cards.orEmpty().lastIndex-cards.orEmpty().indexOfFirst{it.id==card.id}).toFloat(),
-                            boundsTransform={_,_->if(returning)WalletMotion.cardReturn(Rect.VisibilityThreshold)else WalletMotion.cardEnter(Rect.VisibilityThreshold)}),
+                            boundsTransform={_,_->cardBounds(Rect.VisibilityThreshold)}),
                         frame,returnToOverview,!busy&&!returning&&!preparingReturn&&motion.ready,privateState,
                         glow,{detailGlowFade=it})
                 }
             }
             AnimatedVisibility(privateState.copyNotice != null,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=24.dp).zIndex(100f),
-                enter=fadeIn(tween(150))+slideInVertically(tween(180)){it/3},exit=fadeOut(tween(150))) {
+                enter=if(reduced)EnterTransition.None else fadeIn(tween(150))+slideInVertically(tween(180)){it/3},
+                exit=if(reduced)ExitTransition.None else fadeOut(tween(150))) {
                 // Generic feedback only: never interpolate the copied field or its value.
                 // 提示只包含通用状态，禁止拼接字段名称、卡号、有效期或 CVV。
                 Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha=.96f),
@@ -210,7 +213,7 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
     WalletPrivateDialogs(privateState,onResolveCardBacks)
 }
 
-@Composable private fun WalletStack(cards:List<WalletCard>,busy:Boolean,cache:WalletImageCache,
+@Composable private fun WalletStack(cards:List<WalletCard>,busy:Boolean,reduced:Boolean,cache:WalletImageCache,
     select:(Long)->Unit,reorder:(List<Long>,List<Long>)->Unit,list:LazyListState,add:()->Unit,
     cardModifier:@Composable (WalletCard)->Modifier,cardGlow:(WalletCard)->(()->Float)?) {
     if(cards.isEmpty()) {
@@ -276,7 +279,10 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
         LaunchedEffect(settling,order) {
             val id=settling?:return@LaunchedEffect
             val index=order.indexOf(id)
-            if(index>=0)releasePosition.animateTo(index*peek,spring(dampingRatio=.92f,stiffness=480f))
+            if(index>=0) {
+                if(reduced)releasePosition.snapTo(index*peek)
+                else releasePosition.animateTo(index*peek,spring(dampingRatio=.92f,stiffness=480f))
+            }
             settling=null
         }
         LaunchedEffect(dragging) {
@@ -299,9 +305,9 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
                     val gap=when {dragIndex<0||id==dragging->0f;index<dragIndex->-opening;else->opening}
                     // Same spring for both parts, so their sum moves exactly like one animated slot.
                     val slot by animateFloatAsState(index*peek,
-                        spring(dampingRatio=.92f,stiffness=480f),label="wallet-slot")
+                        if(reduced)snap() else spring(dampingRatio=.92f,stiffness=480f),label="wallet-slot")
                     val opened by animateFloatAsState(gap,
-                        spring(dampingRatio=.92f,stiffness=480f),label="wallet-opening")
+                        if(reduced)snap() else spring(dampingRatio=.92f,stiffness=480f),label="wallet-opening")
                     val priority=original.indexOf(id)
                     // The drag opening shifts held cards too instead of being absorbed by the top edge.
                     fun held()=if(id==settling)releasePosition.value else slot

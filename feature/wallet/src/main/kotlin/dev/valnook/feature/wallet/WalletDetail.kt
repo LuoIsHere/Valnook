@@ -51,7 +51,8 @@ import java.time.*
         fun glowFade()=(1f-collapse/.1f).coerceIn(0f,1f)
         DisposableEffect(privateState) {
             privateState.expand={
-                if(collapse>0f)androidx.compose.animation.core.animate(collapse,0f,
+                if(collapse>0f&&privateState.reduced)collapse=0f
+                else if(collapse>0f)androidx.compose.animation.core.animate(collapse,0f,
                     animationSpec=androidx.compose.animation.core.tween(280,easing=WalletSelectionEasing)){value,_->collapse=value}
             }
             onDispose { privateState.expand={} }

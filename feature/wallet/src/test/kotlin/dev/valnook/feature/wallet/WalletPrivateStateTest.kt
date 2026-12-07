@@ -71,14 +71,25 @@ class WalletPrivateStateTest {
 
     private fun authenticationRequired() = WalletPrivateException(WalletPrivateProblem.AUTHENTICATION_REQUIRED)
 
-    private fun TestScope.state(vault: Vault, prompt: WalletAuthenticator? = null): WalletPrivateState {
+    private fun TestScope.state(vault: Vault, prompt: WalletAuthenticator? = null,
+        reduced: Boolean = false): WalletPrivateState {
         val frames = object : MonotonicFrameClock {
             override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
                 delay(16)
                 return onFrame(testScheduler.currentTime * 1_000_000)
             }
         }
-        return WalletPrivateState(1, vault, CoroutineScope(coroutineContext + frames), prompt)
+        return WalletPrivateState(1, vault, CoroutineScope(coroutineContext + frames), prompt, reduced)
+    }
+
+    @Test fun reduced_motion_turns_the_card_at_once() = runTest {
+        val state = state(Vault(), reduced = true)
+        state.flip(); runCurrent()
+        assertEquals(180f, state.angle.value, 0f); assertNotNull(state.content)
+        state.front()
+        assertEquals(0f, state.angle.value, 0f); assertNull(state.content)
+        // No frame was waited for in either direction.
+        assertEquals(0L, currentTime)
     }
 
     @Test fun rapid_flip_reverses_from_current_angle_and_finishes_on_last_requested_face() = runTest {
