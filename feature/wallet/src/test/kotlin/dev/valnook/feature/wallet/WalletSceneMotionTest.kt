@@ -121,13 +121,14 @@ class WalletSceneMotionTest {
         assertEquals(0f,leaving.last().contentAlpha,0f)
     }
 
-    @Test fun opening_overshoots_the_card_but_never_the_fold_or_the_panel() = runTest {
+    @Test fun an_opening_card_stops_on_its_place_without_running_past_it() = runTest {
         val samples=record(WalletSceneState(open=false)){enter()}
-        val peak=samples.maxOf{it.card}
-        assertTrue("$peak",peak in 1.03f..1.10f)
+        val cards=samples.map{it.card}
+        assertTrue("$cards",cards.all{it<=1f}&&cards.zipWithNext().all{(a,b)->b>=a})
+        assertEquals(1f,cards.last(),0f)
         assertTrue(samples.all{it.frame.backFold<=1f&&it.frame.panelOffset>=0f})
         assertTrue(samples.map{it.frame.panelOffset}.zipWithNext().all{(a,b)->b<=a})
-        assertTrue(samples.filter{it.time>=520}.all{abs(it.card-1f)<=.01f})
+        assertTrue(samples.filter{it.time>=600}.all{abs(it.card-1f)<=.01f})
         // The controls wake once the card has nearly settled, before the last tails end, and stay awake.
         val woke=samples.indexOfFirst{it.ready}
         assertTrue("${samples[woke].time}",samples[woke].time in 450L..700L)

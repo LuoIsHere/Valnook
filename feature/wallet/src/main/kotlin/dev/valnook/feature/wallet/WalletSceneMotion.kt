@@ -26,10 +26,10 @@ import kotlin.math.abs
 /**
  * Every timing of the wallet's motion in one place: the card scene, dragging cards into order, turning a card over,
  * the detail header and the copy notice. The scene runs on four springs that start at their own moments: the
- * selected card ([cardEnter], [cardReturn]), the cards in front of it, the detail panel and the card's glow. Only the
- * selected card and the returning front cards bounce; the panel, the glow and the cards leaving the screen are
- * critically damped. To tune the bounce change only a damping ratio (.55 to .80 reads well); the stiffness and the
- * delays keep the stages in order.
+ * selected card ([cardEnter], [cardReturn]), the cards in front of it, the detail panel and the card's glow. Only a
+ * returning card and the front cards coming back with it bounce; an opening card stops on its place without running
+ * past it, and the panel, the glow and the cards leaving the screen are critically damped as well. To tune the bounce
+ * change only a damping ratio (.55 to .80 reads well); the stiffness and the delays keep the stages in order.
  *
  * Each card spec takes the visibility threshold of the value it drives (the 0..1 channel or the shared card bounds),
  * so the channel and the bounds move alike.
@@ -42,11 +42,11 @@ internal object WalletMotion {
     const val FRACTION = .001f
     private const val GLOW = .01f
 
-    fun <T> cardEnter(threshold: T): FiniteAnimationSpec<T> = spring(.66f, 170f, threshold)
-    fun <T> cardReturn(threshold: T): FiniteAnimationSpec<T> = spring(.70f, 200f, threshold)
+    fun <T> cardEnter(threshold: T): FiniteAnimationSpec<T> = spring(1f, 170f, threshold)
+    fun <T> cardReturn(threshold: T): FiniteAnimationSpec<T> = spring(.76f, 200f, threshold)
 
     fun frontEnter(): AnimationSpec<Float> = spring(1f, 160f, FRACTION)
-    fun frontReturn(): AnimationSpec<Float> = spring(.78f, 190f, FRACTION)
+    fun frontReturn(): AnimationSpec<Float> = spring(.80f, 190f, FRACTION)
     /** Lets the returning card get ahead first; only waited for while the front cards are still off the screen. */
     const val FRONT_RETURN_DELAY = 70
 
