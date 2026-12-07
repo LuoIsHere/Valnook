@@ -1102,7 +1102,11 @@ class UiFlowTest {
         finish_input()
         window_shot("dividend-form")
         rule.onNodeWithTag("dividend-save").assertIsEnabled().performClick()
-        wait_text("交易历史")
+        // Back on the instrument page. Its history heading is not waited for: it sits low in a lazy list and, while the
+        // keyboard is still closing or on a shorter screen, it is below the fold and not composed.
+        fun on_instrument_page()=
+            rule.waitUntil(15000){rule.onAllNodesWithTag("instrument-detail-list").fetchSemanticsNodes().isNotEmpty()}
+        on_instrument_page()
         rule.waitUntil(15000){rule.onAllNodesWithTag("instrument-dividends").fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithTag("instrument-dividends").assertTextEquals("其中派息 12.34")
         rule.onNodeWithTag("instrument-realized").assert(hasText("+12.34", substring = true))
@@ -1128,7 +1132,7 @@ class UiFlowTest {
         save(localized(InvestmentsR.string.investment_confirm_delete))
         wait_text("这笔交易已删除或不存在。")
         back().performClick()
-        wait_text("交易历史")
+        on_instrument_page()
         rule.waitUntil(15000){rule.onAllNodesWithTag("instrument-dividends").fetchSemanticsNodes().isEmpty()}
         runBlocking { assertEquals(balance,db.cash().cash_one(account_id,"CNY")!!.balance_minor) }
     }
