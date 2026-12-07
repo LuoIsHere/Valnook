@@ -14,6 +14,9 @@ import dev.valnook.domain.portability.PortabilityErrorCode
 import dev.valnook.domain.repository.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -77,6 +80,20 @@ class WalletPrivateDataTest {
     private fun engine()=RoomPortabilityEngine(context,db,clock,AppBuildInfo("valnook","0.0.13",13,"20261008.2","20261008.2",DATABASE_SCHEMA_VERSION))
     private fun unpack(bytes:ByteArray):Map<String,String> = ZipInputStream(ByteArrayInputStream(bytes)).use{zip->
         buildMap{while(true){val entry=zip.nextEntry?:break;put(entry.name,zip.readBytes().toString(Charsets.UTF_8))}}
+    }
+    /** Every JSON value in a backup's entries and every cell in a workbook's sheets, as text. */
+    private fun values(entries:Map<String,String>):Set<String> = buildSet {
+        fun walk(value:Any?) { when(value) {
+            is JSONObject -> value.keys().forEach{walk(value.get(it))}
+            is JSONArray -> (0 until value.length()).forEach{walk(value.get(it))}
+            null,JSONObject.NULL -> Unit
+            else -> add(value.toString())
+        } }
+        entries.forEach { (name,text) -> when {
+            name.endsWith(".jsonl") -> text.lineSequence().filter{it.isNotBlank()}.forEach{walk(JSONTokener(it).nextValue())}
+            name.endsWith(".json") -> walk(JSONTokener(text).nextValue())
+            name.endsWith(".xml") -> Regex("<([tv])(?: [^>]*)?>([^<]*)</\\1>").findAll(text).forEach{add(it.groupValues[2])}
+        } }
     }
     @Test fun reopening_disk_database_preserves_identity_ciphertext_key_and_warning_preference()=runBlocking {
         // Isolated on-disk fixture; never reopen or clear the application's real database.
@@ -210,9 +227,13 @@ class WalletPrivateDataTest {
         val workbook=ByteArrayOutputStream();engine().exportWorkbook(UUID.randomUUID().toString(),AppLanguage.ENGLISH,false,workbook){}
         listOf(unpack(out.toByteArray()),unpack(workbook.toByteArray())).forEach { entries ->
             val all=entries.entries.joinToString("\n"){"${it.key}\n${it.value}"}
-            listOf(fixture.number,fixture.expiry,fixture.cvv1,fixture.cvv2,fixture.holder,fixture.backColor.toString(),fixture.edgeColor.toString(),token,
+            listOf(fixture.number,fixture.expiry,fixture.holder,fixture.backColor.toString(),fixture.edgeColor.toString(),token,
                 "local_wallet_identity","wallet-private","backColor","edgeColor","showNumberSpacing").forEach { assertFalse("Export contains private marker",all.contains(it)) }
+            // Four digits can occur by chance in a hash, an id or a time, so codes are matched against whole values.
+            val values=values(entries);assertTrue("No values read",values.isNotEmpty())
+            listOf(fixture.cvv1,fixture.cvv2).forEach { code -> assertFalse("Export contains a card code",code in values) }
         }
+        assertTrue("Card name not read from the backup","Private fixture" in values(unpack(out.toByteArray())))
         assertFalse(BackupContract.tables.any{it.table=="local_wallet_identity"})
         assertEquals(fixture.copy(revision=1),vault.read(id))
     }

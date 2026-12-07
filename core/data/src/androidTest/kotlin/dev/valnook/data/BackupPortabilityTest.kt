@@ -551,10 +551,7 @@ class BackupPortabilityTest {
         RoomFinancialCommands(source, clock).testAccount("source")
         val output = ByteArrayOutputStream()
         engine(source).createBackup(UUID.randomUUID().toString(), output) {}
-        val corrupt = output.toByteArray().copyOf().also { bytes ->
-            val index = bytes.size / 2
-            bytes[index] = (bytes[index].toInt() xor 0x5a).toByte()
-        }
+        val corrupt = flipFirstDataByte(output.toByteArray(), "data/accounts.jsonl")
         val target = database("corrupt-target")
         RoomFinancialCommands(target, clock).testAccount("keep")
         val targetEngine = engine(target)
@@ -641,6 +638,23 @@ class BackupPortabilityTest {
     private fun buildInfo() = testBuild()
 
     private fun engine(database: ValnookDatabase) = RoomPortabilityEngine(context, database, clock, buildInfo())
+
+    /**
+     * Flips the first stored byte of [entry]'s data. A byte flipped anywhere else can land in a zip field that
+     * nothing reads back, such as a modification time, and the package would still restore.
+     */
+    private fun flipFirstDataByte(archive: ByteArray, entry: String): ByteArray {
+        val name = entry.toByteArray(Charsets.UTF_8)
+        fun short(at: Int) = (archive[at].toInt() and 0xff) or ((archive[at + 1].toInt() and 0xff) shl 8)
+        // The name is stored twice; the local header's copy sits 30 bytes after that header's signature.
+        val signature = byteArrayOf(0x50, 0x4b, 3, 4)
+        val start = (30 until archive.size - name.size).first { at ->
+            signature.indices.all { archive[at - 30 + it] == signature[it] } && short(at - 4) == name.size &&
+                name.indices.all { archive[at + it] == name[it] }
+        }
+        val data = start + name.size + short(start - 2)
+        return archive.copyOf().also { it[data] = (it[data].toInt() xor 0x5a).toByte() }
+    }
 
     private fun manifest(producer: AppBuildInfo, features: List<String> = listOf(
         "audit-v1", "overwrite-restore-v1", "portable-model-v1")) = ArchiveManifest(
