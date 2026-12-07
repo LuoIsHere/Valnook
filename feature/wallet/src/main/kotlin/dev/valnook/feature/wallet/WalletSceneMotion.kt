@@ -1,5 +1,11 @@
 package dev.valnook.feature.wallet
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
@@ -18,7 +24,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Every timing of the card scene in one place. The scene runs on four springs that start at their own moments: the
+ * Every timing of the wallet's motion in one place: the card scene, dragging cards into order, turning a card over,
+ * the detail header and the copy notice. The scene runs on four springs that start at their own moments: the
  * selected card ([cardEnter], [cardReturn]), the cards in front of it, the detail panel and the card's glow. Only the
  * selected card and the returning front cards bounce; the panel, the glow and the cards leaving the screen are
  * critically damped. To tune the bounce change only a damping ratio (.55 to .80 reads well); the stiffness and the
@@ -60,6 +67,20 @@ internal object WalletMotion {
     fun slot(): AnimationSpec<Float> = spring(.70f, 260f, .5f)
     /** The fastest a released card may start; a harder flick would throw it a long way past its slot. */
     val releaseSpeedLimit = 900.dp
+
+    /**
+     * Turning the card over either way, in degrees. It swings a few degrees past the face and back, so for a moment
+     * the angle is above 180 or below 0; a card below 0 shows and counts as its front.
+     */
+    fun flip(): AnimationSpec<Float> = spring(.70f, 120f, .5f)
+    /** Turning to the front before a return or after a failed save, with no swing: the card is about to move. */
+    fun faceFront(): AnimationSpec<Float> = spring(1f, 300f, .5f)
+    /** Opening a collapsed detail header. It drives a layout height, so it never runs past its end. */
+    fun headerExpand(): AnimationSpec<Float> = spring(1f, 380f, .005f)
+
+    /** The copy notice grows from a little smaller than its size, runs just past it and settles. */
+    fun noticeIn(): EnterTransition = fadeIn(tween(180)) + scaleIn(spring(.55f, 300f, .001f), initialScale = .88f)
+    fun noticeOut(): ExitTransition = fadeOut(tween(160)) + scaleOut(tween(160), targetScale = .96f)
 }
 
 /**

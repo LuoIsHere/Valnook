@@ -53,7 +53,7 @@ import java.time.*
             privateState.expand={
                 if(collapse>0f&&privateState.reduced)collapse=0f
                 else if(collapse>0f)androidx.compose.animation.core.animate(collapse,0f,
-                    animationSpec=androidx.compose.animation.core.tween(280,easing=WalletSelectionEasing)){value,_->collapse=value}
+                    animationSpec=WalletMotion.headerExpand()){value,_->collapse=value}
             }
             onDispose { privateState.expand={} }
         }

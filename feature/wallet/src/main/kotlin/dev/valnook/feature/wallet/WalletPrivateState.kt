@@ -2,7 +2,6 @@ package dev.valnook.feature.wallet
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import dev.valnook.domain.model.DomainException
 import dev.valnook.domain.model.ErrorCode
@@ -89,7 +88,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
                 }
                 loading = false
                 expand()
-                turn(if (desiredBack) 180f else 0f, tween(560, easing = WalletSelectionEasing))
+                turn(if (desiredBack) 180f else 0f, WalletMotion.flip())
                 if (!desiredBack) { content = null; needsScreenLock = false }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -156,7 +155,8 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
     suspend fun front() {
         clearCopyNotice()
         ++ticket; job?.cancelAndJoin(); loading = false; desiredBack = false
-        if(angle.value>0f) turn(0f, tween(420, easing = WalletSelectionEasing))
+        // Not just above 0: a turn cut short while it swung past the front leaves the card a few degrees below it.
+        if(angle.value!=0f) turn(0f, WalletMotion.faceFront())
         content = null; needsScreenLock = false
     }
 
@@ -213,7 +213,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
                 // it and turn to the front, so the next turn over reads the details anew.
                 if (reason == WalletPrivateNotice.CHANGED_ELSEWHERE) {
                     draft = null; desiredBack = false
-                    turn(0f, tween(420, easing = WalletSelectionEasing))
+                    turn(0f, WalletMotion.faceFront())
                     content = null
                 }
             }

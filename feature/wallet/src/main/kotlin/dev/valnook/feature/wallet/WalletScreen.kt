@@ -43,7 +43,6 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
     val flip:(()->Unit)?=null,val flipped:Boolean=false,val flipLoading:Boolean=false,
     /** False once the card starts returning, so the navigation bar comes back with it rather than after it. */
     val navigationHidden:Boolean=detail)
-internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
 
 @Composable fun WalletScreen(vm:WalletViewModel,onToolbar:(WalletToolbar?)->Unit,
     onEntry:(Long,Long,Long)->Unit,onBalance:(Long,Long)->Unit,cashSlots:WalletCashSlots,
@@ -189,8 +188,8 @@ internal val WalletSelectionEasing=CubicBezierEasing(.28f,0f,.2f,1f)
             }
             AnimatedVisibility(privateState.copyNotice != null,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=24.dp).zIndex(100f),
-                enter=if(reduced)EnterTransition.None else fadeIn(tween(150))+slideInVertically(tween(180)){it/3},
-                exit=if(reduced)ExitTransition.None else fadeOut(tween(150))) {
+                enter=if(reduced)EnterTransition.None else WalletMotion.noticeIn(),
+                exit=if(reduced)ExitTransition.None else WalletMotion.noticeOut()) {
                 // Generic feedback only: never interpolate the copied field or its value.
                 // 提示只包含通用状态，禁止拼接字段名称、卡号、有效期或 CVV。
                 Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha=.96f),

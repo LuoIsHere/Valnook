@@ -110,6 +110,49 @@ class WalletPrivateStateTest {
         assertEquals(0f, state.angle.value, .01f); assertNull(state.content)
     }
 
+    @Test fun a_flip_runs_past_the_face_and_settles_on_it() = runTest {
+        val state = state(Vault())
+        state.flip()
+        val over = List(60) { advanceTimeBy(16); runCurrent(); state.angle.value }
+        advanceUntilIdle()
+        assertTrue("peak ${over.max()}", over.max() in 183f..195f)
+        assertEquals(180f, state.angle.value, 0f); assertNotNull(state.content)
+        state.flip()
+        val back = List(60) { advanceTimeBy(16); runCurrent(); state.angle.value }
+        advanceUntilIdle()
+        assertTrue("lowest ${back.min()}", back.min() < 0f)
+        assertEquals(0f, state.angle.value, 0f); assertNull(state.content)
+    }
+
+    @Test fun turning_to_the_front_before_a_return_never_passes_it() = runTest {
+        val state = state(Vault())
+        state.flip(); advanceUntilIdle()
+        val seen = mutableListOf<Float>()
+        launch(frames()) { state.front() }
+        repeat(40) { advanceTimeBy(16); runCurrent(); seen += state.angle.value }
+        advanceUntilIdle()
+        assertTrue("lowest ${seen.min()}", seen.min() >= 0f)
+        assertEquals(0f, state.angle.value, 0f); assertNull(state.content)
+    }
+
+    @Test fun a_return_while_the_card_swings_past_its_front_still_ends_square_on_it() = runTest {
+        val state = state(Vault())
+        state.flip(); advanceUntilIdle()
+        state.flip()
+        repeat(60) { if (state.angle.value >= 0f) { advanceTimeBy(16); runCurrent() } }
+        assertTrue("angle ${state.angle.value}", state.angle.value < 0f)
+        launch(frames()) { state.front() }
+        advanceUntilIdle()
+        assertEquals(0f, state.angle.value, 0f); assertNull(state.content)
+    }
+
+    /** A frame every 16ms of test time, for animations run in the test's own coroutines. */
+    private fun TestScope.frames() = object : MonotonicFrameClock {
+        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+            delay(16); return onFrame(testScheduler.currentTime * 1_000_000)
+        }
+    }
+
     @Test fun delayed_read_cannot_reveal_private_content_after_backgrounding() = runTest {
         val state = state(Vault().apply { readDelay = 300 })
         state.flip(); runCurrent(); assertTrue(state.loading)
