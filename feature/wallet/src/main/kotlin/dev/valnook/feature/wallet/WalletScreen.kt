@@ -262,6 +262,9 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
     }
     val haptics=androidx.compose.ui.platform.LocalHapticFeedback.current
     val original=cards.map{it.id}
+    // A card's drag handler keeps running while the cards change (it restarts only with its keys), so it reads them
+    // here as they are when the finger lifts, or the order it saves would be checked against cards no longer stored.
+    val latestOriginal by rememberUpdatedState(original)
     var order by remember { mutableStateOf(original.reversed()) }
     var dragging by remember { mutableStateOf<Long?>(null) }
     var dragY by remember { mutableFloatStateOf(0f) }
@@ -333,8 +336,8 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                 releasePosition.snapTo(position)
                 settling=id
                 dragging=null
-                if(cancelled)replaceOrder(original.reversed())
-                else if(order.reversed()!=original)reorder(original,order.reversed())
+                if(cancelled)replaceOrder(latestOriginal.reversed())
+                else if(order.reversed()!=latestOriginal)reorder(latestOriginal,order.reversed())
             }
         }
         BackHandler(dragging!=null){finishDrag(true)}

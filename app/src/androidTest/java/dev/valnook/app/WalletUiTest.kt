@@ -594,6 +594,35 @@ class WalletUiTest {
             assertEquals("The new order must be saved once",listOf(original,shown.reversed()),saved.toList())
         }finally{watcher.cancel()}
     }
+    @Test fun a_drag_after_the_cards_change_elsewhere_saves_the_new_order() {
+        val ids=(1..4).map{card("Change $it",color=0xff000000.toInt() or ((60+it*30)*0x010101))}
+        root();rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+        val moved=ids[1]
+        val peek=with(rule.density){60.dp.toPx()}
+        fun drag(block:TouchInjectionScope.()->Unit)=
+            rule.onNodeWithTag("wallet-card-$moved",useUnmergedTree=true).performTouchInput(block)
+        // Picked up and put back in its place: nothing to save, but the card has now handled a touch.
+        drag{down(androidx.compose.ui.geometry.Offset(center.x,20f));advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset(0f,1f));up()}
+        rule.waitForIdle()
+        // A card stored outside the stack's own saving, so the stack only sees its cards change, as after a save that
+        // ends before the stack ever shows it busy.
+        val added=card("Change new",color=0xff8a3b2f.toInt())
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-card-$added",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+        val before=runBlocking{wallet.observeCards().first()}.map{it.id}
+        drag{down(androidx.compose.ui.geometry.Offset(center.x,20f));advanceEventTime(700);moveBy(androidx.compose.ui.geometry.Offset(0f,-1f))}
+        repeat(10){drag{moveBy(androidx.compose.ui.geometry.Offset(0f,-peek/8f),16)}}
+        drag{up()}
+        val ok=rule.activity.getString(dev.valnook.feature.wallet.R.string.wallet_ok_2)
+        fun failed()=rule.onAllNodesWithText(ok).fetchSemanticsNodes().isNotEmpty()
+        rule.waitUntil(5000){failed()||runBlocking{wallet.observeCards().first()}.map{it.id}!=before}
+        rule.waitForIdle()
+        assertFalse("Saving the new order must not fail",failed())
+        assertEquals("The moved card swaps with the card stored after it",
+            before.toMutableList().apply{add(indexOf(moved)+1,removeAt(indexOf(moved)))},runBlocking{wallet.observeCards().first()}.map{it.id})
+    }
 
     @Test fun pulled_past_its_ends_the_stack_fans_out_or_moves_up_and_settles_without_bouncing() {
         // Five cards fit on the screen, so the stack is at its top and its bottom at once.
