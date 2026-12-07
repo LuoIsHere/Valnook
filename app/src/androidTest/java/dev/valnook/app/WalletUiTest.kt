@@ -1247,16 +1247,16 @@ class WalletUiTest {
         try {
             rule.onNode(hasTestTag("wallet-card-$visible") and hasAnyAncestor(hasTestTag("wallet-detail")),useUnmergedTree=true).performClick()
             rule.mainClock.advanceTimeBy(16);save("wallet-return-016ms")
-            rule.mainClock.advanceTimeBy(144);save("wallet-return-160ms")
-            rule.mainClock.advanceTimeBy(80);save("wallet-return-240ms")
+            rule.mainClock.advanceTimeBy(176);save("wallet-return-192ms")
+            rule.mainClock.advanceTimeBy(96);save("wallet-return-288ms")
             // Bounds are clipped to the card's slot in the list, so they read as empty while the card is still more
             // than a card's height below it; by now it is within that, still on its way up.
-            rule.mainClock.advanceTimeBy(80);save("wallet-return-320ms")
+            rule.mainClock.advanceTimeBy(96);save("wallet-return-384ms")
             val rising=rule.onNodeWithTag("wallet-card-${ids[6]}",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
             assertTrue("Foreground must still be rising from below: $rising, at rest $frontBounds",rising.top>frontBounds.top+20f)
             assertEquals("Moving foreground must retain its fully opaque face",coveredPixel,frontPixel(rising))
-            rule.mainClock.advanceTimeBy(80);save("wallet-return-400ms")
-            rule.mainClock.advanceTimeBy(800);save("wallet-return-1200ms")
+            rule.mainClock.advanceTimeBy(96);save("wallet-return-480ms")
+            rule.mainClock.advanceTimeBy(960);save("wallet-return-1440ms")
             assertEquals(coveredPixel,frontPixel())
         }finally{rule.mainClock.autoAdvance=true}
         rule.waitForIdle()
