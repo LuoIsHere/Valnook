@@ -86,6 +86,68 @@ class WalletCopy private constructor(
         /** The encapsulated X25519 key and the AES-GCM tag that HPKE adds to a plaintext. */
         private const val OVERHEAD = 32 + 16
 
+        /** The version of the list format of [encodeList]. */
+        const val LIST_VERSION = 1
+
+        /** The most copies one list may hold, one per card. */
+        const val MAX_LIST_SIZE = 2000
+
+        /** The longest a copy can be: the header and both sections at their largest. */
+        private const val MAX_COPY_SIZE = HEADER_SIZE + 2 * (1 + 4 + OVERHEAD + MAX_SECTION_SIZE)
+
+        /** The longest a list can be, so a reader can refuse a larger one before reading it. */
+        const val MAX_LIST_BYTES = 1 + 4 + MAX_LIST_SIZE * (4 + MAX_COPY_SIZE)
+
+        /**
+         * [copies] in one byte string, as an encrypted backup carries them. Format, version 1, fixed like the copy's:
+         * version (1 byte, 1) || count (4 bytes, big-endian) || each copy as its length (4 bytes, big-endian) ||
+         * [encode]. At most [MAX_LIST_SIZE] copies, at most one per card.
+         */
+        fun encodeList(copies: List<WalletCopy>): ByteArray {
+            require(copies.size <= MAX_LIST_SIZE) { "Too many wallet copies" }
+            require(copies.distinctBy { it.cardId }.size == copies.size) { "Two copies of one card" }
+            val bytes = ByteArrayOutputStream()
+            DataOutputStream(bytes).use { out ->
+                out.writeByte(LIST_VERSION)
+                out.writeInt(copies.size)
+                for (copy in copies) {
+                    val encoded = copy.encode()
+                    out.writeInt(encoded.size)
+                    out.write(encoded)
+                }
+            }
+            return bytes.toByteArray()
+        }
+
+        /**
+         * Reads a list made by [encodeList] without opening any copy, in its order.
+         *
+         * @throws IncompatibleFormatException when the list or a copy in it was made in a version this one does not
+         *   know.
+         * @throws CorruptedDataException when it is cut off or runs on, a count or length is out of range, a copy is
+         *   malformed, or two copies are of one card.
+         */
+        fun parseList(bytes: ByteArray): List<WalletCopy> {
+            if (bytes.size > MAX_LIST_BYTES) throw CorruptedDataException()
+            val buffer = ByteBuffer.wrap(bytes)
+            try {
+                val version = buffer.get().toInt()
+                if (version != LIST_VERSION) throw IncompatibleFormatException("Unknown wallet copy list version $version")
+                val count = buffer.int
+                if (count !in 0..MAX_LIST_SIZE) throw CorruptedDataException()
+                val copies = List(count) {
+                    val size = buffer.int
+                    if (size !in HEADER_SIZE..MAX_COPY_SIZE) throw CorruptedDataException()
+                    parse(ByteArray(size).also { buffer.get(it) })
+                }
+                if (buffer.hasRemaining()) throw CorruptedDataException()
+                if (copies.distinctBy { it.cardId }.size != copies.size) throw CorruptedDataException()
+                return copies
+            } catch (e: BufferUnderflowException) {
+                throw CorruptedDataException(e)
+            }
+        }
+
         /** NO_PREFIX: the output starts with the encapsulated key, with no Tink key id before it. */
         internal val PARAMETERS: HpkeParameters = HpkeParameters.builder()
             .setVariant(HpkeParameters.Variant.NO_PREFIX)

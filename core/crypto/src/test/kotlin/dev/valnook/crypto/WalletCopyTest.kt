@@ -134,6 +134,36 @@ class WalletCopyTest {
         }
     }
 
+    @Test fun a_list_reads_back_in_order_and_every_copy_opens() {
+        val copies = listOf(copy(), WalletCopy.seal(wallet.publicKey, keyId, 9, 1, details, null))
+        val read = WalletCopy.parseList(WalletCopy.encodeList(copies))
+        assertEquals(listOf(7L, 9L), read.map { it.cardId })
+        assertEquals(listOf(true, false), read.map { it.hasCvv })
+        for (copy in read) assertArrayEquals(details, copy.open(wallet, WalletCopy.Section.DETAILS))
+        assertArrayEquals(cvv, read[0].open(wallet, WalletCopy.Section.CVV))
+        assertTrue(WalletCopy.parseList(WalletCopy.encodeList(emptyList())).isEmpty())
+        // The copies are kept byte for byte, so a list can be passed on without opening anything.
+        assertArrayEquals(copies[0].encode(), read[0].encode())
+    }
+
+    @Test fun broken_lists_are_corrupted_and_unknown_list_versions_incompatible() {
+        val list = WalletCopy.encodeList(listOf(copy()))
+        expect<IncompatibleFormatException> { WalletCopy.parseList(list.copyOf().also { it[0] = 2 }) }
+        expect<CorruptedDataException> { WalletCopy.parseList(ByteArray(0)) }
+        expect<CorruptedDataException> { WalletCopy.parseList(list.copyOf(list.size - 1)) }
+        expect<CorruptedDataException> { WalletCopy.parseList(list + 0.toByte()) }
+        // A count that does not match the copies, out of range, and a length that runs past the end.
+        expect<CorruptedDataException> { WalletCopy.parseList(list.copyOf().also { it[4] = 2 }) }
+        expect<CorruptedDataException> { WalletCopy.parseList(list.copyOf().also { it[1] = 0x7f }) }
+        expect<CorruptedDataException> { WalletCopy.parseList(list.copyOf().also { it[5] = 0x7f }) }
+        expect<CorruptedDataException> { WalletCopy.parseList(ByteArray(WalletCopy.MAX_LIST_BYTES + 1)) }
+        // Two copies of one card: never written, so never read.
+        val twice = ByteBuffer.allocate(5 + 2 * (4 + copy().encode().size)).put(1.toByte()).putInt(2)
+            .apply { repeat(2) { copy().encode().let { putInt(it.size).put(it) } } }.array()
+        expect<CorruptedDataException> { WalletCopy.parseList(twice) }
+        expect<IllegalArgumentException> { WalletCopy.encodeList(listOf(copy(), copy())) }
+    }
+
     private fun section(code: Int, sealed: ByteArray) =
         ByteBuffer.allocate(5 + sealed.size).put(code.toByte()).putInt(sealed.size).put(sealed).array()
 }

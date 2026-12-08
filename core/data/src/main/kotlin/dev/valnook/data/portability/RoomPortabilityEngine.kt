@@ -43,7 +43,9 @@ class RoomPortabilityEngine(
     private val buildInfo: AppBuildInfo,
     private val limits: BackupReadLimits = BackupReadLimits(),
     /** Backup encryption of the real data; null for demo and test databases, whose backups stay plain. */
-    private val keys: BackupKeyStore? = null
+    private val keys: BackupKeyStore? = null,
+    /** What encrypted backups carry besides the data; asked only for an encrypted backup. */
+    private val secureSource: SecureBackupSource? = null
 ) {
     private val appContext = context.applicationContext
     private val workRoot = File(appContext.cacheDir, "valnook-portability").also(BackupSnapshotWriter::secureDirectory)
@@ -111,6 +113,20 @@ class RoomPortabilityEngine(
         }
     }
 
+    /**
+     * What [secureSource] gives for an archive encrypted with [key]; null when it gives nothing. A failing source or
+     * entries of another root key fail the backup rather than leave out what the user asked it to carry.
+     */
+    private suspend fun secureEntries(key: ArchiveKey): SecureEntries? {
+        val entries = try {
+            secureSource?.entries(key)
+        } catch (error: Exception) {
+            throw PortabilityException(PortabilityErrorCode.OUTPUT_UNAVAILABLE, error)
+        }?.takeUnless { it.isEmpty } ?: return null
+        if (!entries.belongsTo(key.file.keyId)) throw PortabilityException(PortabilityErrorCode.OUTPUT_UNAVAILABLE)
+        return entries
+    }
+
     /** The pictures a backup ZIP holds, read from its attachment rows. */
     private fun archiveImageKeys(archive: File): Set<String> = java.util.zip.ZipFile(archive).use { zip ->
         val entry = zip.getEntry("data/bill_attachments.jsonl") ?: return emptySet()
@@ -123,7 +139,8 @@ class RoomPortabilityEngine(
     /**
      * Writes a backup archive and checks it: the ZIP is read back as a restore would, then, with [key], encrypted and
      * decrypted once more against the ZIP's hash. The result's hash and size are of [WrittenArchive.file], so of the
-     * ciphertext when encrypted. [inspectPlain] sees the checked ZIP before encryption.
+     * ciphertext when encrypted. With [key], the ZIP also holds what [secureSource] gives for it. [inspectPlain] sees
+     * the checked ZIP before encryption.
      */
     internal suspend fun writeArchive(
         backupId: String,
@@ -132,11 +149,22 @@ class RoomPortabilityEngine(
         inspectPlain: (File) -> Unit = {}
     ): WrittenArchive {
         progress(PortabilityProgress(PortabilityStage.PREPARING_SNAPSHOT))
-        val value = readSnapshot { BackupSnapshotWriter(it, clock, buildInfo, workRoot, limits).create(backupId) }
+        val secure = key?.let { secureEntries(it) }
+        val value = readSnapshot {
+            BackupSnapshotWriter(it, clock, buildInfo, workRoot, limits).create(backupId, secure)
+        }
         try {
             progress(PortabilityProgress(PortabilityStage.VALIDATING_PACKAGE, value.recordCount))
-            val check = archiveReader.stage(value.archive, value.packageSha256, "self-check.val_backup", generation())
-            archiveReader.close(check)
+            val check = archiveReader.stage(value.archive, value.packageSha256, "self-check.val_backup", generation(),
+                key?.file?.keyId)
+            try {
+                if (check.secure?.walletCopies?.size != secure?.walletCopies?.size ||
+                    (check.secure?.aiKey == null) != (secure?.aiKey == null)) {
+                    throw PortabilityException(PortabilityErrorCode.OUTPUT_UNAVAILABLE)
+                }
+            } finally {
+                archiveReader.close(check)
+            }
             withContext(Dispatchers.IO) { inspectPlain(value.archive) }
             var file = value.archive
             var sha256 = value.packageSha256
@@ -222,7 +250,7 @@ class RoomPortabilityEngine(
                     withContext(Dispatchers.IO) { ArchiveCrypto.decryptToFile(packageFile, root, plain) }
                 }
                 packageFile.delete()
-                return archiveReader.stage(plain, sha256, sourceName, generation()).alsoDropPackage()
+                return archiveReader.stage(plain, sha256, sourceName, generation(), header.keyId).alsoDropPackage()
                     .copy(encryptedKeyId = header.keyId.hex, restoredKey = restored)
             } catch (error: Throwable) {
                 restored?.close()

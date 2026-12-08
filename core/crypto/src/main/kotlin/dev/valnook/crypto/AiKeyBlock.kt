@@ -48,6 +48,9 @@ class AiKeyBlock private constructor(val keyId: KeyId, private val sealed: ByteA
         /** The GCM IV and tag around the ciphertext. */
         private const val OVERHEAD = 12 + 16
 
+        /** The longest a block can be, so a reader can refuse a larger one before reading it. */
+        const val MAX_SIZE = HEADER_SIZE + OVERHEAD + MAX_KEY_SIZE
+
         /** Seals [key] (1 to [MAX_KEY_SIZE] bytes) with [root], whose id is [keyId]. The caller still clears [key]. */
         fun seal(root: RootKey, keyId: KeyId, key: ByteArray): AiKeyBlock {
             require(key.size in 1..MAX_KEY_SIZE) { "AI key must be 1 to $MAX_KEY_SIZE bytes" }
@@ -61,6 +64,7 @@ class AiKeyBlock private constructor(val keyId: KeyId, private val sealed: ByteA
          * @throws CorruptedDataException when it is cut off or longer than any key it may hold.
          */
         fun parse(bytes: ByteArray): AiKeyBlock {
+            if (bytes.size > MAX_SIZE) throw CorruptedDataException()
             val buffer = ByteBuffer.wrap(bytes)
             try {
                 val version = buffer.get().toInt()

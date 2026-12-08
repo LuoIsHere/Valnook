@@ -37,7 +37,8 @@ internal class BackupSnapshotWriter(
     private val workRoot: File,
     private val limits: BackupReadLimits
 ) {
-    suspend fun create(backupId: String): SnapshotPackage {
+    /** Writes the archive; [secure] goes in beside the payload, for an archive that will be encrypted only. */
+    suspend fun create(backupId: String, secure: SecureEntries? = null): SnapshotPackage {
         runCatching { UUID.fromString(backupId) }.getOrElse {
             throw PortabilityException(PortabilityErrorCode.INVALID_DATA, it)
         }
@@ -87,7 +88,7 @@ internal class BackupSnapshotWriter(
                 throw PortabilityException(PortabilityErrorCode.LIMIT_EXCEEDED)
             }
             val archive = File(jobDir, "package.val_backup")
-            zip(payloadDir, archive)
+            zip(payloadDir, archive, secure?.write(payloadDir).orEmpty())
             if (archive.length() > limits.maxArchiveBytes) {
                 throw PortabilityException(PortabilityErrorCode.LIMIT_EXCEEDED)
             }
@@ -237,9 +238,9 @@ internal class BackupSnapshotWriter(
         target.writeText(content, Charsets.UTF_8)
     }
 
-    private fun zip(root: File, target: File) {
+    private fun zip(root: File, target: File, extra: List<String>) {
         ZipOutputStream(BufferedOutputStream(FileOutputStream(target)), Charsets.UTF_8).use { zip ->
-            BackupContract.zipPaths.sorted().forEach { path ->
+            (BackupContract.zipPaths + extra).sorted().forEach { path ->
                 val source = safeFile(root, path)
                 zip.putNextEntry(ZipEntry(path).apply { method = ZipEntry.DEFLATED })
                 FileInputStream(source).use { it.copyTo(zip, COPY_BUFFER_SIZE) }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.valnook.crypto.AiKeyBlock
 import dev.valnook.crypto.BackupContainer
 import dev.valnook.crypto.ContainerKind
 import dev.valnook.crypto.KdfParams
@@ -19,7 +20,10 @@ import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.encryption.BackupKeyStore
 import dev.valnook.data.encryption.CachedKeyFile
 import dev.valnook.data.portability.AppBuildInfo
+import dev.valnook.data.portability.BackupContract
 import dev.valnook.data.portability.RoomPortabilityEngine
+import dev.valnook.data.portability.SecureBackupSource
+import dev.valnook.data.portability.SecureEntries
 import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.encryption.BackupUnlock
@@ -32,6 +36,9 @@ import java.io.File
 import java.security.MessageDigest
 import java.time.Clock
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -54,7 +61,9 @@ class EncryptedBackupTest {
     private val passphrase = "Synthetic test pass, 1"
     private val recovery = RecoveryKey.generate()
     private val root = RootKey.generate()
+    private val rootBytes = root.copyBytes()
     private val keyId = KeyId.generate()
+    private val wallet = WalletKeyPair.generate()
 
     @After fun clean() {
         databases.forEach { it.close() }
@@ -72,7 +81,7 @@ class EncryptedBackupTest {
         val store = BackupKeyStore.create(context, name, name)
         if (on) {
             val file = Passphrase.derive(passphrase.toCharArray(), kdf).use {
-                KeyFile.create(root, keyId, kdf, it, recovery, WalletKeyPair.generate())
+                KeyFile.create(root, keyId, kdf, it, recovery, wallet)
             }
             store.turnOn(root, keyId, CachedKeyFile(file.encode(), null, uploaded = false), 1L)
         }
@@ -81,15 +90,31 @@ class EncryptedBackupTest {
 
     private fun database() = ValnookDatabase.inMemory(context).also { databases += it }
 
-    private fun engine(db: ValnookDatabase, keys: BackupKeyStore?) = RoomPortabilityEngine(context, db, clock,
-        AppBuildInfo("valnook", "0.0.20", 20, "20261204.1", "encryption-test", DATABASE_SCHEMA_VERSION), keys = keys)
+    private fun engine(db: ValnookDatabase, keys: BackupKeyStore?, secure: SecureBackupSource? = null) =
+        RoomPortabilityEngine(context, db, clock,
+            AppBuildInfo("valnook", "0.0.20", 20, "20261204.1", "encryption-test", DATABASE_SCHEMA_VERSION), keys = keys,
+            secureSource = secure)
 
-    private suspend fun backupOf(keys: BackupKeyStore?): ByteArray {
+    private suspend fun backupOf(keys: BackupKeyStore?, secure: SecureBackupSource? = null): ByteArray {
         val source = database()
         RoomFinancialCommands(source, clock).execute(SaveAccount(UUID.randomUUID().toString(), null, null,
             "Synthetic bank", "", emptyList()))
-        return ByteArrayOutputStream().also { engine(source, keys).createBackup(UUID.randomUUID().toString(), it) {} }
-            .toByteArray()
+        return ByteArrayOutputStream().also {
+            engine(source, keys, secure).createBackup(UUID.randomUUID().toString(), it) {}
+        }.toByteArray()
+    }
+
+    /** Synthetic entries for the key a backup is encrypted with: one card's copy with CVVs and an AI key. */
+    private val syntheticSecure = SecureBackupSource { key ->
+        SecureEntries(
+            listOf(WalletCopy.seal(key.file.walletPublicKey, key.file.keyId, 41, 2,
+                "TEST-ONLY card details".toByteArray(), "TEST-ONLY 000".toByteArray())),
+            AiKeyBlock.seal(key.root, key.file.keyId, "TEST-ONLY sk-device".toByteArray()))
+    }
+
+    /** The entries of a ZIP by name. */
+    private fun entries(zip: ByteArray): Map<String, ByteArray> = ZipInputStream(ByteArrayInputStream(zip)).use { input ->
+        generateSequence { input.nextEntry }.associate { it.name to input.readBytes() }
     }
 
     private suspend fun restore(bytes: ByteArray, keys: BackupKeyStore?, unlock: BackupUnlock? = null): ValnookDatabase {
@@ -187,6 +212,100 @@ class EncryptedBackupTest {
             assertTrue("UNENCRYPTED_ARCHIVE" in preview.warnings)
         } finally {
             engine.close(staged)
+        }
+    }
+
+    @Test fun secure_entries_travel_inside_an_encrypted_backup_and_stage_on_another_device() = runBlocking {
+        var asked = 0
+        val bytes = backupOf(store(on = true), SecureBackupSource { asked++; syntheticSecure.entries(it) })
+        assertEquals(1, asked)
+        // Inside the encrypted ZIP, beside the payload but not in the manifest.
+        val zip = ByteArrayOutputStream().also { plain ->
+            val input = ByteArrayInputStream(bytes)
+            val header = BackupContainer.readHeader(input)
+            RootKey.fromBytes(rootBytes).use { BackupContainer.decrypt(header, input, plain, it) }
+        }.toByteArray()
+        val inside = entries(zip)
+        assertTrue(inside.keys.containsAll(BackupContract.encryptedOnlyPaths))
+        assertFalse(inside.getValue("manifest.json").toString(Charsets.UTF_8).contains("secure/"))
+        assertFalse(String(inside.getValue(BackupContract.AI_KEY_PATH), Charsets.ISO_8859_1).contains("sk-device"))
+
+        val target = database()
+        val engine = engine(target, null)
+        val staged = engine.prepareRestore(ByteArrayInputStream(bytes), "encrypted.val_backup",
+            BackupUnlock.RecoveryKey(recovery.formatted().toCharArray())) {}
+        try {
+            val secure = staged.secure!!
+            val copy = secure.walletCopies.single()
+            assertEquals(41L to 2L, copy.cardId to copy.revision)
+            assertEquals("TEST-ONLY card details",
+                copy.open(wallet, WalletCopy.Section.DETAILS)!!.toString(Charsets.UTF_8))
+            assertEquals("TEST-ONLY 000", copy.open(wallet, WalletCopy.Section.CVV)!!.toString(Charsets.UTF_8))
+            assertEquals(keyId, secure.aiKey!!.keyId)
+            RootKey.fromBytes(rootBytes).use {
+                assertEquals("TEST-ONLY sk-device", secure.aiKey!!.open(it).toString(Charsets.UTF_8))
+            }
+        } finally {
+            engine.close(staged)
+        }
+        // Nothing to carry: no entries, and none staged.
+        val bare = backupOf(store(on = true), SecureBackupSource { SecureEntries(emptyList(), null) })
+        val staging = engine.prepareRestore(ByteArrayInputStream(bare), "encrypted.val_backup",
+            BackupUnlock.RecoveryKey(recovery.formatted().toCharArray())) {}
+        try {
+            assertEquals(null, staging.secure)
+        } finally {
+            engine.close(staging)
+        }
+    }
+
+    @Test fun encrypted_only_entries_never_enter_or_open_from_a_plain_backup() = runBlocking {
+        // Encryption off: the source is not asked and the plain ZIP holds the payload only.
+        val plain = backupOf(store(on = false), SecureBackupSource { error("asked for a plain backup") })
+        assertEquals(ContainerKind.PLAIN_ZIP, BackupContainer.sniff(plain.copyOf(8)))
+        assertTrue(entries(plain).keys.none { it in BackupContract.encryptedOnlyPaths })
+        // The same ZIP with an entry slipped in is refused like any unknown file.
+        for (path in BackupContract.encryptedOnlyPaths) {
+            val slipped = ByteArrayOutputStream().also { bytes ->
+                ZipOutputStream(bytes).use { zip ->
+                    (entries(plain) + (path to ByteArray(64) { 1 })).forEach { (name, content) ->
+                        zip.putNextEntry(ZipEntry(name))
+                        zip.write(content)
+                        zip.closeEntry()
+                    }
+                }
+            }.toByteArray()
+            expectError(PortabilityErrorCode.UNEXPECTED_FILE) {
+                val engine = engine(database(), null)
+                engine.close(engine.prepareRestore(ByteArrayInputStream(slipped), "plain.val_backup") {})
+            }
+        }
+    }
+
+    @Test fun entries_of_another_root_key_fail_the_backup() = runBlocking {
+        val keys = store(on = true)
+        val output = ByteArrayOutputStream()
+        expectError(PortabilityErrorCode.OUTPUT_UNAVAILABLE) {
+            engine(database(), keys, SecureBackupSource { key ->
+                SecureEntries(emptyList(), AiKeyBlock.seal(key.root, KeyId.generate(), "TEST-ONLY".toByteArray()))
+            }).createBackup(UUID.randomUUID().toString(), output) {}
+        }
+        assertEquals(0, output.size())
+    }
+
+    /** The AI key block fixture, sealed with the key file fixture's root key, opened with this device's Tink build. */
+    @Test fun the_ai_key_fixture_opens_on_the_device() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        fun read(name: String) = assets.open(name).use { it.readBytes() }
+        val keys = JSONObject(read("keyfile-v1/fixture.json").toString(Charsets.UTF_8))
+        val secrets = JSONObject(read("ai-key-v1/fixture.json").toString(Charsets.UTF_8))
+        val block = AiKeyBlock.parse(read("ai-key-v1/ai-key.bin"))
+        assertEquals(keys.getString("keyId"), block.keyId.hex)
+        val rootKey = keys.getString("rootKeyHex").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        RootKey.fromBytes(rootKey).use { key ->
+            assertEquals(secrets.getString("aiKey"), block.open(key).toString(Charsets.UTF_8))
+            val sealed = AiKeyBlock.seal(key, block.keyId, "TEST-ONLY".toByteArray())
+            assertEquals("TEST-ONLY", AiKeyBlock.parse(sealed.encode()).open(key).toString(Charsets.UTF_8))
         }
     }
 

@@ -870,10 +870,17 @@ class BackupPortabilityTest {
         service.saveKeepImages(false)
         val output = ByteArrayOutputStream()
         engine(source).createBackup(testOperationId(), output) {}
-        // The settings travel; the key never does.
+        // The settings travel; the key never does, nor does it reach the workbook or the web admin.
         val payload = zipPayload(output.toByteArray()).values.joinToString("") { it.toString(Charsets.UTF_8) }
         assertTrue(payload.contains("local-model") && payload.contains("Synthetic rule."))
         assertFalse(payload.contains("synthetic-key"))
+        val workbook = ByteArrayOutputStream()
+        engine(source).exportWorkbook(testOperationId(), AppLanguage.ENGLISH, false, workbook) {}
+        assertFalse(zipPayload(workbook.toByteArray()).values.any { it.toString(Charsets.UTF_8).contains("synthetic-key") })
+        val web = dev.valnook.data.webadmin.RoomWebAdminReadRepository(source, RoomOverview(source),
+            dev.valnook.data.repository.RoomStatistics(source, clock), dev.valnook.data.repository.RoomDeposits(source.deposits()),
+            dev.valnook.data.repository.RoomInvestments(source))
+        assertFalse(web.snapshot().toString().contains("synthetic-key"))
 
         val target = database("ai-target")
         restore(target, output.toByteArray())

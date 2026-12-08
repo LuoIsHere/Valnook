@@ -70,9 +70,10 @@ internal object BackupContract {
     private fun localDate(name: String, databaseName: String) =
         PortableColumn(name, PortableKind.LOCAL_DATE, databaseName = databaseName)
 
-    // SECURITY: Explicit public-data allowlist only. Never add local_wallet_identity, encrypted vault files,
-    // card numbers, expiry, CVV1/2, back/edge colors or private warning preferences to any export contract.
-    // 安全边界：卡背数据（含配色）、密文文件、本机关联和提示偏好一律不备份/导出；禁止自动枚举全部表。
+    // SECURITY: Explicit public-data allowlist only, never an enumeration of all tables. Never add
+    // local_wallet_identity, encrypted vault files, card numbers, expiry, CVV1/2, back/edge colors or private warning
+    // preferences to any table, payload or export contract. Card backs leave the device only as passphrase copies in
+    // an encrypted archive (see encryptedOnlyPaths); a plain archive, the workbook and the web admin never hold them.
     val tables = listOf(
         PortableTable("data/wallet_card_images.jsonl", "wallet_card_images", listOf(text("id"), PortableColumn("data", PortableKind.BLOB), long("width"), long("height"), long("tint"), text("label"), long("added_at_ms")), "id"),
         PortableTable("data/wallet_cards.jsonl", "wallet_cards", listOf(long("id"), text("name"), text("image_key", true), long("bound_cash_account_id", true), long("display_order"), long("created_at_ms"), long("updated_at_ms"), long("revision"), bool("binding_lost"), text("face_style", true)), "display_order,id"),
@@ -242,6 +243,20 @@ internal object BackupContract {
 
     val payloadPaths: Set<String> = payloadPathsFor(DATA_SCHEMA_VERSION)
     val zipPaths: Set<String> = payloadPaths + "manifest.json"
+
+    /** The passphrase copies of card backs, as [dev.valnook.crypto.WalletCopy.encodeList] writes them. */
+    const val WALLET_COPIES_PATH = "secure/wallet-copies.bin"
+
+    /** The AI service key, as [dev.valnook.crypto.AiKeyBlock] seals it. */
+    const val AI_KEY_PATH = "secure/ai-key.bin"
+
+    /**
+     * Entries only an encrypted archive may hold, each written only when there is something to carry (see
+     * [SecureEntries]). They are not payload: the manifest does not list them and the data version does not change
+     * with them, because the archive's encryption already covers their integrity and each is encrypted on its own as
+     * well. A reader refuses them in a plain archive, like any entry not in [zipPaths].
+     */
+    val encryptedOnlyPaths: Set<String> = setOf(WALLET_COPIES_PATH, AI_KEY_PATH)
 
     val importOrder = listOf(
         "account_icon_images", "account_groups", "savings_accounts", "operations", "asset_types", "instruments", "cash_accounts", "credit_account_profiles", "wallet_card_images", "wallet_cards", "investments",

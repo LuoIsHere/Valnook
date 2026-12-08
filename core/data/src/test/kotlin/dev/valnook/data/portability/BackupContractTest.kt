@@ -91,6 +91,20 @@ class BackupContractTest {
         assertTrue("statement_day" in columns(15, "credit_account_profiles"))
     }
 
+    @Test fun encrypted_only_entries_are_never_payload_and_leave_the_data_version_alone() {
+        assertEquals(setOf("secure/wallet-copies.bin", "secure/ai-key.bin"), BackupContract.encryptedOnlyPaths)
+        // Outside every version's payload and the plain allowlist, so a plain archive holding one is refused.
+        for (version in 1..BackupContract.DATA_SCHEMA_VERSION) {
+            assertTrue(BackupContract.payloadPathsFor(version).none { it in BackupContract.encryptedOnlyPaths })
+        }
+        assertTrue(BackupContract.zipPaths.none { it in BackupContract.encryptedOnlyPaths })
+        assertTrue(BackupContract.requiredFeatures.none { "secure" in it || "wallet-cop" in it || "ai-key" in it })
+        // Room for the largest list and block the formats allow, and no more.
+        assertEquals(dev.valnook.crypto.WalletCopy.MAX_LIST_BYTES.toLong(),
+            SecureEntries.maxBytes(BackupContract.WALLET_COPIES_PATH))
+        assertEquals(dev.valnook.crypto.AiKeyBlock.MAX_SIZE.toLong(), SecureEntries.maxBytes(BackupContract.AI_KEY_PATH))
+    }
+
     @Test fun cloud_connection_tables_stay_out_of_portable_backups() {
         val tables = BackupContract.tables.map { it.table }
         listOf("cloud_backup_state", "cloud_backup_attempts", "cloud_backup_index").forEach {

@@ -56,7 +56,9 @@ data class StagedRestore(
     /** Set when the file was an encrypted backup: the id of the root key it was made with. */
     val encryptedKeyId: String? = null,
     /** A cloud backup's key that this device takes over when the restore commits; closed with the staging. */
-    val restoredKey: dev.valnook.data.encryption.RestoredKey? = null
+    val restoredKey: dev.valnook.data.encryption.RestoredKey? = null,
+    /** What an encrypted backup carried besides the data, still encrypted; null for none and for a plain backup. */
+    val secure: SecureEntries? = null
 )
 
 internal class ArchiveReader(
@@ -65,11 +67,16 @@ internal class ArchiveReader(
     private val limits: BackupReadLimits,
     private val workRoot: File
 ) {
+    /**
+     * Reads [packageFile], a plain ZIP, into a staging database. [keyId] is set when the ZIP came out of an encrypted
+     * backup, made with that root key: only then may it hold [BackupContract.encryptedOnlyPaths].
+     */
     suspend fun stage(
         packageFile: File,
         packageSha256: String,
         sourceName: String,
-        generationAtPreview: Long
+        generationAtPreview: Long,
+        keyId: dev.valnook.crypto.KeyId? = null
     ): StagedRestore {
         if (packageFile.length() > limits.maxArchiveBytes) limit()
         val work = File(workRoot, "read-${UUID.randomUUID()}").also(BackupSnapshotWriter::secureDirectory)
@@ -77,7 +84,7 @@ internal class ArchiveReader(
         var staging: ValnookDatabase? = null
         var stagingName: String? = null
         try {
-            extract(packageFile, extracted)
+            extract(packageFile, extracted, encrypted = keyId != null)
             val manifestFile = BackupSnapshotWriter.safeFile(extracted, "manifest.json")
             val manifest = ArchiveManifest.parse(readTextBounded(manifestFile, limits.maxManifestBytes), limits)
             CompatibilityRules.validate(manifest, readerBuild)
@@ -107,6 +114,7 @@ internal class ArchiveReader(
                 }
             }
             validateCandidate(staging, extracted, manifest, counts)
+            val secure = keyId?.let { SecureEntries.read(extracted, it) }
             val metadata = staging.audit().metadata()
             return StagedRestore(
                 candidateId = UUID.randomUUID().toString(),
@@ -121,7 +129,8 @@ internal class ArchiveReader(
                 auditCoverageStartMs = metadata.tracking_start_ms,
                 auditCoverageComplete = metadata.complete_since_start && !metadata.legacy_history_before_start,
                 generationAtPreview = generationAtPreview,
-                workDirectory = work
+                workDirectory = work,
+                secure = secure
             )
         } catch (error: Exception) {
             staging?.close()
@@ -140,7 +149,7 @@ internal class ArchiveReader(
         staged.packageFile.parentFile?.takeIf { it.name.startsWith("input-") }?.deleteRecursively()
     }
 
-    private fun extract(source: File, root: File) {
+    private fun extract(source: File, root: File, encrypted: Boolean) {
         val seen = linkedSetOf<String>()
         var totalBytes = 0L
         var entries = 0
@@ -151,12 +160,17 @@ internal class ArchiveReader(
                     entries++
                     if (entries > limits.maxEntries) limit()
                     val name = entry.name
-                    if (entry.isDirectory || name !in BackupContract.zipPaths) {
+                    val secure = encrypted && name in BackupContract.encryptedOnlyPaths
+                    if (entry.isDirectory || (name !in BackupContract.zipPaths && !secure)) {
                         throw PortabilityException(PortabilityErrorCode.UNEXPECTED_FILE)
                     }
                     if (!seen.add(name)) throw PortabilityException(PortabilityErrorCode.DUPLICATE_ENTRY)
                     if (entry.method != ZipEntry.DEFLATED && entry.method != ZipEntry.STORED) invalid()
-                    val maxEntry = if (name == "manifest.json") limits.maxManifestBytes else limits.maxPayloadBytes
+                    val maxEntry = when {
+                        name == "manifest.json" -> limits.maxManifestBytes
+                        secure -> SecureEntries.maxBytes(name)
+                        else -> limits.maxPayloadBytes
+                    }
                     val output = BackupSnapshotWriter.safeFile(root, name)
                     output.parentFile?.let(BackupSnapshotWriter::secureDirectory)
                     var entryBytes = 0L
