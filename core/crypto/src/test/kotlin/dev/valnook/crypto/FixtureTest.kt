@@ -156,6 +156,35 @@ class WalletCopyFixtureTest {
     }
 }
 
+/**
+ * AI key blocks written by earlier versions must keep opening. The files in src/test/resources/fixtures/ai-key-v1 were
+ * made once by [FixtureGenerator]: a block sealed with the root key of the keyfile-v1 fixture.
+ */
+class AiKeyFixtureTest {
+    private fun resource(name: String) = checkNotNull(
+        AiKeyFixtureTest::class.java.getResourceAsStream("/fixtures/$name")) { name }.readBytes()
+
+    private val keys = formatJson.decodeFromString(
+        KeyFileFixtureSecrets.serializer(), resource("keyfile-v1/fixture.json").toString(Charsets.UTF_8))
+    private val secrets = formatJson.decodeFromString(
+        AiKeyFixtureSecrets.serializer(), resource("ai-key-v1/fixture.json").toString(Charsets.UTF_8))
+
+    @Test fun the_block_opens_with_the_key_files_root_key() {
+        val block = AiKeyBlock.parse(resource("ai-key-v1/ai-key.bin"))
+        assertEquals(keys.keyId, block.keyId.hex)
+        RootKey.fromBytes(hex(keys.rootKeyHex)).use { root ->
+            assertEquals(secrets.aiKey, block.open(root).toString(Charsets.UTF_8))
+        }
+    }
+}
+
+/** Test-only values for the AI key block fixture; synthetic, not any real service key. */
+@Serializable
+internal class AiKeyFixtureSecrets(
+    val aiKey: String,
+    val note: String,
+)
+
 /** Test-only values for the wallet copy fixture; synthetic, not any real card. */
 @Serializable
 internal class WalletCopyFixtureSecrets(
@@ -201,9 +230,10 @@ internal fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").dig
 
 /**
  * Writes the fixture files. Skipped unless VALNOOK_WRITE_FIXTURES names the set: `true` for the container, `keyfile`
- * for the key file, `image` for the encrypted picture, `walletcopy` for the passphrase copies of a card back. Run it
- * only when a new format version is added (into a new fixtures directory), never to "fix" a failing [FixtureTest],
- * [KeyFileFixtureTest], [ImageFixtureTest] or [WalletCopyFixtureTest]:
+ * for the key file, `image` for the encrypted picture, `walletcopy` for the passphrase copies of a card back, `aikey`
+ * for the AI key block. Run it only when a new format version is added (into a new fixtures directory), never to
+ * "fix" a failing [FixtureTest], [KeyFileFixtureTest], [ImageFixtureTest], [WalletCopyFixtureTest] or
+ * [AiKeyFixtureTest]:
  * `VALNOOK_WRITE_FIXTURES=true ./gradlew :core:crypto:test --tests '*FixtureGenerator*' --rerun`
  *
  * The fixture uses the lowest Argon2 cost the format accepts so tests stay fast; the cost is read from the header like
@@ -321,6 +351,26 @@ class FixtureGenerator {
         File(dir, "fixture.json").writeText(
             kotlinx.serialization.json.Json { prettyPrint = true }
                 .encodeToString(WalletCopyFixtureSecrets.serializer(), secrets) + "\n")
+    }
+
+    /** Seals with the root key of the keyfile-v1 fixture, which must already exist. */
+    @Test fun write_ai_key_fixture() {
+        assumeTrue(System.getenv("VALNOOK_WRITE_FIXTURES") == "aikey")
+        val keys = File("src/test/resources/fixtures/keyfile-v1")
+        val file = KeyFile.parse(File(keys, KeyFile.FILE_NAME).readBytes())
+        val keySecrets = formatJson.decodeFromString(
+            KeyFileFixtureSecrets.serializer(), File(keys, "fixture.json").readText())
+        val dir = File("src/test/resources/fixtures/ai-key-v1").apply { mkdirs() }
+        val secrets = AiKeyFixtureSecrets("TEST-ONLY sk-fixture-ai-key-v1",
+            "Synthetic test fixture for AI key blocks, version 1, sealed with the root key of the keyfile-v1 " +
+                "fixture. Not any real service key.")
+        RootKey.fromBytes(hex(keySecrets.rootKeyHex)).use { root ->
+            File(dir, "ai-key.bin").writeBytes(
+                AiKeyBlock.seal(root, file.keyId, secrets.aiKey.toByteArray(Charsets.UTF_8)).encode())
+        }
+        File(dir, "fixture.json").writeText(
+            kotlinx.serialization.json.Json { prettyPrint = true }
+                .encodeToString(AiKeyFixtureSecrets.serializer(), secrets) + "\n")
     }
 
     /** A small ZIP shaped like a backup archive, with fixed entry times so its bytes do not depend on the clock. */

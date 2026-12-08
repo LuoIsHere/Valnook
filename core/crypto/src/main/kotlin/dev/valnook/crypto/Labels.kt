@@ -40,4 +40,7 @@ object Labels {
 
     /** Not an HKDF label: the start of the HPKE info of each section of a [WalletCopy]. */
     const val WALLET_COPY = "valnook/v1/wallet-copy"
+
+    /** From the root key: the key that encrypts the AI service key a backup may carry (see [AiKeyBlock]). */
+    const val AI_KEY = "valnook/v1/ai-key"
 }

@@ -1,0 +1,4 @@
+{
+    "aiKey": "TEST-ONLY sk-fixture-ai-key-v1",
+    "note": "Synthetic test fixture for AI key blocks, version 1, sealed with the root key of the keyfile-v1 fixture. Not any real service key."
+}
