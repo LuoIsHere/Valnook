@@ -16,7 +16,7 @@ sealed interface DepositsState {
 
 class DepositsViewModel(private val accountId: Long, private val closed: Boolean,
     private val repository: PagedDepositRepository, private val clock: Clock,
-    private val saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
+    private val saved: SavedStateHandle) : ViewModel() {
     val month = saved.getStateFlow("ledgerMonth", YearMonth.now(clock).toString())
     fun selectMonth(value: YearMonth) { saved["ledgerMonth"] = value.toString() }
     private var loadedMonth: String? = null

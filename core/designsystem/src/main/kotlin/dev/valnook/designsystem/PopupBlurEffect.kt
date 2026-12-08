@@ -11,7 +11,7 @@ import java.util.function.Consumer
 
 /** Window-level blur exists only while the popup is present; its foreground stays sharp. */
 @Composable
-fun PopupBlurEffect(): Boolean {
+fun popupBlurEffect(): Boolean {
     val view = LocalView.current
     val radius = with(LocalDensity.current) { GlassMaterial.blurRadius.roundToPx() }
     var blurEnabled by remember(view) { mutableStateOf(false) }

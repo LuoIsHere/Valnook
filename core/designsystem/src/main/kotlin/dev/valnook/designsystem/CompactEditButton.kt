@@ -13,7 +13,3 @@ import androidx.compose.ui.unit.dp
     EditIcon(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }.padding(6.dp))
 }
-
-@Composable fun EditIcon(modifier: Modifier = Modifier.size(20.dp)) {
-    FaIcon(FaIcons.pen, null, modifier)
-}

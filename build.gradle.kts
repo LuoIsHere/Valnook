@@ -96,6 +96,9 @@ fun wire(project: Project, android: Boolean, hasDeviceTests: Boolean) {
         abortOnError = true
         warningsAsErrors = false
         ignoreTestSources = true
+        // targetSdk and the dependency versions stay where they are on purpose; whether a newer one exists says nothing
+        // about the code and changes from day to day.
+        disable += setOf("OldTargetApi", "NewerVersionAvailable", "GradleDependency", "AndroidGradlePluginVersion")
     }
     if (android) project.tasks.matching { it.name.startsWith("connected") && it.name.endsWith("AndroidTest") }
         .configureEach { dependsOn(checkDeviceSerial) }

@@ -8,6 +8,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import dev.valnook.domain.model.BillImageRules
 import dev.valnook.domain.model.WalletImageFormat
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +94,7 @@ object BillImageCodec {
         while (current != null) {
             val (width, height) = current
             // Transparent parts become white, as on paper; the stored picture has no alpha.
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(width, height)
             try {
                 bitmap.setHasAlpha(false)
                 Canvas(bitmap).apply {

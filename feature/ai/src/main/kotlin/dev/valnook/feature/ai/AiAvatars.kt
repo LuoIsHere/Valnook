@@ -3,6 +3,7 @@ package dev.valnook.feature.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.core.graphics.scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,7 +34,7 @@ class AiAvatars(private val directory: File) {
             ?: return@withContext false
         val side = minOf(decoded.width, decoded.height)
         val square = Bitmap.createBitmap(decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side)
-        val scaled = Bitmap.createScaledBitmap(square, SIZE, SIZE, true)
+        val scaled = square.scale(SIZE, SIZE)
         try {
             if (!directory.isDirectory && !directory.mkdirs()) return@withContext false
             val target = File(directory, "${who.name.lowercase()}.webp")

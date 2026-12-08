@@ -6,6 +6,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.core.content.edit
 
 /**
  * Replies are plain text. The rules ask for no Markdown; should some come anyway, only bold (`**…**`) and list
@@ -59,11 +60,11 @@ object AiNotices {
     fun seen(context: Context, key: String): Boolean = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(key, false)
 
     fun mark(context: Context, key: String) =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(key, true).apply()
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit { putBoolean(key, true) }
 
     fun picturesSeen(context: Context) = seen(context, CHAT_PICTURES)
     fun markPicturesSeen(context: Context) = mark(context, CHAT_PICTURES)
 
     /** Forgets every reminder, for clearing all data. */
-    fun clear(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()
+    fun clear(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit { clear() }
 }

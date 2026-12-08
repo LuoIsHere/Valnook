@@ -43,7 +43,7 @@ class AccountImageLoader(private val read: suspend (String) -> ByteArray?) {
 val LocalAccountImageLoader = staticCompositionLocalOf { AccountImageLoader { null } }
 
 @Composable
-fun AccountAvatar(symbol: String = "account_balance", imageKey: String? = null,
+fun AccountAvatar(symbol: String, imageKey: String?,
     modifier: Modifier = Modifier, size: Dp = 36.dp, preview: ByteArray? = null) {
     val loader = LocalAccountImageLoader.current
     // Key the producer's identity too, so a reused row never shows the previous account's bitmap.

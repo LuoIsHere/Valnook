@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.core.content.edit
 import dev.valnook.domain.encryption.AppLockRules
 import dev.valnook.domain.encryption.AppLockSettings
 import dev.valnook.domain.encryption.AppLockState
@@ -37,7 +38,7 @@ class AppLock private constructor(context: Context) : AppLockSettings {
     override fun screenLockSet(): Boolean = app.getSystemService(KeyguardManager::class.java).isDeviceSecure
 
     override fun setEnabled(on: Boolean) {
-        preferences.edit().putBoolean(ENABLED, on).apply()
+        preferences.edit { putBoolean(ENABLED, on) }
         this.on.value = on
         // Either way the user was just confirmed: turning it on does not lock the screen they are on.
         rules.unlocked()
@@ -87,6 +88,8 @@ class AppLock private constructor(context: Context) : AppLockSettings {
 
     companion object {
         private const val ENABLED = "enabled"
+        // Holds the application context only, which lives as long as the process.
+        @Suppress("StaticFieldLeak")
         @Volatile private var instance: AppLock? = null
 
         fun of(context: Context): AppLock =

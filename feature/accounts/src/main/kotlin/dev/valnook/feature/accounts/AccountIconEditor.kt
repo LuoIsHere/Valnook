@@ -65,7 +65,7 @@ internal fun AccountIconEditor(state: AccountEditUiState, enabled: Boolean,
                         contentAlignment = Alignment.Center) {
                         Surface(shape = CircleShape, color = if (selected) MaterialTheme.colorScheme.secondaryContainer
                             else MaterialTheme.colorScheme.surfaceContainerLow) {
-                            Box(Modifier.padding(7.dp)) { AccountAvatar(symbol, size = 34.dp) }
+                            Box(Modifier.padding(7.dp)) { AccountAvatar(symbol, imageKey = null, size = 34.dp) }
                         }
                         if (selected) SelectedIcon(Modifier.align(Alignment.BottomEnd).size(12.dp))
                     }

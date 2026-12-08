@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import kotlin.math.max
@@ -49,7 +50,7 @@ internal fun accountPhotoRect(width: Int, height: Int, side: Float, fit: Boolean
 }
 
 internal fun encodeAccountPhoto(source: Bitmap, fit: Boolean, zoom: Float, panX: Float, panY: Float): ByteArray {
-    val result = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+    val result = createBitmap(256, 256)
     try {
         Canvas(result).drawBitmap(source, null, accountPhotoRect(source.width, source.height, 256f, fit, zoom, panX, panY),
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))

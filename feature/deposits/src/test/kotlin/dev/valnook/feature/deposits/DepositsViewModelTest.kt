@@ -130,7 +130,7 @@ class DepositsViewModelTest {
             override fun observeRevision(accountId: Long) = flowOf(0L)
             override suspend fun page(accountId: Long, closed: Boolean, cursor: LedgerCursor?, size: Int) = emptyList<TermDeposit>()
         }
-        val vm = DepositsViewModel(1, false, pages, clock)
+        val vm = DepositsViewModel(1, false, pages, clock, SavedStateHandle())
         val before = vm.today.value
         instant = instant.plusSeconds(2)
         vm.refresh_today()

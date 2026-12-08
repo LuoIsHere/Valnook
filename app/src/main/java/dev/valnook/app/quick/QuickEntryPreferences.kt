@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.core.content.edit
 import dev.valnook.feature.settings.QuickEntrySettings
 import dev.valnook.feature.settings.QuickLaunchTarget
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,9 +29,9 @@ class QuickEntryPreferences private constructor(context: Context) {
         share = app.packageManager.getComponentEnabledSetting(shareEntry) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
     )
 
-    fun setLaunch(on: Boolean) { preferences.edit().putBoolean(LAUNCH, on).apply(); state.value = read() }
+    fun setLaunch(on: Boolean) { preferences.edit { putBoolean(LAUNCH, on) }; state.value = read() }
 
-    fun setTarget(target: QuickLaunchTarget) { preferences.edit().putString(TARGET, target.name).apply(); state.value = read() }
+    fun setTarget(target: QuickLaunchTarget) { preferences.edit { putString(TARGET, target.name) }; state.value = read() }
 
     fun setShare(on: Boolean) {
         // Kept running: only the share sheet changes.
@@ -58,6 +59,8 @@ class QuickEntryPreferences private constructor(context: Context) {
         const val SHARE_ENTRY = "dev.valnook.app.share.ShareEntry"
         private const val LAUNCH = "launch"
         private const val TARGET = "target"
+        // Holds the application context only, which lives as long as the process.
+        @Suppress("StaticFieldLeak")
         @Volatile private var instance: QuickEntryPreferences? = null
 
         fun of(context: Context): QuickEntryPreferences =

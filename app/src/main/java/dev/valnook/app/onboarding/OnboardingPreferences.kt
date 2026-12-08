@@ -1,5 +1,6 @@
 package dev.valnook.app.onboarding
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import dev.valnook.domain.model.Currency
@@ -48,6 +49,8 @@ class OnboardingPreferences(private val preferences: SharedPreferences) : Onboar
             }, autoFx = json.optBoolean("autoFx"))
     }
 
+    // commit() rather than the KTX edit {}: the write's result is checked below, and edit {} returns none.
+    @SuppressLint("UseKtx")
     override fun save(draft: OnboardingDraft) {
         val json = JSONObject().put("step", draft.step.name).put("accepted", draft.accepted)
             .put("introSeen", draft.introSeen).put("base", draft.base?.code.orEmpty()).put("autoFx", draft.autoFx)

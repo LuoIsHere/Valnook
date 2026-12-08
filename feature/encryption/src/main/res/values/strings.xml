@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="encryption_title">Encryption</string>
     <string name="encryption_summary_off">Off</string>
     <string name="encryption_summary_on">On</string>
@@ -51,7 +51,8 @@
     <string name="setup_key_saved">I\'ve saved it</string>
 
     <string name="setup_check_title">Check the recovery key</string>
-    <string name="setup_check_body">Type groups %1$d and %2$d of the recovery key.</string>
+    <!-- The numbers name two groups of the key, not a count. -->
+    <string name="setup_check_body" tools:ignore="PluralsCandidate">Type groups %1$d and %2$d of the recovery key.</string>
     <string name="setup_check_group">Group %1$d</string>
     <string name="setup_check_failed">This doesn\'t match the recovery key.</string>
     <string name="setup_check_done">Finish</string>
@@ -171,5 +172,6 @@
     <string name="sync_ai_key_label">Include the AI key</string>
     <string name="sync_ai_key_description">In encrypted backups only. A restore replaces this device\'s AI key with it.</string>
     <string name="sync_needs_encryption">Available once backup encryption is on.</string>
-    <string name="notice_sync_stopped">Backups made before still hold it. In OneDrive they are replaced over the next %1$d backups.</string>
+    <!-- The count is how many backups OneDrive keeps, always more than one. -->
+    <string name="notice_sync_stopped" tools:ignore="PluralsCandidate">Backups made before still hold it. In OneDrive they are replaced over the next %1$d backups.</string>
 </resources>

@@ -32,6 +32,8 @@ import dev.valnook.designsystem.*
 import dev.valnook.domain.model.*
 import java.time.*
 
+// cardModifier goes on the card inside the page, not on the page itself, so it is not named modifier.
+@Suppress("ModifierParameter")
 @Composable internal fun WalletDetail(vm:WalletViewModel,card:WalletCard,cache:WalletImageCache,cashSlots:WalletCashSlots,
     onEntry:(Long,Long,Long)->Unit,onBalance:(Long,Long)->Unit,edit:()->Unit,
     onTitle:(String?)->Unit,onScrolled:(Boolean)->Unit,cardModifier:Modifier,frame:()->WalletSceneFrame,

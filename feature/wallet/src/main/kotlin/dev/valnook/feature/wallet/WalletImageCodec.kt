@@ -3,6 +3,8 @@ package dev.valnook.feature.wallet
 import android.content.Context
 import android.graphics.*
 import android.net.Uri
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import dev.valnook.domain.model.WalletImage
 import dev.valnook.domain.model.WalletImageFormat
 import dev.valnook.domain.model.WalletRules
@@ -49,7 +51,7 @@ object WalletImageCodec {
         var width = min(WalletRules.MAX_EDGE, max(320,source.width))
         while (width >= 640 || width == min(WalletRules.MAX_EDGE,max(320,source.width))) {
             val height=(width/WalletRules.ASPECT).roundToInt()
-            val bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+            val bitmap=createBitmap(width,height)
             try {
                 Canvas(bitmap).drawBitmap(source,null,cropRect(source.width,source.height,width.toFloat(),height.toFloat(),zoom,x,y),Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
                 for (quality in listOf(92,85,78)) {
@@ -67,7 +69,7 @@ object WalletImageCodec {
     private fun tint(bitmap: Bitmap): Long {
         var r=0L;var g=0L;var b=0L;var count=0
         for(y in 0 until bitmap.height step max(1,bitmap.height/24)) for(x in 0 until bitmap.width step max(1,bitmap.width/24)) {
-            val c=bitmap.getPixel(x,y);if(Color.alpha(c)<128)continue
+            val c=bitmap[x,y];if(Color.alpha(c)<128)continue
             r+=Color.red(c);g+=Color.green(c);b+=Color.blue(c);count++
         }
         if(count==0)return 0xff777777L

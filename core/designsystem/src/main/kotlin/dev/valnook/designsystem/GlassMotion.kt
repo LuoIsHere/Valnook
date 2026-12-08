@@ -43,7 +43,7 @@ fun AnimatedGlassDialog(visible: Boolean, onDismissRequest: () -> Unit,
     }
     if (visible || visibility.currentState || !visibility.isIdle) {
         Dialog(onDismissRequest = { if (visible) onDismissRequest() }, properties = properties) {
-            val blurEnabled = PopupBlurEffect()
+            val blurEnabled = popupBlurEffect()
             val view = LocalView.current
             DisposableEffect(view) {
                 var parent: android.view.ViewParent? = view.parent

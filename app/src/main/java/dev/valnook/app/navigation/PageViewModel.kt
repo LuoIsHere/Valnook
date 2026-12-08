@@ -25,9 +25,9 @@ private class EntryScopeProbe : ViewModel() {
 }
 @Composable internal inline fun <reified T : ViewModel> scopedViewModel(noinline factory: CreationExtras.() -> T): T {
     // Use the NavEntry's local owner. Never force an Activity owner here.
-    observeEntryLifetime()
+    ObserveEntryLifetime()
     return viewModel(factory = viewModelFactory { initializer(factory) })
 }
-@Composable internal fun observeEntryLifetime() {
+@Composable internal fun ObserveEntryLifetime() {
     viewModel<EntryScopeProbe>(key = "entry-scope-probe", factory = viewModelFactory { initializer { EntryScopeProbe() } })
 }

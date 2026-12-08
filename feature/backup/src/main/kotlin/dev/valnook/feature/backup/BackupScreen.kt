@@ -1,5 +1,7 @@
 package dev.valnook.feature.backup
 
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import dev.valnook.designsystem.SwitchRow
 import dev.valnook.designsystem.PrimaryButton
 import android.net.Uri
@@ -314,7 +316,7 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                     Column(Modifier.testTag("cloud-plain-backups-left")) {
                         HintMessage(stringResource(R.string.cloud_plain_backups_left))
                         TextButton({
-                            prompts.edit().putBoolean("plain_backups_hint_off", true).apply()
+                            prompts.edit { putBoolean("plain_backups_hint_off", true) }
                             plainHintOff = true
                         }) { Text(stringResource(R.string.cloud_plain_backups_dismiss)) }
                     }
@@ -348,7 +350,7 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                 }
                 item { TextButton({ if (state.images.onlyInCloud > 0) disconnecting = true else vm.disconnect() }, enabled = !state.cloudBusy,
                     modifier = Modifier.fillMaxWidth().testTag("cloud-disconnect")) { Text(stringResource(R.string.cloud_disconnect)) } }
-                item { TextButton({ vm.manageAuthorization { url -> context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }, enabled = !state.cloudBusy,
+                item { TextButton({ vm.manageAuthorization { url -> context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri()).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }, enabled = !state.cloudBusy,
                     modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cloud_revoke)) } }
             }
         }
@@ -376,7 +378,7 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
     reminder?.let { kind ->
         ForegroundReminderDialog(if (kind == "fetch") state.images.onlyInCloud else state.images.notUploaded, fetching = kind == "fetch",
             onCancel = { reminder = null }, onContinue = { off ->
-                if (off) prompts.edit().putBoolean("foreground_reminder_off", true).apply()
+                if (off) prompts.edit { putBoolean("foreground_reminder_off", true) }
                 reminder = null
                 if (kind == "fetch") vm.fetchAllImages() else vm.backupToCloud()
             })

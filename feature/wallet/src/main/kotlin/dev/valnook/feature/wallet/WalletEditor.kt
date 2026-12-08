@@ -4,7 +4,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Matrix
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +26,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.*
@@ -99,7 +99,7 @@ import kotlinx.coroutines.*
         }){pickingFace=false}
     }
     uri?.let { selected->WalletCrop(selected,{image->vm.draft.value=vm.draft.value?.copy(imageKey=image.key,image=image,faceStyle=null)}){
-        runCatching{context.contentResolver.releasePersistableUriPermission(Uri.parse(selected),Intent.FLAG_GRANT_READ_URI_PERMISSION)};uri=null
+        runCatching{context.contentResolver.releasePersistableUriPermission(selected.toUri(),Intent.FLAG_GRANT_READ_URI_PERMISSION)};uri=null
     } }
 }
 
@@ -110,7 +110,7 @@ import kotlinx.coroutines.*
     var zoom by rememberSaveable{mutableFloatStateOf(1f)}
     var x by rememberSaveable{mutableFloatStateOf(0f)};var y by rememberSaveable{mutableFloatStateOf(0f)}
     // Store the image on the main thread: the effect may resume wherever the decode finished.
-    LaunchedEffect(uri){try{val bitmap=withContext(Dispatchers.IO){WalletImageCodec.read(context,Uri.parse(uri))}
+    LaunchedEffect(uri){try{val bitmap=withContext(Dispatchers.IO){WalletImageCodec.read(context,uri.toUri())}
         withContext(Dispatchers.Main.immediate){source=bitmap}}
         catch(c:CancellationException){throw c}catch(_:Exception){failed=true}}
     AnimatedGlassDialog(true,{if(!busy)onClose()}) {

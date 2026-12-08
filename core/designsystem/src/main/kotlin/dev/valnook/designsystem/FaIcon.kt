@@ -69,6 +69,10 @@ object FaIcons {
     FaIcon(if (right) FaIcons.chevronRight else FaIcons.chevronLeft, contentDescription, modifier)
 }
 
+@Composable fun EditIcon(modifier: Modifier = Modifier.size(20.dp)) {
+    FaIcon(FaIcons.pen, null, modifier)
+}
+
 /** The arrow at the end of a row that opens another page. */
 @Composable fun RowChevron() {
     FaIcon(FaIcons.chevronRight, null, Modifier.size(14.dp), MaterialTheme.colorScheme.onSurfaceVariant)

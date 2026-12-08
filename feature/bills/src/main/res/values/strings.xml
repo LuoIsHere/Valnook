@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="bill_account">Account</string>
     <string name="bill_account_amount">Account amount (%1$s)</string>
     <string name="bill_in_base">In %1$s</string>
@@ -157,7 +157,8 @@
     <string name="bill_state_done">Paid back</string>
     <string name="bill_state_waived">Given up</string>
     <string name="reimbursements_none">Nothing owed</string>
-    <string name="reimbursements_summary">%1$d owed · %2$s</string>
+    <!-- "owed" describes the bills and does not change with the count. -->
+    <string name="reimbursements_summary" tools:ignore="PluralsCandidate">%1$d owed · %2$s</string>
     <string name="reimbursements_pending_total">Still owed</string>
     <string name="reimbursements_tab_pending">Owed</string>
     <string name="reimbursements_tab_done">Paid back</string>
@@ -180,7 +181,8 @@
     <string name="bills_scope_all">All</string>
     <string name="bill_images_pill">Pictures</string>
     <string name="bill_images_count">Pictures %1$d/%2$d</string>
-    <string name="bill_images_full">Up to %1$d pictures</string>
+    <!-- The limit is always more than one picture, so the plural wording is always right. -->
+    <string name="bill_images_full" tools:ignore="PluralsCandidate">Up to %1$d pictures</string>
     <string name="bill_image_from_photos">Choose from photos</string>
     <string name="bill_image_take_photo">Take a photo</string>
     <string name="bill_image_no_camera">No camera app is available.</string>

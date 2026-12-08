@@ -2,7 +2,6 @@ package dev.valnook.feature.wallet
 
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -178,7 +178,7 @@ data class WalletFaceLibraryToolbar(val enabled: Boolean, val add: () -> Unit)
         } }
     }
     uri?.let { selected->WalletCrop(selected,vm::cropped) {
-        runCatching{context.contentResolver.releasePersistableUriPermission(Uri.parse(selected),Intent.FLAG_GRANT_READ_URI_PERMISSION)};uri=null
+        runCatching{context.contentResolver.releasePersistableUriPermission(selected.toUri(),Intent.FLAG_GRANT_READ_URI_PERMISSION)};uri=null
     } }
     pending?.let { FaceNameDialog(vm,cache,it) }
 }

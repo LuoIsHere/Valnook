@@ -2,7 +2,6 @@ package dev.valnook.app.appearance
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import dev.valnook.designsystem.*
 import dev.valnook.feature.accounts.R
 import kotlinx.coroutines.CancellationException
@@ -57,12 +57,12 @@ internal fun AccountPhotoPicker(onImage: (ByteArray) -> Unit, content: @Composab
         var panY by rememberSaveable { mutableFloatStateOf(0f) }
         var open by remember { mutableStateOf(true) }
         LaunchedEffect(uri) {
-            try { bitmap = withContext(Dispatchers.IO) { readAccountPhoto(context, Uri.parse(uri)) } }
+            try { bitmap = withContext(Dispatchers.IO) { readAccountPhoto(context, uri.toUri()) } }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { failed = true }
         }
         AnimatedGlassDialog(open, { if (!busy) open = false }, onClosed = {
-            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            runCatching { context.contentResolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             selectedUri = null
         }) {
             val source = bitmap

@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -133,7 +134,7 @@ private fun WelcomeScreen(state: OnboardingState, vm: OnboardingViewModel, onPri
             .padding(horizontal = Space.xl, vertical = Space.md), verticalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.fillMaxWidth().height((pageHeight * .5f).coerceAtLeast(240.dp)), contentAlignment = Alignment.TopCenter) {
                 Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null,
-                    modifier = Modifier.size(220.dp).offset(y = logoOffset).testTag("onboarding-logo"))
+                    modifier = Modifier.size(220.dp).offset { IntOffset(0, logoOffset.roundToPx()) }.testTag("onboarding-logo"))
                 Text("Valnook", Modifier.padding(top = 196.dp).graphicsLayer { alpha = nameAlpha },
                     style = MaterialTheme.typography.headlineMedium)
             }

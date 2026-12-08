@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -156,7 +157,7 @@ internal fun sizeText(bytes: Long): String = if ((bytes + 1023) / 1024 < 1000) "
         vm.clear(months, everywhere)
     }
     if (reminding) ForegroundReminderDialog(usage.onlyInCloud, fetching = true, onCancel = { reminding = false }) { off ->
-        if (off) prompts.edit().putBoolean("foreground_reminder_off", true).apply()
+        if (off) prompts.edit { putBoolean("foreground_reminder_off", true) }
         reminding = false
         vm.fetchAll()
     }
