@@ -263,7 +263,7 @@ private fun SessionRoot(
         dev.valnook.feature.wallet.WalletOverviewViewModel(requireNotNull(graph.wallet))
     }
     val walletPreloadEdge=with(LocalDensity.current){
-        (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp-48.dp).coerceAtMost(440.dp).roundToPx()
+        (androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()-48.dp).coerceAtMost(440.dp).roundToPx()
     }
     LaunchedEffect(walletOverview,walletPreloadEdge){
         androidx.compose.runtime.withFrameNanos { }

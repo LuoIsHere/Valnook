@@ -21,8 +21,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -61,13 +62,14 @@ internal fun AccountPhotoPicker(onImage: (ByteArray) -> Unit, content: @Composab
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { failed = true }
         }
+        val maximumHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * .85f
         AnimatedGlassDialog(open, { if (!busy) open = false }, onClosed = {
             runCatching { context.contentResolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             selectedUri = null
         }) {
             val source = bitmap
             DialogCard(stringResource(R.string.account_icon_adjust),
-                Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * .85f).dp), buttons = {
+                Modifier.heightIn(max = maximumHeight), buttons = {
                 TextButton({ open = false }, enabled = !busy) { Text(stringResource(R.string.account_order_cancel)) }
                 PrimaryButton({
                     if (!busy && source != null) scope.launch {

@@ -22,8 +22,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -45,13 +46,14 @@ import kotlinx.coroutines.*
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()){selected->
         if(selected!=null){runCatching{context.contentResolver.takePersistableUriPermission(selected,Intent.FLAG_GRANT_READ_URI_PERMISSION)};uri=selected.toString()}
     }
+    val maximumHeight=with(LocalDensity.current){LocalWindowInfo.current.containerSize.height.toDp()}*.85f
     AnimatedGlassDialog(true,{if(!busy&&uri==null)vm.draft.value=null}) {
         // The dialog is its own window: only its focus manager and keyboard controller reach the name field.
         val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         val focus=androidx.compose.ui.platform.LocalFocusManager.current
         // Only the form scrolls; the title and the buttons stay in view.
         DialogCard(if(value.id==null)stringResource(R.string.wallet_add_card)else stringResource(R.string.wallet_edit_card),
-            Modifier.heightIn(max=(LocalConfiguration.current.screenHeightDp*.85f).dp),buttons={
+            Modifier.heightIn(max=maximumHeight),buttons={
             TextButton({vm.draft.value=null},enabled=!busy){Text(stringResource(R.string.wallet_cancel))}
             PrimaryButton({focus.clearFocus();keyboard?.hide();vm.save()},enabled=!busy&&runCatching{WalletRules.name(value.name)}.isSuccess,modifier=Modifier.testTag("wallet-save")){
                 Text(if(busy)stringResource(R.string.wallet_saving)else stringResource(R.string.wallet_save))

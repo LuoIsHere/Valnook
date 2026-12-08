@@ -25,7 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,7 +59,7 @@ enum class PickerOption { NO_ACCOUNT, EXTERNAL }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var arranging by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    val screen = LocalConfiguration.current.screenHeightDp.dp
+    val screen = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val screenPx = with(LocalDensity.current) { screen.toPx() }
     // The sheet's share of the screen: half to start, pulled up by hand (or by scrolling a long list), and all the
     // way for every account.

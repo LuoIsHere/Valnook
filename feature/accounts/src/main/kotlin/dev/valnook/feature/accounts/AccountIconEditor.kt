@@ -12,7 +12,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -45,6 +46,7 @@ internal fun AccountIconEditor(state: AccountEditUiState, enabled: Boolean,
             }
         }
     }
+    val maximumGridHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * .42f
     AnimatedGlassDialog(expanded, { expanded = false }) {
         DialogCard(stringResource(R.string.account_icon_title), Modifier.testTag("account-icon-dialog")) {
             PrimaryButton({ expanded = false; onPickImage() }, enabled = expanded && enabled,
@@ -54,7 +56,7 @@ internal fun AccountIconEditor(state: AccountEditUiState, enabled: Boolean,
             val symbols = AccountSymbols.keys.toList()
             val labels = stringResource(R.string.account_icon_labels).split("|")
             LazyVerticalGrid(GridCells.Adaptive(56.dp), Modifier.fillMaxWidth()
-                .heightIn(max = (LocalConfiguration.current.screenHeightDp * .42f).dp)) {
+                .heightIn(max = maximumGridHeight)) {
                 itemsIndexed(symbols, key = { _, symbol -> symbol }) { index, symbol ->
                     val selected = state.icon.type == AccountIconType.SYMBOL && state.icon.value == symbol
                     Box(Modifier.padding(3.dp).sizeIn(minHeight = 56.dp).clip(CircleShape)

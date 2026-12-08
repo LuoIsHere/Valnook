@@ -20,9 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -205,11 +205,12 @@ data class WalletFaceLibraryToolbar(val enabled: Boolean, val add: () -> Unit)
     val busy by vm.busy.collectAsStateWithLifecycle()
     val error by vm.pendingError.collectAsStateWithLifecycle()
     var name by rememberSaveable(image.key) { mutableStateOf("") }
+    val maximumHeight=with(LocalDensity.current){LocalWindowInfo.current.containerSize.height.toDp()}*.85f
     AnimatedGlassDialog(true,{vm.cancelAdd()}) {
         // Read inside the dialog window, whose focus holds the name field.
         val keyboard=androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         val focus=androidx.compose.ui.platform.LocalFocusManager.current
-        DialogCard(stringResource(R.string.wallet_add_card_faces),Modifier.heightIn(max=(LocalConfiguration.current.screenHeightDp*.85f).dp),buttons={
+        DialogCard(stringResource(R.string.wallet_add_card_faces),Modifier.heightIn(max=maximumHeight),buttons={
             TextButton({vm.cancelAdd()},enabled=!busy){Text(stringResource(R.string.wallet_cancel))}
             PrimaryButton({focus.clearFocus();keyboard?.hide();vm.add(name)},enabled=!busy&&runCatching{WalletRules.name(name)}.isSuccess,
                 modifier=Modifier.testTag("wallet-face-save")) {
@@ -227,8 +228,9 @@ data class WalletFaceLibraryToolbar(val enabled: Boolean, val add: () -> Unit)
 /** The library as a picker for the card editor: choosing a face applies it to the draft. */
 @Composable internal fun WalletFacePickerDialog(faces: List<WalletFace>?, cache: WalletImageCache, selected: String?,
     onPick: (WalletFace) -> Unit, onDismiss: () -> Unit) {
+    val maximumHeight=with(LocalDensity.current){LocalWindowInfo.current.containerSize.height.toDp()}*.8f
     AnimatedGlassDialog(true,onDismiss) {
-        DialogCard(stringResource(R.string.wallet_card_faces),Modifier.heightIn(max=(LocalConfiguration.current.screenHeightDp*.8f).dp),buttons={
+        DialogCard(stringResource(R.string.wallet_card_faces),Modifier.heightIn(max=maximumHeight),buttons={
             TextButton(onDismiss){Text(stringResource(R.string.wallet_cancel))}
         }) {
             when {
