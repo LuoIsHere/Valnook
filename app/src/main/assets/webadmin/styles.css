@@ -292,6 +292,12 @@ kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 
 .limit .bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--accent),var(--accent-2));transform-origin:left;animation:grow 1s var(--ease) both}
 .limit .bar i.hot{background:linear-gradient(90deg,#e0643c,var(--loss))}
 .limit .meta{display:flex;justify-content:space-between;gap:8px;margin-top:7px;font-size:11.5px;color:var(--text-3)}
+.limit .cycle{margin-top:12px;padding-top:10px;border-top:1px solid var(--fill-2);display:grid;gap:9px}
+.limit .cycle-row{display:flex;align-items:flex-start;gap:12px}
+.limit .cycle-row .grow{flex:1;min-width:0}
+.limit .cycle-row strong{font-size:12.5px;font-weight:650}
+.limit .cycle-row .r{text-align:right;white-space:nowrap}
+.limit .cycle p{margin:0}
 .add-tile{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;border-radius:var(--r);border:1.5px dashed var(--line-strong);color:var(--text-2);font-weight:600;font-size:13px;width:100%;transition:background .2s,color .2s,border-color .2s}
 .add-tile:hover{background:var(--fill);color:var(--text);border-color:var(--accent)}
 .mini-row{display:flex;align-items:center;gap:12px;padding:13px 8px;border-top:1px solid var(--line);cursor:pointer;border-radius:12px;transition:background .2s}

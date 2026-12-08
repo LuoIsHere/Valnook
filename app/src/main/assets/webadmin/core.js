@@ -420,6 +420,12 @@ const v3 = {
   reimburse_WAIVED: ["已放弃", "Given up"], reimburse_NONE: ["—", "—"],
   priceTrend: ["价格走势", "Price trend"], priceDays: ["{n} 天", "{n} days"], noPriceHistory: ["还没有价格记录", "No prices recorded yet"],
   priceTrendAria: ["价格走势，用左右方向键查看每天的价格", "Price trend; arrow keys read each day's price"],
+  cycleCurrent: ["本期 · {range}", "This cycle · {range}"], cyclePrevious: ["上期 · {range}", "Last statement · {range}"],
+  cycleSpent: ["已消费", "Spent"], cycleSpending: ["消费", "Spending"], cycleRefunded: ["退款", "Refunds"], cycleRepaid: ["还款", "Repaid"],
+  cycleOwed: ["出账时欠款", "Owed at statement"], cyclePaid: ["已还", "Paid since"], cycleRemaining: ["待还", "Left to pay"],
+  cycleDue: ["{date} 到期", "Due {date}"], cycleNothingDue: ["无需还款", "Nothing to pay"], cyclePaidOff: ["已还清", "Paid off"],
+  cycleNoRecord: ["出账时还没有这个子账户", "Added after that statement"],
+  cycleEstimate: ["按记录推算，以银行账单为准。", "Worked out from your records. Your bank statement is what counts."],
 };
 Object.entries(v3).forEach(([key, [zh, en]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; });
 // The built-in class is stored under its Chinese name; other classes read as the user named them.

@@ -742,6 +742,19 @@ class WebAdminEndToEndTest {
         assertEquals("5000.00", rootCash.getJSONObject("credit").getString("creditLimit"))
         assertEquals("1200", rootCash.getJSONObject("credit").getString("used"))
         assertFalse(rootCash.getJSONObject("credit").getBoolean("statementDayIncluded"))
+        // Its billing cycles as the card's page counts them, on the app's clock: nothing spent yet, and no statement
+        // before it existed.
+        val cycle = rootCash.getJSONObject("credit").getJSONObject("cycle")
+        val today = java.time.LocalDate.now(sessions.session.value.graph.clock)
+        val expected = dev.valnook.domain.calculation.CreditBillingCalendar.currentCycle(today, 25,
+            dev.valnook.domain.model.CreditDueRule.AfterStatementDays(20), statementDayIncluded = false)
+        assertEquals(expected.start.toString(), cycle.getJSONObject("current").getString("start"))
+        assertEquals(expected.end.toString(), cycle.getJSONObject("current").getString("end"))
+        assertEquals(expected.due.toString(), cycle.getJSONObject("current").getString("due"))
+        assertEquals("0.00", cycle.getJSONObject("current").getString("netSpent"))
+        assertEquals(expected.start.minusDays(1).toString(), cycle.getJSONObject("previous").getString("end"))
+        assertTrue(cycle.getJSONObject("previous").isNull("owed"))
+        assertTrue(cycle.getJSONObject("previous").isNull("remaining"))
 
         var rootAccount = rootDetail.getJSONObject("account")
         val addChild = JSONObject().put("operationId", UUID.randomUUID().toString())

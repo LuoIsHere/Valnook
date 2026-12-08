@@ -142,7 +142,32 @@ function creditBlock(x, detail) {
     el("div", { class: "meta" }, el("span", {}, `${t("used")} `, money(used, x.currencyCode), " / ", money(total, x.currencyCode)),
       el("span", {}, `${t("availableLimit")} `, money(c.available ?? "0", x.currencyCode))),
     el("div", { class: "meta" }, el("span", { text: `${t("statementOn").replace("{n}", c.statementDay)} · ${due}` }),
-      source ? el("span", { text: t("sharesLimitOf").replace("{name}", source.name) }) : sharing ? el("span", { text: t("sharedWith").replace("{n}", sharing) }) : null));
+      source ? el("span", { text: t("sharesLimitOf").replace("{name}", source.name) }) : sharing ? el("span", { text: t("sharedWith").replace("{n}", sharing) }) : null),
+    cycleBlock(c.cycle, x.currencyCode));
+}
+/** "11/13", with the year when it is not this year's. */
+function shortDate(day) {
+  const d = new Date(`${day}T00:00:00`);
+  return d.toLocaleDateString(state.locale, d.getFullYear() === new Date().getFullYear() ? { month: "numeric", day: "numeric" } : { year: "numeric", month: "numeric", day: "numeric" });
+}
+/** This cycle so far and the last statement, as the card's page in the app shows them; amounts in the card's currency. */
+function cycleBlock(cycle, currency) {
+  if (!cycle) return null;
+  const cur = cycle.current, prev = cycle.previous, range = c => `${shortDate(c.start)}–${shortDate(c.end)}`;
+  const part = (label, value) => [`${label} `, money(value, currency)];
+  const left = prev.owed == null ? t("cycleNoRecord") : Number(prev.owed) === 0 ? t("cycleNothingDue") : Number(prev.remaining) === 0 ? t("cyclePaidOff") : null;
+  return el("div", { class: "cycle" },
+    el("div", { class: "cycle-row" },
+      el("div", { class: "grow" }, el("strong", { text: t("cycleCurrent").replace("{range}", range(cur)) }),
+        el("div", { class: "small faint" }, part(t("cycleSpending"), cur.spent), " · ", part(t("cycleRefunded"), cur.refunded), " · ", part(t("cycleRepaid"), cur.repaid))),
+      el("div", { class: "r" }, el("div", { class: "small faint", text: t("cycleSpent") }), el("strong", {}, money(cur.netSpent, currency)))),
+    el("div", { class: "cycle-row" },
+      el("div", { class: "grow" }, el("strong", { text: t("cyclePrevious").replace("{range}", range(prev)) }),
+        el("div", { class: "small faint" }, prev.owed == null ? null : [part(t("cycleOwed"), prev.owed), " · ", part(t("cyclePaid"), prev.repaid), " · "],
+          t("cycleDue").replace("{date}", shortDate(prev.due)))),
+      el("div", { class: "r" }, left ? el("div", { class: "small faint", text: left })
+        : [el("div", { class: "small faint", text: t("cycleRemaining") }), el("strong", {}, money(prev.remaining, currency))])),
+    el("p", { class: "small faint", text: t("cycleEstimate") }));
 }
 function depositStatus(d) {
   if (d.closed) return el("span", { class: "tag", text: t("settled") });

@@ -7,6 +7,8 @@ import dev.valnook.data.webadmin.WebHttpResponse
 import dev.valnook.domain.calculation.AssetValuation
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
 import dev.valnook.domain.calculation.CreditBillingCalendar
+import dev.valnook.domain.calculation.CreditCycle
+import dev.valnook.domain.calculation.CreditCycleSummary
 import dev.valnook.domain.calculation.CreditLimitCalculator
 import dev.valnook.domain.model.*
 import dev.valnook.domain.money.DecimalRules
@@ -211,12 +213,16 @@ internal class WebAdminApiRouter(
         val snapshot = reads.snapshot()
         val account = snapshot.accounts.firstOrNull { it.id == id } ?: return failure(404, "NOT_FOUND")
         val deposits = reads.deposits(id)
+        val cycles = snapshot.cash.filter { it.account_id == id && it.creditProfile != null }
+            .associate { it.id to sessions.webAdminCreditCycle(it) }
         return success(buildJsonObject {
             put("dataGeneration", reads.generation())
             put("account", buildJsonObject {
                 put("id", account.id); put("revision", account.revision); put("name", account.name); put("note", account.note); put("icon", icon(account.icon)); put("showDepositSummary", account.showDepositSummary); put("showInvestmentSummary", account.showInvestmentSummary)
             })
-            put("cash", buildJsonArray { snapshot.cash.filter { it.account_id == id }.forEach { add(cash(it, snapshot)) } })
+            put("cash", buildJsonArray {
+                snapshot.cash.filter { it.account_id == id }.forEach { add(cash(it, snapshot, cycles[it.id])) }
+            })
             put("creditSourceCandidates", buildJsonArray {
                 val names = snapshot.accounts.associate { it.id to it.name }
                 snapshot.cash.filter { it.account_id == id && it.type == BalanceAccountType.CREDIT &&
@@ -539,7 +545,8 @@ internal class WebAdminApiRouter(
         })
     }
 
-    private fun cash(value: CashAccount, snapshot: AssetSnapshot) = buildJsonObject {
+    /** A sub-account; a credit one with its [cycle] (this cycle and the last statement) when it has one. */
+    private fun cash(value: CashAccount, snapshot: AssetSnapshot, cycle: CreditCycleSummary? = null) = buildJsonObject {
         put("includeInAvailableCash", value.includeInAvailableCash); put("showOnAccountsPage", value.showOnAccountsPage)
         put("id", value.id); put("accountId", value.account_id); put("revision", value.revision)
         put("name", value.name); put("note", value.note); put("currencyCode", value.currency.code)
@@ -567,8 +574,29 @@ internal class WebAdminApiRouter(
                 put("overLimit", summary?.overLimitMinor?.movePointLeft(value.currency.fraction_digits)?.let(::decimal))
                 put("focus", billing.focus.name); put("focusDate", billing.focusDate.toString())
                 put("daysRemaining", billing.daysRemaining)
+                put("cycle", cycle?.let { cycleJson(it, value.currency.fraction_digits) } ?: JsonNull)
             })
         }
+    }
+
+    /** Amounts in the card's currency, positive; what the last statement left owing is null before the card existed. */
+    private fun cycleJson(summary: CreditCycleSummary, digits: Int) = buildJsonObject {
+        fun amount(minor: Long) = DecimalRules.format_units(minor, digits)
+        fun JsonObjectBuilder.dates(cycle: CreditCycle) {
+            put("start", cycle.start.toString()); put("end", cycle.end.toString())
+            put("statement", cycle.statement.toString()); put("due", cycle.due.toString())
+        }
+        val totals = summary.currentTotals
+        put("current", buildJsonObject {
+            dates(summary.current)
+            put("spent", amount(totals.spentMinor)); put("refunded", amount(totals.refundedMinor))
+            put("repaid", amount(totals.repaidMinor)); put("netSpent", amount(totals.netSpentMinor))
+        })
+        put("previous", buildJsonObject {
+            dates(summary.previous)
+            put("owed", summary.previousOwedMinor?.let(::amount)); put("repaid", amount(summary.previousRepaidMinor))
+            put("remaining", summary.previousRemainingMinor?.let(::amount))
+        })
     }
 
     private fun deposit(value: TermDeposit) = buildJsonObject {

@@ -316,6 +316,20 @@ class AppSessionManager @Inject internal constructor(
     internal fun webAdminBills(): dev.valnook.app.webadmin.WebBillSource =
         webAdminGraph().let { dev.valnook.app.webadmin.WebBillSource(it.bills, it.overview, it.settings, it.clock) }
 
+    /**
+     * A credit sub-account's current cycle and last statement, counted as its page in the app counts them, in the
+     * database the web session uses; null when its statement day or due rule gives no cycles.
+     */
+    internal suspend fun webAdminCreditCycle(cash: dev.valnook.domain.model.CashAccount):
+        dev.valnook.domain.calculation.CreditCycleSummary? {
+        val profile = cash.creditProfile ?: return null
+        val graph = webAdminGraph()
+        return try {
+            graph.cashPages.observeCreditCycleSummary(cash.id, profile, java.time.LocalDate.now(graph.clock),
+                graph.clock.zone).first()
+        } catch (_: dev.valnook.domain.model.DomainException) { null }
+    }
+
     internal suspend fun previewWebAccountDeletion(webSessionId: String, accountId: Long, cashId: Long?) = writeMutex.withLock {
         requireWebOwner(webSessionId)
         webAdminGraph().commands.previewAccountDeletion(accountId, cashId)
