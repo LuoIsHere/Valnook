@@ -21,6 +21,7 @@ import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
 import dev.valnook.domain.encryption.OpenedCardBacks
 import dev.valnook.domain.encryption.PassphraseIssue
+import dev.valnook.domain.encryption.SensitiveSync
 import dev.valnook.domain.repository.WalletAuthentication
 import dev.valnook.domain.repository.WalletPrivateException
 import dev.valnook.domain.repository.WalletPrivateProblem
@@ -167,6 +168,8 @@ data class EncryptionUiState(
     val cardBackError: EncryptionError? = null,
     /** Null where this device has no start-up lock to set. */
     val appLock: AppLockSwitch? = null,
+    /** What this device's backups carry besides the data. */
+    val sensitiveSync: SensitiveSync = SensitiveSync(),
 ) {
     /**
      * Whether back stays on the page: a step back inside a flow, or nothing while work runs. A shown recovery key is
@@ -230,11 +233,25 @@ class EncryptionViewModel(
             service.observeChangeDropped().distinctUntilChanged()
                 .collect { dropped -> mutable.update { it.copy(changeDropped = dropped) } }
         }
+        viewModelScope.launch {
+            service.observeSensitiveSync().distinctUntilChanged()
+                .collect { sync -> mutable.update { it.copy(sensitiveSync = sync) } }
+        }
         appLock?.let { lock ->
             viewModelScope.launch {
                 lock.enabled.collect { on -> mutable.update { it.copy(appLock = it.appLock?.copy(on = on)) } }
             }
         }
+    }
+
+    /**
+     * Sets what later backups carry besides the data; the CVVs only ever with the cards. One change at a time, so two
+     * quick taps are saved in the order they were made.
+     */
+    fun setSensitiveSync(sync: SensitiveSync) {
+        val wanted = sync.copy(cvv = sync.cards && sync.cvv)
+        if (wanted == state.value.sensitiveSync) return
+        act { service.setSensitiveSync(wanted) }
     }
 
     fun dismissChangeDropped() {

@@ -525,6 +525,9 @@ class AppSessionManager @Inject internal constructor(
         override suspend fun confirmRecoveryKeySaved() = delegate.confirmRecoveryKeySaved()
         override fun observeChangeDropped() = delegate.observeChangeDropped()
         override suspend fun dismissChangeDropped() = delegate.dismissChangeDropped()
+        override fun observeSensitiveSync() = delegate.observeSensitiveSync()
+        override suspend fun setSensitiveSync(sync: dev.valnook.domain.encryption.SensitiveSync) =
+            checked { delegate.setSensitiveSync(sync) }
         private fun check() {
             if (writeOwner !is WriteOwner.Mobile) throw dev.valnook.domain.encryption.EncryptionException(
                 dev.valnook.domain.encryption.EncryptionError.WEB_ADMIN_ACTIVE)

@@ -13,6 +13,7 @@ import dev.valnook.data.repository.PrivateRecords
 import dev.valnook.data.repository.RecordLostException
 import dev.valnook.data.repository.WalletCopyKeys
 import dev.valnook.data.repository.WalletCopyTarget
+import dev.valnook.domain.encryption.SensitiveSync
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
@@ -110,6 +111,8 @@ data class KeyStoreSummary(
     val recoveryUnconfirmed: Boolean = false,
     /** See [BackupKeyStore.markChangeDropped]. */
     val changeDropped: Boolean = false,
+    /** See [BackupKeyStore.sensitiveSync]. */
+    val sensitiveSync: SensitiveSync = SensitiveSync(),
 )
 
 /**
@@ -118,6 +121,8 @@ data class KeyStoreSummary(
  *
  * - whether encryption is on, the key id and since when: plain preferences, readable without any key, so a lost
  *   keystore copy reads as "key unavailable", never as "off";
+ * - what backups carry besides the data ([sensitiveSync]): beside them, so turning encryption off ([clear]) turns it
+ *   off too. Per device: it is not backed up, and a restore leaves it as it is;
  * - the root key: [EncryptedPrivateRecords] under its own keystore alias (not bound to user authentication, so
  *   scheduled backups run while the phone is locked), in the slots "root" and "next-root";
  * - the key file cache and the progress of a change: plain JSON beside it. The key file holds only locks and is signed.
@@ -597,6 +602,25 @@ class BackupKeyStore internal constructor(
         publish()
     }
 
+    /** What backups made here carry besides the data; all off while encryption is off. */
+    val sensitiveSync: SensitiveSync get() = synchronized(lock) {
+        if (!enabled) SensitiveSync() else prefs.getBoolean(SYNC_CARDS, false).let { cards ->
+            SensitiveSync(cards, cards && prefs.getBoolean(SYNC_CVV, false), prefs.getBoolean(SYNC_AI_KEY, false))
+        }
+    }
+
+    /**
+     * Sets [sensitiveSync]; the CVVs are kept only with the cards. False, with nothing changed, while encryption is
+     * off: turning it off and this check are under the same lock, so a switch never outlives encryption.
+     */
+    fun setSensitiveSync(sync: SensitiveSync): Boolean = synchronized(lock) {
+        if (!enabled) return@synchronized false
+        check(prefs.edit().putBoolean(SYNC_CARDS, sync.cards).putBoolean(SYNC_CVV, sync.cards && sync.cvv)
+            .putBoolean(SYNC_AI_KEY, sync.aiKey).commit())
+        publish()
+        true
+    }
+
     /**
      * The step in progress and the cached file go first: left behind by a process ended part way through, they would
      * run that step again once encryption is off here, and its clean-up would undo a confirmation made since.
@@ -639,7 +663,7 @@ class BackupKeyStore internal constructor(
 
     private fun publish() {
         summaryFlow.value = KeyStoreSummary(enabled, enabledAtMs, progress()?.operation, cache()?.uploaded == true,
-            recoveryUnconfirmed(), prefs.getBoolean(CHANGE_DROPPED, false))
+            recoveryUnconfirmed(), prefs.getBoolean(CHANGE_DROPPED, false), sensitiveSync)
     }
 
     private fun readJson(name: String): JSONObject? {
@@ -682,6 +706,9 @@ class BackupKeyStore internal constructor(
         private const val ENABLED_AT = "enabled_at_ms"
         private const val UNCONFIRMED_RECOVERY = "unconfirmed_recovery"
         private const val CHANGE_DROPPED = "change_dropped"
+        private const val SYNC_CARDS = "sync_cards"
+        private const val SYNC_CVV = "sync_cvv"
+        private const val SYNC_AI_KEY = "sync_ai_key"
         private const val FOLDER = "folder_id"
         private const val FOLDER_FIELD = "folder"
         private const val CACHE_FILE = "keyfile.json"

@@ -22,6 +22,7 @@ import dev.valnook.data.cloud.MutableNetwork
 import dev.valnook.data.cloud.MutableNetworkClock
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.portability.RoomPortabilityEngine
+import dev.valnook.data.portability.SecureBackupSource
 import dev.valnook.domain.cloud.BackupAttemptState
 import dev.valnook.domain.cloud.BackupPauseReason
 import dev.valnook.domain.cloud.CloudAccessProvider
@@ -83,17 +84,21 @@ internal abstract class EncryptionTestBase {
         }
     }
 
-    /** One device: its database, key store, cloud backups and encryption service. [restarted] is the same storage. */
+    /**
+     * One device: its database, key store, cloud backups and encryption service. [restarted] is the same storage.
+     * [secure] gives what its encrypted backups carry besides the data; none by default.
+     */
     protected inner class Device(
         val db: ValnookDatabase = Room.inMemoryDatabaseBuilder(context, ValnookDatabase::class.java)
             .addCallback(ValnookDatabase.seed).build().also { databases += it },
         val keyName: String = "service-key-test-${UUID.randomUUID()}".also { keyNames += it },
+        secure: (Device) -> SecureBackupSource? = { null },
     ) {
         /** Fails key store reads or writes on demand, like a busy or broken keystore. */
         val records = FlakyRecords(EncryptedPrivateRecords(File(context.noBackupFilesDir, keyName),
             "${context.packageName}.$keyName", { BackupKeyStore.isRecordName(it) }))
         val keys = BackupKeyStore(context, File(context.noBackupFilesDir, keyName), records, keyName)
-        val engine = RoomPortabilityEngine(context, db, clock, build, keys = keys)
+        val engine = RoomPortabilityEngine(context, db, clock, build, keys = keys, secureSource = secure(this))
         val cloud = CloudBackupCoordinator(context, db, engine,
             CloudAccessProvider { CloudAccessResult.Granted("synthetic-access-token") }, drive, scheduler,
             networkClock, network, keys = keys)

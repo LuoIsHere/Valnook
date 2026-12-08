@@ -32,6 +32,7 @@ import dev.valnook.domain.encryption.EncryptionProblem
 import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
 import dev.valnook.domain.encryption.PassphraseIssue
+import dev.valnook.domain.encryption.SensitiveSync
 import java.io.Closeable
 import java.io.IOException
 import java.nio.CharBuffer
@@ -427,6 +428,14 @@ class RoomBackupEncryptionService internal constructor(
 
     override suspend fun resumePending() {
         resume(schedule = true)
+    }
+
+    override fun observeSensitiveSync(): Flow<SensitiveSync> = keys.summary.map { it.sensitiveSync }.distinctUntilChanged()
+
+    // Not under keys.changes: a backup run holds that for its whole upload, and it reads the switches only at its
+    // start.
+    override suspend fun setSensitiveSync(sync: SensitiveSync) = withContext(Dispatchers.IO) {
+        if (!keys.setSensitiveSync(sync)) throw EncryptionException(EncryptionError.STATE_CHANGED)
     }
 
     /**

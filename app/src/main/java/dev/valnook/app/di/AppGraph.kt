@@ -124,6 +124,7 @@ internal fun createDatabaseGraph(
         settings.observeSettings(), RoomOverview(database).observeFxContext(), clock.zone), clock.zone) {
         dev.valnook.domain.calculation.AssetDistribution.calculate(RoomOverview(database).snapshot())
     }
+    val walletPrivate = LocalWalletPrivateRepository(context, database, persistentPrivateCards, copyKeys = backupKeys)
     return DatabaseGraph(
         database = database,
         accounts = RoomAccounts(database),
@@ -139,12 +140,13 @@ internal fun createDatabaseGraph(
         cashPages = cash,
         depositPages = deposits,
         maintenance = RoomDataMaintenance(database, clock),
-        portability = RoomPortabilityEngine(context, database, clock, buildInfo, keys = backupKeys),
+        portability = RoomPortabilityEngine(context, database, clock, buildInfo, keys = backupKeys,
+            secureSource = backupKeys?.let { dev.valnook.data.encryption.SensitiveBackupSource(it, walletPrivate, aiKeys) }),
         backupKeys = backupKeys,
         webAdminReads = dev.valnook.data.webadmin.RoomWebAdminReadRepository(
             database, RoomOverview(database), RoomStatistics(database, clock),
             deposits, RoomInvestments(database)),
-        walletPrivate = LocalWalletPrivateRepository(context, database, persistentPrivateCards, copyKeys = backupKeys),
+        walletPrivate = walletPrivate,
         bills = bills,
         images = images,
         billImages = dev.valnook.data.image.LocalBillImageLibrary(images,

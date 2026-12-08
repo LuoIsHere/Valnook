@@ -38,6 +38,12 @@ sealed interface BackupEncryptionState {
     data class NeedsAction(val problem: EncryptionProblem) : BackupEncryptionState
 }
 
+/**
+ * What this device's encrypted backups carry besides the data. Each is off by default, and all are off while backup
+ * encryption is off. [cvv] counts only with [cards]: the CVVs never travel without the card details.
+ */
+data class SensitiveSync(val cards: Boolean = false, val cvv: Boolean = false, val aiKey: Boolean = false)
+
 /** How turning encryption on starts, from what the OneDrive folder holds. */
 enum class EncryptionSetupMode {
     /** A new key: set a passphrase, save a new recovery key. */
@@ -201,6 +207,17 @@ interface BackupEncryptionService {
 
     /** Moves an unfinished change one step on; failures leave it for the next call. */
     suspend fun resumePending()
+
+    /** What backups made on this device carry besides the data; all off while encryption is off. */
+    fun observeSensitiveSync(): Flow<SensitiveSync>
+
+    /**
+     * Sets what later backups made on this device carry besides the data, scheduled ones included; backups made
+     * before keep what they hold. Turning encryption off turns all of it off.
+     *
+     * @throws EncryptionException [EncryptionError.STATE_CHANGED] while encryption is not on.
+     */
+    suspend fun setSensitiveSync(sync: SensitiveSync)
 }
 
 /** For demo data and tests: encryption cannot be turned on. */
@@ -228,4 +245,6 @@ object UnavailableBackupEncryptionService : BackupEncryptionService {
     override suspend fun unlock(secret: BackupUnlock) = unavailable()
     override suspend fun reuploadKeyFile() = unavailable()
     override suspend fun resumePending() = Unit
+    override fun observeSensitiveSync(): Flow<SensitiveSync> = flowOf(SensitiveSync())
+    override suspend fun setSensitiveSync(sync: SensitiveSync) = unavailable()
 }

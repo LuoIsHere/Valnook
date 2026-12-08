@@ -20,6 +20,7 @@ import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
 import dev.valnook.domain.encryption.OpenedCardBacks
 import dev.valnook.domain.encryption.PassphraseIssue
+import dev.valnook.domain.encryption.SensitiveSync
 import dev.valnook.domain.encryption.UnavailableBackupEncryptionService
 import dev.valnook.domain.repository.WalletAuthentication
 import dev.valnook.domain.repository.WalletPrivateException
@@ -139,6 +140,15 @@ class EncryptionViewModelTest {
         override suspend fun keepEncrypting(passphrase: CharArray) = record("keep", passphrase)
         override suspend fun disableHere(passphrase: CharArray) = record("disableHere", passphrase)
         override suspend fun reuploadKeyFile() = record("reupload")
+
+        val sync = MutableStateFlow(SensitiveSync())
+        val syncs = mutableListOf<SensitiveSync>()
+        override fun observeSensitiveSync() = sync
+        override suspend fun setSensitiveSync(sync: SensitiveSync) {
+            actionError?.let { throw EncryptionException(it) }
+            syncs += sync
+            this.sync.value = sync
+        }
     }
 
     private fun onVm(service: FakeService): EncryptionViewModel {
@@ -301,6 +311,28 @@ class EncryptionViewModelTest {
         service.actionError = null
         vm.reuploadKeyFile()
         assertEquals(EncryptionNotice.KEY_FILE_UPLOADED, vm.state.value.notice)
+    }
+
+    @Test fun the_sync_switches_follow_the_service_and_keep_cvvs_with_the_cards() {
+        val service = FakeService()
+        val vm = onVm(service)
+        service.sync.value = SensitiveSync(cards = true, aiKey = true)
+        assertEquals(SensitiveSync(cards = true, aiKey = true), vm.state.value.sensitiveSync)
+
+        vm.setSensitiveSync(SensitiveSync(cards = true, cvv = true, aiKey = true))
+        // Without the cards there are no CVVs to carry.
+        vm.setSensitiveSync(SensitiveSync(cards = false, cvv = true, aiKey = true))
+        // Nothing to change: not passed on.
+        vm.setSensitiveSync(SensitiveSync(cards = false, cvv = false, aiKey = true))
+        assertEquals(listOf(SensitiveSync(true, true, true), SensitiveSync(false, false, true)), service.syncs)
+        assertEquals(SensitiveSync(aiKey = true), vm.state.value.sensitiveSync)
+        assertFalse(vm.state.value.busy)
+
+        // Encryption went off meanwhile: the service refuses, the switches stay as the service has them.
+        service.actionError = EncryptionError.STATE_CHANGED
+        vm.setSensitiveSync(SensitiveSync())
+        assertEquals(EncryptionError.STATE_CHANGED, vm.state.value.error)
+        assertEquals(SensitiveSync(aiKey = true), vm.state.value.sensitiveSync)
     }
 
     @Test fun a_device_still_uploading_plain_backups_is_shown() {

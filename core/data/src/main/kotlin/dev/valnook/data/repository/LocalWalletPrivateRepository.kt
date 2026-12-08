@@ -364,6 +364,22 @@ class LocalWalletPrivateRepository(
     }
 
     /**
+     * The passphrase copies sealed to [keyId], one for each card still linked to its card back, as they are stored: for
+     * an encrypted backup, which carries them without opening any. Needs neither the card key nor the user, so a
+     * scheduled backup can ask while the phone is locked. A copy missing, unreadable, sealed to another key or made
+     * for another card is left out; one behind its card back's revision is kept, as the newest the passphrase opens.
+     */
+    internal suspend fun copiesFor(keyId: KeyId): List<WalletCopy> = withContext(Dispatchers.IO) {
+        val copies = copies ?: return@withContext emptyList()
+        mutex.withLock {
+            db.walletPrivateIdentity().all().mapNotNull { identity ->
+                runCatching { copies.read(identity.token) }.getOrNull()
+                    ?.takeIf { it.keyId == keyId && it.cardId == identity.card_id }
+            }.distinctBy { it.cardId }
+        }
+    }
+
+    /**
      * Deletes copies no card links to any more, or all of them once backup encryption is off, and then the key files
      * no copy left is sealed to. Holds mutex.
      */
