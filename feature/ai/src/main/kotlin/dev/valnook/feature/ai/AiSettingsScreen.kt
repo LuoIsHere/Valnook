@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -165,7 +166,7 @@ private fun DataCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {
     Section(stringResource(R.string.ai_section_data)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.ai_usage), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(R.string.ai_usage_value, usage.requests, number.format(usage.tokens)),
+            Text(pluralStringResource(R.plurals.ai_usage_value, usage.requests, usage.requests, number.format(usage.tokens)),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("ai-usage"))
         }

@@ -128,7 +128,10 @@
     <string name="ai_chat_thinking_unavailable">Deep thinking needs the thinking-on parameters and a passed deep thinking check in AI settings</string>
     <string name="ai_chat_usage">This round %1$s tokens · in %2$s · out %3$s</string>
     <string name="ai_chat_usage_cached">%1$s cached</string>
-    <string name="ai_chat_usage_calls">%1$d calls</string>
+    <plurals name="ai_chat_usage_calls">
+        <item quantity="one">%1$d call</item>
+        <item quantity="other">%1$d calls</item>
+    </plurals>
     <string name="ai_chat_usage_unknown">Usage for this round unknown</string>
     <string name="ai_chat_cancelled">Canceled</string>
     <string name="ai_chat_retry">Try again</string>
@@ -181,7 +184,10 @@
     <string name="ai_feature_keep_images_summary">New cards start with \"Keep the pictures with the bill\" ticked</string>
     <string name="ai_section_data">Data</string>
     <string name="ai_usage">Usage this month</string>
-    <string name="ai_usage_value">%1$d requests · %2$s tokens</string>
+    <plurals name="ai_usage_value">
+        <item quantity="one">%1$d request · %2$s tokens</item>
+        <item quantity="other">%1$d requests · %2$s tokens</item>
+    </plurals>
     <string name="ai_clear_conversations">Clear conversations</string>
     <string name="ai_clear_conversations_confirm">All conversations and usage records will be cleared, including drafts not yet confirmed. Saved bills are not affected.</string>
     <string name="ai_clear">Clear</string>

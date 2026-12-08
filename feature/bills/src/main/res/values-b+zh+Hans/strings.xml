@@ -143,7 +143,9 @@
     <string name="bill_undo">撤销</string>
     <string name="bill_undo_title">撤销这笔记录？</string>
     <string name="bill_undo_message">记录会被删除，到账账户的余额一起回退。</string>
-    <string name="bill_delete_with_children">将同时删除 %1$d 笔退款和报销回款，所有账户的余额一起回退。</string>
+    <plurals name="bill_delete_with_children">
+        <item quantity="other">将同时删除 %1$d 笔退款和报销回款，所有账户的余额一起回退。</item>
+    </plurals>
     <string name="bill_settlements">退款和报销回款</string>
     <string name="bill_waive">放弃剩余回款</string>
     <string name="bill_unwaive">恢复待回款</string>

@@ -5,6 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -153,7 +154,7 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
         title = { Text(stringResource(if (bill.isSettlement) R.string.bill_undo_title else R.string.bill_delete_title)) },
         text = { Text(when {
             bill.isSettlement -> stringResource(R.string.bill_undo_message)
-            state.children.isNotEmpty() -> stringResource(R.string.bill_delete_with_children, state.children.size)
+            state.children.isNotEmpty() -> pluralStringResource(R.plurals.bill_delete_with_children, state.children.size, state.children.size)
             else -> stringResource(R.string.bill_delete_message)
         }) })
     undoing?.let { child ->

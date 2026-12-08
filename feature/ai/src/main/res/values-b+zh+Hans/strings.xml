@@ -126,7 +126,9 @@
     <string name="ai_chat_thinking_unavailable">需在 AI 设置中填写思考开参数并通过深度思考检测</string>
     <string name="ai_chat_usage">本轮 %1$s tokens · 输入 %2$s · 输出 %3$s</string>
     <string name="ai_chat_usage_cached">其中缓存 %1$s</string>
-    <string name="ai_chat_usage_calls">%1$d 次调用</string>
+    <plurals name="ai_chat_usage_calls">
+        <item quantity="other">%1$d 次调用</item>
+    </plurals>
     <string name="ai_chat_usage_unknown">本轮用量未知</string>
     <string name="ai_chat_cancelled">已取消</string>
     <string name="ai_chat_retry">重试</string>
@@ -179,7 +181,9 @@
     <string name="ai_feature_keep_images_summary">新的记账卡片默认勾选“保存图片为附件”</string>
     <string name="ai_section_data">数据</string>
     <string name="ai_usage">本月用量</string>
-    <string name="ai_usage_value">%1$d 次请求 · %2$s tokens</string>
+    <plurals name="ai_usage_value">
+        <item quantity="other">%1$d 次请求 · %2$s tokens</item>
+    </plurals>
     <string name="ai_clear_conversations">清空对话记录</string>
     <string name="ai_clear_conversations_confirm">将清空全部对话记录与用量统计，未确认的草稿将一并删除，已保存的账单不受影响。</string>
     <string name="ai_clear">清空</string>

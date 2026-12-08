@@ -144,7 +144,10 @@
     <string name="bill_undo">Undo</string>
     <string name="bill_undo_title">Undo this?</string>
     <string name="bill_undo_message">It is deleted and the receiving account\'s balance goes back.</string>
-    <string name="bill_delete_with_children">Its %1$d refunds and reimbursements are deleted too, and all account balances go back.</string>
+    <plurals name="bill_delete_with_children">
+        <item quantity="one">Its %1$d refund or reimbursement is deleted too, and all account balances go back.</item>
+        <item quantity="other">Its %1$d refunds and reimbursements are deleted too, and all account balances go back.</item>
+    </plurals>
     <string name="bill_settlements">Refunds and reimbursements</string>
     <string name="bill_waive">Give up what is left</string>
     <string name="bill_unwaive">Mark as owed again</string>

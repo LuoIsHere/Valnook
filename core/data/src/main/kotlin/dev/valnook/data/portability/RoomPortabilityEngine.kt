@@ -1,6 +1,7 @@
 package dev.valnook.data.portability
 
 import android.content.Context
+import android.os.storage.StorageManager
 import dev.valnook.crypto.AfterUnlock
 import dev.valnook.crypto.BackupContainer
 import dev.valnook.crypto.ContainerHeader
@@ -28,6 +29,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -172,7 +174,7 @@ class RoomPortabilityEngine(
             var sha256 = value.packageSha256
             if (key != null) {
                 // The ZIP and its encrypted copy exist together; the check decrypts without writing a file.
-                if (workRoot.usableSpace < maxOf(MINIMUM_FREE_SPACE, value.archive.length() * 2)) {
+                if (!hasRoom(workRoot, maxOf(MINIMUM_FREE_SPACE, value.archive.length() * 2))) {
                     throw PortabilityException(PortabilityErrorCode.STORAGE_FULL)
                 }
                 val encrypted = File(value.archive.parentFile, "encrypted.val_backup")
@@ -225,7 +227,7 @@ class RoomPortabilityEngine(
                     if (read < 0) break
                     bytes = try { Math.addExact(bytes, read.toLong()) } catch (_: ArithmeticException) { limit() }
                     if (bytes > limits.maxArchiveBytes) limit()
-                    if (appContext.cacheDir.usableSpace < maxOf(MINIMUM_FREE_SPACE, bytes * 2)) {
+                    if (!hasRoom(appContext.cacheDir, maxOf(MINIMUM_FREE_SPACE, bytes * 2))) {
                         throw PortabilityException(PortabilityErrorCode.STORAGE_FULL)
                     }
                     digest.update(buffer, 0, read)
@@ -246,7 +248,7 @@ class RoomPortabilityEngine(
             try {
                 return root.use {
                     // The copy, its plaintext and the extracted files: three times the archive in all.
-                    if (appContext.cacheDir.usableSpace < maxOf(MINIMUM_FREE_SPACE, bytes * 2)) {
+                    if (!hasRoom(appContext.cacheDir, maxOf(MINIMUM_FREE_SPACE, bytes * 2))) {
                         throw PortabilityException(PortabilityErrorCode.STORAGE_FULL)
                     }
                     withContext(Dispatchers.IO) { ArchiveCrypto.decryptToFile(packageFile, root, plain) }
@@ -501,6 +503,26 @@ class RoomPortabilityEngine(
     )
 
     private fun limit(): Nothing = throw PortabilityException(PortabilityErrorCode.LIMIT_EXCEEDED)
+
+    /**
+     * Whether [dir]'s volume has [needed] bytes free. Cached files the system may clear count as free: usableSpace
+     * leaves them out and would refuse a backup or restore the device has room for. When they are needed they are
+     * cleared here, with [MINIMUM_FREE_SPACE] more, so a copy that checks after every block does not ask again for
+     * each one. Blocks on the storage service: call it where file work already runs.
+     */
+    private fun hasRoom(dir: File, needed: Long): Boolean {
+        if (dir.usableSpace >= needed) return true
+        val storage = appContext.getSystemService(StorageManager::class.java) ?: return false
+        return try {
+            val volume = storage.getUuidForPath(dir)
+            val allocatable = storage.getAllocatableBytes(volume)
+            if (allocatable < needed) return false
+            storage.allocateBytes(volume, minOf(allocatable, needed + MINIMUM_FREE_SPACE))
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
 
     private companion object {
         const val COPY_BUFFER_SIZE = 64 * 1024
