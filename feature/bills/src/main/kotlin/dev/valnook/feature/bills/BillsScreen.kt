@@ -27,6 +27,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
+import dev.valnook.domain.calculation.CreditBillingCalendar
+import dev.valnook.domain.calculation.CreditCycle
 import dev.valnook.domain.model.Bill
 import dev.valnook.domain.model.BillTotals
 import dev.valnook.domain.model.BillType
@@ -104,7 +106,8 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
     val scope = state.scope
     Row(Modifier.fillMaxWidth().bleedHorizontally(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .testTag("bills-search-scope"), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        FilterChip(scope == null, { vm.setScope(null) }, { Text(stringResource(R.string.bills_scope_current)) },
+        FilterChip(scope == null, { vm.setScope(null) }, { Text(stringResource(
+            if (state.cycle != null) R.string.bills_scope_current_cycle else R.string.bills_scope_current)) },
             Modifier.testTag("bills-scope-current"))
         Box {
             FilterChip(scope is BillSearchScope.Month, { menu = "month" }, {
@@ -157,9 +160,27 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
         }
         if (totals?.partial == true) Text(stringResource(R.string.bills_totals_partial), style = MaterialTheme.typography.bodySmall,
             color = colors.error)
-        MonthPager(state.month, vm::setMonth, horizontalArrangement = Arrangement.Start,
+        val cycle = state.cycle
+        val profile = state.cycleProfile
+        if (cycle == null || profile == null) MonthPager(state.month, vm::setMonth, horizontalArrangement = Arrangement.Start,
             label = { m, l -> localMonthLabel(m, l) })
+        else {
+            // Cycles page by their statement month, named by their days as the card's own page names them.
+            val label = cycleLabel(state)
+            MonthPager(cycle.month, vm::setCycle, horizontalArrangement = Arrangement.Start) { month, _ ->
+                label(CreditBillingCalendar.cycle(month, profile))
+            }
+        }
     }
+}
+
+/** A cycle's days, "11/8–12/7", and the one holding today marked as this cycle. */
+@Composable private fun cycleLabel(state: BillsState): (CreditCycle) -> String {
+    val locale = LocalConfiguration.current.locales[0]
+    val today = LocalDate.now()
+    val current = state.currentCycle
+    val currentLabel = current?.let { stringResource(R.string.bills_cycle_this_one, cycleRangeLabel(it, locale, today)) }
+    return { cycle -> if (cycle == current && currentLabel != null) currentLabel else cycleRangeLabel(cycle, locale, today) }
 }
 
 /** The string [id] with each argument in its own colour; the words around them keep the text's colour. */
@@ -309,6 +330,14 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
             listOf<Long?>(null) + state.accountList.map { it.cashAccountId },
             { id -> id?.let { state.accounts[it]?.label() } ?: stringResource(R.string.bills_filter_all) },
             { vm.setFilter(filter.copy(cashAccountId = it)) }, "bills-filter-account")
+        // A credit card with a statement day can be read by billing cycle instead of by month.
+        if (state.cycleProfile != null) {
+            val label = cycleLabel(state)
+            FilterMenu(stringResource(R.string.bills_filter_cycle), state.cycle?.let(label),
+                listOf<CreditCycle?>(null) + state.cycles,
+                { cycle -> cycle?.let(label) ?: stringResource(R.string.bills_cycle_by_month) },
+                { vm.setCycle(it?.month) }, "bills-filter-cycle")
+        }
         FilterMenu(stringResource(R.string.bills_filter_counted), filter.counted?.let {
             stringResource(if (it) R.string.bills_filter_counted_yes else R.string.bills_filter_counted_no) },
             listOf(null, true, false), { value -> stringResource(when (value) {

@@ -8,7 +8,7 @@ import dev.valnook.app.di.createDatabaseGraph
 import dev.valnook.app.di.currentBuildInfo
 import dev.valnook.data.database.DemoDateShift
 import dev.valnook.data.database.ValnookDatabase
-import dev.valnook.feature.cash.observeCreditCycleSummary
+import dev.valnook.domain.repository.observeCreditCycleSummary
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject

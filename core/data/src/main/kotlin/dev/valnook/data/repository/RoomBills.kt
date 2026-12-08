@@ -4,6 +4,7 @@ import dev.valnook.data.database.BillAccountRow
 import dev.valnook.data.database.BillCategoryEntity
 import dev.valnook.data.database.BillEntryEntity
 import dev.valnook.data.database.BillRow
+import dev.valnook.data.database.CreditAccountProfileEntity
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.BillAccountChoice
@@ -104,7 +105,16 @@ internal fun choices(rows: List<BillAccountRow>): List<BillAccountChoice> = rows
         row.balance_minor, row.is_credit, available, row.is_favorite, row.favorite_order, row.show_on_accounts_page,
         row.account_order, row.display_order,
         if (row.icon_type == "SYMBOL") row.icon_value else "account_balance",
-        if (row.icon_type == "IMAGE") row.icon_value else null)
+        if (row.icon_type == "IMAGE") row.icon_value else null, row.creditProfile())
+}
+
+/** A credit row's statement settings; null for savings, or when a stored due rule cannot be read. */
+private fun BillAccountRow.creditProfile(): CreditAccountProfile? {
+    if (!is_credit) return null
+    return runCatching {
+        CreditAccountProfileEntity(id, credit_limit_minor, requireNotNull(statement_day), requireNotNull(due_rule_type),
+            requireNotNull(due_rule_value), limit_source_account_id, statement_day_included ?: true).toModel()
+    }.getOrNull()
 }
 
 internal fun BillCategoryEntity.toModel() = BillCategory(id, BillCategoryKind.valueOf(kind), parent_id, builtin_key,

@@ -18,6 +18,7 @@ import dev.valnook.domain.repository.CashRepository
 import dev.valnook.domain.repository.LedgerCursor
 import dev.valnook.domain.repository.PagedCashRepository
 import dev.valnook.domain.repository.OverviewRepository
+import dev.valnook.domain.repository.observeCreditCycleSummary
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow

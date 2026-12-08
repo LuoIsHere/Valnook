@@ -3,6 +3,8 @@ package dev.valnook.feature.bills
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.valnook.domain.calculation.CreditBillingCalendar
+import dev.valnook.domain.calculation.CreditCycle
 import dev.valnook.domain.fx.FxContext
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.BillAccountChoice
@@ -69,6 +71,13 @@ data class BillsState(
     val scope: BillSearchScope? = null,
     /** The months and years there are bills in, newest first, to search one of. */
     val months: List<YearMonth> = emptyList(),
+    /** The billing cycle shown instead of [month]; only while the account filter is a credit card with a statement day. */
+    val cycle: CreditCycle? = null,
+    /** That card's statement settings, to page its cycles; null when the account filter is not such a card. */
+    val cycleProfile: CreditAccountProfile? = null,
+    /** The card's cycle that holds today, and its cycles to choose from, newest first. */
+    val currentCycle: CreditCycle? = null,
+    val cycles: List<CreditCycle> = emptyList(),
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -88,15 +97,26 @@ class BillsViewModel(
         saved.get<Boolean>("counted")))
 
     private val scope = MutableStateFlow(BillSearchScope.decode(saved.get<String>("scope")))
+    /** The statement month of the cycle shown, while the account filter is a credit card; null shows [month]. */
+    private val cycleMonth = MutableStateFlow(saved.get<String>("cycle")?.let(YearMonth::parse))
 
     private val counter = BillCounter(bills, settings, fx, clock.zone)
+    private val accountChoices = bills.observeAccountChoices().shareIn(viewModelScope, SharingStarted.Eagerly, 1)
 
-    private val listed = combine(month, query, scope) { m, q, s -> Triple(m, q.trim(), s) }.flatMapLatest { (m, q, s) ->
-        val found = if (q.isEmpty()) bills.observeMonth(m, clock.zone)
-        else {
-            fun start(day: java.time.LocalDate) = day.atStartOfDay(clock.zone).toInstant().toEpochMilli()
+    /** The cycle to list, once the filtered card's statement settings are known; null lists [month]. */
+    private val cycle = combine(cycleMonth, filter, accountChoices) { m, f, accounts ->
+        val profile = cycleProfile(f, accounts) ?: return@combine null
+        m?.let { runCatching { CreditBillingCalendar.cycle(it, profile) }.getOrNull() }
+    }.distinctUntilChanged()
+
+    private val listed = combine(month, query, scope, cycle) { m, q, s, c -> Request(m, q.trim(), s, c) }.flatMapLatest { (m, q, s, c) ->
+        fun start(day: LocalDate) = day.atStartOfDay(clock.zone).toInstant().toEpochMilli()
+        val found = if (q.isEmpty()) {
+            if (c != null) bills.observeRange(c.start, c.end.plusDays(1), clock.zone) else bills.observeMonth(m, clock.zone)
+        } else {
             when (s) {
-                null -> bills.observeSearch(q, start(m.atDay(1)), start(m.plusMonths(1).atDay(1)))
+                null -> if (c != null) bills.observeSearch(q, start(c.start), start(c.end.plusDays(1)))
+                    else bills.observeSearch(q, start(m.atDay(1)), start(m.plusMonths(1).atDay(1)))
                 is BillSearchScope.Month -> bills.observeSearch(q, start(s.month.atDay(1)), start(s.month.plusMonths(1).atDay(1)))
                 is BillSearchScope.Year -> bills.observeSearch(q, start(java.time.LocalDate.of(s.year, 1, 1)),
                     start(java.time.LocalDate.of(s.year + 1, 1, 1)))
@@ -104,29 +124,54 @@ class BillsViewModel(
             }
         }
         // Each list is counted at its own days' rates, so the month and day totals agree with the statistics.
-        found.flatMapLatest { list -> counter.observe(list).map { Fetched(m, q, s, it) } }
+        found.flatMapLatest { list -> counter.observe(list).map { Fetched(m, q, s, c, it) } }
     }
 
-    val state: StateFlow<BillsState> = combine(listed, filter, bills.observeCategories(), bills.observeAccountChoices(),
+    val state: StateFlow<BillsState> = combine(listed, filter, bills.observeCategories(), accountChoices,
         bills.observeFirstBillAt()) { fetched, filterValue, categories, accounts, first ->
         val listed = Listed(fetched.month, fetched.query, filterValue, fetched.counting.bills, fetched.scope)
         val counting = fetched.counting
         val shown = listed.bills.filter(listed.filter::matches)
         val days = shown.groupBy(counting::dateOf)
             .map { (date, list) -> BillDay(date, list, counting.totals(list)) }.sortedByDescending { it.date }
+        val firstMonth = first?.let { YearMonth.from(Instant.ofEpochMilli(it).atZone(clock.zone)) }
+        val profile = cycleProfile(listed.filter, accounts)
+        val today = LocalDate.now(clock)
+        val current = profile?.let { runCatching { CreditBillingCalendar.currentCycle(today, it) }.getOrNull() }
+        // A cycle is one card's: its header counts what the list shows, where a month's counts every bill in it.
+        val shownCycle = fetched.cycle?.takeIf { profile != null }
         BillsState(listed.month, listed.query, listed.filter, days,
-            if (listed.query.isEmpty()) counting.totals() else null,
+            if (listed.query.isNotEmpty()) null else if (shownCycle != null) counting.totals(shown) else counting.totals(),
             categories.associateBy { it.id }, categories, accounts.associateBy { it.cashAccountId }, accounts,
-            counting.base, true, first?.let { YearMonth.from(Instant.ofEpochMilli(it).atZone(clock.zone)) },
+            counting.base, true, firstMonth,
             listed.scope, first?.let { firstAt ->
                 val from = YearMonth.from(Instant.ofEpochMilli(firstAt).atZone(clock.zone))
                 val to = maxOf(YearMonth.now(clock), listed.month)
                 generateSequence(to) { it.minusMonths(1) }.takeWhile { !it.isBefore(from) }.toList()
-            } ?: listOf(listed.month))
+            } ?: listOf(listed.month), shownCycle, profile?.takeIf { current != null }, current,
+            if (profile == null || current == null) emptyList() else cycleChoices(profile, current, firstMonth, shownCycle))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, BillsState(month.value, query.value, filter.value))
 
+    /** The filtered account's statement settings, when it is a credit card that has them. */
+    private fun cycleProfile(filter: BillFilter, accounts: List<BillAccountChoice>): CreditAccountProfile? =
+        filter.cashAccountId?.let { id -> accounts.firstOrNull { it.cashAccountId == id }?.creditProfile }
+
+    /**
+     * The card's cycles to pick from, newest first: from the one holding today back to the one holding the first bill,
+     * at most [CYCLE_CHOICES]; the one shown is kept when it is outside them.
+     */
+    private fun cycleChoices(profile: CreditAccountProfile, current: CreditCycle, firstMonth: YearMonth?,
+        shown: CreditCycle?): List<CreditCycle> {
+        val list = generateSequence(current) { CreditBillingCalendar.cycle(it.month.minusMonths(1), profile) }
+            .takeWhile { firstMonth == null || !it.end.isBefore(firstMonth.atDay(1)) }.take(CYCLE_CHOICES).toList()
+            .ifEmpty { listOf(current) }
+        return if (shown == null || shown in list) list else (list + shown).sortedByDescending { it.start }
+    }
+
+    private data class Request(val month: YearMonth, val query: String, val scope: BillSearchScope?, val cycle: CreditCycle?)
+
     private data class Fetched(val month: YearMonth, val query: String, val scope: BillSearchScope?,
-        val counting: BillCounting)
+        val cycle: CreditCycle?, val counting: BillCounting)
 
     private data class Listed(val month: YearMonth, val query: String, val filter: BillFilter, val bills: List<Bill>,
         val scope: BillSearchScope?)
@@ -135,9 +180,16 @@ class BillsViewModel(
     fun setQuery(value: String) { query.value = value; saved["query"] = value }
     /** Null searches the month on screen. */
     fun setScope(value: BillSearchScope?) { scope.value = value; saved["scope"] = value?.encode() }
+    /** Shows the credit card's cycle with its statement in [statementMonth]; null goes back to the month. */
+    fun setCycle(statementMonth: YearMonth?) { cycleMonth.value = statementMonth; saved["cycle"] = statementMonth?.toString() }
     fun setFilter(value: BillFilter) {
+        // A cycle belongs to the card it was chosen for.
+        if (value.cashAccountId != filter.value.cashAccountId) setCycle(null)
         filter.value = value
         saved["type"] = value.type?.name; saved["category"] = value.categoryId
         saved["account"] = value.cashAccountId; saved["counted"] = value.counted
     }
 }
+
+/** How many of a card's cycles the cycle filter offers, newest first: two years. */
+private const val CYCLE_CHOICES = 24

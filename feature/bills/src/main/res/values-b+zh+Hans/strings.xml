@@ -101,6 +101,9 @@
     <string name="bills_filter_counted_no">不计入</string>
     <string name="bills_filter_counted_yes">计入</string>
     <string name="bills_filter_type">类型</string>
+    <string name="bills_filter_cycle">账期</string>
+    <string name="bills_cycle_by_month">按月</string>
+    <string name="bills_cycle_this_one">%1$s（本期）</string>
     <string name="bills_month_expense">支出</string>
     <string name="bills_none_filtered">没有符合条件的账单。</string>
     <string name="bills_none_found">没有找到备注相符的账单。</string>
@@ -169,6 +172,7 @@
     <string name="reimbursements_batch_received">到账 %1$s %2$s</string>
     <string name="reimbursements_batch_no_rate">没有 %1$s→%2$s 的汇率，请单独回款这一笔</string>
     <string name="bills_scope_current">当月</string>
+    <string name="bills_scope_current_cycle">当期</string>
     <string name="bills_scope_month">按月</string>
     <string name="bills_scope_year">按年</string>
     <string name="bills_scope_year_value">%1$d年</string>

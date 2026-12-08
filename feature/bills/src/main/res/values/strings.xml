@@ -101,6 +101,9 @@
     <string name="bills_filter_counted_no">Not counted</string>
     <string name="bills_filter_counted_yes">Counted</string>
     <string name="bills_filter_type">Type</string>
+    <string name="bills_filter_cycle">Cycle</string>
+    <string name="bills_cycle_by_month">By month</string>
+    <string name="bills_cycle_this_one">%1$s (this cycle)</string>
     <string name="bills_month_expense">Expense</string>
     <string name="bills_none_filtered">No bills match.</string>
     <string name="bills_none_found">No bills with this note.</string>
@@ -170,6 +173,7 @@
     <string name="reimbursements_batch_received">Received %1$s %2$s</string>
     <string name="reimbursements_batch_no_rate">No %1$s→%2$s rate: pay this one back on its own</string>
     <string name="bills_scope_current">This month</string>
+    <string name="bills_scope_current_cycle">This cycle</string>
     <string name="bills_scope_month">Month</string>
     <string name="bills_scope_year">Year</string>
     <string name="bills_scope_year_value">%1$d</string>

@@ -508,4 +508,62 @@ class BillsUiTest {
         rule.waitUntil(8_000) { shown("合成咖啡 本月") }
         assertTrue(!shown("合成咖啡 上月"))
     }
+
+    /** A credit card in the account filter can be read by billing cycle, paged by cycle, until another account is picked. */
+    @Test fun a_credit_card_can_be_listed_by_billing_cycle() {
+        val categories = runBlocking { graph.bills!!.observeCategories().first() }
+        val food = categories.single { it.builtinKey == "food" }.id
+        runBlocking {
+            // Totals need a base currency.
+            val settings = graph.settings.observeSettings().first()
+            graph.settingsWriter.applyChange(dev.valnook.domain.repository.SaveFinancialSettings(settings.revision,
+                dev.valnook.domain.model.Currency.of("CNY"), emptyList()))
+        }
+        val profile = dev.valnook.domain.model.CreditAccountProfile(5_000_000, 7,
+            dev.valnook.domain.model.CreditDueRule.AfterStatementDays(20), null)
+        val card = runBlocking {
+            val account = graph.commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成信用银行", "",
+                listOf(CashBalanceChange("CNY", -50_000, null, name = "合成信用卡",
+                    type = dev.valnook.domain.model.BalanceAccountType.CREDIT,
+                    credit = dev.valnook.domain.model.CreditAccountInput(5_000_000, 7,
+                        dev.valnook.domain.model.CreditDueRule.AfterStatementDays(20), null))))).id
+            db.cash().accountIds(account).single()
+        }
+        val now = java.time.Instant.ofEpochMilli(graph.clock.millis()).atZone(graph.clock.zone)
+        val current = dev.valnook.domain.calculation.CreditBillingCalendar.currentCycle(now.toLocalDate(), profile)
+        fun spend(account: Long, at: java.time.ZonedDateTime, amount: Long, note: String) = runBlocking {
+            graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE,
+                at.toInstant().toEpochMilli(), amount, "CNY", 0, account, amount, categoryId = food, note = note)))
+        }
+        spend(card, now, 8_800, "合成本期消费")
+        spend(card, current.start.minusDays(1).atTime(12, 0).atZone(graph.clock.zone), 4_400, "合成上期消费")
+        spend(cashId, now, 500, "合成储蓄消费")
+        fun shown(note: String) = rule.onAllNodesWithText(note).fetchSemanticsNodes().isNotEmpty()
+        rule.waitUntil(8_000) { shown("合成储蓄消费") }
+        // Only a credit card offers cycles.
+        rule.onAllNodesWithTag("bills-filter-cycle").assertCountEquals(0)
+
+        rule.onNodeWithTag("bills-filter-account").performClick()
+        rule.onNodeWithText("合成信用银行 · 合成信用卡").performClick()
+        waitTag("bills-filter-cycle")
+        rule.onNodeWithTag("bills-filter-cycle").performClick()
+        rule.onNode(hasText("（本期）", substring = true)).performClick()
+        rule.waitUntil(8_000) { shown("合成本期消费") && !shown("合成上期消费") && !shown("合成储蓄消费") }
+        rule.onNodeWithTag("ledger-month").assertTextContains("（本期）", substring = true)
+        // The header counts the card's bills in the cycle.
+        fun expense(text: String) = rule.waitUntil(8_000) {
+            rule.onAllNodes(hasTestTag("bills-month-expense") and hasText(text)).fetchSemanticsNodes().isNotEmpty()
+        }
+        expense("88.00 CNY")
+
+        rule.onNodeWithTag("month-previous").performClick()
+        rule.waitUntil(8_000) { shown("合成上期消费") && !shown("合成本期消费") }
+        expense("44.00 CNY")
+
+        // Another account goes back to the month.
+        rule.onNodeWithTag("bills-filter-account").performClick()
+        rule.onNodeWithText("合成银行 · 合成储蓄卡").performClick()
+        rule.waitUntil(8_000) { shown("合成储蓄消费") && rule.onAllNodesWithTag("bills-filter-cycle").fetchSemanticsNodes().isEmpty() }
+        assertTrue(!shown("合成本期消费"))
+    }
 }

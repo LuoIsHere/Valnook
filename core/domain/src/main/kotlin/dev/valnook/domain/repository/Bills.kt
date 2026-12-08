@@ -4,6 +4,7 @@ import dev.valnook.domain.model.Bill
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillDraft
+import dev.valnook.domain.model.CreditAccountProfile
 import dev.valnook.domain.model.Currency
 import kotlinx.coroutines.flow.Flow
 import java.time.YearMonth
@@ -91,6 +92,8 @@ data class BillAccountChoice(
     val cashOrder: Long,
     val iconSymbol: String,
     val iconImageKey: String?,
+    /** A credit sub-account's statement settings, for its billing cycles; null for savings. */
+    val creditProfile: CreditAccountProfile? = null,
 ) {
     /** "Account · sub-account", or the sub-account alone when it carries the account's name. */
     fun label(): String = if (cashAccountName.isBlank() || cashAccountName == accountName) accountName

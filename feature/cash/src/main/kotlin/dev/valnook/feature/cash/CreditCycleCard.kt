@@ -1,6 +1,5 @@
 package dev.valnook.feature.cash
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,6 +27,7 @@ import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.MonthPager
 import dev.valnook.designsystem.RowChevron
 import dev.valnook.designsystem.creditBillingText
+import dev.valnook.designsystem.cycleRangeLabel
 import dev.valnook.designsystem.localMonthLabel
 import dev.valnook.domain.calculation.CreditBillingCalendar
 import dev.valnook.domain.calculation.CreditCycle
@@ -37,40 +37,16 @@ import dev.valnook.domain.model.CreditAccountProfile
 import dev.valnook.domain.model.CreditCycleTotals
 import dev.valnook.domain.money.DecimalRules
 import dev.valnook.domain.repository.PagedCashRepository
-import kotlinx.coroutines.flow.Flow
+import dev.valnook.domain.repository.observeCreditCycleSummary
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import dev.valnook.core.designsystem.R as CoreR
 
 /** Where the wallet's card summary reads billing cycles from; the sub-account page has its view model instead. */
 val LocalCreditCycles = staticCompositionLocalOf<PagedCashRepository?> { null }
-
-/**
- * The cycle [today] is in with its bills, and the statement before it with what it left owing (the balance just
- * before this cycle began). Emits again whenever a bill or the balance changes.
- */
-fun PagedCashRepository.observeCreditCycleSummary(cashAccountId: Long, profile: CreditAccountProfile,
-    today: LocalDate, zone: ZoneId): Flow<CreditCycleSummary> {
-    val current = CreditBillingCalendar.currentCycle(today, profile)
-    val previous = CreditBillingCalendar.cycle(current.month.minusMonths(1), profile)
-    val period = current.period(zone)
-    return combine(observeCycleTotals(cashAccountId, period), observeBalanceBefore(cashAccountId, period.startMs)) { totals, balance ->
-        CreditCycleSummary.of(current, totals, previous, balance)
-    }
-}
-
-/** "11/13–12/12", with the years when the cycle is not in this year. */
-internal fun cycleRangeLabel(cycle: CreditCycle, locale: Locale, today: LocalDate = LocalDate.now()): String {
-    val skeleton = if (cycle.start.year == today.year && cycle.end.year == today.year) "Md" else "yMd"
-    val format = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
-    return "${cycle.start.format(format)}–${cycle.end.format(format)}"
-}
 
 private fun amount(minor: Long, account: CashAccount) = DecimalRules.format_display(minor, account.currency.fraction_digits)
 
