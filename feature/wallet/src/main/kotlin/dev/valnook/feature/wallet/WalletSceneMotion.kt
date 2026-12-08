@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Every timing of the wallet's motion in one place: the card scene, dragging cards into order, pulling the stack past
@@ -45,20 +47,20 @@ internal object WalletMotion {
     const val FRACTION = .001f
     private const val GLOW = .01f
 
-    fun <T> cardEnter(threshold: T): FiniteAnimationSpec<T> = spring(1f, 76f, threshold)
+    fun <T> cardEnter(threshold: T): FiniteAnimationSpec<T> = spring(1f, 110f, threshold)
     fun <T> cardReturn(threshold: T): FiniteAnimationSpec<T> = spring(.76f, 89f, threshold)
 
-    fun frontEnter(): AnimationSpec<Float> = spring(1f, 73f, FRACTION)
+    fun frontEnter(): AnimationSpec<Float> = spring(1f, 105f, FRACTION)
     fun frontReturn(): AnimationSpec<Float> = spring(.80f, 84f, FRACTION)
     /** Lets the returning card get ahead first; only waited for while the front cards are still off the screen. */
     const val FRONT_RETURN_DELAY = 105
 
-    fun panelEnter(): AnimationSpec<Float> = spring(1f, 76f, FRACTION)
-    const val PANEL_ENTER_DELAY = 132
+    fun panelEnter(): AnimationSpec<Float> = spring(1f, 110f, FRACTION)
+    const val PANEL_ENTER_DELAY = 110
     fun panelReturn(): AnimationSpec<Float> = spring(1f, 116f, FRACTION)
 
-    fun glowEnter(): AnimationSpec<Float> = spring(1f, 62f, GLOW)
-    const val GLOW_ENTER_DELAY = 210
+    fun glowEnter(): AnimationSpec<Float> = spring(1f, 90f, GLOW)
+    const val GLOW_ENTER_DELAY = 175
     fun glowReturn(): AnimationSpec<Float> = spring(1f, 222f, GLOW)
 
     /**
@@ -68,6 +70,21 @@ internal object WalletMotion {
      */
     val backBlurRadius = 6.dp
     val frontBlurRadius = 0.dp
+
+    /**
+     * The cards behind the selected one recede as they fold, like a stack tipping back from the viewer. All three
+     * grow with the fold, from nothing on the stack, so the stack itself is never changed.
+     * - [BACK_DEPTH]: how much further away each card sits than the one in front of it, as a share of the viewing
+     *   distance. Fully folded, the card `n` places behind is drawn at `1 / (1 + n * BACK_DEPTH)` of its size.
+     * - [BACK_TILT]: how far, in degrees, a card's lip tips back about the top edge of the card in front of it, so
+     *   its sides slant inwards towards its top.
+     * - [BACK_CAMERA]: the viewing distance for that tilt, in the layer's camera units of 72dp once multiplied by the
+     *   density. Closer slants the sides more for the same tilt.
+     * Set [BACK_DEPTH] and [BACK_TILT] to 0 for flat cards.
+     */
+    const val BACK_DEPTH = .06f
+    const val BACK_TILT = 40f
+    const val BACK_CAMERA = 6f
 
     /** A card let go after a drag. It starts with the finger's speed, so a flick carries it past its slot and back. */
     fun release(): AnimationSpec<Float> = spring(.60f, 220f, .5f)
@@ -113,6 +130,18 @@ internal object WalletMotion {
  */
 internal suspend fun walletMotionDelay(millis: Int) {
     if (millis > 0) animate(0f, 1f, animationSpec = tween(millis, easing = LinearEasing)) { _, _ -> }
+}
+
+/**
+ * How much of a tilted back card, measured down from its top edge after scaling, shows as a lip [lip] pixels tall on
+ * the screen. The card turns by [tilt] degrees about the lip's lower edge, its top going away from a camera [camera]
+ * pixels off, so the lip is drawn both foreshortened and smaller the further up it goes; this undoes the two, and
+ * the lip's top and lower edges stay on the screen where they are without the tilt.
+ */
+internal fun walletTiltedLip(lip: Float, tilt: Float, camera: Float): Float {
+    val angle = Math.toRadians(tilt.toDouble())
+    val reach = camera * cos(angle) - lip * sin(angle)
+    return if (lip <= 0f || reach <= 0.0) lip.coerceAtLeast(0f) else (lip * camera / reach).toFloat()
 }
 
 /**

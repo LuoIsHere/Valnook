@@ -186,18 +186,12 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                                     val now=frame()
                                     val back=selected!=null&&layer<selectedLayer
                                     val fold=if(back)now.backFold else 0f
-                                    val scale=1f+(detailScale-1f)*fold
+                                    // Each card further back is drawn smaller, as if further away, and tips back
+                                    // about the top edge of the card ahead; both grow with the fold from nothing.
+                                    val scale=(1f+(detailScale-1f)*fold)/(1f+WalletMotion.BACK_DEPTH*(selectedLayer-layer)*fold)
+                                    val tilt=WalletMotion.BACK_TILT*fold
                                     val originalTop=(selectedTop-(selectedLayer-layer)*peek).coerceAtLeast(stackTop)
                                     val nextTop=(selectedTop-(selectedLayer-layer-1)*peek).coerceAtLeast(stackTop)
-                                    alpha=1f
-                                    transformOrigin=TransformOrigin(0f,0f)
-                                    scaleX=scale;scaleY=scale
-                                    translationX=size.width*(1f-scale)/2f
-                                    translationY=when {
-                                        front->now.frontOffset*frontTravel
-                                        back->(detailTop-originalTop)*fold
-                                        else->0f
-                                    }
                                     // Each exposed lip is the gap to the card ahead and shrinks as the cards fold.
                                     // Cards held together at the edge have no gap. The stack hides them, but the
                                     // overlay draws them past that, so only the shape keeps them from covering the
@@ -206,7 +200,27 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                                     // Once stacked, even a collapsed detail cannot expose back cards.
                                     val gap=((nextTop-originalTop)/peek).coerceIn(0f,1f)
                                     val extra=if(layer==selectedLayer-1)now.lipExtra*(selectedTop-detailTop).coerceAtLeast(0f)/peek else 0f
-                                    shape=if(back)WalletStackVisibleShape(true,(gap*(1f-fold)+extra)/scale)else visibleFace
+                                    // The lip's height on the screen, and the part of the card that shows as it.
+                                    // The outline clips the card before the layer scales and tilts it, so the lip
+                                    // is measured on the card, and the card turns about the lip's lower edge: that
+                                    // edge stays under the top edge of the card ahead and no wider than it, the
+                                    // lip's top edge keeps its place, and all that tips towards the viewer lies
+                                    // below the lip and is clipped away. The overlap under the card ahead is
+                                    // scaled back up, so it stays two pixels or more on the screen.
+                                    val lip=(gap*(1f-fold)+extra)*peek
+                                    val shown=walletTiltedLip(lip,tilt,WalletMotion.BACK_CAMERA*72f*density)/scale
+                                    val flat=kotlin.math.cos(Math.toRadians(tilt.toDouble())).toFloat()
+                                    alpha=1f
+                                    transformOrigin=TransformOrigin(.5f,if(back&&size.height>0f)shown/size.height else 0f)
+                                    scaleX=scale;scaleY=scale
+                                    rotationX=tilt
+                                    cameraDistance=WalletMotion.BACK_CAMERA*density
+                                    translationY=when {
+                                        front->now.frontOffset*frontTravel
+                                        back->(detailTop-originalTop)*fold+lip-shown
+                                        else->0f
+                                    }
+                                    shape=if(back)WalletStackVisibleShape(true,shown/peek,2.dp/(scale*flat))else visibleFace
                                     clip=selected!=null&&card.id!=selected
                                     // The cards stay opaque while they move; only the blur shows it, and it is gone
                                     // once they stop.
