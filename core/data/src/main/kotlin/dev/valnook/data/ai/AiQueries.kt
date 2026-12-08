@@ -7,14 +7,19 @@ import dev.valnook.domain.ai.AiQueryGroup
 import dev.valnook.domain.ai.AiQuerySort
 import dev.valnook.domain.ai.AiRules
 import dev.valnook.domain.calculation.AssetDistribution
+import dev.valnook.domain.calculation.CreditBillingCalendar
+import dev.valnook.domain.calculation.CreditCycle
 import dev.valnook.domain.model.AssetTypeRules
 import dev.valnook.domain.model.Bill
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillCounting
 import dev.valnook.domain.model.BillType
+import dev.valnook.domain.model.CashAccount
+import dev.valnook.domain.model.CreditCycleTotals
 import dev.valnook.domain.repository.BillCounter
 import dev.valnook.domain.repository.BillRepository
+import dev.valnook.domain.repository.PagedCashRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import java.math.BigDecimal
@@ -26,14 +31,16 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * The query tools as the model sees them: two on bills and one on how today's assets are spread, which gives shares
- * only, never amounts. Names and descriptions are short English to save tokens.
+ * The query tools as the model sees them: two on bills, one on credit card billing cycles, which gives what each cycle
+ * spent and took in but never a balance or limit, and one on how today's assets are spread, which gives shares only,
+ * never amounts. Names and descriptions are short English to save tokens.
  */
 object AiQueryTools {
     const val SUMMARY = "query_summary"
     const val BILLS = "query_bills"
+    const val CYCLES = "query_credit_cycles"
     const val DISTRIBUTION = "query_distribution"
-    val names = setOf(SUMMARY, BILLS, DISTRIBUTION)
+    val names = setOf(SUMMARY, BILLS, CYCLES, DISTRIBUTION)
 
     private fun prop(type: String, description: String? = null, values: List<String>? = null) = JsonObject(buildMap {
         put("type", JsonPrimitive(type))
@@ -71,6 +78,13 @@ object AiQueryTools {
                 "limit" to prop("integer", "1 to ${AiRules.QUERY_BILL_ROWS}")),
         listOf("from", "to"))
 
+    val cyclesTool: JsonObject = tool(CYCLES,
+        "Billing cycles of the user's credit cards: each cycle's dates, statement and due dates, and what was spent, " +
+            "refunded and repaid on the card in it, in the card's currency. Gives no balances, amounts owed or limits.",
+        linkedMapOf("account_id" to prop("integer", "A credit card; all credit cards when left out"),
+            "statement_month" to prop("string", "YYYY-MM: the cycle whose statement is in this month; " +
+                "the current and previous cycles when left out")), emptyList())
+
     val distributionTool: JsonObject = tool(DISTRIBUTION,
         "Shares in percent of the user's assets today by account, asset type or currency, as the app's statistics " +
             "show them. Gives no amounts.",
@@ -88,6 +102,7 @@ class AiQueryReader(private val categories: List<BillCategory>, accounts: List<A
     private val today: LocalDate = LocalDate.now()) {
     private val categoryById = categories.associateBy { it.id }
     private val sentAccounts = accounts.map { it.id }.toSet()
+    private val sentCards = accounts.filter { it.credit }.map { it.id }.toSet()
 
     fun read(name: String, arguments: String): AiQueryCall {
         val root = runCatching { AiJson.format.parseToJsonElement(arguments.ifBlank { "{}" }) }.getOrNull() as? JsonObject
@@ -104,6 +119,16 @@ class AiQueryReader(private val categories: List<BillCategory>, accounts: List<A
         }
         if (name == AiQueryTools.DISTRIBUTION) return AiQueryCall(true, null, today, today,
             distribution = choice("by", AiDistributionBy.entries.toTypedArray()) ?: AiDistributionBy.ALL)
+        if (name == AiQueryTools.CYCLES) {
+            val card = id("account_id")?.also { id ->
+                if (id !in sentCards) throw AiQueryError("account_id $id is not a listed credit account.")
+            }
+            val month = text("statement_month")?.let { value ->
+                runCatching { YearMonth.parse(value.take(7)) }.getOrNull()
+                    ?: throw AiQueryError("statement_month must be a month, YYYY-MM.")
+            }
+            return AiQueryCall(true, null, today, today, accountId = card, cycles = true, cycleMonth = month)
+        }
         val summary = when (name) {
             AiQueryTools.SUMMARY -> true
             AiQueryTools.BILLS -> false
@@ -224,6 +249,41 @@ class AiQueryRunner(categories: List<BillCategory>, accounts: List<AiAccountChoi
         return AiQueryResult((lines + notes).joinToString("\n"), shown.size)
     }
 
+    /**
+     * Credit card billing cycles for the model: each sent card in [cards] with its cycles and their totals, in the
+     * card's own currency. A card whose statement settings cannot give cycles has none. Never a balance or limit.
+     */
+    fun cycles(call: AiQueryCall, cards: List<Pair<CashAccount, List<Pair<CreditCycle, CreditCycleTotals>>?>>): AiQueryResult {
+        val head = (if (call.cycleMonth != null) "The credit card billing cycle with its statement in ${call.cycleMonth}"
+            else "Credit card billing cycles, current and previous") +
+            ", in each card's own currency. Spent: payments and transfers out with fees; refunded: refunds and " +
+            "reimbursements; repaid: transfers in and income; net spent = spent - refunded. Money that came in " +
+            "during a cycle usually repays the statement before it. Balances, amounts owed and limits are not available."
+        val shown = cards.filter { (card, _) -> card.id in accountById }
+        if (shown.isEmpty()) return AiQueryResult("$head\nNo credit cards with a statement day match.", 0)
+        var rows = 0
+        val lines = mutableListOf(head)
+        shown.forEach { (card, cycles) ->
+            val digits = card.currency.fraction_digits
+            fun amount(minor: Long) = BigDecimal.valueOf(minor, digits).toPlainString()
+            lines += "${accountLabel(card.id)} ${card.currency.code}, statement day ${card.creditProfile?.statementDay}:"
+            if (cycles == null) { lines += "- its statement settings give no cycles"; return@forEach }
+            cycles.forEachIndexed { index, (cycle, totals) ->
+                val which = when {
+                    call.cycleMonth != null -> "cycle"
+                    index == 0 -> "current"
+                    else -> "previous"
+                }
+                lines += "- $which ${cycle.start} to ${cycle.end}, statement ${cycle.statement}, due ${cycle.due}: " +
+                    "spent ${amount(totals.spentMinor)}, refunded ${amount(totals.refundedMinor)}, " +
+                    "repaid ${amount(totals.repaidMinor)}, net spent ${amount(totals.netSpentMinor)}"
+                rows++
+            }
+        }
+        lines += "To list a cycle's bills, call query_bills with the card's account_id and the cycle's first and last days."
+        return AiQueryResult(lines.joinToString("\n"), rows)
+    }
+
     private fun filterText(call: AiQueryCall) = buildString {
         call.categoryId?.let { append(", category ").append(categoryLabel(it)) }
         call.accountId?.let { append(", account ").append(accountLabel(it)) }
@@ -265,16 +325,34 @@ class AiQueryRunner(categories: List<BillCategory>, accounts: List<AiAccountChoi
     }
 }
 
+/** Where the cycle tool reads: the sub-accounts, of which credit ones with a statement day are used, and their cycles. */
+class AiCycleSource(val accounts: suspend () -> List<CashAccount>, val cash: PagedCashRepository)
+
 /**
  * Runs a query on the bills it covers, read when it runs, at the rates statistics use; a distribution query on
- * today's [distribution], read when it runs.
+ * today's [distribution], and a cycle query on [cycles], both read when it runs.
  */
 class AiBillQueries(private val bills: BillRepository, private val counter: BillCounter, private val zone: ZoneId,
-    private val distribution: (suspend () -> AssetDistribution)? = null) {
+    private val distribution: (suspend () -> AssetDistribution)? = null, private val cycles: AiCycleSource? = null) {
     suspend fun run(call: AiQueryCall, runner: AiQueryRunner): AiQueryResult {
         call.distribution?.let { by ->
             val source = distribution ?: return AiQueryResult("Not available here.", 0)
             return AiDistributionText.format(source(), by, runner.english)
+        }
+        if (call.cycles) {
+            val source = cycles ?: return AiQueryResult("Not available here.", 0)
+            val cards = source.accounts().filter { it.creditProfile != null && (call.accountId == null || it.id == call.accountId) }
+                .sortedBy { it.id }
+            return runner.cycles(call, cards.map { card ->
+                val profile = requireNotNull(card.creditProfile)
+                // A statement day or due rule the calendar rejects gives no cycles rather than failing the answer.
+                val list = runCatching {
+                    call.cycleMonth?.let { listOf(CreditBillingCalendar.cycle(it, profile)) }
+                        ?: CreditBillingCalendar.currentCycle(call.from, profile).let { current ->
+                            listOf(current, CreditBillingCalendar.cycle(current.month.minusMonths(1), profile)) }
+                }.getOrNull()
+                card to list?.map { it to source.cash.observeCycleTotals(card.id, it.period(zone)).first() }
+            })
         }
         val list = bills.observeRange(call.from, call.to.plusDays(1), zone).first()
         return runner.run(call, counter.observe(list).first())

@@ -61,6 +61,8 @@ fun aiStatsTarget(records: List<AiQueryRecord>, categories: Map<Long, BillCatego
 
 private fun statsTarget(call: AiQueryCall, categories: Map<Long, BillCategory>): AiStatsTarget? {
     if (call.distribution != null) return AiStatsTarget.Assets
+    // Billing cycles are on a card's own page, not in the statistics.
+    if (call.cycles) return null
     if (call.from == call.to) return AiStatsTarget.Day(call.from)
     val month = YearMonth.from(call.from)
     if (YearMonth.from(call.to) != month) return null
@@ -92,9 +94,19 @@ fun aiQueryRange(from: LocalDate, to: LocalDate, today: LocalDate, english: Bool
     }
 }
 
-/** What a query looked up, such as "11 月支出 · 按分类 · 餐饮", or "资产分布 · 按币种". */
+/** What a query looked up, such as "11 月支出 · 按分类 · 餐饮", "资产分布 · 按币种", or "信用卡账期 · 11 月出账". */
 @Composable
 fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts: Map<Long, BillAccountChoice>): String {
+    if (call.cycles) {
+        val english = LocalConfiguration.current.locales[0].language != "zh"
+        val month = call.cycleMonth?.let { month ->
+            val label = aiQueryRange(month.atDay(1), month.atEndOfMonth(), LocalDate.now(), english)
+            stringResource(R.string.ai_query_statement_month, label)
+        } ?: stringResource(R.string.ai_query_cycles_recent)
+        return listOfNotNull(stringResource(R.string.ai_query_cycles),
+            call.accountId?.let { id -> accounts[id]?.let { it.cashAccountName.ifBlank { it.accountName } } }, month)
+            .joinToString(" · ")
+    }
     call.distribution?.let { by ->
         val what = stringResource(R.string.ai_query_distribution)
         return when (by) {

@@ -202,8 +202,8 @@
     <string name="ai_base_url_hint">For example https://api.example.com/v1</string>
     <string name="ai_model_hint">Enter a model name or choose one from the list</string>
     <string name="ai_notice_provider">Provider: AI features are provided by the service at the address you enter on this page. Valnook provides no AI service and neither handles nor keeps what passes between you and that service.</string>
-    <string name="ai_notice_when">When it connects: the app sends requests to that address only when you use AI bookkeeping, ask about bills, read a share or run the checks.</string>
-    <string name="ai_notice_sent">Data sent: the text and pictures you enter or share, and the earlier text of the same conversation (earlier pictures are not sent again); the current date, time and base currency; the names of bill categories that are not hidden; the names, currencies and types of the subaccounts shown on the Accounts page (up to 100), and which are favorites; My rules and both nicknames; with \"Send recent bills as hints\" on, the notes and categories of the last 20 bills; with \"Ask about bills\" on and when you ask, the query results: expense and income totals, the date, category, amount and note of up to 20 bills, and the shares of your assets by account, asset type and currency (percentages only). The API key is sent in a request header.</string>
+    <string name="ai_notice_when">When it connects: the app sends requests to that address only when you use AI bookkeeping or AI queries, read a share or run the checks.</string>
+    <string name="ai_notice_sent">Data sent: the text and pictures you enter or share, and the earlier text of the same conversation (earlier pictures are not sent again); the current date, time and base currency; the names of bill categories that are not hidden; the names, currencies and types of the subaccounts shown on the Accounts page (up to 100), and which are favorites; My rules and both nicknames; with \"Send recent bills as hints\" on, the notes and categories of the last 20 bills; with \"AI queries\" on and when you ask, the query results: expense and income totals, the date, category, amount and note of up to 20 bills, the dates of credit card billing cycles with what was spent, refunded and repaid in each, and the shares of your assets by account, asset type and currency (percentages only). The API key is sent in a request header.</string>
     <string name="ai_notice_not_sent">Data not sent: account balances, credit limits, net worth, asset amounts, wallet contents, investment holdings and trades, avatars, and device information.</string>
     <string name="ai_notice_storage">API key storage: the API key is encrypted on this device only, with keys managed by Android Keystore and content encrypted with AES-GCM. It is never uploaded to Valnook (which has no server), never included in local or OneDrive backups or file exports, and cannot be accessed from Web administration. After uninstalling, clearing app data, clearing all data or moving to a new device, it must be entered again.</string>
     <string name="ai_notice_cost">Costs: any charges for using AI features are settled between you and the provider.</string>
@@ -276,8 +276,8 @@
     <string name="ai_guide_replace_cancel">Cancel</string>
     <string name="ai_guide_filled_key">Example values entered. Enter your API key, then tap \"Save and check\".</string>
     <string name="ai_guide_filled">Example values entered. If the saved key is not for this service, enter a new API key here, then tap \"Save and check\".</string>
-    <string name="ai_feature_query">Ask about bills</string>
-    <string name="ai_feature_query_summary">When on, the AI can look up your bills and how your assets are spread to answer questions. The amounts, categories and notes of the bills it finds, and the shares of your accounts, asset types and currencies, are sent to the model. Asset amounts are not sent.</string>
+    <string name="ai_feature_query">AI queries</string>
+    <string name="ai_feature_query_summary">When on, the AI can look up your bills, credit card billing cycles and how your assets are spread to answer questions. The amounts, categories and notes of the bills it finds, what was spent, refunded and repaid in each billing cycle, and the shares of your accounts, asset types and currencies are sent to the model. Balances, credit limits and asset amounts are not sent.</string>
     <string name="ai_chat_example_query">How much did food cost this month</string>
     <string name="ai_chat_querying">Looking up: %1$s</string>
     <plurals name="ai_query_process"><item quantity="one">Lookup · %1$d</item><item quantity="other">Lookups · %1$d</item></plurals>
@@ -298,6 +298,9 @@
     <string name="ai_query_distribution">Asset distribution</string>
     <string name="ai_query_by_asset_type">by asset type</string>
     <string name="ai_query_by_currency">by currency</string>
+    <string name="ai_query_cycles">Credit card billing cycles</string>
+    <string name="ai_query_cycles_recent">current and previous</string>
+    <string name="ai_query_statement_month">%1$s statement</string>
     <string name="ai_query_by_amount">largest first</string>
     <string name="ai_query_keyword">note has \"%1$s\"</string>
     <string name="ai_query_shortened">cut to 13 months</string>

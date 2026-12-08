@@ -87,7 +87,8 @@ enum class AiDistributionBy { ALL, ACCOUNT, ASSET_TYPE, CURRENCY }
  * [from] to [to] inclusive. [type] is required for a summary; a null one lists expenses and income both.
  * [categoryId] matches a category or one of its sub-categories. [shortened]: the range asked for was longer than
  * [AiRules.QUERY_MONTHS] and was cut to its last months. With [distribution], it is instead a look at how today's
- * assets are spread, and only that field counts.
+ * assets are spread, and only that field counts. With [cycles], it is a look at credit card billing cycles: only
+ * [accountId] (one card, or every sent card when null) and [cycleMonth] count.
  */
 data class AiQueryCall(
     val summary: Boolean,
@@ -103,6 +104,10 @@ data class AiQueryCall(
     val shortened: Boolean = false,
     /** Set for a query of how today's assets are spread (shares only); its range is then today. */
     val distribution: AiDistributionBy? = null,
+    /** Set for a query of credit card billing cycles; its range is then today, the day the current cycle is found from. */
+    val cycles: Boolean = false,
+    /** The statement month of the one cycle asked for; null gives each card's current and previous cycles. */
+    val cycleMonth: java.time.YearMonth? = null,
 )
 
 /**

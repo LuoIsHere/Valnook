@@ -119,11 +119,11 @@ internal fun createDatabaseGraph(
     val aiPictures = dev.valnook.data.ai.StoreAiPictures(images)
     val bills = dev.valnook.data.repository.RoomBills(database)
     // Questions about bills count them as statistics do, at each bill's own day's rate; how assets are spread is
-    // worked out as the statistics page does, from today's snapshot.
+    // worked out as the statistics page does, from today's snapshot; billing cycles as a credit card's page counts them.
     val aiQueries = dev.valnook.data.ai.AiBillQueries(bills, dev.valnook.domain.repository.BillCounter(bills,
-        settings.observeSettings(), RoomOverview(database).observeFxContext(), clock.zone), clock.zone) {
-        dev.valnook.domain.calculation.AssetDistribution.calculate(RoomOverview(database).snapshot())
-    }
+        settings.observeSettings(), RoomOverview(database).observeFxContext(), clock.zone), clock.zone,
+        distribution = { dev.valnook.domain.calculation.AssetDistribution.calculate(RoomOverview(database).snapshot()) },
+        cycles = dev.valnook.data.ai.AiCycleSource({ RoomOverview(database).snapshot().cash }, cash))
     val walletPrivate = LocalWalletPrivateRepository(context, database, persistentPrivateCards, copyKeys = backupKeys)
     return DatabaseGraph(
         database = database,

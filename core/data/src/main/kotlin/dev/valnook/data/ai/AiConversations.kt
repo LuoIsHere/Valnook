@@ -117,6 +117,8 @@ internal object AiConversations {
         put("limit", JsonPrimitive(call.limit))
         if (call.shortened) put("shortened", JsonPrimitive(true))
         call.distribution?.let { put("distribution", JsonPrimitive(it.name)) }
+        if (call.cycles) put("cycles", JsonPrimitive(true))
+        call.cycleMonth?.let { put("cycleMonth", JsonPrimitive(it.toString())) }
     })
 
     fun decodeQuery(o: JsonObject): AiQueryCall? = runCatching {
@@ -128,7 +130,8 @@ internal object AiConversations {
             string("keyword").orEmpty(), string("sort")?.let(AiQuerySort::valueOf) ?: AiQuerySort.TIME_DESC,
             (o["limit"] as? JsonPrimitive)?.intOrNull ?: AiRules.QUERY_BILL_ROWS,
             (o["shortened"] as? JsonPrimitive)?.booleanOrNull ?: false,
-            string("distribution")?.let(dev.valnook.domain.ai.AiDistributionBy::valueOf))
+            string("distribution")?.let(dev.valnook.domain.ai.AiDistributionBy::valueOf),
+            (o["cycles"] as? JsonPrimitive)?.booleanOrNull ?: false, string("cycleMonth")?.let(java.time.YearMonth::parse))
     }.getOrNull()
 
     fun toolResult(callId: String, content: String) = JsonObject(mapOf("role" to JsonPrimitive("tool"),

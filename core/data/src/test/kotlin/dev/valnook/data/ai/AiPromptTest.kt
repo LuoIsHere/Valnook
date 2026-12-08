@@ -101,12 +101,15 @@ class AiPromptTest {
             it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }
         val off = AiPrompt.fixedRules(AiSettings(), english = false)
         assertTrue(off.contains("You cannot look up the user's bills"))
-        assertTrue(off.contains("对话查询"))
+        assertTrue(off.contains("AI 查询"))
         val on = AiPrompt.fixedRules(AiSettings(query = true), english = true, bills = true, queries = true)
         assertTrue(on.contains("call query_summary or query_bills"))
         assertTrue(on.contains("up to 3 rounds"))
         // How assets are spread can be asked, in shares only; amounts still cannot.
         assertTrue(on.contains("call query_distribution: it gives shares in percent only"))
+        // Billing cycles can be asked, without what a card owes or its limit.
+        assertTrue(on.contains("call query_credit_cycles"))
+        assertTrue(on.contains("Balances, what a card owes, credit limits"))
         assertTrue(off.contains("how their assets are spread"))
         assertFalse(on.contains("You cannot look up the user's bills"))
         // Only questions: no drafts made in conversation, and the user is told where to turn them on.
@@ -114,9 +117,10 @@ class AiPromptTest {
         assertTrue(onlyQueries.contains("Recording bills here is turned off"))
         assertTrue(onlyQueries.contains("AI 记账"))
         val conversation = listOf(AiPrompt.message("user", "How much on food this month?"))
-        assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_distribution"),
+        assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_credit_cycles", "query_distribution"),
             names(AiPrompt.chatRequest("s", conversation, false, bills = true, queries = true)))
-        assertEquals(listOf("query_summary", "query_bills", "query_distribution"), names(AiPrompt.chatRequest("s", conversation, false, bills = false, queries = true)))
+        assertEquals(listOf("query_summary", "query_bills", "query_credit_cycles", "query_distribution"),
+            names(AiPrompt.chatRequest("s", conversation, false, bills = false, queries = true)))
         // Answering from results needs less room, and once the queries are used up no tool may be called.
         val answering = AiPrompt.chatRequest("s", conversation, false, bills = true, queries = true, toolsOff = true, afterQuery = true)
         assertEquals("none", answering["tool_choice"]!!.jsonPrimitive.content)

@@ -7,12 +7,16 @@ import dev.valnook.data.ai.*
 import dev.valnook.data.database.SettingsEntity
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.repository.RoomBills
+import dev.valnook.data.repository.RoomCash
 import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.ai.*
+import dev.valnook.domain.model.BalanceAccountType
 import dev.valnook.domain.model.BillDraft
 import dev.valnook.domain.model.BillType
+import dev.valnook.domain.model.CreditAccountInput
+import dev.valnook.domain.model.CreditDueRule
 import dev.valnook.domain.repository.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -64,7 +68,8 @@ class AiQueryAssistantTest {
         service.saveQuery(true)
         val bills = RoomBills(db)
         val queries = AiBillQueries(bills, BillCounter(bills, RoomSettings(db, clock).observeSettings(),
-            RoomOverview(db).observeFxContext(), zone), zone)
+            RoomOverview(db).observeFxContext(), zone), zone,
+            cycles = AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())))
         assistant = RoomAiAssistant(db, chat, service, keys, clock, { true }, pictures, pictures, client, queries)
         // Synthetic November: two lunches and a salary.
         val commands = RoomFinancialCommands(db, clock)
@@ -105,7 +110,7 @@ class AiQueryAssistantTest {
         replies += text("Food came to 77.00.")
         val id = assistant.send(null, "What did food cost this month?", emptyList())
         assertEquals(2, requests.size)
-        assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_distribution"), toolNames(requests[0]))
+        assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_credit_cycles", "query_distribution"), toolNames(requests[0]))
         assertEquals(4096, requests[0]["max_tokens"]!!.jsonPrimitive.int)
         // The second request has the reply and its result in full, and less room to answer in.
         val second = sent(requests[1])
@@ -231,12 +236,49 @@ class AiQueryAssistantTest {
         replies += text("Ask away.")
         assistant.send(id, "And now?", emptyList())
         assertTrue(sent(requests.last()).first()["content"]!!.jsonPrimitive.content.contains(rule))
-        assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_distribution"), toolNames(requests.last()))
+        assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_credit_cycles", "query_distribution"), toolNames(requests.last()))
+    }
+
+    @Test fun a_question_about_a_card_gets_its_billing_cycles_without_balances_or_limits() = runBlocking {
+        // A synthetic card with its statement on the 7th: one payment in the cycle that ended on 11/7, one in this one.
+        val commands = RoomFinancialCommands(db, clock)
+        val bank = commands.execute(SaveAccount(id(), null, null, "Synthetic Card Bank", "", listOf(CashBalanceChange("CNY",
+            -123_456, null, name = "Synthetic card", type = BalanceAccountType.CREDIT,
+            credit = CreditAccountInput(9_870_000, 7, CreditDueRule.AfterStatementDays(20), null))))).id
+        val card = RoomOverview(db).snapshot().cash.single { it.account_id == bank }.id
+        fun at(month: Int, day: Int) = LocalDate.of(2026, month, day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        commands.execute(SaveBill(id(), null, null, BillDraft(BillType.EXPENSE, at(11, 3), 6_000, "CNY", 0, card, 6_000,
+            categoryId = food, note = "Synthetic dinner")))
+        commands.execute(SaveBill(id(), null, null, BillDraft(BillType.EXPENSE, at(11, 10), 12_000, "CNY", 0, card, 12_000,
+            categoryId = food, note = "Synthetic dinner")))
+        val savings = RoomOverview(db).snapshot().cash.first { it.id != card }.id
+        replies += calls(call("c1", "query_credit_cycles", "{}"),
+            call("c2", "query_credit_cycles", """{"account_id":$savings}"""),
+            call("c3", "query_credit_cycles", """{"account_id":$card,"statement_month":"2026-10"}"""))
+        replies += text("This cycle 120.00 so far.")
+        val id = assistant.send(null, "How much on my card this cycle?", emptyList())
+        val results = sent(requests[1]).filter { it["role"]!!.jsonPrimitive.content == "tool" }
+            .map { it["content"]!!.jsonPrimitive.content }
+        val both = results[0]
+        assertTrue(both, both.contains("$card Synthetic Card Bank · Synthetic card CNY, statement day 7:"))
+        assertTrue(both, both.contains("- current 2026-11-08 to 2026-12-07, statement 2026-12-07, due 2026-12-27: " +
+            "spent 120.00, refunded 0.00, repaid 0.00, net spent 120.00"))
+        assertTrue(both, both.contains("- previous 2026-10-08 to 2026-11-07, statement 2026-11-07, due 2026-11-27: spent 60.00,"))
+        // Only the card: the savings account has no cycles, and neither the balance nor the limit is given.
+        assertFalse(both, both.contains("Synthetic Bank"))
+        assertFalse(both, both.contains("1234.56") || both.contains("98700"))
+        assertTrue(results[1], results[1].startsWith("Error: account_id $savings is not a listed credit account."))
+        assertTrue(results[2], results[2].contains("- cycle 2026-09-08 to 2026-10-07, statement 2026-10-07, due 2026-10-27: spent 0.00,"))
+        val records = messages(id).last().queries
+        assertEquals(listOf(false, true, false), records.map { it.error })
+        assertTrue(records[0].call!!.cycles)
+        assertEquals(2, records[0].rows)
+        assertEquals(YearMonth.of(2026, 10), records[2].call!!.cycleMonth)
     }
 
     @Test fun the_tools_follow_the_switches() = runBlocking {
         service.saveQuery(false)
-        replies += text("Turn on Ask about bills in Settings.")
+        replies += text("Turn on AI queries in Settings.")
         assistant.send(null, "How much this month?", emptyList())
         assertEquals(listOf("create_bill_drafts"), toolNames(requests.last()))
         // Only questions: the chat is there, without the draft tool.
@@ -245,7 +287,7 @@ class AiQueryAssistantTest {
         assertTrue(service.observeFeatures().first().chatEntry)
         replies += text("Ask away.")
         assistant.send(null, "Hi", emptyList())
-        assertEquals(listOf("query_summary", "query_bills", "query_distribution"), toolNames(requests.last()))
+        assertEquals(listOf("query_summary", "query_bills", "query_credit_cycles", "query_distribution"), toolNames(requests.last()))
         assertTrue(sent(requests.last()).first()["content"]!!.jsonPrimitive.content.contains("Recording bills here is turned off"))
     }
 }

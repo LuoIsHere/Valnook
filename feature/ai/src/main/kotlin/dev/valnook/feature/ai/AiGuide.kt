@@ -40,7 +40,7 @@ import java.time.format.FormatStyle
  * when DeepSeek changes a name or an address, this is the one place to change. Filling it in is the same as typing it.
  */
 internal object AiGuideExample {
-    val CHECKED: LocalDate = LocalDate.of(2026, 11, 15)
+    val CHECKED: LocalDate = LocalDate.of(2026, 12, 8)
     const val BASE_URL = "https://api.deepseek.com"
     const val MODEL = "deepseek-flash"
     const val EXTRA_PARAMS = ""

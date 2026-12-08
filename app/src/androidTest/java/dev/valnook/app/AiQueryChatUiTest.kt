@@ -140,7 +140,7 @@ class AiQueryChatUiTest {
         openChat()
         rule.onNodeWithText("这个月餐饮花了多少").assertDoesNotExist()
         ScriptedAiTransport.reply {
-            AiHttpResponse(200, """{"choices":[{"message":{"role":"assistant","content":"打开设置里的“对话查询”后可以回答这类问题。"}}],
+            AiHttpResponse(200, """{"choices":[{"message":{"role":"assistant","content":"打开设置里的“AI 查询”后可以回答这类问题。"}}],
                 "usage":{"prompt_tokens":800,"completion_tokens":20,"total_tokens":820}}""")
         }
         send("上个月花了多少")

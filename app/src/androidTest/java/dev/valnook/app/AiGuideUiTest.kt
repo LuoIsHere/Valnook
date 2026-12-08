@@ -44,7 +44,7 @@ class AiGuideUiTest {
         rule.onNodeWithTag("ai-guide-previous").assertIsNotEnabled()
         rule.onNodeWithText(text(AiR.string.ai_guide_notice_example), substring = true).assertExists()
         // The check date is written out in the app's language.
-        rule.onNodeWithText(text(AiR.string.ai_guide_notice_checked, "2026年11月15日"), substring = true)
+        rule.onNodeWithText(text(AiR.string.ai_guide_notice_checked, "2026年12月8日"), substring = true)
             .assertExists()
         rule.onNodeWithText(text(AiR.string.ai_guide_notice_key), substring = true).assertExists()
         repeat(7) { next() }

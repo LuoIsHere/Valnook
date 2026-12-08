@@ -177,4 +177,42 @@ class AiQueriesTest {
         assertEquals(2, accountsOnly.rows)
         assertTrue(AiDistributionText.format(distribution, AiDistributionBy.ASSET_TYPE, english = false).text.contains("未分类: 75.0%"))
     }
+
+    @Test fun cycle_queries_take_a_listed_card_and_a_month_and_give_no_balances() {
+        val today = LocalDate.parse("2026-11-20")
+        val withCard = accounts + AiAccountChoice(9, "Synthetic credit", "USD", favorite = false, credit = true)
+        val dated = AiQueryReader(categories, withCard, today)
+        val all = dated.read(AiQueryTools.CYCLES, "")
+        assertTrue(all.cycles); assertNull(all.accountId); assertNull(all.cycleMonth)
+        assertEquals(today, all.from); assertEquals(today, all.to)
+        val october = dated.read(AiQueryTools.CYCLES, "{\"account_id\":9,\"statement_month\":\"2026-10\"}")
+        assertEquals(9L, october.accountId)
+        assertEquals(java.time.YearMonth.of(2026, 10), october.cycleMonth)
+        // A savings account or one never sent is not a card to look up; a month must be a month.
+        listOf("{\"account_id\":7}", "{\"account_id\":99}", "{\"statement_month\":\"soon\"}").forEach { arguments ->
+            assertThrows(arguments, AiQueryError::class.java) { dated.read(AiQueryTools.CYCLES, arguments) }
+        }
+        // Stored with the answer and read back as run.
+        assertEquals(october, AiConversations.decodeQuery(AiConversations.encodeQuery(october)))
+
+        val profile = CreditAccountProfile(5_000_000, 25, CreditDueRule.FixedDayOfMonth(15), null)
+        val card = CashAccount(3, usd, -987_654, 1, id = 9, name = "Synthetic credit", creditProfile = profile)
+        val hiddenCard = card.copy(id = 10, name = "Not sent")
+        val current = dev.valnook.domain.calculation.CreditBillingCalendar.currentCycle(today, profile)
+        val previous = dev.valnook.domain.calculation.CreditBillingCalendar.cycle(current.month.minusMonths(1), profile)
+        val result = AiQueryRunner(categories, withCard, english = true).cycles(all, listOf(
+            card to listOf(current to CreditCycleTotals(12_345, 1_000, 0), previous to CreditCycleTotals(500, 0, 20_000)),
+            hiddenCard to listOf(current to CreditCycleTotals(1, 0, 0))))
+        assertTrue(result.text, result.text.contains("9 Synthetic credit USD, statement day 25:\n" +
+            "- current 2026-10-26 to 2026-11-25, statement 2026-11-25, due 2026-12-15: spent 123.45, refunded 10.00, " +
+            "repaid 0.00, net spent 113.45\n" +
+            "- previous 2026-09-26 to 2026-10-25, statement 2026-10-25, due 2026-11-15: spent 5.00, refunded 0.00, " +
+            "repaid 200.00, net spent 5.00"))
+        assertFalse("only cards that were sent", result.text.contains("Not sent"))
+        listOf("9876", "50000").forEach { assertFalse("no balance or limit $it", result.text.contains(it)) }
+        assertEquals(2, result.rows)
+        val none = AiQueryRunner(categories, accounts, english = true).cycles(all, emptyList())
+        assertTrue(none.text.endsWith("No credit cards with a statement day match."))
+        assertEquals(0, none.rows)
+    }
 }

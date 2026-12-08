@@ -200,8 +200,8 @@
     <string name="ai_base_url_hint">例如 https://api.example.com/v1</string>
     <string name="ai_model_hint">填写模型名，或从列表中选择</string>
     <string name="ai_notice_provider">服务提供方：AI 功能由您在本页填写的接口地址所对应的服务提供。Valnook 不提供 AI 服务，不经手、不保存您与该服务之间传输的内容。</string>
-    <string name="ai_notice_when">联网时机：仅在您使用 AI 记账、对话查询、分享识别或执行能力检测时，应用才会向该地址发送请求。</string>
-    <string name="ai_notice_sent">发送的数据：您输入或分享的文字和图片，以及同一对话中之前的文字往来（之前的图片不再发送）；当前日期时间与主币种；未隐藏的账单分类名称；账户页上显示的子账户（最多 100 个）的名称、币种、类型和是否收藏；“我的规则”与双方昵称；开启“发送最近的记账习惯作为参考”后，最近 20 条账单的备注及分类；开启“对话查询”并提问时的查询结果，包括收支汇总金额，最多 20 笔账单的日期、分类、金额和备注，以及按账户、资产类型、币种的资产占比（只有百分比）。API Key 通过请求头发送。</string>
+    <string name="ai_notice_when">联网时机：仅在您使用 AI 记账、AI 查询、分享识别或执行能力检测时，应用才会向该地址发送请求。</string>
+    <string name="ai_notice_sent">发送的数据：您输入或分享的文字和图片，以及同一对话中之前的文字往来（之前的图片不再发送）；当前日期时间与主币种；未隐藏的账单分类名称；账户页上显示的子账户（最多 100 个）的名称、币种、类型和是否收藏；“我的规则”与双方昵称；开启“发送最近的记账习惯作为参考”后，最近 20 条账单的备注及分类；开启“AI 查询”并提问时的查询结果，包括收支汇总金额，最多 20 笔账单的日期、分类、金额和备注，信用卡账期的日期及各期消费、退款和还款合计，以及按账户、资产类型、币种的资产占比（只有百分比）。API Key 通过请求头发送。</string>
     <string name="ai_notice_not_sent">不发送的数据：账户余额、信用额度、净资产、各项资产的金额、卡包内容、投资持仓与交易记录、头像及设备信息。</string>
     <string name="ai_notice_storage">API Key 保存：API Key 仅加密保存在本设备，使用 Android Keystore 管理密钥，并通过 AES-GCM 加密内容。不会上传至 Valnook 的服务器（Valnook 没有服务器），不会纳入本地备份、OneDrive 等云备份或其他文件导出，网页端管理也无法访问。卸载应用、清除应用数据、清空全部数据或换机后需重新填写。</string>
     <string name="ai_notice_cost">费用：使用 AI 功能产生的费用由您与服务提供方结算。</string>
@@ -274,8 +274,8 @@
     <string name="ai_guide_replace_cancel">取消</string>
     <string name="ai_guide_filled_key">已填入示例参数。请填写 API Key，然后点击“保存并检测”。</string>
     <string name="ai_guide_filled">已填入示例参数。已保存的 Key 如不属于该服务，请在此填写新的 API Key，然后点击“保存并检测”。</string>
-    <string name="ai_feature_query">对话查询</string>
-    <string name="ai_feature_query_summary">开启后，AI 可以查询您的账单和资产分布来回答问题。查询到的账单金额、分类和备注，以及各账户、资产类型、币种的占比会发送给模型。资产金额不发送。</string>
+    <string name="ai_feature_query">AI 查询</string>
+    <string name="ai_feature_query_summary">开启后，AI 可以查询您的账单、信用卡账期和资产分布来回答问题。查询到的账单金额、分类和备注，信用卡各期的消费、退款和还款合计，以及各账户、资产类型、币种的占比会发送给模型。余额、信用额度和资产金额不发送。</string>
     <string name="ai_chat_example_query">这个月餐饮花了多少</string>
     <string name="ai_chat_querying">正在查询：%1$s</string>
     <plurals name="ai_query_process"><item quantity="other">查询过程 · %1$d 次</item></plurals>
@@ -296,6 +296,9 @@
     <string name="ai_query_distribution">资产分布</string>
     <string name="ai_query_by_asset_type">按资产类型</string>
     <string name="ai_query_by_currency">按币种</string>
+    <string name="ai_query_cycles">信用卡账期</string>
+    <string name="ai_query_cycles_recent">本期和上期</string>
+    <string name="ai_query_statement_month">%1$s出账</string>
     <string name="ai_query_by_amount">按金额从高到低</string>
     <string name="ai_query_keyword">备注含“%1$s”</string>
     <string name="ai_query_shortened">已截为 13 个月</string>
