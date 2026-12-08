@@ -35,9 +35,10 @@ import kotlinx.coroutines.withContext
  *
  * In two steps, so the user can be asked to confirm it is them in between: [open] derives the secret and opens the
  * copies in memory, writing nothing; [OpenedWalletBacks.restore] writes them back. A copy opens with the key file this
- * device has for its key id (the one in use, or one kept for older copies). When the secret does not open that, the
- * key file in OneDrive is tried: another device may have changed the passphrase or the recovery key since this device
- * last saw it.
+ * device has for its key id (the one in use, one kept for older copies, or one a restored backup carried). When the
+ * secret does not open that, the key file in OneDrive is tried: another device may have changed the passphrase or the
+ * recovery key since this device last saw it. Backup encryption need not be on: copies a restore brought stay until
+ * they are brought back (see [LocalWalletPrivateRepository.adoptCopies]).
  */
 class WalletRecovery internal constructor(
     private val keys: BackupKeyStore,
@@ -52,14 +53,13 @@ class WalletRecovery internal constructor(
      * Opens the copies of the lost card backs with [secret], which is cleared. Lost backs with no copy, a damaged one,
      * or one sealed to a key the secret does not open are left out and counted in [OpenedWalletBacks.remaining].
      *
-     * @throws EncryptionException STATE_CHANGED while backup encryption is off; WRONG_SECRET when the secret opens
-     *   none of the key files the copies need, here or in OneDrive; NETWORK when it does not open this device's file
+     * @throws EncryptionException WRONG_SECRET when the secret opens none of the key files the copies need, here or
+     *   in OneDrive; NETWORK when it does not open this device's file
      *   and OneDrive, which may hold a newer one, could not be reached; KEY_FILE_INVALID when the file in OneDrive is
      *   not signed by its key; INVALID_RECOVERY_KEY and NOT_ENOUGH_MEMORY as elsewhere; KEY_STORE_UNAVAILABLE when
      *   the card backs could not be checked just now.
      */
     override suspend fun open(secret: BackupUnlock): OpenedWalletBacks = try {
-        if (!keys.enabled) fail(EncryptionError.STATE_CHANGED)
         val lost = try {
             wallet.lostBacks()
         } catch (error: CancellationException) {

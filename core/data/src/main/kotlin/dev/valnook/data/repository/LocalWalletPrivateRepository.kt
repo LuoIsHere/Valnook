@@ -8,6 +8,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import androidx.room.withTransaction
+import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.KeyId
 import dev.valnook.crypto.WalletCopy
 import dev.valnook.data.database.ValnookDatabase
@@ -52,7 +53,9 @@ import javax.crypto.spec.GCMParameterSpec
  * the wallet public key of the key file in use, so writing one needs no passphrase, and only the passphrase or the
  * recovery key opens it. It is what brings card backs back when the device key behind the primary record is lost. A
  * copy is written after its primary; one missing or behind (another revision or key) is written again after the next
- * successful read or save, while the key is usable.
+ * successful read or save, while the key is usable. Copies a restore brought ([adoptCopies]) stand for card backs
+ * not written here yet: they stay, with their key files, while encryption is off and when it is turned off, until
+ * brought back or cleared.
  *
  * Nothing here waits for the user: a use of the key outside its window throws
  * [WalletPrivateProblem.AUTHENTICATION_REQUIRED] at once, and the caller asks the user, then calls again.
@@ -193,8 +196,7 @@ class LocalWalletPrivateRepository(
                 lost.isNotEmpty() -> CardBackState.LOST
                 else -> CardBackState.PROTECTED
             }
-            // Copies left while backup encryption is off are about to be deleted and cannot be opened.
-            val recoverable = if (copyKeys?.enabled == true) lost.count { it.copy != null } else 0
+            val recoverable = lost.count { it.copy?.let(::opensHere) == true }
             CardBackStatus(state, lost.size, recoverable)
         }
     }
@@ -357,8 +359,10 @@ class LocalWalletPrivateRepository(
                 check(decode(requireNotNull(records.read(back.token))) == back.content) { "Card back not restored" }
                 damaged -= back.token
             }
-            // Copies of the backs written back may be sealed to an older key: the next refresh checks them all.
-            copiesCurrentFor = null
+            // Copies of the backs written back may be sealed to an older key: the next refresh checks them all. With
+            // encryption off nothing refreshes them, so they go now, with key files no copy needs any more. Either
+            // way they no longer count as still to be recovered.
+            cleanCopies(db.walletPrivateIdentity().tokens().toSet())
             todo.size
         }
     }
@@ -385,51 +389,76 @@ class LocalWalletPrivateRepository(
      * passphrase or the recovery key, writes them back. Call right after the restore commits and before [cleanup],
      * which would otherwise drop key files kept for older copies.
      *
-     * Only while backup encryption is on, and only copies sealed to a key file this device has (the one in use, one
-     * kept for older copies, or the one the restore just took over): any other could never be opened here, yet would
-     * show as a card back to recover. A copy whose card is not here, or whose card already has a card back, is
-     * dropped; so are a card's copies after its first. Copy files go first and the links after them in one
-     * transaction, so a stop part way leaves only files no card links to, which [cleanup] deletes. Needs neither the
-     * card key nor the user. Returns how many were linked.
+     * [keyFile], the key file the backup carried for its copies and checked with its root key when it was staged, is
+     * kept first unless this device has one for that key already. Then only copies sealed to a key file this device
+     * has are linked (the one in use, one kept for older copies, the one the restore took over, or [keyFile]): any
+     * other could never be opened here, yet would show as a card back to recover. That holds whether backup encryption
+     * is on or off. A copy whose card is not here, or whose card already has a card back, is dropped; so are a card's
+     * copies after its first. Copy files go first and the links after them in one transaction, so a stop part way
+     * leaves only files no card links to, which [cleanup] deletes. Needs neither the card key nor the user. Returns
+     * how many were linked.
      */
-    internal suspend fun adoptCopies(restored: List<WalletCopy>): Int = withContext(Dispatchers.IO + NonCancellable) {
-        val copies = copies ?: return@withContext 0
-        val keys = copyKeys ?: return@withContext 0
-        mutex.withLock {
-            if (!keys.enabled || restored.isEmpty()) return@withLock 0
-            val opens = restored.map { it.keyId }.toSet().filter { keys.walletKeyFile(it) != null }.toSet()
-            val taken = db.walletPrivateIdentity().all().map { it.card_id }.toSet()
-            val links = restored.distinctBy { it.cardId }
-                .filter { it.keyId in opens && it.cardId !in taken && db.wallet().card(it.cardId) != null }
-                .map { copy -> WalletPrivateIdentity(copy.cardId, UUID.randomUUID().toString()) to copy }
-            if (links.isEmpty()) return@withLock 0
-            links.forEach { (identity, copy) -> copies.write(identity.token, copy) }
-            val linked = db.withTransaction {
-                check(!db.audit().maintenanceState().maintenance_in_progress) { "Maintenance in progress" }
-                links.count { (identity, _) ->
-                    // A card deleted, or given a card back, since the check above keeps what it has now.
-                    val free = db.wallet().card(identity.card_id) != null &&
-                        db.walletPrivateIdentity().token(identity.card_id) == null
-                    if (free) db.walletPrivateIdentity().insert(identity)
-                    free
+    internal suspend fun adoptCopies(restored: List<WalletCopy>, keyFile: KeyFile? = null): Int =
+        withContext(Dispatchers.IO + NonCancellable) {
+            val copies = copies ?: return@withContext 0
+            val keys = copyKeys ?: return@withContext 0
+            mutex.withLock {
+                if (restored.isEmpty()) return@withLock 0
+                keyFile?.takeIf { file -> restored.any { it.keyId == file.keyId } }?.let(keys::keepWalletKeyFile)
+                val opens = restored.map { it.keyId }.toSet().filter { keys.walletKeyFile(it) != null }.toSet()
+                val taken = db.walletPrivateIdentity().all().map { it.card_id }.toSet()
+                val links = restored.distinctBy { it.cardId }
+                    .filter { it.keyId in opens && it.cardId !in taken && db.wallet().card(it.cardId) != null }
+                    .map { copy -> WalletPrivateIdentity(copy.cardId, UUID.randomUUID().toString()) to copy }
+                if (links.isEmpty()) return@withLock 0
+                links.forEach { (identity, copy) -> copies.write(identity.token, copy) }
+                val linked = db.withTransaction {
+                    check(!db.audit().maintenanceState().maintenance_in_progress) { "Maintenance in progress" }
+                    links.count { (identity, _) ->
+                        // A card deleted, or given a card back, since the check above keeps what it has now.
+                        val free = db.wallet().card(identity.card_id) != null &&
+                            db.walletPrivateIdentity().token(identity.card_id) == null
+                        if (free) db.walletPrivateIdentity().insert(identity)
+                        free
+                    }
                 }
+                // Names their keys as still to be recovered at once, so turning encryption off keeps their key files.
+                cleanCopies(db.walletPrivateIdentity().tokens().toSet())
+                linked
             }
-            copiesCurrentFor = null
-            linked
         }
-    }
 
     /**
-     * Deletes copies no card links to any more, or all of them once backup encryption is off, and then the key files
-     * no copy left is sealed to. Holds mutex.
+     * Deletes copies no card links to any more, and then the key files no copy left is sealed to. Once backup
+     * encryption is off, no copy is written or refreshed: only those standing for card backs never written here
+     * (brought by a restore, still to be recovered) stay, while their key file is here to open them. Their keys are
+     * named to the key store as such, so turning encryption off later keeps those key files too. Holds mutex.
      */
     private fun cleanCopies(live: Set<String>) {
         val copies = copies ?: return
         val keys = copyKeys ?: return
         copiesCurrentFor = null
-        if (keys.enabled) copies.names().filter { it !in live }.forEach(copies::delete) else copies.deleteAll()
-        val used = copies.names().mapNotNull { runCatching { copies.read(it)?.keyId }.getOrNull() }
-        keys.keepWalletKeyFiles(used.toSet())
+        val written = writtenTokens()
+        val keep = if (keys.enabled) live else live.filter { token ->
+            token !in written && runCatching { copies.read(token) }.getOrNull()?.let(::opensHere) == true
+        }.toSet()
+        copies.names().filter { it !in keep }.forEach(copies::delete)
+        val left = copies.names()
+            .mapNotNull { token -> runCatching { copies.read(token) }.getOrNull()?.let { token to it } }
+        keys.keepWalletKeyFiles(left.map { it.second.keyId }.toSet(),
+            left.filter { it.first !in written }.map { it.second.keyId }.toSet())
+    }
+
+    /** The tokens with a card back written here, old store included: a copy of any other stands for one to recover. */
+    private fun writtenTokens(): Set<String> = records.names() + legacy?.names().orEmpty()
+
+    /**
+     * Whether [copy] can be opened from this device: always while backup encryption is on (a key file this device
+     * lacks may still come from OneDrive), otherwise only with a key file kept here for its key.
+     */
+    private fun opensHere(copy: WalletCopy): Boolean {
+        val keys = copyKeys ?: return false
+        return keys.enabled || keys.walletKeyFile(copy.keyId) != null
     }
 
     /** [refreshCopies], whose failures never fail the read or the save it follows: the next one tries again. */
@@ -456,12 +485,17 @@ class LocalWalletPrivateRepository(
         val target = keys.copyTarget() ?: return
         if (copiesCurrentFor == target.keyId) return
         val used = mutableSetOf(target.keyId)
+        val restored = mutableSetOf<KeyId>()
+        val written = writtenTokens()
         var current = true
         for (identity in db.walletPrivateIdentity().all()) {
             val copy = runCatching { copies.read(identity.token) }.getOrNull()
             val revision = runCatching { records.revision(identity.token) }.getOrNull()
             if (revision == null || identity.token in damaged) {
-                copy?.let { used += it.keyId }
+                copy?.let {
+                    used += it.keyId
+                    if (identity.token !in written) restored += it.keyId
+                }
                 continue
             }
             if (copy?.keyId == target.keyId && copy.cardId == identity.card_id && copy.revision == revision) continue
@@ -475,7 +509,7 @@ class LocalWalletPrivateRepository(
         }
         // Until every copy is current, an older key file may still be the only way to open one.
         if (!current) return
-        keys.keepWalletKeyFiles(used)
+        keys.keepWalletKeyFiles(used, restored)
         copiesCurrentFor = target.keyId
     }
 

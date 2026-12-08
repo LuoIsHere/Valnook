@@ -251,12 +251,18 @@ internal object BackupContract {
     const val AI_KEY_PATH = "secure/ai-key.bin"
 
     /**
+     * The key file the copies are sealed to, as [dev.valnook.crypto.KeyFile.encode] writes it: its wallet key pair,
+     * locked by the passphrase and the recovery key, is what opens them on a device that never had that key file.
+     */
+    const val WALLET_KEY_FILE_PATH = "secure/wallet-key-file.json"
+
+    /**
      * Entries only an encrypted archive may hold, each written only when there is something to carry (see
      * [SecureEntries]). They are not payload: the manifest does not list them and the data version does not change
-     * with them, because the archive's encryption already covers their integrity and each is encrypted on its own as
-     * well. A reader refuses them in a plain archive, like any entry not in [zipPaths].
+     * with them, because the archive's encryption already covers their integrity, and each secret in them is
+     * encrypted on its own as well. A reader refuses them in a plain archive, like any entry not in [zipPaths].
      */
-    val encryptedOnlyPaths: Set<String> = setOf(WALLET_COPIES_PATH, AI_KEY_PATH)
+    val encryptedOnlyPaths: Set<String> = setOf(WALLET_COPIES_PATH, AI_KEY_PATH, WALLET_KEY_FILE_PATH)
 
     val importOrder = listOf(
         "account_icon_images", "account_groups", "savings_accounts", "operations", "asset_types", "instruments", "cash_accounts", "credit_account_profiles", "wallet_card_images", "wallet_cards", "investments",

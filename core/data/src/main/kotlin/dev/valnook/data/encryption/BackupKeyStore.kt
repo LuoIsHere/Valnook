@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -127,7 +128,9 @@ data class KeyStoreSummary(
  *   scheduled backups run while the phone is locked), in the slots "root" and "next-root";
  * - the key file cache and the progress of a change: plain JSON beside it. The key file holds only locks and is signed.
  * - key files of earlier root keys, while passphrase copies of card backs may still be sealed to them (see
- *   [WalletCopyKeys]): beside the cache, until the copies are written again or encryption is turned off.
+ *   [WalletCopyKeys]): beside the cache, until the copies are written again or encryption is turned off. Those of
+ *   copies a restore brought, still to be recovered, stay after that too, until those card backs are recovered or
+ *   cleared.
  *
  * Not for demo data. Methods are synchronous file and keystore work: call them off the main thread. Every change is
  * made while holding [changes]; reads are safe at any time.
@@ -268,8 +271,20 @@ class BackupKeyStore internal constructor(
                 ?.let { runCatching { KeyFile.parse(it.readFully()) }.getOrNull() }
     }
 
-    override fun keepWalletKeyFiles(used: Set<KeyId>) = synchronized(lock) {
-        keptIds().filter { it !in used }.forEach { keptFile(it).delete() }
+    override fun keepWalletKeyFiles(used: Set<KeyId>, restored: Set<KeyId>) = synchronized(lock) {
+        keptIds().filter { it !in used && it !in restored }.forEach { keptFile(it).delete() }
+        writeJson(RESTORED_FILE, restored.takeIf { it.isNotEmpty() }
+            ?.let { ids -> JSONObject().put("keyIds", JSONArray(ids.map { it.hex }.sorted())) })
+    }
+
+    /** The keys [keepWalletKeyFiles] last named for copies still to be recovered; none when unreadable. */
+    private fun restoredIds(): Set<KeyId> {
+        val ids = readJson(RESTORED_FILE)?.optJSONArray("keyIds") ?: return emptySet()
+        return (0 until ids.length()).mapNotNull { runCatching { KeyId.parse(ids.getString(it)) }.getOrNull() }.toSet()
+    }
+
+    override fun keepWalletKeyFile(file: KeyFile) = synchronized(lock) {
+        if (walletKeyFile(file.keyId) == null) writeKept(file.keyId, file.encode())
     }
 
     private fun keptFile(keyId: KeyId) = AtomicFile(File(directory, "$KEPT_PREFIX${keyId.hex}.json"))
@@ -399,7 +414,8 @@ class BackupKeyStore internal constructor(
     /**
      * Turns encryption off here: the preferences first, then the files, then the keystore key. [acknowledgedDisabled]
      * is the turned-off key file this device wrote or checked, kept so it can keep backing up in the clear into that
-     * directory (see [dev.valnook.crypto.LocalKeyState.acknowledgedDisabled]); null when it has none.
+     * directory (see [dev.valnook.crypto.LocalKeyState.acknowledgedDisabled]); null when it has none. Key files that
+     * copies of card backs still to be recovered need stay (see [keepWalletKeyFiles]).
      *
      * Image keys retired before, and [retire] for the folder connected now, outlive the root key: all of them are
      * saved before anything goes, and the keystore key that protects them stays while there are any. Throws before
@@ -626,11 +642,17 @@ class BackupKeyStore internal constructor(
      * run that step again once encryption is off here, and its clean-up would undo a confirmation made since.
      */
     private fun clearFiles(keepRetired: Boolean) {
+        // Copies a restore brought, still to be recovered, keep the key files that open them: the passphrase or the
+        // recovery key still brings those card backs back once encryption is off. The file in use is kept for them
+        // as it stands, before it goes with the rest; a process ended in between leaves only a file kept twice.
+        val restored = restoredIds()
+        cache()?.parsed()?.takeIf { it.keyId in restored && keptIds().none { id -> id == it.keyId } }
+            ?.let { writeKept(it.keyId, it.encode()) }
         AtomicFile(File(directory, PROGRESS_FILE)).delete()
         AtomicFile(File(directory, CACHE_FILE)).delete()
         AtomicFile(File(directory, ACKNOWLEDGED_FILE)).delete()
-        // The copies of card backs go with encryption; so do the key files kept for them.
-        keptIds().forEach { keptFile(it).delete() }
+        // The other copies of card backs go with encryption; so do the key files kept for them.
+        keptIds().filter { it !in restored }.forEach { keptFile(it).delete() }
         records.names().filter { !keepRetired || it != RETIRED_IMAGE_KEYS }.forEach { records.delete(it) }
     }
 
@@ -717,6 +739,9 @@ class BackupKeyStore internal constructor(
 
         /** Followed by the key id: a key file kept for older copies of card backs. */
         private const val KEPT_PREFIX = "wallet-keyfile-"
+
+        /** The key ids of copies a restore brought that are still to be recovered; see [keepWalletKeyFiles]. */
+        private const val RESTORED_FILE = "wallet-keyfiles-restored.json"
 
         /** The names of the keystore-protected records the store keeps. */
         internal fun isRecordName(name: String): Boolean =

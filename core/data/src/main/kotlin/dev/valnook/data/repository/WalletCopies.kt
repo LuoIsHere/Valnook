@@ -13,7 +13,10 @@ class WalletCopyTarget(val keyId: KeyId, val publicKey: ByteArray)
 
 /** What the card back storage needs from backup encryption to keep passphrase copies. */
 interface WalletCopyKeys {
-    /** Whether backup encryption is on here. Once it is off, the copies and the key files kept for them go. */
+    /**
+     * Whether backup encryption is on here. Once it is off, no copy is written, and the copies and the key files kept
+     * for them go, except copies a restore brought that are still to be recovered, with the key files that open them.
+     */
     val enabled: Boolean
 
     /** The key new copies are sealed to: the key file in use. Null while backup encryption is off or unsettled. */
@@ -22,8 +25,19 @@ interface WalletCopyKeys {
     /** The key file [keyId] as this device last had it: the one in use, or one kept for older copies. */
     fun walletKeyFile(keyId: KeyId): KeyFile?
 
-    /** Copies are sealed only to [used] now: other key files kept for older copies can go. */
-    fun keepWalletKeyFiles(used: Set<KeyId>)
+    /**
+     * Copies are sealed only to [used] now: other key files kept for older copies can go. [restored] are the keys of
+     * copies a restore brought that are still to be recovered (their cards have no card back here yet): turning
+     * encryption off keeps their key files, the one in use included, so those card backs can still be recovered.
+     */
+    fun keepWalletKeyFiles(used: Set<KeyId>, restored: Set<KeyId>)
+
+    /**
+     * Keeps [file] for copies sealed to it that a restore brought, unless this device already has a file for its key
+     * id, which then stays as it is. The caller has checked [file] with its root key. Kept whether encryption is on or
+     * off, until [keepWalletKeyFiles] leaves it out.
+     */
+    fun keepWalletKeyFile(file: KeyFile)
 }
 
 /**
@@ -61,8 +75,6 @@ internal class WalletCopyFiles(private val directory: File) {
     }.filter { runCatching { java.util.UUID.fromString(it).toString() == it }.getOrDefault(false) }.toSet()
 
     fun delete(token: String) = file(token).delete()
-
-    fun deleteAll() = names().forEach(::delete)
 }
 
 /**

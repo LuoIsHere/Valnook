@@ -45,6 +45,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -104,12 +105,15 @@ class EncryptedBackupTest {
         }.toByteArray()
     }
 
-    /** Synthetic entries for the key a backup is encrypted with: one card's copy with CVVs and an AI key. */
+    /**
+     * Synthetic entries for the key a backup is encrypted with: one card's copy with CVVs, the key file it is sealed
+     * to, and an AI key.
+     */
     private val syntheticSecure = SecureBackupSource { key ->
         SecureEntries(
             listOf(WalletCopy.seal(key.file.walletPublicKey, key.file.keyId, 41, 2,
                 "TEST-ONLY card details".toByteArray(), "TEST-ONLY 000".toByteArray())),
-            AiKeyBlock.seal(key.root, key.file.keyId, "TEST-ONLY sk-device".toByteArray()))
+            AiKeyBlock.seal(key.root, key.file.keyId, "TEST-ONLY sk-device".toByteArray()), key.file)
     }
 
     /** The entries of a ZIP by name. */
@@ -241,6 +245,11 @@ class EncryptedBackupTest {
             assertEquals("TEST-ONLY card details",
                 copy.open(wallet, WalletCopy.Section.DETAILS)!!.toString(Charsets.UTF_8))
             assertEquals("TEST-ONLY 000", copy.open(wallet, WalletCopy.Section.CVV)!!.toString(Charsets.UTF_8))
+            // The key file came along: the recovery key alone opens the copy, as on a device that never had it.
+            WalletKeyPair.open(secure.walletKeyFile!!, recovery).use { pair ->
+                assertEquals("TEST-ONLY card details",
+                    copy.open(pair, WalletCopy.Section.DETAILS)!!.toString(Charsets.UTF_8))
+            }
             assertEquals(keyId, secure.aiKey!!.keyId)
             RootKey.fromBytes(rootBytes).use {
                 assertEquals("TEST-ONLY sk-device", secure.aiKey!!.open(it).toString(Charsets.UTF_8))
@@ -291,6 +300,24 @@ class EncryptedBackupTest {
             }).createBackup(UUID.randomUUID().toString(), output) {}
         }
         assertEquals(0, output.size())
+    }
+
+    @Test fun a_carried_key_file_its_root_key_did_not_sign_fails_the_restore() = runBlocking {
+        // The right key id, but changed after it was signed: it must never be kept to open copies with.
+        val bytes = backupOf(store(on = true), SecureBackupSource { key ->
+            val json = key.file.encode().toString(Charsets.UTF_8)
+            val forged = Regex(""""revision":(\d+)""")
+                .replace(json) { "\"revision\":${it.groupValues[1].toLong() + 1}" }
+            assertNotEquals(json, forged)
+            SecureEntries(listOf(WalletCopy.seal(key.file.walletPublicKey, key.file.keyId, 41, 2,
+                "TEST-ONLY card details".toByteArray(), "TEST-ONLY 000".toByteArray())), null,
+                KeyFile.parse(forged.toByteArray(Charsets.UTF_8)))
+        })
+        expectError(PortabilityErrorCode.INVALID_ARCHIVE) {
+            val engine = engine(database(), null)
+            engine.close(engine.prepareRestore(ByteArrayInputStream(bytes), "encrypted.val_backup",
+                BackupUnlock.RecoveryKey(recovery.formatted().toCharArray())) {})
+        }
     }
 
     /** The AI key block fixture, sealed with the key file fixture's root key, opened with this device's Tink build. */

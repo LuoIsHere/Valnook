@@ -226,7 +226,8 @@ internal class WalletRecoveryTest : EncryptionTestBase() {
         val backs = Backs(device)
         val bare = backs.card()
         backs.repository.save(bare, fixture)
-        expect(EncryptionError.STATE_CHANGED) { backs.recovery.open(pass(first)) }
+        // Nothing lost while encryption is off: nothing to open, and no secret checked.
+        assertEquals(0, backs.recovery.open(pass(first)).count)
         device.service.enable(first.toCharArray())
         val copied = backs.card()
         val saved = backs.repository.save(copied, fixture)

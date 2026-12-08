@@ -16,7 +16,10 @@ data class CardBackStatus(
     val state: CardBackState,
     /** Card backs this device can never read again; counted in [CardBackState.NO_SCREEN_LOCK] as well. */
     val lost: Int = 0,
-    /** Of those, the ones with a passphrase copy to bring them back from while backup encryption is on. */
+    /**
+     * Of those, the ones with a passphrase copy this device can open: any while backup encryption is on, and while it
+     * is off those a restore brought with their key file.
+     */
     val recoverable: Int = 0,
 )
 
@@ -31,8 +34,10 @@ interface CardBackRecovery {
      * Opens the passphrase copies of the lost card backs with [secret], which is cleared. Writes nothing: the user is
      * asked to confirm it is them before [OpenedCardBacks.restore].
      *
-     * @throws EncryptionException STATE_CHANGED while backup encryption is off; WRONG_SECRET, NETWORK,
-     *   KEY_FILE_INVALID, INVALID_RECOVERY_KEY, NOT_ENOUGH_MEMORY and KEY_STORE_UNAVAILABLE as for other secrets.
+     * Works whether backup encryption is on or off: copies a restore brought wait here either way.
+     *
+     * @throws EncryptionException WRONG_SECRET, NETWORK, KEY_FILE_INVALID, INVALID_RECOVERY_KEY, NOT_ENOUGH_MEMORY and
+     *   KEY_STORE_UNAVAILABLE as for other secrets.
      */
     suspend fun open(secret: BackupUnlock): OpenedCardBacks
 

@@ -12,8 +12,9 @@ import kotlinx.coroutines.withContext
  *
  * - the AI key replaces this device's when the backup has one, without asking, as the restore already took the AI
  *   address and model from the backup; a backup without one leaves this device's key alone;
- * - card back copies become card backs to recover ([LocalWalletPrivateRepository.adoptCopies]). Nothing is opened
- *   here: the user brings them back later with the passphrase or the recovery key, confirming it is them.
+ * - card back copies become card backs to recover ([LocalWalletPrivateRepository.adoptCopies]), with the key file the
+ *   backup carried for them, so this device need not have had that key. Nothing is opened here: the user brings them
+ *   back later with the passphrase or the recovery key of that backup, confirming it is them.
  *
  * Run it before the card back cleanup that follows every restore. The restore stands when either part fails, and the
  * other part still runs; a key that could not be written leaves this device's as it was.
@@ -24,7 +25,7 @@ class SensitiveRestore(
 ) {
     suspend fun afterCommit(staged: StagedRestore) = withContext(Dispatchers.IO + NonCancellable) {
         staged.aiKey?.let { key -> runCatching { aiKeys.write(key.toString(Charsets.UTF_8)) } }
-        staged.secure?.walletCopies?.let { copies -> runCatching { wallet.adoptCopies(copies) } }
+        staged.secure?.let { secure -> runCatching { wallet.adoptCopies(secure.walletCopies, secure.walletKeyFile) } }
         Unit
     }
 }

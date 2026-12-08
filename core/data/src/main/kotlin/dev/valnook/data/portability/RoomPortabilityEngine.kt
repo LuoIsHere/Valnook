@@ -5,6 +5,7 @@ import dev.valnook.crypto.AfterUnlock
 import dev.valnook.crypto.BackupContainer
 import dev.valnook.crypto.ContainerHeader
 import dev.valnook.crypto.ContainerKind
+import dev.valnook.crypto.CorruptedDataException
 import dev.valnook.crypto.KeyDecisions
 import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.LocalKeyState
@@ -159,7 +160,8 @@ class RoomPortabilityEngine(
                 key?.file?.keyId)
             try {
                 if (check.secure?.walletCopies?.size != secure?.walletCopies?.size ||
-                    (check.secure?.aiKey == null) != (secure?.aiKey == null)) {
+                    (check.secure?.aiKey == null) != (secure?.aiKey == null) ||
+                    (check.secure?.walletKeyFile == null) != (secure?.walletKeyFile == null)) {
                     throw PortabilityException(PortabilityErrorCode.OUTPUT_UNAVAILABLE)
                 }
             } finally {
@@ -251,8 +253,10 @@ class RoomPortabilityEngine(
                     packageFile.delete()
                     val staged = archiveReader.stage(plain, sha256, sourceName, generation(), header.keyId)
                         .alsoDropPackage()
-                    // Opened while the key is at hand: it is closed before the user decides, and a commit needs none.
+                    // Checked and opened while the key is at hand: it is closed before the user decides, and a commit
+                    // needs none. A key file not signed by this root key is never kept to open copies with.
                     val aiKey = try {
+                        if (staged.secure?.walletKeyFile?.verify(root) == false) throw CorruptedDataException()
                         staged.secure?.aiKey?.open(root)
                     } catch (error: Exception) {
                         archiveReader.close(staged)
