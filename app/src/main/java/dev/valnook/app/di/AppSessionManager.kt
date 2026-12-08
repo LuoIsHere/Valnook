@@ -753,6 +753,12 @@ class AppSessionManager @Inject internal constructor(
             }
             val result = engine.commitRestore(pending.staged, progress)
             withContext(NonCancellable) {
+                // The AI key and card back copies an encrypted backup carried. Before the cleanup, which would
+                // otherwise drop key files kept for older copies.
+                runCatching {
+                    dev.valnook.data.encryption.SensitiveRestore(realDatabaseGraph.walletPrivate,
+                        realDatabaseGraph.aiKeys).afterCommit(pending.staged)
+                }
                 // FK cascades have already invalidated all local card identities transactionally.
                 runCatching { realDatabaseGraph.walletPrivate.cleanup() }
                 engine.close(pending.staged)

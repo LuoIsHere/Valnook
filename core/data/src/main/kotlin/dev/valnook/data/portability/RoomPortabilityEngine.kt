@@ -242,16 +242,24 @@ class RoomPortabilityEngine(
             val plain = File(inputDir, "candidate-plain.val_backup")
             val (root, restored) = restoreRoot(header, unlock, cloudKeyFile)
             try {
-                root.use {
+                return root.use {
                     // The copy, its plaintext and the extracted files: three times the archive in all.
                     if (appContext.cacheDir.usableSpace < maxOf(MINIMUM_FREE_SPACE, bytes * 2)) {
                         throw PortabilityException(PortabilityErrorCode.STORAGE_FULL)
                     }
                     withContext(Dispatchers.IO) { ArchiveCrypto.decryptToFile(packageFile, root, plain) }
+                    packageFile.delete()
+                    val staged = archiveReader.stage(plain, sha256, sourceName, generation(), header.keyId)
+                        .alsoDropPackage()
+                    // Opened while the key is at hand: it is closed before the user decides, and a commit needs none.
+                    val aiKey = try {
+                        staged.secure?.aiKey?.open(root)
+                    } catch (error: Exception) {
+                        archiveReader.close(staged)
+                        throw PortabilityException(PortabilityErrorCode.INVALID_ARCHIVE, error)
+                    }
+                    staged.copy(encryptedKeyId = header.keyId.hex, restoredKey = restored, aiKey = aiKey)
                 }
-                packageFile.delete()
-                return archiveReader.stage(plain, sha256, sourceName, generation(), header.keyId).alsoDropPackage()
-                    .copy(encryptedKeyId = header.keyId.hex, restoredKey = restored)
             } catch (error: Throwable) {
                 restored?.close()
                 throw error
@@ -395,6 +403,7 @@ class RoomPortabilityEngine(
     }
 
     fun close(staged: StagedRestore) {
+        staged.aiKey?.fill(0)
         staged.restoredKey?.close()
         archiveReader.close(staged)
     }

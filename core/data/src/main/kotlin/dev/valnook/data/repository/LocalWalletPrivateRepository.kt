@@ -380,6 +380,46 @@ class LocalWalletPrivateRepository(
     }
 
     /**
+     * Links the passphrase copies a restored backup carried ([restored]) to the cards it brought back, each under a
+     * new token with no primary record: so they count as lost card backs with a copy, and the usual recovery, with the
+     * passphrase or the recovery key, writes them back. Call right after the restore commits and before [cleanup],
+     * which would otherwise drop key files kept for older copies.
+     *
+     * Only while backup encryption is on, and only copies sealed to a key file this device has (the one in use, one
+     * kept for older copies, or the one the restore just took over): any other could never be opened here, yet would
+     * show as a card back to recover. A copy whose card is not here, or whose card already has a card back, is
+     * dropped; so are a card's copies after its first. Copy files go first and the links after them in one
+     * transaction, so a stop part way leaves only files no card links to, which [cleanup] deletes. Needs neither the
+     * card key nor the user. Returns how many were linked.
+     */
+    internal suspend fun adoptCopies(restored: List<WalletCopy>): Int = withContext(Dispatchers.IO + NonCancellable) {
+        val copies = copies ?: return@withContext 0
+        val keys = copyKeys ?: return@withContext 0
+        mutex.withLock {
+            if (!keys.enabled || restored.isEmpty()) return@withLock 0
+            val opens = restored.map { it.keyId }.toSet().filter { keys.walletKeyFile(it) != null }.toSet()
+            val taken = db.walletPrivateIdentity().all().map { it.card_id }.toSet()
+            val links = restored.distinctBy { it.cardId }
+                .filter { it.keyId in opens && it.cardId !in taken && db.wallet().card(it.cardId) != null }
+                .map { copy -> WalletPrivateIdentity(copy.cardId, UUID.randomUUID().toString()) to copy }
+            if (links.isEmpty()) return@withLock 0
+            links.forEach { (identity, copy) -> copies.write(identity.token, copy) }
+            val linked = db.withTransaction {
+                check(!db.audit().maintenanceState().maintenance_in_progress) { "Maintenance in progress" }
+                links.count { (identity, _) ->
+                    // A card deleted, or given a card back, since the check above keeps what it has now.
+                    val free = db.wallet().card(identity.card_id) != null &&
+                        db.walletPrivateIdentity().token(identity.card_id) == null
+                    if (free) db.walletPrivateIdentity().insert(identity)
+                    free
+                }
+            }
+            copiesCurrentFor = null
+            linked
+        }
+    }
+
+    /**
      * Deletes copies no card links to any more, or all of them once backup encryption is off, and then the key files
      * no copy left is sealed to. Holds mutex.
      */

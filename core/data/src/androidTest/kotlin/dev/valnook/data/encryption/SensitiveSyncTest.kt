@@ -6,6 +6,7 @@ import dev.valnook.crypto.WalletCopy
 import dev.valnook.crypto.WalletKeyPair
 import dev.valnook.data.ai.MemoryAiKeyStore
 import dev.valnook.data.portability.SecureEntries
+import dev.valnook.data.portability.StagedRestore
 import dev.valnook.data.repository.LocalWalletPrivateRepository
 import dev.valnook.data.repository.RoomWallet
 import dev.valnook.domain.cloud.BackupAttemptState
@@ -85,6 +86,17 @@ internal class SensitiveSyncTest : EncryptionTestBase() {
         }
     }
 
+    /** Restores [staged] on [phone] as the app does: the commit, what the backup carried besides it, the cleanup. */
+    private suspend fun commit(phone: Phone, staged: StagedRestore) {
+        try {
+            phone.device.engine.commitRestore(staged) {}
+            SensitiveRestore(phone.vault, phone.aiKeys).afterCommit(staged)
+            phone.vault.cleanup()
+        } finally {
+            phone.device.engine.close(staged)
+        }
+    }
+
     @Test fun nothing_extra_travels_until_switched_on_and_turning_encryption_off_turns_it_all_off() = runBlocking {
         val phone = Phone()
         val device = phone.device
@@ -152,5 +164,65 @@ internal class SensitiveSyncTest : EncryptionTestBase() {
                 assertNull(copy.open(wallet, WalletCopy.Section.CVV))
             }
         }
+    }
+
+    @Test fun a_new_device_takes_the_ai_key_and_recovers_card_backs_with_the_recovery_key_alone() = runBlocking {
+        val old = Phone()
+        old.device.connect()
+        val key = old.device.service.enable(first.toCharArray())
+        val card = old.card()
+        old.device.service.setSensitiveSync(SensitiveSync(cards = true, aiKey = true))
+        val fileId = old.device.backUp()
+
+        // Handed the file, a device with encryption off gets the AI key but no card back to recover: it has no key
+        // file to open the copies with.
+        val handed = Phone(aiKey = null)
+        val download = old.device.cloud.stageForRestore(fileId)
+        val bytes = try {
+            old.device.cloud.openStagedRestore(download.localId).use { it.readBytes() }
+        } finally {
+            old.device.cloud.releaseStagedRestore(download.localId)
+        }
+        commit(handed, handed.device.engine.prepareRestore(bytes.inputStream(), "synthetic.val_backup",
+            recovery(key)) {})
+        assertEquals("TEST-ONLY sk-sync", handed.aiKeys.read())
+        assertFalse(handed.device.keys.enabled)
+        assertTrue(handed.vault.lostBacks().isEmpty())
+
+        // Restoring from OneDrive, a new device takes the folder's key over, and with it the copies.
+        val phone = Phone(aiKey = "TEST-ONLY sk-new-device")
+        phone.device.connect()
+        val staged = preview(phone.device, fileId, recovery(key))
+        commit(phone, staged)
+        assertTrue(staged.aiKey!!.all { it == 0.toByte() })
+        assertEquals("TEST-ONLY sk-sync", phone.aiKeys.read())
+        assertTrue(phone.device.keys.enabled)
+        // The switches are each device's own: a restore leaves this one's off.
+        assertEquals(SensitiveSync(), phone.device.keys.sensitiveSync)
+        assertEquals(listOf(card), phone.vault.lostBacks().map { it.cardId })
+        val backs = WalletRecovery(phone.device.keys, phone.device.cloud, phone.vault)
+        assertEquals(1, backs.open(recovery(key)).restore())
+        assertTrue(phone.vault.lostBacks().isEmpty())
+        // The CVVs were not chosen to travel.
+        assertEquals(back.copy(cvv1 = "", cvv2 = "", revision = 1), phone.vault.read(card))
+    }
+
+    @Test fun a_backup_without_the_ai_key_leaves_this_devices_key_and_brings_the_cvvs_back() = runBlocking {
+        val phone = Phone(aiKey = null)
+        phone.device.connect()
+        phone.device.service.enable(first.toCharArray())
+        val card = phone.card()
+        phone.device.service.setSensitiveSync(SensitiveSync(cards = true, cvv = true, aiKey = true))
+        val fileId = phone.device.backUp()
+        phone.aiKeys.write("TEST-ONLY sk-kept")
+
+        commit(phone, preview(phone.device, fileId, pass(first)))
+        assertEquals("TEST-ONLY sk-kept", phone.aiKeys.read())
+        // The restore unlinked every card back; the one the backup carried is there to recover.
+        val lost = phone.vault.lostBacks().single()
+        assertEquals(card, lost.cardId)
+        assertTrue(lost.copy!!.hasCvv)
+        assertEquals(1, WalletRecovery(phone.device.keys, phone.device.cloud, phone.vault).open(pass(first)).restore())
+        assertEquals(back.copy(revision = 1), phone.vault.read(card))
     }
 }

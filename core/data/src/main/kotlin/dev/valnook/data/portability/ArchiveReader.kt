@@ -58,7 +58,12 @@ data class StagedRestore(
     /** A cloud backup's key that this device takes over when the restore commits; closed with the staging. */
     val restoredKey: dev.valnook.data.encryption.RestoredKey? = null,
     /** What an encrypted backup carried besides the data, still encrypted; null for none and for a plain backup. */
-    val secure: SecureEntries? = null
+    val secure: SecureEntries? = null,
+    /**
+     * The AI service key [secure] carried, opened while the backup's key was at hand, as UTF-8. It replaces this
+     * device's key when the restore commits; [RoomPortabilityEngine.close] clears it. Never logged or shown.
+     */
+    val aiKey: ByteArray? = null
 )
 
 internal class ArchiveReader(

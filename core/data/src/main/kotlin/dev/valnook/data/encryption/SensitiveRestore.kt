@@ -1,0 +1,30 @@
+package dev.valnook.data.encryption
+
+import dev.valnook.data.ai.AiKeyStore
+import dev.valnook.data.portability.StagedRestore
+import dev.valnook.data.repository.LocalWalletPrivateRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
+/**
+ * Puts back what an encrypted backup carried besides the data, once its restore has committed:
+ *
+ * - the AI key replaces this device's when the backup has one, without asking, as the restore already took the AI
+ *   address and model from the backup; a backup without one leaves this device's key alone;
+ * - card back copies become card backs to recover ([LocalWalletPrivateRepository.adoptCopies]). Nothing is opened
+ *   here: the user brings them back later with the passphrase or the recovery key, confirming it is them.
+ *
+ * Run it before the card back cleanup that follows every restore. The restore stands when either part fails, and the
+ * other part still runs; a key that could not be written leaves this device's as it was.
+ */
+class SensitiveRestore(
+    private val wallet: LocalWalletPrivateRepository,
+    private val aiKeys: AiKeyStore,
+) {
+    suspend fun afterCommit(staged: StagedRestore) = withContext(Dispatchers.IO + NonCancellable) {
+        staged.aiKey?.let { key -> runCatching { aiKeys.write(key.toString(Charsets.UTF_8)) } }
+        staged.secure?.walletCopies?.let { copies -> runCatching { wallet.adoptCopies(copies) } }
+        Unit
+    }
+}
