@@ -23,6 +23,7 @@ import dev.valnook.designsystem.SecretMode
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTextButton
+import dev.valnook.domain.cloud.CLOUD_BACKUP_RETENTION_COUNT
 import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.EncryptionProblem
@@ -225,14 +226,16 @@ private fun ReuploadButton(busy: Boolean, vm: EncryptionViewModel) {
 }
 
 @Composable
-internal fun noticeText(notice: EncryptionNotice): String = stringResource(when (notice) {
-    EncryptionNotice.LOCAL_EXPORTS_PLAIN -> R.string.notice_local_exports_plain
-    EncryptionNotice.PASSPHRASE_CHANGED -> R.string.notice_passphrase_changed
-    EncryptionNotice.RECOVERY_KEY_REPLACED -> R.string.notice_recovery_key_replaced
-    EncryptionNotice.KEY_ROTATED -> R.string.notice_key_rotated
-    EncryptionNotice.DISABLED -> R.string.notice_disabled
-    EncryptionNotice.UNLOCKED -> R.string.notice_unlocked
-    EncryptionNotice.KEPT_ENCRYPTING -> R.string.notice_kept_encrypting
-    EncryptionNotice.KEY_FILE_UPLOADED -> R.string.notice_key_file_uploaded
-    EncryptionNotice.DISABLED_CONFIRMED -> R.string.notice_disabled_confirmed
-})
+internal fun noticeText(notice: EncryptionNotice): String = when (notice) {
+    EncryptionNotice.LOCAL_EXPORTS_PLAIN -> stringResource(R.string.notice_local_exports_plain)
+    EncryptionNotice.PASSPHRASE_CHANGED -> stringResource(R.string.notice_passphrase_changed)
+    EncryptionNotice.RECOVERY_KEY_REPLACED -> stringResource(R.string.notice_recovery_key_replaced)
+    EncryptionNotice.KEY_ROTATED -> stringResource(R.string.notice_key_rotated)
+    EncryptionNotice.DISABLED -> stringResource(R.string.notice_disabled)
+    EncryptionNotice.UNLOCKED -> stringResource(R.string.notice_unlocked)
+    EncryptionNotice.KEPT_ENCRYPTING -> stringResource(R.string.notice_kept_encrypting)
+    EncryptionNotice.KEY_FILE_UPLOADED -> stringResource(R.string.notice_key_file_uploaded)
+    EncryptionNotice.DISABLED_CONFIRMED -> stringResource(R.string.notice_disabled_confirmed)
+    // OneDrive keeps only the newest backups, so the ones holding it go as new ones come.
+    EncryptionNotice.SYNC_STOPPED -> stringResource(R.string.notice_sync_stopped, CLOUD_BACKUP_RETENTION_COUNT)
+}

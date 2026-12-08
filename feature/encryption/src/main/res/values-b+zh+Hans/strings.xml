@@ -164,4 +164,12 @@
     <string name="app_lock_inactive">暂不生效</string>
     <string name="app_lock_inactive_description">锁屏已移除，启动锁暂不生效，重新设置锁屏后恢复。</string>
     <string name="app_lock_not_confirmed">身份验证未通过，开关没有改变。</string>
+    <string name="sensitive_sync_label">敏感信息同步</string>
+    <string name="sync_cards_label">备份时带上卡片信息</string>
+    <string name="sync_cards_description">卡号、有效期和持卡人，只放进加密备份。恢复后用口令或恢复密钥找回。</string>
+    <string name="sync_cvv_label">包括 CVV</string>
+    <string name="sync_ai_key_label">备份时带上 AI 密钥</string>
+    <string name="sync_ai_key_description">只放进加密备份。恢复时会替换本机的 AI 密钥。</string>
+    <string name="sync_needs_encryption">开启备份加密后可用。</string>
+    <string name="notice_sync_stopped">之前的备份里仍有这些信息，云端的会在之后 %1$d 次备份中被替换。</string>
 </resources>

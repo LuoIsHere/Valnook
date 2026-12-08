@@ -95,6 +95,9 @@ enum class EncryptionNotice {
 
     /** The folder's turned-off key file was confirmed or accepted: backups go on without encryption. */
     DISABLED_CONFIRMED,
+
+    /** Something later backups carried was turned off; backups already made still hold it. */
+    SYNC_STOPPED,
 }
 
 /** Bringing lost card backs back: the passphrase or recovery key first, then the user confirms it is them. */
@@ -245,13 +248,18 @@ class EncryptionViewModel(
     }
 
     /**
-     * Sets what later backups carry besides the data; the CVVs only ever with the cards. One change at a time, so two
-     * quick taps are saved in the order they were made.
+     * Sets what later backups carry besides the data; the CVVs only ever with the cards. One change at a time: a tap
+     * while one is saved is dropped. Turning anything off says that backups already made still hold it.
      */
     fun setSensitiveSync(sync: SensitiveSync) {
+        val before = state.value.sensitiveSync
         val wanted = sync.copy(cvv = sync.cards && sync.cvv)
-        if (wanted == state.value.sensitiveSync) return
-        act { service.setSensitiveSync(wanted) }
+        if (wanted == before) return
+        val stopped = before.cards && !wanted.cards || before.cvv && !wanted.cvv || before.aiKey && !wanted.aiKey
+        act {
+            service.setSensitiveSync(wanted)
+            if (stopped) mutable.update { it.copy(notice = EncryptionNotice.SYNC_STOPPED) }
+        }
     }
 
     fun dismissChangeDropped() {

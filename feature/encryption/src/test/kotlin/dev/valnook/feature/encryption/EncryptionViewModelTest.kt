@@ -320,8 +320,10 @@ class EncryptionViewModelTest {
         assertEquals(SensitiveSync(cards = true, aiKey = true), vm.state.value.sensitiveSync)
 
         vm.setSensitiveSync(SensitiveSync(cards = true, cvv = true, aiKey = true))
-        // Without the cards there are no CVVs to carry.
+        assertNull(vm.state.value.notice)
+        // Without the cards there are no CVVs to carry. Turned off: backups made before still hold them.
         vm.setSensitiveSync(SensitiveSync(cards = false, cvv = true, aiKey = true))
+        assertEquals(EncryptionNotice.SYNC_STOPPED, vm.state.value.notice)
         // Nothing to change: not passed on.
         vm.setSensitiveSync(SensitiveSync(cards = false, cvv = false, aiKey = true))
         assertEquals(listOf(SensitiveSync(true, true, true), SensitiveSync(false, false, true)), service.syncs)

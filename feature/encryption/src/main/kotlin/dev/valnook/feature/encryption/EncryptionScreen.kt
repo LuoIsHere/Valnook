@@ -43,7 +43,7 @@ import dev.valnook.domain.repository.WalletAuthenticator
 
 /**
  * Backup encryption: its state, turning it on, the actions while it is on and the way out of key problems, then
- * device verification: the start-up lock and how this device's card backs are protected. The window is kept out of
+ * what encrypted backups carry besides the data, then device verification: the start-up lock and how this device's card backs are protected. The window is kept out of
  * screenshots meanwhile. [authenticator] shows the system prompt before card backs are written back and before the
  * start-up lock is turned on or off.
  */
@@ -118,7 +118,8 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel, authentica
         HintMessage(stringResource(R.string.recovery_unconfirmed_warning), Modifier.testTag("recovery-unconfirmed"),
             isError = true)
     }
-    state.notice?.takeIf { it != EncryptionNotice.LOCAL_EXPORTS_PLAIN }?.let {
+    // The dialog shows the first; the sync section shows the second beside its switches.
+    state.notice?.takeIf { it != EncryptionNotice.LOCAL_EXPORTS_PLAIN && it != EncryptionNotice.SYNC_STOPPED }?.let {
         HintMessage(noticeText(it), Modifier.testTag("encryption-done"))
     }
     when (status) {
@@ -129,6 +130,7 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel, authentica
         is BackupEncryptionState.NeedsAction -> ProblemSection(status.problem, state.busy, vm)
     }
     state.error?.let { HintMessage(errorText(it), Modifier.testTag("encryption-error"), isError = true) }
+    SensitiveSyncSection(state, locked, vm)
     DeviceVerificationSection(state, vm, authenticator)
 }
 

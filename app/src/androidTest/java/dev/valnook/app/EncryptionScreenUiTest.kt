@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.cloud.BackupAttemptState
+import dev.valnook.domain.cloud.CLOUD_BACKUP_RETENTION_COUNT
 import dev.valnook.domain.cloud.CloudBackupError
 import dev.valnook.domain.cloud.CloudBackupRuntimeState
 import dev.valnook.domain.cloud.CloudBackupService
@@ -37,6 +38,7 @@ import dev.valnook.domain.encryption.EncryptionSetupMode
 import dev.valnook.domain.encryption.NewRecoveryKey
 import dev.valnook.domain.encryption.OpenedCardBacks
 import dev.valnook.domain.encryption.PassphraseIssue
+import dev.valnook.domain.encryption.SensitiveSync
 import dev.valnook.domain.encryption.UnavailableBackupEncryptionService
 import dev.valnook.domain.repository.WalletAuthentication
 import dev.valnook.domain.repository.WalletAuthenticator
@@ -107,6 +109,9 @@ class EncryptionScreenUiTest {
         val dropped = MutableStateFlow(false)
         override fun observeChangeDropped() = dropped
         override suspend fun dismissChangeDropped() { dropped.value = false }
+        val sync = MutableStateFlow(SensitiveSync())
+        override fun observeSensitiveSync() = sync
+        override suspend fun setSensitiveSync(sync: SensitiveSync) { this.sync.value = sync }
     }
 
     private fun onService(state: BackupEncryptionState = BackupEncryptionState.On(1L)) =
@@ -251,6 +256,31 @@ class EncryptionScreenUiTest {
         rule.onNodeWithText(string(dev.valnook.feature.encryption.R.string.sync_failed_auth)).assertIsDisplayed()
         service.status.value = BackupEncryptionState.On(1L)
         rule.onNodeWithTag("sync-failed").assertDoesNotExist()
+    }
+
+    @Test fun the_sync_switches_work_only_while_encryption_is_on_and_turning_one_off_says_what_stays() {
+        val service = FakeService()
+        show(service)
+        rule.onNodeWithTag("sync-needs-encryption").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("sync-cards").assertIsNotEnabled()
+        rule.onNodeWithTag("sync-ai-key").assertIsNotEnabled()
+
+        service.status.value = BackupEncryptionState.On(1L)
+        rule.onNodeWithTag("sync-needs-encryption").assertDoesNotExist()
+        // The CVVs go only with the cards.
+        rule.onNodeWithTag("sync-cvv").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("sync-cards").performScrollTo().performClick()
+        rule.onNodeWithTag("sync-cvv").assertIsEnabled().performClick()
+        rule.onNodeWithTag("sync-ai-key").performScrollTo().performClick()
+        rule.onNodeWithTag("sync-ai-key").assertIsOn()
+        assertEquals(SensitiveSync(cards = true, cvv = true, aiKey = true), service.sync.value)
+        rule.onNodeWithTag("sync-stopped").assertDoesNotExist()
+
+        rule.onNodeWithTag("sync-cards").performScrollTo().performClick()
+        rule.onNodeWithTag("sync-cvv").assertIsOff().assertIsNotEnabled()
+        assertEquals(SensitiveSync(aiKey = true), service.sync.value)
+        rule.onNodeWithText(string(EncryptionR.string.notice_sync_stopped, CLOUD_BACKUP_RETENTION_COUNT))
+            .performScrollTo().assertIsDisplayed()
     }
 
     private fun show(service: FakeService) {
