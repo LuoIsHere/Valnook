@@ -90,11 +90,12 @@ fun wire(project: Project, android: Boolean, hasDeviceTests: Boolean) {
         } else dependsOn("$path:assemble", "$path:test")
     }
     if (hasDeviceTests) deviceTests.configure { dependsOn("$path:connectedDebugAndroidTest") }
-    // Lint errors fail the check and warnings are only reported (build/reports/lint-results-debug.html). Test sources
-    // are left out: they are not shipped, and lint's Kotlin analysis has crashed on some of them.
+    // Lint warnings fail the check as errors do (build/reports/lint-results-debug.html lists them). A deliberate case is
+    // marked where it is, with the reason beside it. Test sources are left out: they are not shipped, and lint's Kotlin
+    // analysis has crashed on some of them.
     if (android) project.extensions.getByType(com.android.build.api.dsl.CommonExtension::class.java).lint.apply {
         abortOnError = true
-        warningsAsErrors = false
+        warningsAsErrors = true
         ignoreTestSources = true
         // targetSdk and the dependency versions stay where they are on purpose; whether a newer one exists says nothing
         // about the code and changes from day to day.
