@@ -46,11 +46,12 @@ private const val SHEET_MAX = 0.92f
 enum class PickerOption { NO_ACCOUNT, EXTERNAL }
 
 /**
- * Picks a bill's sub-account in a sheet over the lower half of the screen: the pinned sub-accounts (or, with none
- * pinned, all of them). "All accounts" at its top right pulls it up to nearly the whole screen with every account,
- * a search and a star on each to pin it. [option] is "no account" for expense and income, "outside account" for a
- * transfer's side, or none (refunds and reimbursements only go to the user's own sub-accounts). Without [balances]
- * each sub-account shows its currency only: no balance and no credit left to spend.
+ * Picks a bill's sub-account in a sheet over the lower half of the screen (nearly all of a short landscape window,
+ * where half would show hardly a row): the pinned sub-accounts (or, with none pinned, all of them). "All accounts"
+ * at its top right pulls it up to nearly the whole screen with every account, a search and a star on each to pin it.
+ * [option] is "no account" for expense and income, "outside account" for a transfer's side, or none (refunds and
+ * reimbursements only go to the user's own sub-accounts). Without [balances] each sub-account shows its currency only:
+ * no balance and no credit left to spend.
  */
 @Composable fun BillAccountPicker(accounts: List<BillAccountChoice>, selected: Long?, option: PickerOption?,
     optionSelected: Boolean, onPick: (Long?) -> Unit, onFavorites: (List<Long>) -> Unit, onDismiss: () -> Unit,
@@ -62,25 +63,27 @@ enum class PickerOption { NO_ACCOUNT, EXTERNAL }
     val screen = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val screenPx = with(LocalDensity.current) { screen.toPx() }
     // The sheet's share of the screen: half to start, pulled up by hand (or by scrolling a long list), and all the
-    // way for every account.
-    var fraction by rememberSaveable { mutableFloatStateOf(if (expanded) SHEET_MAX else SHEET_MIN) }
+    // way for every account. A short landscape window keeps it all the way.
+    val lowest = if (shortLandscapeWindow()) SHEET_MAX else SHEET_MIN
+    var fraction by rememberSaveable { mutableFloatStateOf(if (expanded) SHEET_MAX else lowest) }
     val scope = rememberCoroutineScope()
     fun animateTo(target: Float) { scope.launch { animate(fraction, target) { value, _ -> fraction = value } } }
     /** Moves the sheet by a finger movement of [dy] pixels (up is negative); returns the part it used. */
     fun dragBy(dy: Float): Float {
-        val next = (fraction - dy / screenPx).coerceIn(SHEET_MIN, SHEET_MAX)
-        val used = (fraction - next) * screenPx
+        val current = fraction.coerceAtLeast(lowest)
+        val next = (current - dy / screenPx).coerceIn(lowest, SHEET_MAX)
         fraction = next
-        return used
+        return (current - next) * screenPx
     }
-    val pull = remember(screenPx) { object : NestedScrollConnection {
+    val pull = remember(screenPx, lowest) { object : NestedScrollConnection {
         // A list scrolled up first lifts the sheet; one pulled down at its top lowers it again.
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
             if (available.y < 0 && fraction < SHEET_MAX) Offset(0f, dragBy(available.y)) else Offset.Zero
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-            if (available.y > 0 && fraction > SHEET_MIN) Offset(0f, dragBy(available.y)) else Offset.Zero
+            if (available.y > 0 && fraction > lowest) Offset(0f, dragBy(available.y)) else Offset.Zero
     } }
-    val height = screen * fraction
+    // Turned to landscape with the sheet open, it grows to the new lowest height.
+    val height = screen * fraction.coerceAtLeast(lowest)
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)) {
             // Opaque: nothing blurs behind a dialog, so the page under it would show through glass.
@@ -105,7 +108,7 @@ enum class PickerOption { NO_ACCOUNT, EXTERNAL }
                             else -> R.string.bill_choose_account
                         }), Modifier.draggable(rememberDraggableState { dragBy(it) }, Orientation.Vertical),
                         leading = if (expanded) ({
-                            IconButton({ expanded = false; query = ""; animateTo(SHEET_MIN) }, Modifier.testTag("bill-accounts-collapse")) {
+                            IconButton({ expanded = false; query = ""; animateTo(lowest) }, Modifier.testTag("bill-accounts-collapse")) {
                                 FaIcon(FaIcons.chevronDown, stringResource(R.string.bill_favorites), Modifier.size(16.dp))
                             }
                         }) else null) {

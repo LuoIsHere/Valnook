@@ -112,7 +112,10 @@ class BillsUiTest {
         rule.onNodeWithText("这个月没有账单。").assertExists()
     }
 
-    /** In a low landscape window the keypad sits beside the form, keeps its keys big enough to hit, and still records. */
+    /**
+     * In a low landscape window the keypad sits beside the form, keeps its keys big enough to hit, the account picker
+     * shows the accounts at once, and the form still records.
+     */
     @Test fun in_landscape_the_keypad_sits_beside_the_form_and_still_records() {
         rule.onNodeWithTag("add-bill").performClick()
         waitTag("bill-editor")
@@ -129,6 +132,12 @@ class BillsUiTest {
             assertTrue(rule.onNodeWithTag("bill-keypad").getBoundsInRoot().left >= rule.onNodeWithTag("bill-amount").getBoundsInRoot().right)
             rule.onNodeWithTag("bill-key-D1").assertHeightIsAtLeast(48.dp)
             rule.onNodeWithTag("bill-amount").assertTextContains("12.00", substring = true)
+            // The account picker opens at nearly the window's full height, so an account shows without scrolling.
+            rule.onNodeWithTag("bill-account").performScrollTo().performClick()
+            waitTag("bill-account-picker")
+            val row = rule.onNodeWithTag("bill-account-$cashId").assertIsDisplayed().getBoundsInRoot()
+            assertTrue(row.bottom <= rule.onNodeWithTag("bill-account-picker").getBoundsInRoot().bottom)
+            rule.onNodeWithTag("bill-account-$cashId").performClick()
             keys("3")
             rule.onNodeWithTag("bill-category-food").performScrollTo().performClick()
             rule.onNodeWithTag("bill-sub-food.lunch").performScrollTo().performClick()

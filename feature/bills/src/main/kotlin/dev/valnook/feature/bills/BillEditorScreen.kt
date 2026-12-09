@@ -439,6 +439,12 @@ private val KEYPAD_VERTICAL_PADDING = 6.dp
 /** A landscape window lower than this has no room for the form above the keypad, so the two go side by side. */
 private val SIDE_BY_SIDE_MAX_HEIGHT = 480.dp
 
+/** Whether the window is wider than tall and lower than [SIDE_BY_SIDE_MAX_HEIGHT]. */
+@Composable internal fun shortLandscapeWindow(): Boolean {
+    val window = LocalWindowInfo.current.containerSize
+    return window.width > window.height && with(LocalDensity.current) { window.height.toDp() } < SIDE_BY_SIDE_MAX_HEIGHT
+}
+
 /**
  * A page with the bill keypad (the bill form, a refund): [form] scrolls, [bottom] stays under it, and the keypad goes
  * under both, given the space to keep under it and its row height. A landscape window lower than
@@ -450,8 +456,7 @@ private val SIDE_BY_SIDE_MAX_HEIGHT = 480.dp
     keypad: @Composable (bottomSpace: Dp, rowHeight: Dp) -> Unit) {
     val density = LocalDensity.current
     val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
-    val window = LocalWindowInfo.current.containerSize
-    val sideBySide = window.width > window.height && with(density) { window.height.toDp() } < SIDE_BY_SIDE_MAX_HEIGHT
+    val sideBySide = shortLandscapeWindow()
     val bottomSpace = LocalPageBottomSpace.current
     val topSpace = LocalPageTopSpace.current
     val scroll = rememberScrollState()
