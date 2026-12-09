@@ -613,6 +613,7 @@ internal class ArchiveReader(
                OR (p.limit_source_account_id IS NOT NULL AND (source.credit_limit_minor IS NULL OR source.credit_limit_minor<0))
                OR (p.limit_source_account_id IS NOT NULL AND source_account.savings_account_id!=a.savings_account_id)
                OR (p.limit_source_account_id IS NOT NULL AND source_account.currency_code!=a.currency_code)
+               OR (p.limit_ratio_e8 IS NOT NULL AND (p.limit_ratio_e8<=0 OR p.limit_source_account_id IS NULL))
             LIMIT 1""").use { if (it.moveToFirst()) relationship() }
         db.query("""SELECT 1 FROM credit_account_profiles root
             JOIN credit_account_profiles child ON child.limit_source_account_id=root.account_id

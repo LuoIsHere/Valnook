@@ -57,8 +57,10 @@ internal class CreditAccountWriter(private val db: ValnookDatabase) {
             }
             if (sourceAccount.currency_code != currencyCode) throw DomainException(ErrorCode.CREDIT_SOURCE_CURRENCY)
         }
+        // The input carries no limit ratio: one stored for this card stays while it keeps the same source.
+        val ratio = old?.limit_ratio_e8?.takeIf { sourceId != null && sourceId == old.limit_source_account_id }
         return CreditAccountProfileEntity(accountId, localLimit, credit.statementDay,
-            dueType, dueValue, sourceId, credit.statementDayIncluded)
+            dueType, dueValue, sourceId, credit.statementDayIncluded, ratio)
     }
 
     suspend fun save(value: CreditAccountProfileEntity?) {

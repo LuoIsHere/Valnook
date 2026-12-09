@@ -902,6 +902,65 @@ class BackupPortabilityTest {
         assertNull(target.ai().settings())
     }
 
+    @Test fun the_default_time_choice_and_a_limit_ratio_round_trip_and_a_v16_backup_restores_the_defaults() = runBlocking {
+        val source = database("v17-source")
+        val commands = RoomFinancialCommands(source, clock)
+        fun card(name: String, limit: Long?, from: Long?, revision: Long? = null, id: Long? = null) =
+            CashBalanceChange("CNY", 0, revision, id, name = name, type = BalanceAccountType.CREDIT,
+                credit = CreditAccountInput(limit, 12, CreditDueRule.AfterStatementDays(20), from))
+        val bank = commands.execute(SaveAccount(testOperationId(), null, null, "Synthetic bank", "",
+            listOf(card("Synthetic root", 500_000, null)))).id
+        fun cash(name: String) = kotlinx.coroutines.runBlocking { RoomOverview(source).snapshot().cash.single { it.name == name } }
+        val root = cash("Synthetic root").id
+        suspend fun saveShared(limit: Long?, from: Long?) {
+            val owner = requireNotNull(source.accounts().account(bank))
+            val shared = RoomOverview(source).snapshot().cash.singleOrNull { it.name == "Synthetic shared" }
+            commands.execute(SaveAccount(testOperationId(), bank, owner.revision, owner.name, owner.note, listOf(
+                card("Synthetic root", 500_000, null, cash("Synthetic root").revision, root),
+                card("Synthetic shared", limit, from, shared?.revision, shared?.id))))
+        }
+        saveShared(null, root)
+        val shared = cash("Synthetic shared").id
+        // Nothing writes a ratio yet; one stored for the card is read and kept while it keeps its source.
+        source.openHelper.writableDatabase.execSQL("UPDATE credit_account_profiles SET limit_ratio_e8=720000000 WHERE account_id=?", arrayOf(shared))
+        assertEquals(720_000_000L, cash("Synthetic shared").creditProfile?.limitRatioE8)
+        saveShared(null, root)
+        assertEquals(720_000_000L, cash("Synthetic shared").creditProfile?.limitRatioE8)
+        assertNull(cash("Synthetic root").creditProfile?.limitRatioE8)
+        dev.valnook.data.ai.RoomAiService(source, dev.valnook.data.ai.MemoryAiKeyStore(), dev.valnook.data.ai.MemoryAiCheckStore(),
+            clock, { true }).saveDefaults(9 * 60, null, null, null)
+        source.openHelper.writableDatabase.execSQL("UPDATE ai_settings SET default_time_now=1")
+        val output = ByteArrayOutputStream()
+        engine(source).createBackup(testOperationId(), output) {}
+
+        val target = database("v17-target")
+        restore(target, output.toByteArray())
+        assertTrue(target.ai().settings()!!.default_time_now)
+        assertEquals(540, target.ai().settings()!!.default_time_minutes)
+        assertEquals(720_000_000L, target.credit().profile(shared)?.limit_ratio_e8)
+        // A backup from before the two columns: the fixed default time and no ratio.
+        restore(target, downgradeToLegacySchema(output.toByteArray(), 16))
+        assertFalse(target.ai().settings()!!.default_time_now)
+        assertEquals(540, target.ai().settings()!!.default_time_minutes)
+        assertNull(target.credit().profile(shared)?.limit_ratio_e8)
+        assertEquals(root, target.credit().profile(shared)?.limit_source_account_id)
+
+        // A ratio is above zero and only on a card that shares another's limit; the switch is a boolean.
+        val bad = listOf<Triple<PortabilityErrorCode, String, (JSONObject) -> Unit>>(
+            Triple(PortabilityErrorCode.RELATIONSHIP_ERROR, "data/credit_account_profiles.jsonl") { row ->
+                if (row.getLong("account_id") == shared) row.put("limit_ratio_e8", "0") },
+            Triple(PortabilityErrorCode.RELATIONSHIP_ERROR, "data/credit_account_profiles.jsonl") { row ->
+                if (row.getLong("account_id") == root) row.put("limit_ratio_e8", "100000000") },
+            Triple(PortabilityErrorCode.INVALID_DATA, "data/ai_settings.jsonl") { row -> row.put("default_time_now", "yes") })
+        bad.forEach { (code, path, change) ->
+            val tampered = rewriteArchive(output.toByteArray()) { files, _ -> files.rewriteJsonl(path, change) }
+            expect(code) { runBlocking { engine(target).prepareRestore(ByteArrayInputStream(tampered), "bad.val_backup") {} } }
+        }
+        // A card that takes its own limit again drops the ratio.
+        saveShared(300_000, null)
+        assertNull(cash("Synthetic shared").creditProfile?.limitRatioE8)
+    }
+
     @Test fun ai_settings_a_form_could_not_hold_are_rejected() = runBlocking {
         val source = database("ai-bad-source")
         dev.valnook.data.ai.RoomAiService(source, dev.valnook.data.ai.MemoryAiKeyStore(), dev.valnook.data.ai.MemoryAiCheckStore(),
@@ -989,9 +1048,9 @@ class BackupPortabilityTest {
         if (version < 11) { files.remove("data/bill_categories.jsonl"); files.remove("data/bill_entries.jsonl") }
         if (version < 13) files.remove("data/bill_attachments.jsonl")
         if (version < 14) files.remove("data/ai_settings.jsonl")
-        if (version == 14) files["data/ai_settings.jsonl"] = files.getValue("data/ai_settings.jsonl").toString(Charsets.UTF_8)
+        if (version in 14..16) files["data/ai_settings.jsonl"] = files.getValue("data/ai_settings.jsonl").toString(Charsets.UTF_8)
             .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
-                JSONObject(line).apply { remove("default_keep_images") }.toString() + "\n" }.toByteArray()
+                JSONObject(line).apply { if (version == 14) remove("default_keep_images"); remove("default_time_now") }.toString() + "\n" }.toByteArray()
         if (version == 11) files["data/bill_entries.jsonl"] = files.getValue("data/bill_entries.jsonl").toString(Charsets.UTF_8)
             .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
                 JSONObject(line).apply { remove("account_deleted") }.toString() + "\n" }.toByteArray()
@@ -1000,9 +1059,9 @@ class BackupPortabilityTest {
             .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
                 JSONObject(line).apply { remove("label"); remove("added_at_ms") }.toString() + "\n" }.toByteArray()
         if (version == 1) files.remove("data/credit_account_profiles.jsonl")
-        if (version in 2..15) files["data/credit_account_profiles.jsonl"] = files.getValue("data/credit_account_profiles.jsonl")
+        if (version in 2..16) files["data/credit_account_profiles.jsonl"] = files.getValue("data/credit_account_profiles.jsonl")
             .toString(Charsets.UTF_8).lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
-                JSONObject(line).apply { remove("statement_day_included") }.toString() + "\n" }.toByteArray()
+                JSONObject(line).apply { if (version <= 15) remove("statement_day_included"); remove("limit_ratio_e8") }.toString() + "\n" }.toByteArray()
         listOf("data/accounts.jsonl", "data/cash_accounts.jsonl").forEach { path ->
             files[path] = files.getValue(path).toString(Charsets.UTF_8).lineSequence().filter { it.isNotBlank() }
                 .joinToString("\n", postfix = "\n") { line -> JSONObject(line).apply { if (version < 8) remove("group_id"); if (version < 3) remove("display_order"); if(version < 4) { remove("icon_type"); remove("icon_value") }; if(version < 5) listOf("show_deposit_summary", "show_investment_summary", "include_in_available_cash", "show_on_accounts_page").forEach { remove(it) }; if (version < 11) { remove("is_favorite"); remove("favorite_order") } }.toString() }.toByteArray()

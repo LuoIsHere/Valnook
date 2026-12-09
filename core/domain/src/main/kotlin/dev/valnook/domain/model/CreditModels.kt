@@ -20,14 +20,18 @@ sealed interface CreditDueRule {
 
 /**
  * [statementDayIncluded]: whether spending on the statement day itself goes on that day's statement (on) or on the
- * next one (off); banks differ.
+ * next one (off); banks differ. [limitRatioE8]: for a card sharing the limit of [limitSourceAccountId] in another
+ * currency, how many units of the source card's currency one unit of this card's currency uses, times 1e8; null for a
+ * card with its own limit or sharing in the same currency. It is stored and kept as it is; limit calculations do not
+ * read it.
  */
 data class CreditAccountProfile(
     val creditLimitMinor: Long?,
     val statementDay: Int,
     val dueRule: CreditDueRule,
     val limitSourceAccountId: Long?,
-    val statementDayIncluded: Boolean = true
+    val statementDayIncluded: Boolean = true,
+    val limitRatioE8: Long? = null
 )
 
 data class CreditAccountInput(

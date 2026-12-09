@@ -93,7 +93,7 @@ internal object BackupContract {
         PortableTable("data/credit_account_profiles.jsonl", "credit_account_profiles", listOf(
             long("account_id"), long("credit_limit_minor", true), long("statement_day"),
             text("due_rule_type"), long("due_rule_value"), long("limit_source_account_id", true),
-            bool("statement_day_included")
+            bool("statement_day_included"), long("limit_ratio_e8", true)
         ), "account_id"),
         PortableTable("data/operation_receipts.jsonl", "operations", listOf(
             text("operation_id"), text("kind"), text("request_fingerprint"), text("result_kind", true),
@@ -139,7 +139,7 @@ internal object BackupContract {
             bool("share_image"), bool("query_enabled"), bool("thinking"), bool("chat"), bool("send_habits"),
             long("default_time_minutes"), long("default_cash_account_id", true), long("default_expense_category_id", true),
             long("default_income_category_id", true), text("my_rules"), text("user_nickname"), text("ai_nickname"),
-            long("revision"), long("updated_at_ms"), bool("default_keep_images")
+            long("revision"), long("updated_at_ms"), bool("default_keep_images"), bool("default_time_now")
         ), "id"),
         PortableTable("data/term_deposits.jsonl", "term_deposits", listOf(
             long("id"), long("savings_account_id"), text("currency_code"), long("principal_minor"),
@@ -228,7 +228,9 @@ internal object BackupContract {
         "is_favorite" to 11, "favorite_order" to 11,
         "account_deleted" to 12,
         "default_keep_images" to 15,
-        "statement_day_included" to 16
+        "statement_day_included" to 16,
+        // Older archives restore with the columns' defaults: the fixed default time, and no limit ratio.
+        "default_time_now" to 17, "limit_ratio_e8" to 17
     )
 
     /** The tables and columns an archive of [dataSchemaVersion] contains; empty for unknown versions. */

@@ -35,6 +35,8 @@ data class AiSettingsEntity(
     @ColumnInfo(defaultValue = "0") val revision: Long,
     @ColumnInfo(defaultValue = "0") val updated_at_ms: Long,
     @ColumnInfo(defaultValue = "1") val default_keep_images: Boolean = true,
+    /** A bill that names only a day takes the current time rather than [default_time_minutes]. */
+    @ColumnInfo(defaultValue = "0") val default_time_now: Boolean = false,
 )
 
 @Dao

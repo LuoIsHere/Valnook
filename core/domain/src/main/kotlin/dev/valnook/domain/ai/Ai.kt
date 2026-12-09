@@ -111,7 +111,7 @@ data class AiSettings(
     val thinking: Boolean = false,
     val chat: Boolean = false,
     val sendHabits: Boolean = false,
-    /** Used when a bill names a day but no time. */
+    /** Used when a bill names a day but no time, unless [defaultTimeNow]. */
     val defaultTimeMinutes: Int = AiRules.DEFAULT_TIME_MINUTES,
     /** Null: no account, the bill moves no balance. */
     val defaultCashAccountId: Long? = null,
@@ -123,6 +123,8 @@ data class AiSettings(
     val aiNickname: String = "",
     /** Whether a new draft card starts with its pictures kept on the bill; each card can still change it. */
     val defaultKeepImages: Boolean = true,
+    /** A bill that names a day but no time takes the time of day the message was sent instead of [defaultTimeMinutes]. */
+    val defaultTimeNow: Boolean = false,
 )
 
 /**

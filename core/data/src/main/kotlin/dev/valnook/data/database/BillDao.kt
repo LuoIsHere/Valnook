@@ -27,6 +27,7 @@ data class BillAccountRow(
     val due_rule_type: String? = null,
     val due_rule_value: Int? = null,
     val statement_day_included: Boolean? = null,
+    val limit_ratio_e8: Long? = null,
 )
 
 /** A sub-account's latest bill, paying or receiving. */
@@ -267,7 +268,7 @@ interface BillDao {
     @Query("""SELECT c.id,c.savings_account_id,a.name AS account_name,c.name,c.currency_code,c.balance_minor,
         c.is_favorite,c.favorite_order,c.show_on_accounts_page,a.display_order AS account_order,c.display_order,
         a.icon_type,a.icon_value,(p.account_id IS NOT NULL) AS is_credit,p.credit_limit_minor,p.limit_source_account_id,
-        p.statement_day,p.due_rule_type,p.due_rule_value,p.statement_day_included
+        p.statement_day,p.due_rule_type,p.due_rule_value,p.statement_day_included,p.limit_ratio_e8
         FROM cash_accounts c JOIN savings_accounts a ON a.id=c.savings_account_id
         JOIN account_groups g ON g.id=a.group_id
         LEFT JOIN credit_account_profiles p ON p.account_id=c.id

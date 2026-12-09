@@ -53,7 +53,9 @@ data class CreditAccountProfileEntity(
     val due_rule_value: Int,
     val limit_source_account_id: Long?,
     /** Whether the statement day's own spending goes on that day's statement; see CreditAccountProfile. */
-    @ColumnInfo(defaultValue = "1") val statement_day_included: Boolean = true
+    @ColumnInfo(defaultValue = "1") val statement_day_included: Boolean = true,
+    /** See CreditAccountProfile.limitRatioE8; set only with [limit_source_account_id]. */
+    val limit_ratio_e8: Long? = null
 )
 
 @Entity(tableName = "term_deposits", foreignKeys = [ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["savings_account_id"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = CurrencyEntity::class, parentColumns = ["code"], childColumns = ["currency_code"], onDelete = ForeignKey.RESTRICT),

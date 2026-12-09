@@ -1,6 +1,7 @@
 package dev.valnook.data.portability
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -89,6 +90,20 @@ class BackupContractTest {
         assertTrue("statement_day_included" !in columns(15, "credit_account_profiles"))
         assertTrue("statement_day_included" in columns(16, "credit_account_profiles"))
         assertTrue("statement_day" in columns(15, "credit_account_profiles"))
+    }
+
+    @Test fun the_default_time_choice_and_the_limit_ratio_back_up_from_version_seventeen() {
+        assertEquals(17, BackupContract.DATA_SCHEMA_VERSION)
+        assertTrue("default_time_now" !in columns(16, "ai_settings"))
+        assertTrue("default_time_now" in columns(17, "ai_settings"))
+        assertTrue("limit_ratio_e8" !in columns(16, "credit_account_profiles"))
+        assertTrue("limit_ratio_e8" in columns(17, "credit_account_profiles"))
+        assertTrue("statement_day_included" in columns(16, "credit_account_profiles"))
+        // A switch and an optional number, as the tables store them.
+        val ratio = BackupContract.tablesFor(17).single { it.table == "credit_account_profiles" }.columns.single { it.name == "limit_ratio_e8" }
+        assertEquals(PortableKind.LONG, ratio.kind); assertTrue(ratio.nullable)
+        val now = BackupContract.tablesFor(17).single { it.table == "ai_settings" }.columns.single { it.name == "default_time_now" }
+        assertEquals(PortableKind.BOOLEAN, now.kind); assertFalse(now.nullable)
     }
 
     @Test fun encrypted_only_entries_are_never_payload_and_leave_the_data_version_alone() {

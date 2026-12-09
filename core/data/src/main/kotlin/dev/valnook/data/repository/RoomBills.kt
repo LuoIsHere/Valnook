@@ -113,7 +113,7 @@ private fun BillAccountRow.creditProfile(): CreditAccountProfile? {
     if (!is_credit) return null
     return runCatching {
         CreditAccountProfileEntity(id, credit_limit_minor, requireNotNull(statement_day), requireNotNull(due_rule_type),
-            requireNotNull(due_rule_value), limit_source_account_id, statement_day_included ?: true).toModel()
+            requireNotNull(due_rule_value), limit_source_account_id, statement_day_included ?: true, limit_ratio_e8).toModel()
     }.getOrNull()
 }
 
