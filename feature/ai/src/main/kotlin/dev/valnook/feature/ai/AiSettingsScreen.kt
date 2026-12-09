@@ -350,7 +350,7 @@ private fun DefaultsCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {
         val accounts = ui.choices.accounts
         ChoiceField(stringResource(R.string.ai_default_account),
             settings.defaultCashAccountId?.takeIf { id -> accounts.any { it.id == id } }?.toString() ?: "",
-            listOf("" to none) + accounts.map { it.id.toString() to "${it.name} · ${it.currencyCode}" },
+            listOf("" to none) + accounts.map { it.id.toString() to it.nameWithCurrency },
             { key -> vm.saveDefaults(cashAccountId = key.toLongOrNull()) })
         listOf(BillCategoryKind.EXPENSE, BillCategoryKind.INCOME).forEach { kind ->
             val options = ui.choices.categories.filter { it.kind == kind && it.parentId == null && !it.hidden }

@@ -74,8 +74,11 @@ data class AiDraftCard(
     val keepImages: Boolean,
 )
 
-/** How a summary query groups the bills it counts. */
-enum class AiQueryGroup { NONE, CATEGORY, SUB_CATEGORY, MONTH, MONTH_CATEGORY, DAY, ACCOUNT }
+/**
+ * How a summary query groups the bills it counts. [ACCOUNT] is by sub-account; [MAIN_ACCOUNT] by the account the
+ * sub-accounts belong to, such as a card with one sub-account per currency.
+ */
+enum class AiQueryGroup { NONE, CATEGORY, SUB_CATEGORY, MONTH, MONTH_CATEGORY, DAY, ACCOUNT, MAIN_ACCOUNT }
 
 enum class AiQuerySort { TIME_DESC, AMOUNT_DESC }
 
@@ -85,10 +88,11 @@ enum class AiDistributionBy { ALL, ACCOUNT, ASSET_TYPE, CURRENCY }
 /**
  * A bill query the model asked for, checked: a summary ([summary]) or a list of bills, of the counted bills dated
  * [from] to [to] inclusive. [type] is required for a summary; a null one lists expenses and income both.
- * [categoryId] matches a category or one of its sub-categories. [shortened]: the range asked for was longer than
- * [AiRules.QUERY_MONTHS] and was cut to its last months. With [distribution], it is instead a look at how today's
- * assets are spread, and only that field counts. With [cycles], it is a look at credit card billing cycles: only
- * [accountId] (one card, or every sent card when null) and [cycleMonth] count.
+ * [categoryId] matches a category or one of its sub-categories; [accountIds] match bills of any of those sub-accounts
+ * (every account when empty). [shortened]: the range asked for was longer than [AiRules.QUERY_MONTHS] and was cut to
+ * its last months. With [distribution], it is instead a look at how today's assets are spread, and only that field
+ * counts. With [cycles], it is a look at credit card billing cycles: only [accountIds] (one card, or every sent card
+ * when empty) and [cycleMonth] count.
  */
 data class AiQueryCall(
     val summary: Boolean,
@@ -97,7 +101,7 @@ data class AiQueryCall(
     val to: java.time.LocalDate,
     val group: AiQueryGroup = AiQueryGroup.NONE,
     val categoryId: Long? = null,
-    val accountId: Long? = null,
+    val accountIds: List<Long> = emptyList(),
     val keyword: String = "",
     val sort: AiQuerySort = AiQuerySort.TIME_DESC,
     val limit: Int = AiRules.QUERY_BILL_ROWS,

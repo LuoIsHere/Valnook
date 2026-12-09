@@ -5,6 +5,8 @@ import dev.valnook.domain.ai.AiQueryRecord
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillType
+import dev.valnook.domain.model.Currency
+import dev.valnook.domain.repository.BillAccountChoice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -42,6 +44,21 @@ class AiQueryViewsTest {
             distribution = dev.valnook.domain.ai.AiDistributionBy.CURRENCY)
         assertEquals(AiStatsTarget.Assets, target(ran(month), ran(distribution)))
         assertNull(target())
+    }
+
+    @Test fun accounts_read_as_account_and_sub_account_and_a_whole_account_by_its_name() {
+        fun choice(id: Long, main: Long, mainName: String, name: String, currency: String) = BillAccountChoice(id, main,
+            mainName, name, Currency.of(currency), 0, false, null, false, 0, true, 0, 0, "icon", null)
+        val accounts = listOf(choice(7, 100, "合成双币卡", "CNY", "CNY"), choice(9, 100, "合成双币卡", "USD", "USD"),
+            choice(12, 200, "合成银行", "卡 1234", "CNY"), choice(13, 200, "合成银行", "卡 5678", "CNY"),
+            choice(20, 300, "合成钱包", "合成钱包", "CNY")).associateBy { it.cashAccountId }
+        assertEquals("合成双币卡 · USD", aiQueryAccounts(listOf(9), accounts, english = false))
+        // Every sub-account of the card reads as the card.
+        assertEquals("合成双币卡", aiQueryAccounts(listOf(9, 7), accounts, english = false))
+        assertEquals("合成银行 · 卡 1234、合成钱包", aiQueryAccounts(listOf(12, 20, 99), accounts, english = false))
+        assertEquals("合成双币卡 · CNY, 合成银行", aiQueryAccounts(listOf(7, 12, 13), accounts, english = true))
+        assertNull(aiQueryAccounts(listOf(99), accounts, english = false))
+        assertNull(aiQueryAccounts(emptyList(), accounts, english = false))
     }
 
     @Test fun ranges_read_as_days_months_or_spans_with_the_year_only_when_needed() {

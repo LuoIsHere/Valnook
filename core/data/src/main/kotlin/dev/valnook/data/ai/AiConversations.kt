@@ -111,7 +111,7 @@ internal object AiConversations {
         put("to", JsonPrimitive(call.to.toString()))
         put("group", JsonPrimitive(call.group.name))
         call.categoryId?.let { put("category", JsonPrimitive(it)) }
-        call.accountId?.let { put("account", JsonPrimitive(it)) }
+        if (call.accountIds.isNotEmpty()) put("accounts", JsonArray(call.accountIds.map(::JsonPrimitive)))
         if (call.keyword.isNotEmpty()) put("keyword", JsonPrimitive(call.keyword))
         put("sort", JsonPrimitive(call.sort.name))
         put("limit", JsonPrimitive(call.limit))
@@ -121,12 +121,15 @@ internal object AiConversations {
         call.cycleMonth?.let { put("cycleMonth", JsonPrimitive(it.toString())) }
     })
 
+    /** A stored query; one stored with a single "account" reads as that one id. */
     fun decodeQuery(o: JsonObject): AiQueryCall? = runCatching {
         fun string(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull
         fun long(key: String) = (o[key] as? JsonPrimitive)?.longOrNull
+        val accounts = (o["accounts"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.longOrNull }
+            ?: listOfNotNull(long("account"))
         AiQueryCall((o["summary"] as JsonPrimitive).boolean, string("type")?.let(BillType::valueOf),
             LocalDate.parse(string("from")), LocalDate.parse(string("to")),
-            string("group")?.let(AiQueryGroup::valueOf) ?: AiQueryGroup.NONE, long("category"), long("account"),
+            string("group")?.let(AiQueryGroup::valueOf) ?: AiQueryGroup.NONE, long("category"), accounts,
             string("keyword").orEmpty(), string("sort")?.let(AiQuerySort::valueOf) ?: AiQuerySort.TIME_DESC,
             (o["limit"] as? JsonPrimitive)?.intOrNull ?: AiRules.QUERY_BILL_ROWS,
             (o["shortened"] as? JsonPrimitive)?.booleanOrNull ?: false,

@@ -28,8 +28,9 @@ import java.util.UUID
  * Real questions about bills, only with `-e liveAiQueries true`, against three months of synthetic bills in a database
  * in memory. Read from the app's cache and deleted once read: `ai_test_key`, `ai_live_connection` (base URL, model and
  * thinking-off parameters, one per line) and `ai_live_prompts.txt` (one question per line; "> " continues the previous
- * conversation, "[off] " asks with questions switched off). Reports each answer, its lookups and usage, and what the
- * app itself counts, never the key.
+ * conversation, "[off] " asks with questions switched off). Without prompts, it asks [ACCOUNT_PROMPTS], about two ways
+ * of setting up accounts: a card with a sub-account per currency, and a bank with a sub-account per card. Reports each
+ * answer, its lookups (with the accounts by name) and usage, and what the app itself counts, never the key.
  */
 @OptInTest
 class AiQueryLiveTest {
@@ -48,7 +49,8 @@ class AiQueryLiveTest {
         val key = take("ai_test_key").trim()
         val (baseUrl, model, thinkingOff) = take("ai_live_connection").lines().map { it.trim() }.let { Triple(it[0], it[1], it.getOrElse(2) { "" }) }
         val prompts = take("ai_live_prompts.txt").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-        if (key.isEmpty() || prompts.isEmpty()) throw AssertionError("NO_KEY_OR_PROMPTS")
+            .ifEmpty { ACCOUNT_PROMPTS }
+        if (key.isEmpty()) throw AssertionError("NO_KEY")
 
         val clock = Clock.systemDefaultZone()
         val zone = clock.zone
@@ -60,11 +62,23 @@ class AiQueryLiveTest {
             settings.applyChange(SaveFinancialSettings(0, Currency.of("CNY"), listOf(FxRate(Currency.of("USD"), Currency.of("CNY"), BigDecimal("7.2")))))
             suspend fun account(name: String, sub: String, currency: String) = commands.execute(SaveAccount(UUID.randomUUID().toString(),
                 null, null, name, "", listOf(CashBalanceChange(currency, 10_000_000, null, name = sub)))).id
-            account("合成银行", "储蓄卡", "CNY")
+            val due = CreditDueRule.AfterStatementDays(20)
+            fun credit(sub: String, currency: String) = CashBalanceChange(currency, 0, null, name = sub,
+                type = BalanceAccountType.CREDIT, credit = CreditAccountInput(5_000_000, 5, due, null))
+            // A bank with its cards as sub-accounts, and a card with a sub-account per currency, named by its code.
+            commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成银行", "", listOf(
+                CashBalanceChange("CNY", 10_000_000, null, name = "储蓄卡"), credit("信用卡 1234", "CNY"), credit("信用卡 5678", "CNY"))))
             account("合成美元户", "美元", "USD")
+            commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成双币卡", "",
+                listOf(credit("CNY", "CNY"), credit("USD", "USD"))))
             val cash = RoomOverview(db).snapshot().cash
             val card = cash.single { it.name == "储蓄卡" }.id
             val dollars = cash.single { it.name == "美元" }.id
+            val card1234 = cash.single { it.name == "信用卡 1234" }.id
+            val card5678 = cash.single { it.name == "信用卡 5678" }.id
+            val dualMain = cash.single { it.name == "USD" && it.creditProfile != null }.account_id
+            val dualCny = cash.single { it.account_id == dualMain && it.name == "CNY" }.id
+            val dualUsd = cash.single { it.account_id == dualMain && it.name == "USD" }.id
             fun category(key: String) = db.openHelper.readableDatabase.query("SELECT id FROM bill_categories WHERE builtin_key=?",
                 arrayOf(key)).use { it.moveToFirst(); it.getLong(0) }
             val today = LocalDate.now(clock)
@@ -84,6 +98,10 @@ class AiQueryLiveTest {
             bill(BillType.EXPENSE, now, 8, 89_900, "shopping.electronics", "合成耳机")
             bill(BillType.EXPENSE, now, 9, 500, "food.drinks", "合成咖啡", "USD", dollars)
             bill(BillType.INCOME, now, 10, 1_500_000, "income.pay.salary", "合成工资")
+            bill(BillType.EXPENSE, now, 2, 9_900, "education.books", "合成书店", account = card1234)
+            bill(BillType.EXPENSE, now, 4, 4_500, "shopping.daily", "合成超市", account = card5678)
+            bill(BillType.EXPENSE, now, 6, 6_800, "food.dinner", "合成烤肉", account = dualCny)
+            bill(BillType.EXPENSE, now, 7, 2_000, "transport.taxi", "合成出租车", "USD", dualUsd)
             // Last month: a train ticket, a jacket partly refunded, meals.
             val last = months[1]
             bill(BillType.EXPENSE, last, 2, 6_000, "food.lunch", "合成午饭")
@@ -101,7 +119,6 @@ class AiQueryLiveTest {
             bill(BillType.INCOME, earlier, 10, 1_500_000, "income.pay.salary", "合成工资")
             // A credit card whose current cycle has a partly refunded expense: the cycle's amounts (spent, refunded)
             // and the bills listed for it (net of the refund) do not add up the same way.
-            val due = CreditDueRule.AfterStatementDays(20)
             commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成信用银行", "",
                 listOf(CashBalanceChange("CNY", 0, null, name = "合成信用卡", type = BalanceAccountType.CREDIT,
                     credit = CreditAccountInput(5_000_000, 5, due, null)))))
@@ -145,7 +162,12 @@ class AiQueryLiveTest {
                     report("truth_${month}_$type", queries.run(call, runner).text)
                 }
             }
-            report("truth_cycles", queries.run(AiQueryCall(true, null, today, today, accountId = credit, cycles = true), runner).text)
+            val thisMonth = months[0]
+            report("truth_accounts", queries.run(AiQueryCall(true, BillType.EXPENSE, thisMonth.atDay(1), thisMonth.atEndOfMonth(),
+                AiQueryGroup.MAIN_ACCOUNT), runner).text + "\n" + queries.run(AiQueryCall(true, BillType.EXPENSE,
+                thisMonth.atDay(1), thisMonth.atEndOfMonth(), AiQueryGroup.ACCOUNT), runner).text)
+            report("truth_cycles", queries.run(AiQueryCall(true, null, today, today, accountIds = listOf(credit), cycles = true), runner).text)
+            val names = choices.accounts.associate { it.id to it.name }
             report("truth_distribution", AiDistributionText.format(distribution(), AiDistributionBy.ALL, english = false).text)
 
             var conversation: Long? = null
@@ -162,7 +184,8 @@ class AiQueryLiveTest {
                     "  [${record.step}] " + (record.call?.let { c ->
                         if (c.distribution != null) "distribution ${c.distribution}" else
                         listOfNotNull(if (c.summary) "summary" else "bills", c.type?.name, "${c.from}..${c.to}",
-                            c.group.takeIf { c.summary }?.name, c.categoryId?.let { "cat=$it" }, c.accountId?.let { "acct=$it" },
+                            c.group.takeIf { c.summary }?.name, c.categoryId?.let { "cat=$it" },
+                            c.accountIds.takeIf { it.isNotEmpty() }?.joinToString(",", "acct=") { names[it] ?: "#$it" },
                             c.keyword.takeIf { it.isNotEmpty() }?.let { "kw=$it" }, c.sort.takeIf { !c.summary }?.name,
                             "limit=${c.limit}".takeIf { !c.summary }).joinToString(" ")
                     } ?: "unreadable") + " -> " + (if (record.error) "ERROR" else "${record.rows} rows")
@@ -176,5 +199,10 @@ class AiQueryLiveTest {
             db.close()
             chat.close()
         }
+    }
+
+    private companion object {
+        /** Questions that name an account by its main name, by a card's last digits, or as a whole. */
+        val ACCOUNT_PROMPTS = listOf("双币卡这个月一共花了多少", "合成银行尾号 1234 的卡这个月花了多少", "这个月每个账户各花了多少")
     }
 }

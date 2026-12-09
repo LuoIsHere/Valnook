@@ -32,7 +32,8 @@ class AiPromptTest {
     }
 
     @Test fun every_shown_account_goes_with_favourites_marked_frequent() {
-        assertEquals("Accounts (id name currency type, then \"frequent\" for the user's frequently used ones):\n" +
+        assertEquals("Accounts (id name currency type, then \"frequent\" for the user's frequently used ones). " +
+            "A name is \"account · sub-account\", or just the account when the sub-account has no name of its own:\n" +
             "4 Synthetic Bank · Savings CNY cash frequent\n9 Synthetic Bank · Card USD credit", AiPrompt.accountList(accounts))
         assertEquals("Accounts: none.", AiPrompt.accountList(emptyList()))
         assertEquals("Accounts: none.", AiPrompt.accountList(accounts.filter { it.hidden }))
@@ -71,6 +72,20 @@ class AiPromptTest {
         assertTrue(system.contains("Simplified Chinese"))
         // Without rules or nicknames the section is left out rather than sent empty.
         assertNull(AiPrompt.personal(AiSettings()))
+    }
+
+    @Test fun accounts_are_matched_by_both_parts_of_their_names() {
+        val rules = AiPrompt.fixedRules(AiSettings(), english = true)
+        assertTrue(rules.contains("Rules v11:"))
+        assertTrue(rules.contains("compare their words with both parts of each name"))
+        assertTrue(rules.contains("several sub-accounts of one account, pick the one in the currency paid, then one marked frequent"))
+        assertTrue(rules.contains("tell them apart by the account part, then prefer frequent"))
+        assertTrue(rules.contains("If still unsure, leave it out"))
+        // Questions cover a whole account by listing its sub-accounts.
+        val queries = AiPrompt.fixedRules(AiSettings(query = true), english = true, queries = true)
+        assertTrue(queries.contains("give all its sub-accounts in account_ids"))
+        assertTrue(queries.contains("call query_bills with the card in account_ids"))
+        assertFalse(queries.contains("card's account_id"))
     }
 
     @Test fun shared_content_has_its_currency_read() {

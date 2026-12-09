@@ -129,7 +129,10 @@ class AiConversationsTest {
         val history = AiConversations.history(listOf(ask, answer), emptyList(), emptyMap())
         assertEquals("Not run: the queries of this answer were used up.", history.last()["content"]!!.jsonPrimitive.content)
         val call = AiQueryCall(false, null, LocalDate.parse("2025-11-01"), LocalDate.parse("2026-11-30"), categoryId = 12,
-            accountId = 4, keyword = "lunch", sort = AiQuerySort.AMOUNT_DESC, limit = 5, shortened = true)
+            accountIds = listOf(4, 6), keyword = "lunch", sort = AiQuerySort.AMOUNT_DESC, limit = 5, shortened = true)
         assertEquals(call, AiConversations.decodeQuery(AiConversations.encodeQuery(call)))
+        // A query stored with one account before account_ids reads as that account.
+        val older = AiConversations.encodeQuery(call.copy(accountIds = emptyList())).let { JsonObject(it + ("account" to JsonPrimitive(4))) }
+        assertEquals(call.copy(accountIds = listOf(4)), AiConversations.decodeQuery(older))
     }
 }

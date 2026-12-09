@@ -52,6 +52,8 @@ object AiRules {
     const val QUERY_SUMMARY_ROWS = 60
     const val QUERY_BILL_ROWS = 20
     const val QUERY_KEYWORD_MAX = 50
+    /** Sub-accounts one bill query may filter by: enough for every sub-account of an account. */
+    const val QUERY_ACCOUNTS = 20
 }
 
 /**
@@ -197,11 +199,18 @@ data class AiCheckReport(val fingerprint: String, val checkedAtMs: Long, val res
 }
 
 /**
- * A sub-account offered as the default account, and sent to the model by id. [credit] is a credit card's; [hidden]
- * ones (not shown on the accounts page) are not sent; [lastUsedMs], its latest bill, decides what a long list keeps.
+ * A sub-account offered as the default account, and sent to the model by id. [name] is "account · sub-account", or
+ * the account alone when the sub-account has no name of its own. [credit] is a credit card's; [hidden] ones (not shown
+ * on the accounts page) are not sent; [lastUsedMs], its latest bill, decides what a long list keeps. [mainId] and
+ * [mainName] are its account's, for grouping by account; they default to the sub-account itself.
  */
 data class AiAccountChoice(val id: Long, val name: String, val currencyCode: String, val favorite: Boolean,
-    val credit: Boolean = false, val hidden: Boolean = false, val lastUsedMs: Long? = null)
+    val credit: Boolean = false, val hidden: Boolean = false, val lastUsedMs: Long? = null,
+    val mainId: Long = id, val mainName: String = name) {
+    /** The name and the currency, without repeating a currency the name already ends with ("Card · USD"). */
+    val nameWithCurrency: String
+        get() = if (name.substringAfterLast(" · ") == currencyCode) name else "$name · $currencyCode"
+}
 
 data class AiChoices(val accounts: List<AiAccountChoice> = emptyList(), val categories: List<BillCategory> = emptyList())
 

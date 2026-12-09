@@ -109,9 +109,10 @@ class AiQueriesTest {
         assertTrue(newest.text, newest.text.contains("8 match, showing 3 (newest first)"))
         assertTrue(newest.text.lineSequence().drop(2).first().startsWith("2026-11-15 12:30 | INCOME | 3 Pay"))
         val largest = runner.run(AiQueryCall(false, BillType.EXPENSE, from, to, sort = AiQuerySort.AMOUNT_DESC), counting).text
-        assertTrue(largest, largest.lineSequence().drop(2).first().contains("| 2 Travel | 500.00 CNY | 300.00 | Train"))
-        assertTrue(largest, largest.contains("| 1 Food | 10.00 USD | 72.00 | Coffee beans"))
-        assertTrue(largest, largest.contains("| 800 JPY | no rate |"))
+        assertTrue(largest, largest.lineSequence().drop(2).first().contains("| 2 Travel | 7 | 500.00 CNY | 300.00 | Train"))
+        assertTrue(largest, largest.contains("| 1 Food | 7 | 10.00 USD | 72.00 | Coffee beans"))
+        assertTrue(largest, largest.contains("| other | 800 JPY | no rate |"))
+        assertTrue(largest, largest.contains("| 1 Food | none | 20.00 CNY | 20.00 |"))
         val keyword = runner.run(AiQueryCall(false, null, from, to, keyword = "LUNCH"), counting)
         assertEquals(2, keyword.rows)
         assertTrue(runner.run(AiQueryCall(false, null, from, from, keyword = "nothing like this"), counting).text.contains("No bills match."))
@@ -131,10 +132,59 @@ class AiQueriesTest {
         assertEquals("bill_type is required: EXPENSE or INCOME.", error(AiQueryTools.SUMMARY, """{"from":"2026-11-01","to":"2026-11-30"}"""))
         assertEquals("category_id 99 is not a listed category.", error(AiQueryTools.BILLS, """{"from":"2026-11-01","to":"2026-11-30","category_id":99}"""))
         assertEquals("category_id 3 is not an expense category.", error(AiQueryTools.SUMMARY, """{"bill_type":"EXPENSE","from":"2026-11-01","to":"2026-11-30","category_id":3}"""))
-        assertEquals("account_id 8 is not a listed account.", error(AiQueryTools.BILLS, """{"from":"2026-11-01","to":"2026-11-30","account_id":8}"""))
+        assertEquals("In account_ids, 8 is not a listed account.", error(AiQueryTools.BILLS, """{"from":"2026-11-01","to":"2026-11-30","account_id":8}"""))
         assertNotNull(error(AiQueryTools.SUMMARY, """{"bill_type":"EXPENSE","from":"last week","to":"2026-11-30"}"""))
         assertNotNull(error(AiQueryTools.SUMMARY, """{"bill_type":"EXPENSE","from":"2026-11-01","to":"2026-11-30","group_by":"YEAR"}"""))
         assertNotNull(error(AiQueryTools.SUMMARY, "not json"))
+    }
+
+    @Test fun account_ids_cover_a_whole_account_and_sums_group_by_main_account() {
+        // A card with a sub-account per currency, and a bank with a card under it.
+        val layout = listOf(
+            AiAccountChoice(7, "Synthetic dual card · CNY", "CNY", true, mainId = 100, mainName = "Synthetic dual card"),
+            AiAccountChoice(9, "Synthetic dual card · USD", "USD", false, credit = true, mainId = 100, mainName = "Synthetic dual card"),
+            AiAccountChoice(12, "Synthetic bank · Card 1234", "CNY", false, mainId = 200, mainName = "Synthetic bank"))
+        val read = AiQueryReader(categories, layout)
+        val range = """"bill_type":"EXPENSE","from":"2026-11-01","to":"2026-11-30""""
+        assertEquals(AiQueryCall(true, BillType.EXPENSE, from, to, AiQueryGroup.MAIN_ACCOUNT, accountIds = listOf(7, 9)),
+            read.read(AiQueryTools.SUMMARY, """{$range,"account_ids":[7,9],"group_by":"main_account"}"""))
+        // An array written as a string, a single id, and the single account_id of earlier answers.
+        fun ids(arguments: String) = read.read(AiQueryTools.BILLS, """{"from":"2026-11-01","to":"2026-11-30",$arguments}""").accountIds
+        assertEquals(listOf(9L, 7L), ids(""""account_ids":"[9, 7]""""))
+        assertEquals(listOf(12L), ids(""""account_ids":12"""))
+        assertEquals(listOf(12L), ids(""""account_id":12"""))
+        assertEquals(listOf(12L, 7L), ids(""""account_ids":[12],"account_id":7"""))
+        assertEquals(emptyList<Long>(), ids(""""account_ids":[]"""))
+        fun error(arguments: String) = try { ids(arguments); null } catch (e: AiQueryError) { e.message }
+        assertEquals("In account_ids, 99 is not a listed account.", error(""""account_ids":[7,99]"""))
+        assertEquals("In account_ids, 98, 99 are not listed accounts.", error(""""account_ids":[98,99]"""))
+        assertEquals("account_ids takes at most 20 ids.", error(""""account_ids":${(1..21).toList()}"""))
+        assertEquals("account_ids must be a list of account ids.", error(""""account_ids":["card"]"""))
+
+        val bills = november + listOf(
+            bill(BillType.EXPENSE, 2_000, "2026-11-02", 2, currency = usd, account = 9, note = "Synthetic taxi"),
+            bill(BillType.EXPENSE, 6_600, "2026-11-06", 1, account = 12, note = "Synthetic dinner"),
+            bill(BillType.EXPENSE, 1_500, "2026-11-03", 2, account = 8))
+        val counted = BillCounting(bills, rates, zone)
+        val run = AiQueryRunner(categories, layout, english = true)
+        // Both sub-accounts of the card, in the base currency at each bill's own day's rate.
+        val card = run.run(AiQueryCall(true, BillType.EXPENSE, from, to, accountIds = listOf(7, 9)), counted).text
+        assertTrue(card, card.contains(", accounts 7 Synthetic dual card · CNY, 9 Synthetic dual card · USD, in CNY"))
+        assertTrue(card, card.contains("Total: 593.00 (5 bills)"))
+        val byMain = run.run(AiQueryCall(true, BillType.EXPENSE, from, to, AiQueryGroup.MAIN_ACCOUNT), counted).text
+        assertTrue(byMain, byMain.contains("By main_account (group | amount | bills):\n" +
+            "Synthetic dual card (accounts 7, 9) | 593.00 | 5\nSynthetic bank (accounts 12) | 66.00 | 1\n" +
+            "no account | 20.00 | 1\nother accounts | 15.00 | 1"))
+        // Grouping by account stays by sub-account.
+        val bySub = run.run(AiQueryCall(true, BillType.EXPENSE, from, to, AiQueryGroup.ACCOUNT), counted).text
+        assertTrue(bySub, bySub.contains("7 Synthetic dual card · CNY | 449.00 | 4\n9 Synthetic dual card · USD | 144.00 | 1"))
+        // Each listed bill says its account by id.
+        val listed = run.run(AiQueryCall(false, null, from, to, accountIds = listOf(9)), counted)
+        assertEquals(1, listed.rows)
+        assertTrue(listed.text, listed.text.contains("time | type | category | account id | amount paid |"))
+        assertTrue(listed.text, listed.text.contains("2026-11-02 12:30 | EXPENSE | 2 Travel | 9 | 20.00 USD | 144.00 | Synthetic taxi"))
+        assertEquals(AiQueryCall(false, null, from, to, accountIds = listOf(9)),
+            AiConversations.decodeQuery(AiConversations.encodeQuery(AiQueryCall(false, null, from, to, accountIds = listOf(9)))))
     }
 
     @Test fun summary_rows_stop_at_the_limit() {
@@ -183,10 +233,10 @@ class AiQueriesTest {
         val withCard = accounts + AiAccountChoice(9, "Synthetic credit", "USD", favorite = false, credit = true)
         val dated = AiQueryReader(categories, withCard, today)
         val all = dated.read(AiQueryTools.CYCLES, "")
-        assertTrue(all.cycles); assertNull(all.accountId); assertNull(all.cycleMonth)
+        assertTrue(all.cycles); assertTrue(all.accountIds.isEmpty()); assertNull(all.cycleMonth)
         assertEquals(today, all.from); assertEquals(today, all.to)
         val october = dated.read(AiQueryTools.CYCLES, "{\"account_id\":9,\"statement_month\":\"2026-10\"}")
-        assertEquals(9L, october.accountId)
+        assertEquals(listOf(9L), october.accountIds)
         assertEquals(java.time.YearMonth.of(2026, 10), october.cycleMonth)
         // A savings account or one never sent is not a card to look up; a month must be a month.
         listOf("{\"account_id\":7}", "{\"account_id\":99}", "{\"statement_month\":\"soon\"}").forEach { arguments ->

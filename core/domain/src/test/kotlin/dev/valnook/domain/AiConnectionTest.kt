@@ -1,5 +1,6 @@
 package dev.valnook.domain
 
+import dev.valnook.domain.ai.AiAccountChoice
 import dev.valnook.domain.ai.AiCheck
 import dev.valnook.domain.ai.AiCheckItem
 import dev.valnook.domain.ai.AiCheckReport
@@ -53,5 +54,11 @@ class AiConnectionTest {
         assertFalse(report(AiCheckState.PASSED, AiCheckState.UNKNOWN).usable)
         assertFalse(report(AiCheckState.FAILED, AiCheckState.PASSED).usable)
         assertEquals(AiCheckState.NOT_CHECKED, report(AiCheckState.PASSED, AiCheckState.PASSED).of(AiCheckItem.IMAGE).state)
+    }
+
+    @Test fun an_account_name_ending_in_its_currency_does_not_repeat_it() {
+        assertEquals("Synthetic card · USD", AiAccountChoice(9, "Synthetic card · USD", "USD", false).nameWithCurrency)
+        assertEquals("Synthetic card · Savings · CNY", AiAccountChoice(4, "Synthetic card · Savings", "CNY", false).nameWithCurrency)
+        assertEquals("Synthetic wallet · CNY", AiAccountChoice(5, "Synthetic wallet", "CNY", false).nameWithCurrency)
     }
 }

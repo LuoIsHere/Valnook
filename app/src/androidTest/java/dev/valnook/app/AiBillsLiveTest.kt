@@ -8,6 +8,9 @@ import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.ai.*
+import dev.valnook.domain.model.BalanceAccountType
+import dev.valnook.domain.model.CreditAccountInput
+import dev.valnook.domain.model.CreditDueRule
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.FxRate
 import dev.valnook.domain.repository.CashBalanceChange
@@ -30,7 +33,9 @@ import java.util.UUID
  * Real bookkeeping requests, only with `-e liveAiBills true`, against synthetic accounts in a database in memory.
  * Read from the app's cache and deleted once read: `ai_test_key` (the key), `ai_live_connection` (base URL, model and
  * thinking-off parameters, one per line) and `ai_live_prompts.txt` (one message per line; a line starting with "> "
- * continues the previous conversation). Reports each reply's drafts and usage, never the key.
+ * continues the previous conversation). Without prompts, it sends [ACCOUNT_PROMPTS], which name accounts set up two
+ * ways: a card with a sub-account per currency, and a bank with a sub-account per card. Reports each reply's drafts,
+ * with the account chosen as "account · sub-account", and usage, never the key.
  */
 @OptInTest
 class AiBillsLiveTest {
@@ -49,7 +54,8 @@ class AiBillsLiveTest {
         val key = take("ai_test_key").trim()
         val (baseUrl, model, thinkingOff) = take("ai_live_connection").lines().map { it.trim() }.let { Triple(it[0], it[1], it.getOrElse(2) { "" }) }
         val prompts = take("ai_live_prompts.txt").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-        if (key.isEmpty() || prompts.isEmpty()) throw AssertionError("NO_KEY_OR_PROMPTS")
+            .ifEmpty { ACCOUNT_PROMPTS }
+        if (key.isEmpty()) throw AssertionError("NO_KEY")
 
         val clock = Clock.systemDefaultZone()
         val db = ValnookDatabase.inMemory(context)
@@ -63,7 +69,13 @@ class AiBillsLiveTest {
             suspend fun account(name: String, vararg subs: Triple<String, String, Long>) = commands.execute(SaveAccount(
                 UUID.randomUUID().toString(), null, null, name, "", subs.map { (sub, currency, balance) ->
                     CashBalanceChange(currency, balance, null, name = sub) }))
-            account("合成银行", Triple("储蓄卡", "CNY", 5_000_000))
+            fun credit(sub: String, currency: String) = CashBalanceChange(currency, 0, null, name = sub,
+                type = BalanceAccountType.CREDIT, credit = CreditAccountInput(5_000_000, 5, CreditDueRule.AfterStatementDays(20), null))
+            // A bank with its cards as sub-accounts, and a card with a sub-account per currency, named by its code.
+            commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成银行", "", listOf(
+                CashBalanceChange("CNY", 5_000_000, null, name = "储蓄卡"), credit("信用卡 1234", "CNY"), credit("信用卡 5678", "CNY"))))
+            commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成双币卡", "",
+                listOf(credit("CNY", "CNY"), credit("USD", "USD"))))
             account("合成支付", Triple("余额", "CNY", 200_000))
             account("合成港卡", Triple("港币", "HKD", 1_000_000))
             account("合成美元户", Triple("美元", "USD", 300_000))
@@ -135,5 +147,10 @@ class AiBillsLiveTest {
             db.close()
             chat.close()
         }
+    }
+
+    private companion object {
+        /** Messages that name an account by its main name with a currency, or by a card's last digits. */
+        val ACCOUNT_PROMPTS = listOf("双币卡刷了 20 美元打车", "双币卡刷了 35 元吃午饭", "合成银行尾号 5678 的卡买书花了 50")
     }
 }

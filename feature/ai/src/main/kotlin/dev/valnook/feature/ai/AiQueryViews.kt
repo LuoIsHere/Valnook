@@ -94,6 +94,19 @@ fun aiQueryRange(from: LocalDate, to: LocalDate, today: LocalDate, english: Bool
     }
 }
 
+/**
+ * The accounts a query was limited to, each as "account · sub-account"; an account whose every sub-account was asked
+ * for reads as the account alone. Accounts no longer there are left out; null when none is left.
+ */
+fun aiQueryAccounts(ids: List<Long>, accounts: Map<Long, BillAccountChoice>, english: Boolean): String? {
+    val chosen = ids.distinct().mapNotNull(accounts::get)
+    if (chosen.isEmpty()) return null
+    return chosen.groupBy { it.accountId }.flatMap { (main, subs) ->
+        val whole = subs.size > 1 && subs.size == accounts.values.count { it.accountId == main }
+        if (whole) listOf(subs.first().accountName) else subs.map { it.label() }
+    }.joinToString(if (english) ", " else "、")
+}
+
 /** What a query looked up, such as "11 月支出 · 按分类 · 餐饮", "资产分布 · 按币种", or "信用卡账期 · 11 月出账". */
 @Composable
 fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts: Map<Long, BillAccountChoice>): String {
@@ -103,8 +116,7 @@ fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts
             val label = aiQueryRange(month.atDay(1), month.atEndOfMonth(), LocalDate.now(), english)
             stringResource(R.string.ai_query_statement_month, label)
         } ?: stringResource(R.string.ai_query_cycles_recent)
-        return listOfNotNull(stringResource(R.string.ai_query_cycles),
-            call.accountId?.let { id -> accounts[id]?.let { it.cashAccountName.ifBlank { it.accountName } } }, month)
+        return listOfNotNull(stringResource(R.string.ai_query_cycles), aiQueryAccounts(call.accountIds, accounts, english), month)
             .joinToString(" · ")
     }
     call.distribution?.let { by ->
@@ -132,11 +144,12 @@ fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts
         AiQueryGroup.MONTH -> R.string.ai_query_by_month
         AiQueryGroup.MONTH_CATEGORY -> R.string.ai_query_by_month_category
         AiQueryGroup.DAY -> R.string.ai_query_by_day
-        AiQueryGroup.ACCOUNT -> R.string.ai_query_by_account
+        AiQueryGroup.ACCOUNT -> R.string.ai_query_by_sub_account
+        AiQueryGroup.MAIN_ACCOUNT -> R.string.ai_query_by_main_account
     }?.let { parts += stringResource(it) }
     if (!call.summary && call.sort == AiQuerySort.AMOUNT_DESC) parts += stringResource(R.string.ai_query_by_amount)
     call.categoryId?.let { id -> categories[id]?.name(english)?.takeIf { it.isNotBlank() }?.let(parts::add) }
-    call.accountId?.let { id -> accounts[id]?.let { it.cashAccountName.ifBlank { it.accountName } }?.let(parts::add) }
+    aiQueryAccounts(call.accountIds, accounts, english)?.let(parts::add)
     if (call.keyword.isNotEmpty()) parts += stringResource(R.string.ai_query_keyword, call.keyword)
     if (call.shortened) parts += stringResource(R.string.ai_query_shortened)
     return parts.joinToString(" · ")

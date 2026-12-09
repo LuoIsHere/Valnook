@@ -60,7 +60,10 @@ object AiQueryTools {
     )
     private val filters = linkedMapOf(
         "category_id" to prop("integer", "A category or sub-category id"),
-        "account_id" to prop("integer"),
+        "account_ids" to JsonObject(mapOf("type" to JsonPrimitive("array"), "items" to prop("integer"),
+            "maxItems" to JsonPrimitive(AiRules.QUERY_ACCOUNTS),
+            "description" to JsonPrimitive("Bills of any of these accounts. To cover a whole account, such as a card " +
+                "with a sub-account per currency, list all its sub-accounts"))),
         "keyword" to prop("string", "Text in the bill's note"),
     )
 
@@ -68,11 +71,12 @@ object AiQueryTools {
         "Sum the user's expense or income in the base currency as the app's statistics count it, optionally grouped. " +
             "Up to ${AiRules.QUERY_SUMMARY_ROWS} rows.",
         linkedMapOf("bill_type" to prop("string", values = listOf("EXPENSE", "INCOME"))) + range +
-            ("group_by" to prop("string", values = AiQueryGroup.entries.map { it.name })) + filters,
+            ("group_by" to prop("string", "ACCOUNT: by sub-account; MAIN_ACCOUNT: by the account before the \" · \"",
+                AiQueryGroup.entries.map { it.name })) + filters,
         listOf("bill_type", "from", "to"))
 
     val billsTool: JsonObject = tool(BILLS,
-        "List the user's expense and income bills with date, category, amount and note. Up to ${AiRules.QUERY_BILL_ROWS}.",
+        "List the user's expense and income bills with date, category, account id, amount and note. Up to ${AiRules.QUERY_BILL_ROWS}.",
         range + linkedMapOf("bill_type" to prop("string", values = listOf("EXPENSE", "INCOME"))) + filters +
             linkedMapOf("sort" to prop("string", values = AiQuerySort.entries.map { it.name }),
                 "limit" to prop("integer", "1 to ${AiRules.QUERY_BILL_ROWS}")),
@@ -127,7 +131,7 @@ class AiQueryReader(private val categories: List<BillCategory>, accounts: List<A
                 runCatching { YearMonth.parse(value.take(7)) }.getOrNull()
                     ?: throw AiQueryError("statement_month must be a month, YYYY-MM.")
             }
-            return AiQueryCall(true, null, today, today, accountId = card, cycles = true, cycleMonth = month)
+            return AiQueryCall(true, null, today, today, accountIds = listOfNotNull(card), cycles = true, cycleMonth = month)
         }
         val summary = when (name) {
             AiQueryTools.SUMMARY -> true
@@ -147,17 +151,37 @@ class AiQueryReader(private val categories: List<BillCategory>, accounts: List<A
             val kind = if (type == BillType.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
             if (type != null && category.kind != kind) throw AiQueryError("category_id $id is not a${if (type == BillType.INCOME) "n income" else "n expense"} category.")
         }
-        val accountId = id("account_id")?.also { id ->
-            if (id !in sentAccounts) throw AiQueryError("account_id $id is not a listed account.")
-        }
+        // A single account_id, as earlier answers in the conversation may have used, counts as one more id.
+        val accountIds = (accountIds(root) + listOfNotNull(id("account_id"))).distinct()
+        if (accountIds.size > AiRules.QUERY_ACCOUNTS) throw AiQueryError("account_ids takes at most ${AiRules.QUERY_ACCOUNTS} ids.")
+        val unknown = accountIds.filter { it !in sentAccounts }
+        if (unknown.isNotEmpty()) throw AiQueryError("In account_ids, ${unknown.joinToString()} " +
+            if (unknown.size == 1) "is not a listed account." else "are not listed accounts.")
         val keyword = text("keyword").orEmpty().take(AiRules.QUERY_KEYWORD_MAX)
         return if (summary) AiQueryCall(true, type, from, to, choice("group_by", AiQueryGroup.entries.toTypedArray())
-            ?: AiQueryGroup.NONE, categoryId, accountId, keyword, shortened = shortened)
+            ?: AiQueryGroup.NONE, categoryId, accountIds, keyword, shortened = shortened)
         else {
             val limit = text("limit")?.let { it.toIntOrNull() ?: throw AiQueryError("limit must be a number.") }
                 ?.coerceIn(1, AiRules.QUERY_BILL_ROWS) ?: AiRules.QUERY_BILL_ROWS
-            AiQueryCall(false, type, from, to, AiQueryGroup.NONE, categoryId, accountId, keyword,
+            AiQueryCall(false, type, from, to, AiQueryGroup.NONE, categoryId, accountIds, keyword,
                 choice("sort", AiQuerySort.entries.toTypedArray()) ?: AiQuerySort.TIME_DESC, limit, shortened)
+        }
+    }
+
+    /** account_ids as models send them: an array, an array written as a string, or a single id. */
+    private fun accountIds(root: JsonObject): List<Long> {
+        fun number(element: JsonElement): Long {
+            val value = (element as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.trim()
+            return value?.toLongOrNull() ?: value?.toDoubleOrNull()?.takeIf { it % 1.0 == 0.0 }?.toLong()
+                ?: throw AiQueryError("account_ids must be a list of account ids.")
+        }
+        return when (val value = root["account_ids"]) {
+            null, JsonNull -> emptyList()
+            is JsonArray -> value.map(::number)
+            is JsonPrimitive -> if (value.content.isBlank()) emptyList()
+                else (runCatching { AiJson.format.parseToJsonElement(value.content) }.getOrNull() as? JsonArray)
+                    ?.map(::number) ?: listOf(number(value))
+            else -> throw AiQueryError("account_ids must be a list of account ids.")
         }
     }
 
@@ -181,6 +205,10 @@ data class AiQueryResult(val text: String, val rows: Int)
 class AiQueryRunner(categories: List<BillCategory>, accounts: List<AiAccountChoice>, val english: Boolean) {
     private val categoryById = categories.associateBy { it.id }
     private val accountById = accounts.associateBy { it.id }
+    /** Each account as a group: its name and the ids of its sent sub-accounts, so the model can query them. */
+    private val mainLabels = accounts.groupBy { it.mainId }.mapValues { (_, subs) ->
+        "${subs.first().mainName} (accounts ${subs.map { it.id }.sorted().joinToString(", ")})"
+    }
 
     fun run(call: AiQueryCall, counting: BillCounting): AiQueryResult {
         val base = counting.base ?: return AiQueryResult("No base currency is set in the app, so amounts cannot be counted.", 0)
@@ -188,7 +216,7 @@ class AiQueryRunner(categories: List<BillCategory>, accounts: List<AiAccountChoi
             counting.counts(bill) && (call.type == null || bill.type == call.type) &&
                 counting.dateOf(bill).let { it >= call.from && it <= call.to } &&
                 (call.categoryId == null || bill.categoryId == call.categoryId || bill.subCategoryId == call.categoryId) &&
-                (call.accountId == null || bill.cashAccountId == call.accountId) &&
+                (call.accountIds.isEmpty() || bill.cashAccountId?.let { it in call.accountIds } == true) &&
                 (call.keyword.isEmpty() || bill.note.contains(call.keyword, ignoreCase = true))
         }
         val notes = buildList {
@@ -238,13 +266,19 @@ class AiQueryRunner(categories: List<BillCategory>, accounts: List<AiAccountChoi
             ", ${matching.size} match" + (if (shown.size < matching.size) ", showing ${shown.size}" else "") +
             " (${if (call.sort == AiQuerySort.AMOUNT_DESC) "largest" else "newest"} first)."
         if (shown.isEmpty()) return AiQueryResult((listOf(head, "No bills match.") + notes).joinToString("\n"), 0)
-        val lines = mutableListOf(head, "time | type | category | amount paid | in $base, net of refunds | note")
+        val lines = mutableListOf(head, "time | type | category | account id | amount paid | in $base, net of refunds | note")
         shown.forEach { bill ->
             val time = Instant.ofEpochMilli(bill.occurredAtMs).atZone(counting.zone).toLocalDateTime().format(TIME)
             val paid = BigDecimal.valueOf(bill.paidMinor, bill.currency.fraction_digits).toPlainString() + " " + bill.currency.code
             val value = counting.valueOf(bill)?.let(amount) ?: "no rate"
             val note = bill.note.replace(Regex("\\s+"), " ").trim().take(NOTE_MAX)
-            lines += "$time | ${bill.type} | ${categoryText(bill)} | $paid | $value | $note"
+            // Only the id, which the account list names; an account the request did not send is not told apart.
+            val account = when (val id = bill.cashAccountId) {
+                null -> "none"
+                in accountById -> id.toString()
+                else -> "other"
+            }
+            lines += "$time | ${bill.type} | ${categoryText(bill)} | $account | $paid | $value | $note"
         }
         return AiQueryResult((lines + notes).joinToString("\n"), shown.size)
     }
@@ -280,7 +314,7 @@ class AiQueryRunner(categories: List<BillCategory>, accounts: List<AiAccountChoi
                 rows++
             }
         }
-        lines += "To list a cycle's bills, call query_bills with the card's account_id and the cycle's first and last days. " +
+        lines += "To list a cycle's bills, call query_bills with the card in account_ids and the cycle's first and last days. " +
             "It gives only expenses and income counted in statistics, in the base currency and net of refunds, so they " +
             "need not add up to these amounts."
         return AiQueryResult(lines.joinToString("\n"), rows)
@@ -288,7 +322,8 @@ class AiQueryRunner(categories: List<BillCategory>, accounts: List<AiAccountChoi
 
     private fun filterText(call: AiQueryCall) = buildString {
         call.categoryId?.let { append(", category ").append(categoryLabel(it)) }
-        call.accountId?.let { append(", account ").append(accountLabel(it)) }
+        if (call.accountIds.isNotEmpty()) append(if (call.accountIds.size == 1) ", account " else ", accounts ")
+            .append(call.accountIds.joinToString(transform = ::accountLabel))
         if (call.keyword.isNotEmpty()) append(", note contains \"").append(call.keyword).append('"')
     }
 
@@ -309,6 +344,10 @@ class AiQueryRunner(categories: List<BillCategory>, accounts: List<AiAccountChoi
             AiQueryGroup.ACCOUNT -> GroupKey(when (val id = bill.cashAccountId) {
                 null -> "no account"
                 else -> accountById[id]?.let { "${it.id} ${it.name}" } ?: "other accounts"
+            }, "")
+            AiQueryGroup.MAIN_ACCOUNT -> GroupKey(when (val id = bill.cashAccountId) {
+                null -> "no account"
+                else -> accountById[id]?.let { mainLabels[it.mainId] } ?: "other accounts"
             }, "")
         }
     }
@@ -343,7 +382,7 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
         }
         if (call.cycles) {
             val source = cycles ?: return AiQueryResult("Not available here.", 0)
-            val cards = source.accounts().filter { it.creditProfile != null && (call.accountId == null || it.id == call.accountId) }
+            val cards = source.accounts().filter { it.creditProfile != null && (call.accountIds.isEmpty() || it.id in call.accountIds) }
                 .sortedBy { it.id }
             return runner.cycles(call, cards.map { card ->
                 val profile = requireNotNull(card.creditProfile)

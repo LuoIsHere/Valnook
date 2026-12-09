@@ -44,6 +44,7 @@ class AiQueryChatUiTest {
     private val graph get() = sessions.session.value.graph
     /** The app's own month: tests run on a fixed clock, not the device's date. */
     private lateinit var month: YearMonth
+    private var cash = 0L
 
     @Before fun seed() {
         hilt.inject()
@@ -57,7 +58,7 @@ class AiQueryChatUiTest {
                 dev.valnook.domain.model.Currency.of("CNY"), emptyList()))
             val account = graph.commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成银行", "",
                 listOf(CashBalanceChange("CNY", 100_000, null, name = "合成储蓄卡")))).id
-            val cash = db.cash().accountIds(account).single()
+            cash = db.cash().accountIds(account).single()
             val at = month.atDay(1).atTime(12, 0).atZone(graph.clock.zone).toInstant().toEpochMilli()
             graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE, at, 3_500,
                 "CNY", 0, cash, 3_500, categoryId = category("food"), note = "合成午饭")))
@@ -103,7 +104,8 @@ class AiQueryChatUiTest {
         runBlocking { graph.ai!!.saveQuery(true) }
         openChat()
         rule.onNodeWithText("这个月餐饮花了多少").assertExists()
-        val arguments = """{"bill_type":"EXPENSE","from":"${month.atDay(1)}","to":"${month.atEndOfMonth()}","group_by":"CATEGORY"}"""
+        val arguments = """{"bill_type":"EXPENSE","from":"${month.atDay(1)}","to":"${month.atEndOfMonth()}","group_by":"CATEGORY",
+            "account_ids":[$cash]}"""
         ScriptedAiTransport.reply {
             AiHttpResponse(200, """{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"",
                 "tool_calls":[{"id":"q1","type":"function","function":{"name":"query_summary","arguments":${JsonPrimitive(arguments)}}}]}}],
@@ -129,8 +131,9 @@ class AiQueryChatUiTest {
         process.assertTextContains("查询过程 · 1 次", substring = true).performClick()
         // The lines are read out with the folded part, which is one control.
         rule.waitUntil(5_000) { rule.onAllNodes(tagStarting("ai-chat-query-"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        // The account reads with its main account's name, as it is listed.
         rule.onNode(tagStarting("ai-chat-query-"), useUnmergedTree = true).assertTextContains("按分类", substring = true)
-            .assertTextContains("1 行", substring = true)
+            .assertTextContains("合成银行 · 合成储蓄卡", substring = true).assertTextContains("1 行", substring = true)
         rule.onNode(tagStarting("ai-chat-open-stats-")).performScrollTo().performClick()
         waitTag("bill-stats-expense")
         rule.onNodeWithTag("bill-stats-total").assertTextContains("35.00", substring = true)

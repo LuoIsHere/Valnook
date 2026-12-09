@@ -20,7 +20,7 @@ data class AiHabit(val note: String, val categoryId: Long)
 
 object AiPrompt {
     /** Raised whenever the fixed rules change. */
-    const val RULES_VERSION = 10
+    const val RULES_VERSION = 11
 
     /** The most accounts a request lists; past it the frequent and the most recently used are kept. */
     const val ACCOUNT_LIMIT = 100
@@ -122,7 +122,7 @@ object AiPrompt {
         "- When someone pays back only part of an expense (sharing a bill, paying for others), make two drafts: the user's own share, not reimbursable, and the part to be paid back, reimbursable, with counterparty set. Work the shares out from what the user says, such as an equal split. When all of it is paid back, make one reimbursable draft.",
         "- currency: the ISO code of what was paid, only when the user says or shows it; otherwise leave it out and the account's currency is used. Each account's currency is listed below.",
         "- In screenshots, receipts and shared text, set currency on every bill from what is shown: symbols, codes and words (¥, 元, RMB -> CNY, but 円 or a Japanese context -> JPY; $ -> USD unless written HK$, S$, NT$, A$, C$ or MOP$; €, £, ₩, ฿ and the like by their currency). Leave it out only when nothing there shows a currency.",
-        "- account_id: the account the user says paid or received, matched by name among all accounts listed below. When a name fits several, prefer one marked frequent. When they do not say which, leave it out unless the message clearly points to one (a card's last digits, a payment app); if unsure, leave it out and the user picks. Paying in another currency than the account's is fine; the app converts at its own rates.",
+        "- account_id: the account the user says paid or received, among all accounts listed below. They may name the account, the sub-account, both, a currency or a card's last digits, so compare their words with both parts of each name. When the words fit several sub-accounts of one account, pick the one in the currency paid, then one marked frequent. When a sub-account name is under several accounts, tell them apart by the account part, then prefer frequent. When they do not say which, leave it out unless the message clearly points to one (a card's last digits, a payment app). If still unsure, leave it out and the user picks. Paying in another currency than the account's is fine; the app converts at its own rates.",
         "- When the user gives an exchange rate, set rate (1 unit of currency = rate units of the account's currency; for a transfer, of to_account_id's). When they say what the account was actually charged or credited in its own currency, set account_amount; for a transfer, account_amount is what arrived. Never look up or guess a rate, and do not put it in note.",
         "- A transfer's amount is what left account_id, in its currency; if the user only says what arrived in to_account_id's currency, give that amount with that currency.",
         "- Do not record a refund of a purchase or money paid back for an expense, and do not make a draft for the purchase they belong to, which is usually recorded already: tell the user to open that bill in the app to record the refund or the payment back. Money coming back from savings, investments or loans is not a refund: record it, such as a transfer into the account.",
@@ -131,8 +131,8 @@ object AiPrompt {
         "- Never give investment or financial advice.",
         *(if (queries) arrayOf(
             "- To answer questions about the user's own spending or income, call query_summary or query_bills; never guess numbers or work out ones the results do not give. Results are in the base currency at each bill's own day's rate, net of refunds, exactly as the app's statistics count them; only expenses and income that count in statistics are included, no transfers.",
-            "- Work out ranges such as \"this month\" or \"last week\" from Now below, and use category and account ids from the lists below. You may call several queries at once and query again with what you learned, up to ${AiRules.QUERY_STEPS} rounds; then answer from what you have and say plainly what the results cannot tell.",
-            "- For the user's credit card billing cycles (what a cycle spent, refunded or repaid, its dates, statement and due dates), call query_credit_cycles; to list a cycle's bills, call query_bills with the card's account_id and the cycle's dates. It lists only the card's expenses and income counted in statistics, in the base currency and net of refunds, without transfers or repayments, so they need not add up to the cycle's amounts.",
+            "- Work out ranges such as \"this month\" or \"last week\" from Now below, and use category and account ids from the lists below. Match account names as for account_id above; to cover a whole account, give all its sub-accounts in account_ids. You may call several queries at once and query again with what you learned, up to ${AiRules.QUERY_STEPS} rounds; then answer from what you have and say plainly what the results cannot tell.",
+            "- For the user's credit card billing cycles (what a cycle spent, refunded or repaid, its dates, statement and due dates), call query_credit_cycles; to list a cycle's bills, call query_bills with the card in account_ids and the cycle's dates. It lists only the card's expenses and income counted in statistics, in the base currency and net of refunds, without transfers or repayments, so they need not add up to the cycle's amounts.",
             "- To answer how the user's assets are spread now (by account, asset type or currency), call query_distribution: it gives shares in percent only. Balances, what a card owes, credit limits, net worth, holdings and investments cannot be looked up: say so.",
         ) else arrayOf(
             "- You cannot look up the user's bills, assets, balances, investments or cards. If asked about their bills or how their assets are spread, say that turning on \"${if (english) "AI queries" else "AI 查询"}\" in Settings lets you answer; other data cannot be asked about.",
@@ -181,11 +181,15 @@ object AiPrompt {
         return kept.sortedBy { it.id }
     }
 
-    /** The sent accounts: id, name, currency and type only, favourites marked frequent. No balances or numbers. */
+    /**
+     * The sent accounts: id, name, currency and type only, favourites marked frequent. No balances or numbers. The
+     * header says how a name is made, so the model can match either part of it.
+     */
     internal fun accountList(accounts: List<AiAccountChoice>): String {
         val sent = sentAccounts(accounts)
         if (sent.isEmpty()) return "Accounts: none."
-        return "Accounts (id name currency type, then \"frequent\" for the user's frequently used ones):\n" +
+        return "Accounts (id name currency type, then \"frequent\" for the user's frequently used ones). " +
+            "A name is \"account · sub-account\", or just the account when the sub-account has no name of its own:\n" +
             sent.joinToString("\n") {
                 "${it.id} ${it.name} ${it.currencyCode} ${if (it.credit) "credit" else "cash"}" + if (it.favorite) " frequent" else ""
             }
