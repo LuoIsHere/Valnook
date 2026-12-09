@@ -232,6 +232,17 @@ class WalletUiTest {
         rule.onNodeWithTag("wallet-flip").performClick()
         rule.waitUntil(10000){rule.onAllNodesWithText("TEST-O NLY",useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
     }
+    @Test fun leaving_the_app_while_the_back_turns_round_for_the_overview_still_returns() {
+        val id=openPrivateCard()
+        // Back from the back side first turns the card to its front; the app is left before that turn ends.
+        rule.runOnUiThread{rule.activity.onBackPressedDispatcher.onBackPressed()}
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.waitUntil(10000){rule.onAllNodesWithTag("nav-wallet").fetchSemanticsNodes().isNotEmpty()}
+        // The overview works again: the same card opens.
+        rule.onNodeWithTag("wallet-card-$id",useUnmergedTree=true).performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-flip").fetchSemanticsNodes().isNotEmpty()}
+    }
     @Test fun private_back_38_characters_fit_narrow_large_type_in_both_themes_and_chinese_notice() {
         val id=card("Private layout")
         val content=WalletPrivateContent(number="12345678901234567890123456789012345678",expiry="01/29",cvv1="001",cvv2="002")
