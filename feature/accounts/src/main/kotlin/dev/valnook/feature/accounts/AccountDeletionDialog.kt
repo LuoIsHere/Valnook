@@ -47,14 +47,14 @@ import java.util.UUID
                 if (p != null) {
                     Text(p.name, style = MaterialTheme.typography.titleMedium)
                     if (p.currencyCode != null && p.balanceMinor != null) Text(
-                        DecimalRules.format_units(requireNotNull(p.balanceMinor), Currency.of(requireNotNull(p.currencyCode)).fraction_digits) + " " + p.currencyCode)
+                        DecimalRules.format_display(requireNotNull(p.balanceMinor), Currency.of(requireNotNull(p.currencyCode)).fraction_digits) + " " + p.currencyCode)
                     Text(stringResource(if (cashId == null) R.string.account_delete_parent_scope else R.string.account_delete_child_scope))
                     if (discardDraft) Text(stringResource(R.string.account_delete_draft_notice))
                     Text(stringResource(R.string.account_delete_counts, p.cashCount, p.entryCount, p.depositCount, p.tradeCount))
                     // Bills are spending history and stay, showing the account as deleted.
                     if (p.billCount > 0) Text(stringResource(R.string.account_delete_bills_kept, p.billCount))
                     p.transfers.forEach { transfer -> Text(stringResource(R.string.account_delete_transfer,
-                        transfer.name, DecimalRules.format_units(transfer.limitMinor, Currency.of(transfer.currencyCode).fraction_digits), transfer.currencyCode)) }
+                        transfer.name, DecimalRules.format_display(transfer.limitMinor, Currency.of(transfer.currencyCode).fraction_digits), transfer.currencyCode)) }
                     if (p.transfers.isNotEmpty()) Text(stringResource(R.string.account_delete_transfer_notice))
                     Text(stringResource(R.string.account_delete_code, p.code), style = MaterialTheme.typography.titleMedium)
                     Box(Modifier.testTag("account-delete-code")) { Field(stringResource(R.string.account_delete_code_input), input, { input = it.take(6) },

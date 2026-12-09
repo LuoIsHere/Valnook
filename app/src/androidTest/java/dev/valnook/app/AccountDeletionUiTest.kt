@@ -77,6 +77,8 @@ class AccountDeletionUiTest {
         scene { ValnookTheme { AccountDeletionDialog(commands,1,2,{cancelled=true},{}) } }
         rule.waitUntil{rule.onAllNodesWithText("Visa",substring=true).fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithText("Mastercard",substring=true).assertExists()
+        // Each new own limit is grouped like other amounts.
+        assertEquals(2,rule.onAllNodesWithText("20 000.00 CNY",substring=true).fetchSemanticsNodes().size)
         image("account-delete-light")
         rule.onNodeWithText(rule.activity.getString(dev.valnook.core.designsystem.R.string.cancel)).performClick()
         assertTrue(cancelled);assertEquals(0,calls)
