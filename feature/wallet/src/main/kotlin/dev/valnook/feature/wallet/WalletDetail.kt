@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -64,6 +65,7 @@ import java.time.*
         // Only what changes the page reaches composition; the collapse itself is read while laying out and drawing.
         val titleCollapsed by remember{derivedStateOf{collapse>.5f}}
         val cardTappable by remember{derivedStateOf{collapse<.8f}}
+        val squareOnFront by remember(privateState){derivedStateOf{privateState.angle.value==0f}}
         val localTitle=if(titleCollapsed)account?.name?:card.name else card.name
         val scrolled by remember{derivedStateOf{collapse>0f||list.firstVisibleItemIndex>0||list.firstVisibleItemScrollOffset>0}}
         val days=remember(ledger.rows){ledger.rows.groupBy{Instant.ofEpochMilli(it.occurred_at_ms).atZone(vm.zone).toLocalDate()}}
@@ -117,7 +119,7 @@ import java.time.*
                         // A returning card shows even if its header was collapsed.
                         alpha=maxOf(visible,frame().reveal)
                     }.semantics{contentDescription=card.name}.clickable(interactionSource=remember{androidx.compose.foundation.interaction.MutableInteractionSource()},
-                        indication=null,enabled=returnEnabled&&cardTappable&&privateState.angle.value==0f&&!privateState.desiredBack,
+                        indication=null,enabled=returnEnabled&&cardTappable&&squareOnFront&&!privateState.desiredBack,
                         onClickLabel=stringResource(R.string.wallet_back_wallet),onClick=onReturn),returnEnabled,{glow()*glowFade()},::glowFade)
                 }
                 GlassSurface(Modifier.fillMaxWidth().weight(1f,fill=false).padding(horizontal=16.dp).then(panelMotion),RoundedCornerShape(panelCorner),tintAlpha=1f) {
@@ -128,6 +130,10 @@ import java.time.*
                         val shown=frame().contentAlpha
                         alpha=shown
                         translationY=(1f-shown)*12.dp.toPx()
+                        // Each drawing fades by itself rather than the whole list in an offscreen layer half the
+                        // screen tall. What overlaps here is text and thin lines over cards close to the panel's own
+                        // colour, so the panel showing through those cards under them is not seen.
+                        compositingStrategy=CompositingStrategy.ModulateAlpha
                     },state=list,
                         contentPadding=PaddingValues(start=18.dp,end=18.dp,top=16.dp,bottom=24.dp)) {
                         if(card.boundCashAccountId==null) {

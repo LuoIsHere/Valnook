@@ -52,23 +52,25 @@ import dev.valnook.designsystem.FaIcons
     val shape = RoundedCornerShape(18.dp)
     val density = LocalDensity.current.density
     val back = state.content
-    val angle = state.angle.value
+    // The turn is read while drawing; composition only follows which face it has reached.
+    val angle = state.angle
+    val frontUp by remember(state){derivedStateOf{angle.value<90f}}
     val context=LocalContext.current
     val writeClip=LocalWalletClipboard.current
     // This outer node retains exactly the same shared-element bounds on both faces.
     Box(modifier.widthIn(max=440.dp).fillMaxWidth().aspectRatio(WalletRules.ASPECT)) {
         val edge = Color((back?.edgeColor ?: 0xff858b94L).toInt())
         Canvas(Modifier.matchParentSize()) {
-            val thickness=abs(sin(Math.toRadians(angle.toDouble()))).toFloat()*2.dp.toPx()
+            val thickness=abs(sin(Math.toRadians(angle.value.toDouble()))).toFloat()*2.dp.toPx()
             if(thickness>.1f) drawRoundRect(edge,Offset(size.width/2-thickness/2,1.dp.toPx()),
                 androidx.compose.ui.geometry.Size(thickness,size.height-2.dp.toPx()),
                 androidx.compose.ui.geometry.CornerRadius(thickness/2))
         }
         Box(Modifier.fillMaxSize().graphicsLayer {
-            rotationY=angle
+            rotationY=angle.value
             cameraDistance=14f*density
         }) {
-            if(angle<90f || (back==null && !state.needsScreenLock)) WalletCardView(card,cache,glow=glow,shadow=shadow)
+            if(frontUp || (back==null && !state.needsScreenLock)) WalletCardView(card,cache,glow=glow,shadow=shadow)
             else Box(Modifier.fillMaxSize().graphicsLayer{rotationY=180f}) {
                 // The back's text would blur into noise, so it glows with its edge colour instead.
                 WalletGlow(glow,shape,Modifier.matchParentSize()) { Box(Modifier.matchParentSize().background(edge)) }

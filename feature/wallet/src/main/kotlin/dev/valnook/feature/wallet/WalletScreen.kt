@@ -185,8 +185,14 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                                 .sharedElementWithCallerManagedVisibility(shared,visible=card.id!=selected||returning,
                                     zIndexInOverlay=layer.toFloat(),boundsTransform={_,_->cardBounds(Rect.VisibilityThreshold)})
                                 .graphicsLayer{
-                                    val now=frame()
                                     val back=selected!=null&&layer<selectedLayer
+                                    // Each card reads only the channel that moves it: the channels run on their own
+                                    // springs, and every frame of one read here reruns this layer for every card.
+                                    val now=when {
+                                        back->motion.backFrame
+                                        front->motion.frontFrame
+                                        else->WalletSceneFrame.Rest
+                                    }
                                     val fold=if(back)now.backFold else 0f
                                     // Each card further back is drawn smaller, as if further away, and tips back
                                     // about the top edge of the card ahead; both grow with the fold from nothing.
@@ -212,7 +218,14 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                                     val lip=(gap*(1f-fold)+extra)*peek
                                     val shown=walletTiltedLip(lip,tilt,WalletMotion.BACK_CAMERA*72f*density)/scale
                                     val flat=kotlin.math.cos(Math.toRadians(tilt.toDouble())).toFloat()
-                                    alpha=1f
+                                    // Once this card's top edge is within a pixel of the selected card's, it and the
+                                    // cards ahead of it show as a strip under a pixel tall, so it is not drawn and no
+                                    // blur is made for it: a blurred card renders whole offscreen. Its own lip under
+                                    // a pixel is not enough, as the lips of many spread cards add up to a strip
+                                    // several pixels tall. The distance is the sum of the lips from here to there.
+                                    val hidden=back&&(selectedTop-originalTop)*(1f-fold)+
+                                        now.lipExtra*(selectedTop-detailTop).coerceAtLeast(0f)<1f
+                                    alpha=if(hidden)0f else 1f
                                     transformOrigin=TransformOrigin(.5f,if(back&&size.height>0f)shown/size.height else 0f)
                                     scaleX=scale;scaleY=scale
                                     rotationX=tilt
@@ -231,7 +244,7 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                                         back->now.backBlur*WalletMotion.backBlurRadius.toPx()
                                         else->0f
                                     }
-                                    renderEffect=if(blur<.5f)null else opaqueCardBlur(blur)
+                                    renderEffect=if(blur<.5f||hidden)null else opaqueCardBlur(blur)
                                 }
                         },cardGlow={card->
                             // The returning card takes over the detail card's glow and fades it with the same motion.

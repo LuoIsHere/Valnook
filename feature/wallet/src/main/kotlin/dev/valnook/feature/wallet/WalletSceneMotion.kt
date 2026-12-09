@@ -203,6 +203,14 @@ internal class WalletSceneState(open: Boolean, private val reduced: Boolean = fa
         private set
 
     val frame: WalletSceneFrame get() = walletSceneFrame(card.value, front.value, panel.value, glow.value)
+    /**
+     * [frame] as the cards behind the selected one draw it, read from the card channel alone so the other channels'
+     * frames do not redraw them. Only [WalletSceneFrame.backFold], [WalletSceneFrame.lipExtra] and
+     * [WalletSceneFrame.backBlur] hold; the other fields are not this moment's.
+     */
+    val backFrame: WalletSceneFrame get() = walletSceneFrame(card.value, 0f, 0f, 0f)
+    /** As [backFrame], for the cards in front: only [WalletSceneFrame.frontOffset] and [WalletSceneFrame.frontBlur] hold. */
+    val frontFrame: WalletSceneFrame get() = walletSceneFrame(0f, front.value, 0f, 0f)
 
     /**
      * Each channel's speed at its last frame. An Animatable forgets its speed when its animation is cancelled, which is

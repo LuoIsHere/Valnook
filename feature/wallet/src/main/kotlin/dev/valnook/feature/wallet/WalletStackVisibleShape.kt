@@ -20,8 +20,11 @@ import androidx.compose.ui.unit.dp
  * Ending exactly on that edge, the two anti-aliased edges would each let part of the page through, a thin light line
  * between moving cards. Each edge blends up to a pixel, so 2dp is at least two pixels at any density. A lip drawn
  * over its neighbour instead takes no overlap, or it would hide the neighbour's top edge.
+ *
+ * Equal by its values: a graphics layer builds a new outline, with a new native path, whenever its shape is not equal
+ * to the last one, and the back cards make a new shape each time their layer runs.
  */
-internal class WalletStackVisibleShape(private val hasNext:Boolean,private val gapFraction:Float=1f,
+internal data class WalletStackVisibleShape(private val hasNext:Boolean,private val gapFraction:Float=1f,
     private val overlap:Dp=2.dp):Shape {
     override fun createOutline(size:Size,layoutDirection:LayoutDirection,density:Density):Outline=
         Outline.Generic(path(size,density))

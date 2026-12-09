@@ -104,6 +104,21 @@ class WalletSceneMotionTest {
         assertTrue(moving.frontBlur>0f)
     }
 
+    @Test fun the_back_and_front_cards_draw_from_their_own_channel_alone() = runTest {
+        val state=WalletSceneState(open=false)
+        var done=false
+        launch(frames()){state.enter();state.leave();done=true}
+        var frames=0
+        while(!done) {
+            advanceTimeBy(16);runCurrent()
+            val all=state.frame;val back=state.backFrame;val front=state.frontFrame
+            assertEquals(all.backFold,back.backFold,0f);assertEquals(all.lipExtra,back.lipExtra,0f)
+            assertEquals(all.backBlur,back.backBlur,0f)
+            assertEquals(all.frontOffset,front.frontOffset,0f);assertEquals(all.frontBlur,front.frontBlur,0f)
+            check(++frames<400){"The motion never ended"}
+        }
+    }
+
     @Test fun cards_blur_and_the_panel_content_fades_while_they_move() = runTest {
         val state=WalletSceneState(open=false)
         val opening=record(state){enter()}.map{it.frame}

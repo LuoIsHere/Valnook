@@ -49,7 +49,9 @@ private fun Context.activity(): Activity? = when(this) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer);state.conceal() }
     }
-    val sensitive=state.sensitive
+    // Recomposes only when this changes, not on each frame of a turn. Read as a plain value: the effect's disposal
+    // must see the value it was started with, not the new one.
+    val sensitive=remember(state){derivedStateOf{state.sensitive}}.value
     DisposableEffect(window,sensitive) {
         val alreadySecure=window?.attributes?.flags?.and(WindowManager.LayoutParams.FLAG_SECURE)!=0
         if(sensitive) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
