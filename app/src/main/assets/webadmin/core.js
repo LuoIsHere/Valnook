@@ -369,7 +369,7 @@ const v2 = {
   settleIntoMessage: ["本金和利息将转入“{name}”。结算后存单不能再修改。", "Principal and interest go to “{name}”. A settled deposit cannot be changed."],
   settleOnlyMessage: ["只记录结算，不改变余额。结算后存单不能再修改。", "Only the settlement is recorded; no balance changes. A settled deposit cannot be changed."],
   settleTitle: ["结算这笔存单？", "Settle this deposit?"], settleTo: ["结算转入", "Settle into"], settleToHint: ["结算时本金和利息转入所选子账户", "Principal and interest go here when settled"],
-  shareLimitOf: ["共享“{name}”的额度", "Share the limit of “{name}”"], shareOf: ["占", "Share"], sharedWith: ["与 {n} 张卡共享", "Shared with {n} cards"],
+  shareLimitOf: ["共享“{name}”的额度", "Share the limit of “{name}”"], shareOf: ["占", "Share"], sharedWith: ["与 {n} 张卡共享", "Shared with {n} cards"], sharedWithOne: ["与 {n} 张卡共享", "Shared with {n} card"],
   sharesLimitOf: ["共享“{name}”额度", "Shares the limit of “{name}”"], showOnAccountsHint: ["关闭后余额仍计入合计", "Still counted in totals when hidden"],
   sharedTag: ["共享", "Shared"], otherCurrencies: ["显示其他币种", "Show other currencies"], ratioMode: ["比例填法", "Ratio from"],
   ratioByLimit: ["本卡额度", "This card\u2019s limit"], ratioByRatio: ["比例", "Ratio"], ratioLimitField: ["本卡额度（{cur}）", "This card\u2019s limit ({cur})"],

@@ -147,7 +147,7 @@ function creditBlock(x, detail) {
     el("div", { class: "meta" }, el("span", {}, `${t("used")} `, money(used, x.currencyCode), " / ", money(total, x.currencyCode)),
       el("span", {}, `${t("availableLimit")} `, money(c.available ?? "0", x.currencyCode))),
     el("div", { class: "meta" }, el("span", { text: `${t("statementOn").replace("{n}", c.statementDay)} · ${due}` }),
-      source ? el("span", { text: t("sharesLimitOf").replace("{name}", source) }) : sharing ? el("span", { text: t("sharedWith").replace("{n}", sharing) }) : null),
+      source ? el("span", { text: t("sharesLimitOf").replace("{name}", source) }) : sharing ? el("span", { text: t(sharing === 1 ? "sharedWithOne" : "sharedWith").replace("{n}", sharing) }) : null),
     ratio || converted ? el("div", { class: "meta" }, el("span", { text: ratio ?? converted })) : null,
     cycleBlock(c.cycle, x.currencyCode));
 }
