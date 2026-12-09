@@ -212,6 +212,19 @@ class WalletPrivateStateTest {
         assertTrue(returned); assertEquals(0f, state.angle.value, .01f); assertNull(state.content)
     }
 
+    @Test fun backgrounding_while_turning_to_the_front_ends_the_turn_and_lets_the_return_finish() = runTest {
+        val state = state(Vault())
+        state.flip(); advanceUntilIdle()
+        var finished = false
+        // As the screen's return does: what follows the turn runs in a finally, since backgrounding cuts it short.
+        val turn = launch(frames()) { try { state.front() } finally { finished = true } }
+        advanceTimeBy(48); runCurrent()
+        assertTrue(state.angle.value > 0f); assertFalse(finished)
+        state.conceal(); advanceUntilIdle()
+        assertTrue(turn.isCompleted); assertTrue(finished)
+        assertEquals(0f, state.angle.value, 0f); assertNull(state.content); assertFalse(state.sensitive)
+    }
+
     @Test fun a_read_that_needs_the_user_asks_once_and_then_shows_the_details() = runTest {
         val vault = Vault().apply { readFailures += authenticationRequired() }
         val prompt = Prompt()

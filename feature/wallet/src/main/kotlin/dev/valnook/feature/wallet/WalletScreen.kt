@@ -99,9 +99,11 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
         else motion.enter()
     }
     // Unlike the other controls, going back does not wait for the card to arrive: the scene turns round where it is.
+    // Going to the background on the way snaps the card to its front and cuts the turn short with a cancellation; the
+    // return still goes ahead, or every control would stay off waiting for it.
     val returnToOverview:()->Unit={if(selected!=null&&!returning&&!preparingReturn&&!busy&&!privateState.editing){
         preparingReturn=true
-        privateScope.launch { privateState.front();returning=true;preparingReturn=false }
+        privateScope.launch { try { privateState.front() } finally { returning=true;preparingReturn=false } }
     }}
     var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
     var detailScrolled by remember { mutableStateOf(false) }
