@@ -419,7 +419,8 @@ class BackupKeyStore internal constructor(
      *
      * Image keys retired before, and [retire] for the folder connected now, outlive the root key: all of them are
      * saved before anything goes, and the keystore key that protects them stays while there are any. Throws before
-     * changing anything while the retired keys cannot be read just now.
+     * changing anything while the retired keys cannot be read just now, or when they are more than their record holds
+     * ([IllegalArgumentException]; never dropped as if they were lost).
      */
     fun clear(acknowledgedDisabled: ByteArray? = null, retire: List<ImageKey> = emptyList()) = synchronized(lock) {
         // The connected folder and a notice the user has yet to read are not encryption state.

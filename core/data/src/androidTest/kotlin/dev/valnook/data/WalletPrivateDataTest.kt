@@ -292,6 +292,18 @@ class WalletPrivateDataTest {
         record.writeBytes(ByteArray(40))
         assertFalse(vault.warningDismissed());assertFalse(record.exists())
     }
+    @Test fun a_record_too_large_to_read_back_is_refused_before_anything_is_written(){
+        val records=legacy();val name=UUID.randomUUID().toString()
+        // The largest file a read takes is 8192 bytes: the format byte, the IV and the tag around the record.
+        val largest=ByteArray(8192-29){7}
+        records.write(name,largest.copyOf())
+        assertArrayEquals(largest,records.read(name))
+        val tooLarge=ByteArray(largest.size+1){9}
+        val error=runCatching{records.write(name,tooLarge)}.exceptionOrNull()
+        assertTrue("$error",error is IllegalArgumentException)
+        assertTrue("cleared like any record written",tooLarge.all{it==0.toByte()})
+        assertArrayEquals("the record before stays",largest,records.read(name))
+    }
     @Test fun old_records_move_to_the_new_store_on_the_first_read_then_the_old_files_and_key_go()=runBlocking {
         val first=card();val second=card()
         val firstToken=writeLegacyRecord(first,version3(fixture.copy(revision=4)))

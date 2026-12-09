@@ -75,6 +75,17 @@ class RecoveryKeyTest {
         assertNull(RecoveryKey.parse("*" + symbols.drop(1)))
     }
 
+    @Test fun nonzero_padding_bits_are_rejected() {
+        val symbols = fixed.formatted().replace("-", "")
+        val last = RecoveryKey.ALPHABET.indexOf(symbols.last())
+        assertEquals("the last 3 bits are padding", 0, last and 0x7)
+        for (bit in 0 until 3) {
+            val changed = symbols.dropLast(1) + RecoveryKey.ALPHABET[last xor (1 shl bit)]
+            assertNull("padding bit $bit", RecoveryKey.parse(changed))
+        }
+        assertEquals(fixed.id(), RecoveryKey.parse(symbols)?.id())
+    }
+
     @Test fun random_groups_are_distinct_sorted_and_cover_every_group() {
         val seen = mutableSetOf<Int>()
         repeat(500) {

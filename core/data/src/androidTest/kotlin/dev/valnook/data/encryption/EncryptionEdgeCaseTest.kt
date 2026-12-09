@@ -398,6 +398,50 @@ internal class EncryptionEdgeCaseTest : EncryptionTestBase() {
         assertTrue(device.keys.cache()!!.parsed()!!.sameAs(remote()))
     }
 
+    /** Takes a newer file of this device's own key, as if from the folder: the revision taken here goes up by one. */
+    private fun Device.takeNewerOwnFile() {
+        val cached = keys.cache()!!.parsed()!!
+        val newer = keys.root()!!.use { cached.withStatus(KeyFileStatus.ACTIVE, it) }
+        keys.saveCache(CachedKeyFile(newer.encode(), "newer", uploaded = true))
+    }
+
+    @Test fun a_restored_key_whose_key_file_is_older_than_the_one_taken_here_is_not_taken_over() = runBlocking<Unit> {
+        val device = Device()
+        device.connect()
+        device.service.enable(first.toCharArray())
+        device.takeNewerOwnFile()
+        val keyId = device.keys.keyId
+        // Validly signed, but at revision 1, below the 2 taken here: an old file put back in the folder.
+        val (root, file) = newKey(first)
+        root.use { RestoredKey.checked(it, file.encode(), replaces = true)!! }.use {
+            RestoredKeys.stage(device.keys, it, "before")
+        }
+        assertNull(device.keys.progress())
+        assertFalse(device.keys.hasRoot(BackupKeyStore.NEXT_ROOT))
+        RestoredKeys.settle(device.keys, "after", 0, dropUncommitted = true)
+        assertEquals(keyId, device.keys.keyId)
+        assertEquals(2L, device.keys.lastTaken())
+    }
+
+    @Test fun a_waiting_restored_key_is_dropped_once_a_newer_key_file_was_taken_here() = runBlocking<Unit> {
+        val device = Device()
+        device.connect()
+        device.service.enable(first.toCharArray())
+        val keyId = device.keys.keyId
+        val (root, file) = newKey(first)
+        root.use { RestoredKey.checked(it, file.encode(), replaces = true)!! }.use {
+            RestoredKeys.stage(device.keys, it, "before")
+        }
+        assertEquals(KeyOperation.ADOPT, device.keys.progress()?.operation)
+        // The restore committed, but before its key is taken this device took a newer file than the restored one.
+        device.takeNewerOwnFile()
+        RestoredKeys.settle(device.keys, "after", 0, dropUncommitted = false)
+        assertNull(device.keys.progress())
+        assertFalse(device.keys.hasRoot(BackupKeyStore.NEXT_ROOT))
+        assertEquals(keyId, device.keys.keyId)
+        assertEquals(2L, device.keys.lastTaken())
+    }
+
     @Test fun app_start_survives_a_restored_key_that_cannot_be_taken_yet() = runBlocking<Unit> {
         val device = Device()
         device.connect()

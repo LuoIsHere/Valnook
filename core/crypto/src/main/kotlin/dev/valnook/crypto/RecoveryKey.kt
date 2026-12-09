@@ -59,24 +59,31 @@ class RecoveryKey private constructor(private val bytes: SecretBytes) : Wrapping
          * about once in 65536, and such a key then fails to open any lock.
          */
         fun parse(text: CharSequence): RecoveryKey? {
-            val symbols = StringBuilder(LENGTH)
-            for (c in text) {
-                if (c.isWhitespace() || c == '-') continue
-                val symbol = when (val upper = c.uppercaseChar()) {
-                    'O' -> '0'
-                    'I', 'L' -> '1'
-                    else -> upper
+            // A fixed array, not a StringBuilder: it never grows into a copy left behind, and it is wiped on every
+            // way out, as is what was decoded from it.
+            val symbols = CharArray(LENGTH)
+            var decoded: ByteArray? = null
+            try {
+                var count = 0
+                for (c in text) {
+                    if (c.isWhitespace() || c == '-') continue
+                    val symbol = when (val upper = c.uppercaseChar()) {
+                        'O' -> '0'
+                        'I', 'L' -> '1'
+                        else -> upper
+                    }
+                    if (ALPHABET.indexOf(symbol) < 0 || count == LENGTH) return null
+                    symbols[count++] = symbol
                 }
-                if (ALPHABET.indexOf(symbol) < 0 || symbols.length == LENGTH) return null
-                symbols.append(symbol)
+                if (count != LENGTH) return null
+                decoded = decode(symbols) ?: return null
+                val key = decoded.copyOfRange(0, SIZE)
+                val ok = MessageDigest.isEqual(checksum(key), decoded.copyOfRange(SIZE, SIZE + CHECKSUM_SIZE))
+                return if (ok) RecoveryKey(SecretBytes.taking(key)) else null.also { key.fill(0) }
+            } finally {
+                symbols.fill('\u0000')
+                decoded?.fill(0)
             }
-            if (symbols.length != LENGTH) return null
-            val decoded = decode(symbols) ?: return null
-            val key = decoded.copyOfRange(0, SIZE)
-            val ok = MessageDigest.isEqual(checksum(key), decoded.copyOfRange(SIZE, SIZE + CHECKSUM_SIZE))
-            decoded.fill(0)
-            symbols.setLength(0)
-            return if (ok) RecoveryKey(SecretBytes.taking(key)) else null.also { key.fill(0) }
         }
 
         /** [count] distinct group indexes in ascending order, for asking the user to type those groups back. */
@@ -108,8 +115,8 @@ class RecoveryKey private constructor(private val bytes: SecretBytes) : Wrapping
             return out.toString()
         }
 
-        /** Null when the padding bits after the last byte are not zero. */
-        private fun decode(symbols: CharSequence): ByteArray? {
+        /** Null, with nothing decoded left behind, when the padding bits after the last byte are not zero. */
+        private fun decode(symbols: CharArray): ByteArray? {
             val out = ByteArray(SIZE + CHECKSUM_SIZE)
             var buffer = 0
             var bits = 0
@@ -123,7 +130,9 @@ class RecoveryKey private constructor(private val bytes: SecretBytes) : Wrapping
                 }
                 buffer = buffer and ((1 shl bits) - 1)
             }
-            return if (buffer == 0) out else null
+            if (buffer == 0) return out
+            out.fill(0)
+            return null
         }
     }
 }

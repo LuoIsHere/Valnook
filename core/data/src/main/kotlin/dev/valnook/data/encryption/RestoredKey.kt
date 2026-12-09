@@ -1,5 +1,6 @@
 package dev.valnook.data.encryption
 
+import dev.valnook.crypto.KeyDecisions
 import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.KeyFileStatus
 import dev.valnook.crypto.RootKey
@@ -45,9 +46,16 @@ internal object RestoredKeys {
     fun changePending(keys: BackupKeyStore): Boolean =
         keys.progress()?.let { it.operation != KeyOperation.ADOPT } == true
 
-    /** Before the commit: the key waits in [BackupKeyStore.NEXT_ROOT]. The caller checked [changePending]. */
+    /**
+     * Before the commit: the key waits in [BackupKeyStore.NEXT_ROOT]. The caller checked [changePending].
+     *
+     * Nothing waits when [key]'s file is older than the one this device last took from the folder
+     * ([KeyDecisions.isOlder]): that is an old file put back, which turning on, joining and confirming a turned-off
+     * file refuse too. The restore then only decrypts with the key, and this device keeps its own key and revision.
+     */
     fun stage(keys: BackupKeyStore, key: RestoredKey, lastRestoreId: String?) {
         check(!changePending(keys))
+        if (KeyDecisions.isOlder(key.file, keys.lastTaken())) return
         keys.saveRoot(key.root, BackupKeyStore.NEXT_ROOT)
         try {
             keys.saveProgress(KeyProgress(KeyOperation.ADOPT, file = key.file.encode(), keyId = key.file.keyId.hex,
@@ -69,7 +77,10 @@ internal object RestoredKeys {
             if (!dropUncommitted) return
         } else {
             val file = progress.file?.let { runCatching { KeyFile.parse(it) }.getOrNull() }
-            val root = keys.root(BackupKeyStore.NEXT_ROOT)
+            // Checked again as in [stage]: this device may have taken a newer file from the folder since. Such a key
+            // is dropped, never taken over.
+            val older = file != null && KeyDecisions.isOlder(file, keys.lastTaken())
+            val root = if (older) null else keys.root(BackupKeyStore.NEXT_ROOT)
             if (file != null && root != null) {
                 // Replaces everything this device had, the waiting slot and this progress included.
                 root.use { keys.turnOn(it, file.keyId, CachedKeyFile(file.encode(), null, uploaded = true), atMs) }
@@ -77,7 +88,8 @@ internal object RestoredKeys {
             }
             root?.close()
             // A key that could not be read just now is applied by a later call; only one that is gone is dropped.
-            if (file != null && keys.hasRoot(BackupKeyStore.NEXT_ROOT) && !keys.rootLost(BackupKeyStore.NEXT_ROOT)) return
+            if (file != null && !older && keys.hasRoot(BackupKeyStore.NEXT_ROOT) &&
+                !keys.rootLost(BackupKeyStore.NEXT_ROOT)) return
         }
         keys.deleteRoot(BackupKeyStore.NEXT_ROOT)
         keys.saveProgress(null)

@@ -653,8 +653,8 @@ internal class EncryptedPrivateRecords(private val directory: File, private val 
         val file = file(name)
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return null
         return file.openRead().use { source ->
-            val packed = source.readNBytes(8193)
-            if (packed.size !in 29..8192 || packed[0] != 1.toByte()) throw RecordLostException()
+            val packed = source.readNBytes(MAX_FILE_SIZE + 1)
+            if (packed.size !in OVERHEAD..MAX_FILE_SIZE || packed[0] != 1.toByte()) throw RecordLostException()
             // Authentication failure must propagate; never display unauthenticated or substituted plaintext.
             // 验证失败必须中止读取；禁止返回未认证数据、旧缓存或明文“兼容”结果。
             Cipher.getInstance("AES/GCM/NoPadding").apply {
@@ -667,8 +667,13 @@ internal class EncryptedPrivateRecords(private val directory: File, private val 
             }.doFinal(packed, 13, packed.size - 13)
         }
     }
+    /**
+     * @throws IllegalArgumentException when [bytes] is longer than [read] accepts, before anything is written: such a
+     *   record would read as lost. It is the caller's mistake, not a [RecordLostException].
+     */
     override fun write(name: String, bytes: ByteArray) {
         try {
+            require(bytes.size <= MAX_FILE_SIZE - OVERHEAD) { "Record too large" }
             check(directory.isDirectory || directory.mkdirs())
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(Cipher.ENCRYPT_MODE, key(true)); updateAAD(name.toByteArray(Charsets.UTF_8))
@@ -688,6 +693,14 @@ internal class EncryptedPrivateRecords(private val directory: File, private val 
     override fun destroyKey() { KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) } }
     override fun keyLost(): Boolean =
         names().isNotEmpty() && !KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias(alias)
+
+    private companion object {
+        /** The largest file [read] takes; a larger one reads as lost. */
+        const val MAX_FILE_SIZE = 8192
+
+        /** A file's bytes around the ciphertext of the record: the format byte, the 12-byte IV and the 16-byte tag. */
+        const val OVERHEAD = 1 + 12 + 16
+    }
 }
 
 private fun walletRecordName(name: String): Boolean =
