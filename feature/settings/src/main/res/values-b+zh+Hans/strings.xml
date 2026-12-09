@@ -44,7 +44,7 @@
     <string name="settings_color_gain">盈利 +100.00</string>
     <string name="settings_color_loss">亏损 -100.00</string>
     <string name="settings_clear_warning">此操作无法在应用内撤销。</string>
-    <string name="settings_clear_scope">将清空全部账户与子账户、账单与账单分类、本机的账单图片、存单、标的、持仓与交易、价格历史、资产类型、账户分类与图标、卡包卡片与卡面（含卡片背面私密内容）、AI 设置与 API Key、检测结果、头像和对话记录、主币种、汇率和修改历史，并关闭自动获取汇率。语言、主题、涨跌配色和导航栏设置会保留。</string>
+    <string name="settings_clear_scope">将清空全部账户与子账户、账单与账单分类、本机的账单图片、存单、标的、持仓与交易、价格历史、资产类型、账户分类与图标、卡包卡片与卡面（含卡片背面私密内容）、AI 设置与 API Key、检测结果、头像和对话记录、主币种、汇率和修改历史，并关闭自动获取汇率。语言、主题、涨跌配色、导航栏设置、OneDrive 连接和“加密”页的设置会保留。OneDrive 中的备份不会删除，但开着自动备份时，之后会备份清空后的数据，较早的备份会随轮换清理。</string>
     <string name="settings_clear_input">请准确输入确认码</string>
     <string name="settings_clear_failed">清空失败，请重试。</string>
     <string name="settings_clearing">正在清空…</string>

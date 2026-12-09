@@ -102,7 +102,7 @@
     <string name="wallet_private_needs_screen_lock">设置锁屏后才能查看和编辑卡背信息。</string>
     <string name="wallet_private_open_settings">去设置</string>
     <string name="wallet_private_confirm_title">验证身份</string>
-    <string name="wallet_private_key_invalidated">保护卡背信息的密钥已失效（例如移除过锁屏），本机无法读取。可以在“加密”页用备份口令找回，或者清除。</string>
+    <string name="wallet_private_key_invalidated">保护卡背信息的密钥已失效（例如移除过锁屏），本机无法读取。如有副本，可以在“加密”页用口令或恢复密钥找回，也可以直接清除。</string>
     <string name="wallet_private_resolve">去处理</string>
     <string name="wallet_private_changed_elsewhere">卡背信息已在别处更改，这次修改没有保存。请重新翻到卡背查看最新内容。</string>
     <string name="wallet_ok_2">知道了</string>
@@ -114,7 +114,7 @@
     <string name="wallet_show_card_number_spacing">显示卡号间隔</string>
     <string name="wallet_expiry_mm_yy">有效期 · MM/YY</string>
     <string name="wallet_cardholder">持卡人</string>
-    <string name="wallet_encrypted_device_only_excluded_from">仅本机加密保存 · 不纳入备份或文件导出</string>
+    <string name="wallet_encrypted_device_only_excluded_from">本机加密保存 · 不纳入文件导出 · 可选择放进加密备份</string>
     <string name="wallet_up_4_digits_optional">最多 4 位数字，可留空</string>
     <string name="wallet_up_characters_optional">"最多 %1$s 个字符，可留空"</string>
     <string name="wallet_back">背面</string>

@@ -44,7 +44,7 @@
     <string name="settings_color_gain">Gain +100.00</string>
     <string name="settings_color_loss">Loss -100.00</string>
     <string name="settings_clear_warning">This action cannot be undone in the app.</string>
-    <string name="settings_clear_scope">All accounts and subaccounts, bills and bill categories, bill pictures on this device, deposits, instruments, holdings and trades, price history, asset classes, account groups and icons, Wallet cards and card faces (including private card backs), AI settings, the API key, check results, avatars and conversations, base currency, exchange rates, and change history will be cleared, and automatic exchange rates turned off. Language, theme, gain/loss colors, and navigation bar settings are kept.</string>
+    <string name="settings_clear_scope">All accounts and subaccounts, bills and bill categories, bill pictures on this device, deposits, instruments, holdings and trades, price history, asset classes, account groups and icons, Wallet cards and card faces (including private card backs), AI settings, the API key, check results, avatars and conversations, base currency, exchange rates, and change history will be cleared, and automatic exchange rates turned off. Language, theme, gain/loss colors, navigation bar settings, the OneDrive connection and the settings on the Encryption page are kept. Backups in OneDrive are not deleted, but with automatic backup on, later backups hold the cleared data and older ones are rotated out.</string>
     <string name="settings_clear_input">Enter the confirmation code exactly</string>
     <string name="settings_clear_failed">Could not clear data. Try again.</string>
     <string name="settings_clearing">Clearing…</string>

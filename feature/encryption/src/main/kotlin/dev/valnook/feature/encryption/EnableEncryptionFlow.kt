@@ -150,7 +150,8 @@ private fun ExistingSecret(mode: EncryptionSetupMode, busy: Boolean, vm: Encrypt
     }
     Buttons {
         SecondaryButton(stringResource(R.string.setup_back), vm::back, Modifier.testTag("setup-back"), enabled = !busy)
-        PrimaryButton(stringResource(R.string.setup_unlock), {
+        // Opening the key here also turns encryption on for this device.
+        PrimaryButton(stringResource(R.string.setup_turn_on), {
             val chars = input.chars()
             vm.submitSecret(if (recovery) BackupUnlock.RecoveryKey(chars) else BackupUnlock.Passphrase(chars))
         }, Modifier.testTag("setup-unlock"), enabled = !busy && !input.isEmpty)

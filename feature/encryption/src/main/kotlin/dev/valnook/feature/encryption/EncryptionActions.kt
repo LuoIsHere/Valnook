@@ -72,11 +72,11 @@ private fun ActionForm(action: ActionState, busy: Boolean, vm: EncryptionViewMod
         ActionKind.DISABLE -> R.string.action_disable
     }))
     when (kind) {
+        ActionKind.CHANGE_PASSPHRASE, ActionKind.RESET_PASSPHRASE -> Paragraphs(stringResource(R.string.action_change_body))
         ActionKind.REGENERATE_RECOVERY_KEY -> Paragraphs(stringResource(R.string.action_regenerate_body))
         ActionKind.ROTATE_KEY -> Paragraphs(stringResource(R.string.action_rotate_body),
             stringResource(R.string.action_rotate_pictures))
         ActionKind.DISABLE -> Paragraphs(stringResource(R.string.action_disable_body))
-        else -> Unit
     }
     val reset = kind == ActionKind.RESET_PASSPHRASE
     SecretField(current, stringResource(if (reset) R.string.secret_kind_recovery_key else R.string.action_current_passphrase),

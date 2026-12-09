@@ -7,17 +7,17 @@
     <string name="encryption_summary_needs_action">需要处理</string>
     <string name="encryption_status_label">备份加密</string>
     <string name="encryption_off_description">云备份和保存到本机的备份文件目前没有加密。开启加密后，只有输入口令或恢复密钥才能打开。</string>
-    <string name="encryption_on_description">新的备份会先在本机加密，再保存或上传；上传到 OneDrive 的账单图片也会加密。恢复时需要输入口令或恢复密钥。</string>
+    <string name="encryption_on_description">新的备份会先在本机加密，再保存或上传；上传到 OneDrive 的账单图片也会加密。在其他设备上恢复，或恢复用旧密钥加密的备份时，需要输入口令或恢复密钥。</string>
     <string name="encryption_syncing_description">有一项更改已保存在本机，正在同步到云端。完成前不能进行其他更改。</string>
     <string name="encryption_turn_on">开启加密</string>
 
     <string name="setup_intro_title">开启前请了解</string>
-    <string name="setup_intro_what">备份会先在本机加密，再保存或上传，只有用口令或恢复密钥才能打开。</string>
+    <string name="setup_intro_what">备份会先在本机加密，再保存或上传，只有用口令或恢复密钥才能打开。开启前的备份和 Excel 导出不会加密。</string>
     <string name="setup_intro_loss">口令和恢复密钥都丢失后，任何人都无法打开加密的备份，Valnook 也不能。</string>
-    <string name="setup_intro_devices">请先把连接同一个 OneDrive 的所有设备升级到这个版本，旧版本无法读取加密的备份。</string>
+    <string name="setup_intro_devices">请先把连接同一个 OneDrive 的所有设备升级到这个版本。旧版本无法读取加密的备份，还会继续上传未加密的备份，清理时也可能删掉加密的备份。</string>
     <string name="setup_intro_local_backup">开启前，建议先在“设置 › 备份与导出”保存一份本机备份，恢复它不需要口令。这份文件未加密，也不含账单图片，请妥善保管。</string>
-    <string name="setup_intro_join">这个 OneDrive 目录里的备份已由另一台设备加密。输入它的口令或恢复密钥后，这台设备会使用同一个密钥。</string>
-    <string name="setup_intro_reenable">这个 OneDrive 目录之前关闭过加密。输入原来的口令或恢复密钥即可重新开启，也可以使用新的主密钥。</string>
+    <string name="setup_intro_join">这个 OneDrive 文件夹里的备份已由另一台设备加密。输入它的口令或恢复密钥后，这台设备会使用同一个密钥。</string>
+    <string name="setup_intro_reenable">这个 OneDrive 文件夹之前关闭过加密。输入原来的口令或恢复密钥即可重新开启，也可以使用新的主密钥。</string>
     <string name="setup_continue">继续</string>
     <string name="setup_cancel">取消</string>
     <string name="setup_back">上一步</string>
@@ -39,7 +39,7 @@
     <string name="setup_secret_title">输入口令或恢复密钥</string>
     <string name="secret_kind_passphrase">口令</string>
     <string name="secret_kind_recovery_key">恢复密钥</string>
-    <string name="setup_unlock">确定</string>
+    <string name="setup_unlock">解锁</string>
     <string name="setup_use_new_key">使用新的主密钥</string>
     <string name="setup_new_key_note">用旧主密钥加密的备份，仍然只能用原来的口令或恢复密钥打开。</string>
     <string name="setup_opening">正在打开密钥…</string>
@@ -47,7 +47,7 @@
     <string name="setup_key_title">保存恢复密钥</string>
     <string name="setup_key_body">忘记口令时，可以用恢复密钥打开备份。它只显示这一次，请抄下来或存进密码管理器。</string>
     <string name="setup_key_copy">复制</string>
-    <string name="setup_key_copied">已复制。其他应用可能读取剪贴板，保存好后请清空剪贴板。</string>
+    <string name="setup_key_copied">已复制。其他应用可能读取剪贴板，1 分钟后或离开这一步时会自动清除。</string>
     <string name="setup_key_copy_failed">复制失败。</string>
     <string name="setup_key_saved">已保存</string>
 
@@ -58,7 +58,7 @@
     <string name="setup_check_done">完成</string>
     <string name="setup_check_show_again">再看一次恢复密钥</string>
 
-    <string name="notice_local_exports_plain">加密已开启。之前保存到本机的备份文件仍未加密，不再需要时请删除。</string>
+    <string name="notice_local_exports_plain">加密已开启。之前的备份仍未加密：保存在本机的不再需要时请删除，OneDrive 中的会随轮换逐步清理。</string>
     <string name="notice_ok">知道了</string>
 
     <string name="error_wrong_secret">口令或恢复密钥不正确。</string>
@@ -73,7 +73,7 @@
     <string name="error_key_store_unavailable">暂时无法读取本机的密钥，请稍后再试。</string>
     <string name="error_not_enough_memory">本机可用内存不足，无法打开密钥。请关闭其他应用后再试。</string>
     <string name="error_demo_restricted">演示数据不能使用加密。</string>
-    <string name="error_web_admin_active">请先停止网页端管理。</string>
+    <string name="error_web_admin_active">请先结束网页端管理。</string>
     <string name="error_internal">操作失败。</string>
     <string name="action_change_passphrase">修改口令</string>
     <string name="action_regenerate_recovery_key">重新生成恢复密钥</string>
@@ -87,15 +87,16 @@
     <string name="action_save">保存</string>
     <string name="action_working">正在处理…</string>
     <string name="action_regenerate_body">生成后，旧恢复密钥不能再打开密钥文件和新的备份，以前的备份仍能用它打开。</string>
+    <string name="action_change_body">修改后，旧口令不能再打开密钥文件和新的备份，以前的备份仍能用它打开。担心口令泄露时，请改用“更换主密钥”。</string>
     <string name="action_regenerate_confirm">生成</string>
-    <string name="action_rotate_body">会生成新的主密钥、口令和恢复密钥，并立即做一次备份。这次备份校验通过后，用旧主密钥加密的云备份会被删除。其他设备需要输入新口令才能继续备份。</string>
+    <string name="action_rotate_body">会生成新的主密钥和恢复密钥并启用新口令，随后立即备份。这次备份校验通过后，用旧主密钥加密的云备份会被删除；保存在别处的备份仍能用旧的口令或恢复密钥打开。其他设备需要输入新口令才能继续备份。</string>
     <string name="action_rotate_pictures">已上传的账单图片不会重新加密：知道旧口令或恢复密钥、又能访问这个 OneDrive 的人仍能打开它们。之后上传的图片使用新密钥。</string>
     <string name="action_rotate_confirm">更换</string>
-    <string name="action_disable_body">关闭后，之后的备份不再加密，OneDrive 中的账单图片会在之后的备份中恢复为未加密。以前的加密备份仍要用口令或恢复密钥恢复。连接同一个 OneDrive 的其他设备会收到询问。</string>
+    <string name="action_disable_body">关闭后，之后的备份不再加密，也不再带上卡片信息和 AI 密钥；OneDrive 中的账单图片会在之后的备份中恢复为未加密。以前的加密备份仍要用口令或恢复密钥恢复。连接同一个 OneDrive 的其他设备会收到询问。</string>
     <string name="action_disable_confirm">关闭</string>
     <string name="action_regenerate_note">旧恢复密钥仍能打开以前的备份。</string>
 
-    <string name="problem_key_required">这个 OneDrive 目录里的备份由另一台设备加密。输入它的口令或恢复密钥后，这台设备才能继续备份。</string>
+    <string name="problem_key_required">这个 OneDrive 文件夹里的备份由另一台设备加密。输入它的口令或恢复密钥后，这台设备才能继续备份。</string>
     <string name="problem_key_unavailable">这台设备上保存的密钥已无法读取。输入口令或恢复密钥即可恢复。</string>
     <string name="problem_disabled_elsewhere">另一台设备关闭了备份加密。可以让这台设备也关闭，或者继续加密（所有设备都恢复加密），两种都需要输入口令。</string>
     <string name="problem_disabled_unconfirmed">这台设备没有开启备份加密，而 OneDrive 文件夹中的密钥文件显示加密已关闭。这台设备无法自行核实该文件，请用该文件夹的口令或恢复密钥确认。</string>
@@ -104,8 +105,8 @@
     <string name="problem_accept_disabled_title">不加密备份？</string>
     <string name="problem_accept_disabled_body">备份会以未加密的形式上传到 OneDrive。如果密钥文件是别人改动的，本应加密的备份就会以明文上传。</string>
     <string name="problem_accept_disabled_confirm">不加密备份</string>
-    <string name="problem_key_tampered">OneDrive 中的密钥文件被改动或无法读取，云备份已暂停。请检查微软账号的安全，例如修改账号密码。</string>
-    <string name="problem_key_missing">OneDrive 中的密钥文件不见了，云备份已暂停。如果是你自己删除的，可以重新上传这台设备的密钥文件。</string>
+    <string name="problem_key_tampered">OneDrive 中的密钥文件被改动或无法读取，云备份已暂停。请检查 Microsoft 账户的安全，例如修改密码。</string>
+    <string name="problem_key_missing">OneDrive 中的密钥文件不见了，云备份已暂停。如果是您自己删除的，可以重新上传这台设备的密钥文件。</string>
     <string name="problem_disable_here">这台设备也关闭</string>
     <string name="problem_keep_encrypting">继续加密</string>
     <string name="problem_reupload">重新上传本机密钥</string>
@@ -165,7 +166,7 @@
     <string name="app_lock_inactive">暂不生效</string>
     <string name="app_lock_inactive_description">锁屏已移除，启动锁暂不生效，重新设置锁屏后恢复。</string>
     <string name="app_lock_not_confirmed">身份验证未通过，开关没有改变。</string>
-    <string name="sensitive_sync_label">敏感信息同步</string>
+    <string name="sensitive_sync_label">备份中的敏感信息</string>
     <string name="sync_cards_label">备份时带上卡片信息</string>
     <string name="sync_cards_description">卡号、有效期、持卡人和配色，只放进加密备份。恢复后用口令或恢复密钥找回。</string>
     <string name="sync_cvv_label">包括 CVV</string>

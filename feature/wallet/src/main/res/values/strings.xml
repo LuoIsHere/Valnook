@@ -102,7 +102,7 @@
     <string name="wallet_private_needs_screen_lock">Set a screen lock to view and edit the card back.</string>
     <string name="wallet_private_open_settings">Open settings</string>
     <string name="wallet_private_confirm_title">Verify it\'s you</string>
-    <string name="wallet_private_key_invalidated">The key protecting these details is no longer valid, for example because the screen lock was removed, so this device cannot read them. On the Encryption page you can bring them back with the backup passphrase or clear them.</string>
+    <string name="wallet_private_key_invalidated">The key protecting these details is no longer valid, for example because the screen lock was removed, so this device cannot read them. If a copy exists, bring them back on the Encryption page with the passphrase or recovery key, or clear them.</string>
     <string name="wallet_private_resolve">Resolve</string>
     <string name="wallet_private_changed_elsewhere">These details were changed elsewhere, so this edit was not saved. Turn the card over again to see the latest.</string>
     <string name="wallet_ok_2">OK</string>
@@ -114,7 +114,7 @@
     <string name="wallet_show_card_number_spacing">Show card number spacing</string>
     <string name="wallet_expiry_mm_yy">Expiry · MM/YY</string>
     <string name="wallet_cardholder">Cardholder</string>
-    <string name="wallet_encrypted_device_only_excluded_from">Encrypted on this device only · excluded from backups and file exports</string>
+    <string name="wallet_encrypted_device_only_excluded_from">Encrypted on this device · never in file exports · can be included in encrypted backups</string>
     <string name="wallet_up_4_digits_optional">Up to 4 digits · optional</string>
     <string name="wallet_up_characters_optional">"Up to %1$s characters · optional"</string>
     <string name="wallet_back">Card back</string>

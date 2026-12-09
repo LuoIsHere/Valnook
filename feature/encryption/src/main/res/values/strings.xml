@@ -7,14 +7,14 @@
     <string name="encryption_summary_needs_action">Needs attention</string>
     <string name="encryption_status_label">Backup encryption</string>
     <string name="encryption_off_description">Backups to OneDrive and backup files saved on this device are not encrypted. With encryption on, they open only with your passphrase or recovery key.</string>
-    <string name="encryption_on_description">New backups are encrypted on this device before they are saved or uploaded, and so are bill pictures uploaded to OneDrive. Restoring one asks for the passphrase or recovery key.</string>
+    <string name="encryption_on_description">New backups are encrypted on this device before they are saved or uploaded, and so are bill pictures uploaded to OneDrive. Restoring on another device, or a backup made with an older key, asks for the passphrase or recovery key.</string>
     <string name="encryption_syncing_description">A change is saved on this device and is still on its way to OneDrive. Other changes wait until it is done.</string>
     <string name="encryption_turn_on">Turn on encryption</string>
 
     <string name="setup_intro_title">Before you turn it on</string>
-    <string name="setup_intro_what">Backups are encrypted on this device before they are saved or uploaded. They open only with your passphrase or your recovery key.</string>
+    <string name="setup_intro_what">Backups are encrypted on this device before they are saved or uploaded. They open only with your passphrase or your recovery key. Earlier backups and Excel exports are not encrypted.</string>
     <string name="setup_intro_loss">If you lose both the passphrase and the recovery key, nobody can open the encrypted backups, Valnook included.</string>
-    <string name="setup_intro_devices">Update Valnook on every device connected to the same OneDrive first. Older versions can\'t read encrypted backups.</string>
+    <string name="setup_intro_devices">Update Valnook on every device connected to the same OneDrive first. Older versions can\'t read encrypted backups, keep uploading unencrypted ones, and may delete encrypted ones when they clean up.</string>
     <string name="setup_intro_local_backup">Before you turn it on, consider saving a local backup in Settings › Backup &amp; export; restoring it needs no passphrase. The file is not encrypted and holds no bill pictures, so keep it somewhere safe.</string>
     <string name="setup_intro_join">Another device already encrypts the backups in this OneDrive folder. Enter its passphrase or recovery key and this device uses the same key.</string>
     <string name="setup_intro_reenable">Encryption was turned off for this OneDrive folder before. Enter its old passphrase or recovery key to turn it on again, or use a new key.</string>
@@ -47,7 +47,7 @@
     <string name="setup_key_title">Save your recovery key</string>
     <string name="setup_key_body">If you forget the passphrase, this key opens your backups. It is shown only now: write it down or keep it in a password manager.</string>
     <string name="setup_key_copy">Copy</string>
-    <string name="setup_key_copied">Copied. Other apps may read the clipboard; clear it once the key is saved.</string>
+    <string name="setup_key_copied">Copied. Other apps may read the clipboard; it is cleared after a minute or when you leave this step.</string>
     <string name="setup_key_copy_failed">Couldn\'t copy.</string>
     <string name="setup_key_saved">I\'ve saved it</string>
 
@@ -59,7 +59,7 @@
     <string name="setup_check_done">Finish</string>
     <string name="setup_check_show_again">Show the key again</string>
 
-    <string name="notice_local_exports_plain">Encryption is on. Backup files saved on this device before are still not encrypted; delete them once you no longer need them.</string>
+    <string name="notice_local_exports_plain">Encryption is on. Earlier backups are still not encrypted: delete those saved on this device once you no longer need them; those in OneDrive are rotated out over time.</string>
     <string name="notice_ok">OK</string>
 
     <string name="error_wrong_secret">The passphrase or recovery key is wrong.</string>
@@ -74,7 +74,7 @@
     <string name="error_key_store_unavailable">The key on this device could not be read just now. Try again in a moment.</string>
     <string name="error_not_enough_memory">This device does not have enough free memory to open the key. Close other apps and try again.</string>
     <string name="error_demo_restricted">Not available with demo data.</string>
-    <string name="error_web_admin_active">Stop the web admin first.</string>
+    <string name="error_web_admin_active">End Web administration first.</string>
     <string name="error_internal">Something went wrong.</string>
     <string name="action_change_passphrase">Change passphrase</string>
     <string name="action_regenerate_recovery_key">New recovery key</string>
@@ -88,11 +88,12 @@
     <string name="action_save">Save</string>
     <string name="action_working">Working…</string>
     <string name="action_regenerate_body">After this, the old recovery key no longer opens the key file or new backups. Backups made before still open with it.</string>
+    <string name="action_change_body">After this, the old passphrase no longer opens the key file or new backups. Backups made before still open with it. If it may have leaked, use Replace the key instead.</string>
     <string name="action_regenerate_confirm">Create</string>
-    <string name="action_rotate_body">This creates a new key, passphrase and recovery key, and makes a backup right away. Once that backup is checked, OneDrive backups made with the old key are deleted. Other devices ask for the new passphrase before they back up again.</string>
+    <string name="action_rotate_body">This creates a new key and recovery key, switches to the new passphrase, and backs up right away. Once that backup is checked, OneDrive backups made with the old key are deleted; backups saved elsewhere still open with the old passphrase or recovery key. Other devices ask for the new passphrase before they back up again.</string>
     <string name="action_rotate_pictures">Bill pictures already uploaded are not encrypted again: anyone with the old passphrase or recovery key and access to this OneDrive can still open them. Pictures uploaded later use the new key.</string>
     <string name="action_rotate_confirm">Replace</string>
-    <string name="action_disable_body">Later backups are not encrypted, and they turn the bill pictures in OneDrive back into plain files. Encrypted backups made before still need the passphrase or recovery key to restore. Other devices on the same OneDrive are asked what to do.</string>
+    <string name="action_disable_body">Later backups are not encrypted and no longer include card details or the AI key, and they turn the bill pictures in OneDrive back into plain files. Encrypted backups made before still need the passphrase or recovery key to restore. Other devices on the same OneDrive are asked what to do.</string>
     <string name="action_disable_confirm">Turn off</string>
     <string name="action_regenerate_note">The old recovery key still opens backups made before.</string>
 

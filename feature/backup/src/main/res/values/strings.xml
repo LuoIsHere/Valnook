@@ -13,7 +13,7 @@
     <string name="backup_created">Backup time</string>
     <string name="backup_versions">Source versions</string>
     <string name="backup_counts">Main accounts / subaccounts / trades / change history</string>
-    <string name="backup_overwrite_warning">This replaces all current records, Wallet cards and images, and financial and display preferences. It does not merge. Older backups without Wallet data restore an empty Wallet. Card back details and colors are not in this backup; a successful restore permanently clears them. The backup is not encrypted.</string>
+    <string name="backup_overwrite_warning">This replaces all current records, Wallet cards and images, and financial, display and AI preferences. It does not merge. Older backups without Wallet data restore an empty Wallet. Card back details and colors are not in this backup; a successful restore permanently clears them. The backup is not encrypted.</string>
     <string name="backup_audit_incomplete">Some earlier activity happened before change history was recorded, so it has no before/after values.</string>
     <string name="backup_continue">Continue</string>
     <string name="backup_cancel">Cancel</string>
@@ -104,7 +104,7 @@
     <string name="cloud_notice_pictures_encrypted">Bill pictures: stored encrypted, file names included, in the bill_images_encrypted folder inside Valnook_backup and shared by all backups; each backup uploads only new pictures. Pictures uploaded before encryption was turned on move there with later backups. Do not change these folders manually, or pictures may not be restorable.</string>
     <string name="cloud_notice_keep">Retention: the 5 most recent verified backups are kept. Pictures no longer used by any kept backup or existing bill are deleted 3 days after upload.</string>
     <string name="cloud_notice_disconnect">Disconnecting: applies to this device only. Files in OneDrive are not deleted and the Microsoft authorization is not revoked; to revoke it, use Manage Microsoft authorization.</string>
-    <string name="cloud_notice_not_sent">Data not uploaded: AI conversations, and the back details of cards in Wallet and the AI API key unless you include them in encrypted backups in Settings › Encryption.</string>
+    <string name="cloud_notice_not_sent">Data not uploaded: AI conversations, and card back details and the AI API key unless you turn on Include card details or Include the AI key in Settings › Encryption.</string>
     <string name="cloud_notice_access">Access: Valnook can read and write only its own app folder in OneDrive and read your Microsoft account\'s basic profile; it cannot see your other OneDrive files. Backup files are not encrypted, so anyone with access to your OneDrive can read them.</string>
     <string name="cloud_notice_connect">Connect</string>
     <string name="cloud_notice_done">Got it</string>
@@ -172,8 +172,8 @@
     <string name="bill_images_clear_no_cloud">OneDrive is not connected, so clearing deletes these pictures from their bills for good. This cannot be undone.</string>
     <string name="bill_images_delete">Delete</string>
     <string name="bill_images_clear_action">Clear</string>
-    <string name="backup_overwrite_warning_encrypted">This replaces all current records, Wallet cards and images, and financial and display preferences. It does not merge. Older backups without Wallet data restore an empty Wallet. A successful restore clears the card back details and colors on this device; if the backup included card details, bring them back in Settings › Encryption with its passphrase or recovery key.</string>
-    <string name="cloud_notice_access_encrypted">Access: Valnook can read and write only its own app folder in OneDrive and read your Microsoft account\'s basic profile; it cannot see your other OneDrive files. Backup files are encrypted and can\'t be read without your passphrase or recovery key.</string>
+    <string name="backup_overwrite_warning_encrypted">This replaces all current records, Wallet cards and images, and financial, display and AI preferences. It does not merge. Older backups without Wallet data restore an empty Wallet. A successful restore clears the card back details and colors on this device; if the backup included card details, bring them back in Settings › Encryption with its passphrase or recovery key. If the backup includes the AI key, it replaces the one on this device.</string>
+    <string name="cloud_notice_access_encrypted">Access: Valnook can read and write only its own app folder in OneDrive and read your Microsoft account\'s basic profile; it cannot see your other OneDrive files. Backups and bill pictures are encrypted and can\'t be read without your passphrase or recovery key, though file names, sizes and times stay visible.</string>
     <string name="backup_encryption_row">Backup encryption</string>
     <string name="backup_encryption_off">Off</string>
     <string name="backup_encryption_on">On</string>
