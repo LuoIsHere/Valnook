@@ -33,4 +33,9 @@
     <string name="deposit_summary_interest">Expected interest</string>
     <string name="deposit_summary_total">At maturity</string>
     <string name="deposit_info_section">Details</string>
+    <string name="deposit_delete">Delete deposit</string>
+    <string name="deposit_delete_title">Delete this deposit?</string>
+    <string name="deposit_delete_open">The principal taken at opening, %1$s, goes back to the subaccount.</string>
+    <string name="deposit_delete_close">The principal and interest paid in at settling, %1$s, come out of the subaccount.</string>
+    <string name="deposit_delete_unchanged">No balance changes.</string>
 </resources>

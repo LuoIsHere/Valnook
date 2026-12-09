@@ -48,10 +48,11 @@ internal fun EntryProviderScope<NavKey>.ledgerEntries(graph: AppGraph, open: (Na
         DepositsScreen(vm, {}, { open(DepositDetailKey(route.accountId, it)) }, closed = true)
     }
     entry<DepositDetailKey> { route ->
-        val vm = pageViewModel { DepositDetailViewModel(route.account_id, route.deposit_id, graph.deposits, graph.clock) }
+        val vm = pageViewModel { DepositDetailViewModel(route.account_id, route.deposit_id, graph.deposits, graph.clock,
+            graph.commands) }
         DepositDetailScreen(vm, accountName(route.account_id),
             { open(DepositFormKey(route.account_id, DepositFormMode.EDIT, it.id)) },
-            { open(DepositFormKey(route.account_id, DepositFormMode.CLOSE, it.id)) })
+            { open(DepositFormKey(route.account_id, DepositFormMode.CLOSE, it.id)) }, back)
     }
     entry<DepositFormKey> { route ->
         val vm = pageViewModel { DepositFormViewModel(route.accountId, route.mode, route.id, graph.deposits,

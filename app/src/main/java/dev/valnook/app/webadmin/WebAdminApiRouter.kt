@@ -124,8 +124,10 @@ internal class WebAdminApiRouter(
             if (method == "DELETE") return deleteTrade(sessionId, it.groupValues[1].toLong(), request)
         }
         if (method == "POST" && path == "/api/v1/deposits") return openDeposit(sessionId, request)
-        DEPOSIT.matchEntire(path)?.let { if (method == "PUT")
-            return editDeposit(sessionId, it.groupValues[1].toLong(), request) }
+        DEPOSIT.matchEntire(path)?.let {
+            if (method == "PUT") return editDeposit(sessionId, it.groupValues[1].toLong(), request)
+            if (method == "DELETE") return deleteDeposit(sessionId, it.groupValues[1].toLong(), request)
+        }
         DEPOSIT_CLOSE.matchEntire(path)?.let { if (method == "POST")
             return closeDeposit(sessionId, it.groupValues[1].toLong(), request) }
         OPERATION.matchEntire(path)?.let { if (method == "GET")
@@ -472,6 +474,12 @@ internal class WebAdminApiRouter(
             body.long("endEpochDay"), body.optionalBoolean("openCashLinked") ?: false,
             body.optionalBoolean("closeCashLinked"), body.optionalLong("openCashAccountId"),
             body.optionalLong("closeCashAccountId")))
+    }
+
+    /** Open or settled; the cash its opening and settling moved goes back, as on the phone. */
+    private suspend fun deleteDeposit(sessionId: String, id: Long, request: WebHttpRequest): WebHttpResponse {
+        val body = body(request)
+        return save(sessionId, body, DeleteTermDeposit(body.operationId(), id, body.long("expectedRevision")))
     }
 
     private suspend fun closeDeposit(sessionId: String, id: Long, request: WebHttpRequest): WebHttpResponse {

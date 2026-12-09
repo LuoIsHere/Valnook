@@ -358,8 +358,9 @@ export function depositDialog(detail, dep) {
     field(t("openFrom"), openSub, { hint: t("openFromHint") }), dep && !dep.closed ? field(t("settleTo"), closeSub, { hint: t("settleToHint") }) : null);
   const ok = btn(dep ? t("save") : t("openDeposit"), () => save(), "primary");
   const settle = dep && !dep.closed ? btn(t("settle"), () => close(), "tonal") : null;
+  const del = dep ? btn(t("deleteDeposit"), () => remove(), "danger ghost", "delete") : null;
   const d = dialog({ title: dep ? (dep.closed ? t("viewDeposit") : t("editDeposit")) : t("openDeposit"), sub: a.name, width: 560, body: form,
-    foot: [btn(t("cancel"), () => d.close(), "ghost"), settle, dep?.closed ? null : ok] });
+    foot: [del, btn(t("cancel"), () => d.close(), "ghost"), settle, dep?.closed ? null : ok] });
   function valid() {
     const c = cur.value.trim().toUpperCase();
     if (!currencyOk(c)) return markInvalid(cur, t("enterCurrency"));
@@ -376,6 +377,14 @@ export function depositDialog(detail, dep) {
       openCashAccountId: openSub.value ? Number(openSub.value) : null, closeCashLinked: !!closeSub.value, closeCashAccountId: closeSub.value ? Number(closeSub.value) : null }));
     else await submit(d, ok, "/api/v1/deposits", "POST", write({ ...base, accountId: a.id, cashLinked: !!openSub.value, cashAccountId: openSub.value ? Number(openSub.value) : null }),
       { message: t("depositOpened") });
+  }
+  /** Open or settled: the confirmation says how the linked cash moves back, as on the phone. */
+  async function remove() {
+    const lines = [dep.openCashLinked ? t("deleteDepositOpen").replace("{amount}", fmt(dep.principal, dep.currencyCode)) : null,
+      dep.closeCashLinked ? t("deleteDepositClose").replace("{amount}", fmt(decAdd(dep.principal, dep.expectedInterest), dep.currencyCode)) : null].filter(Boolean);
+    const message = lines.length ? lines.join(" ") : t("deleteDepositUnchanged");
+    if (!(await confirmDialog({ title: t("deleteDepositTitle"), message, confirm: t("delete"), danger: true }))) return;
+    await submit(d, del, `/api/v1/deposits/${dep.id}`, "DELETE", write({ expectedRevision: dep.revision }), { message: t("depositDeleted") });
   }
   async function close() {
     const target = closeSub.value ? savings.find(v => String(v.id) === closeSub.value)?.name : null;

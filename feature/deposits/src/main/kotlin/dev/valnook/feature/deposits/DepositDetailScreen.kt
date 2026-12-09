@@ -27,28 +27,37 @@ import java.time.LocalDate
     else->R.string.active
 })
 
-@Composable fun DepositDetailScreen(vm:DepositDetailViewModel,account_name:String,on_edit:(TermDeposit)->Unit,on_close:(TermDeposit)->Unit) {
+@Composable fun DepositDetailScreen(vm:DepositDetailViewModel,account_name:String,on_edit:(TermDeposit)->Unit,on_close:(TermDeposit)->Unit,
+    on_deleted:()->Unit={}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
+    val deletion by vm.deletion.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME){vm.refresh_today()}
     LaunchedEffect(Unit){while(true){delay(30000);vm.refresh_today()}}
+    LaunchedEffect(deletion.deleted){if(deletion.deleted)on_deleted()}
     when(val current=state) {
         DepositDetailState.Loading->PageLoading()
-        DepositDetailState.Missing->Box(Modifier.padding(Space.lg)){EmptyState(stringResource(R.string.deposit_unavailable))}
+        // Gone because it was just deleted here: the page is on its way out, so nothing to explain.
+        DepositDetailState.Missing->if(!deletion.deleting&&!deletion.deleted)
+            Box(Modifier.padding(Space.lg)){EmptyState(stringResource(R.string.deposit_unavailable))}
         DepositDetailState.Failed->Column(Modifier.padding(Space.lg),verticalArrangement=Arrangement.spacedBy(Space.md)) {
             Text(stringResource(R.string.record_load_error))
             SecondaryButton(onClick=vm::retry){Text(stringResource(R.string.retry_load))}
         }
         is DepositDetailState.Ready->DepositDetailContent(current.deposit,today,account_name,
-            {on_edit(current.deposit)},{on_close(current.deposit)})
+            {on_edit(current.deposit)},{on_close(current.deposit)},on_delete={vm.delete(current.deposit)},
+            deleting=deletion.deleting||deletion.deleted,error=deletion.error?.name)
     }
 }
 
 /**
  * One deposit: its term, principal and interest over how far along it is, then its details, then what can be done
- * with it. Settling is offered once it has matured.
+ * with it. Settling is offered once it has matured; [on_delete], where given, offers deleting after a confirmation
+ * that says how the linked cash moves back.
  */
-@Composable fun DepositDetailContent(deposit:TermDeposit,today:Long,account_name:String,on_edit:()->Unit,on_close:()->Unit) {
+@Composable fun DepositDetailContent(deposit:TermDeposit,today:Long,account_name:String,on_edit:()->Unit,on_close:()->Unit,
+    on_delete:(()->Unit)?=null,deleting:Boolean=false,error:String?=null) {
+    var confirming by remember { mutableStateOf(false) }
     val currency=deposit.currency
     val start=LocalDate.ofEpochDay(deposit.start_epoch_day)
     val end=LocalDate.ofEpochDay(deposit.end_epoch_day)
@@ -105,7 +114,33 @@ import java.time.LocalDate
                 if(!deposit.closed&&today>=deposit.end_epoch_day)
                     PrimaryButton(onClick=on_close,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(stringResource(R.string.close_deposit))}
                 SecondaryButton(onClick=on_edit,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(stringResource(R.string.edit_deposit))}
+                if(on_delete!=null) {
+                    ErrorMessage(error)
+                    DangerButton(stringResource(DepositsR.string.deposit_delete),{confirming=true},
+                        Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("deposit-delete"),enabled=!deleting)
+                }
             }
         }
     }
+    if(confirming&&on_delete!=null) ValnookDialog({confirming=false},
+        confirmButton={ValnookTextButton(stringResource(DepositsR.string.deposit_delete),{confirming=false;on_delete()},
+            Modifier.testTag("deposit-delete-confirm"),danger=true)},
+        dismissButton={TextButton({confirming=false}){Text(stringResource(R.string.cancel))}},
+        title={Text(stringResource(DepositsR.string.deposit_delete_title))},
+        text={Text(deleteCashText(deposit),Modifier.testTag("deposit-delete-message"))})
+}
+
+/**
+ * How deleting moves the linked cash: the principal taken at opening goes back and the principal plus interest paid
+ * in at settling comes out. Neither linked: no balance changes.
+ */
+@Composable private fun deleteCashText(deposit:TermDeposit):String {
+    val currency=deposit.currency
+    val returned=runCatching{Decimal.add(deposit.principal_minor,deposit.expected_interest_minor)}.getOrNull()
+    val open=if(!deposit.open_cash_linked) null
+        else stringResource(DepositsR.string.deposit_delete_open,minorText(deposit.principal_minor,currency)+" "+currency.code)
+    val close=if(deposit.close_cash_linked!=true||returned==null) null
+        else stringResource(DepositsR.string.deposit_delete_close,minorText(returned,currency)+" "+currency.code)
+    val unchanged=stringResource(DepositsR.string.deposit_delete_unchanged)
+    return listOfNotNull(open,close).ifEmpty{listOf(unchanged)}.joinToString("\n")
 }

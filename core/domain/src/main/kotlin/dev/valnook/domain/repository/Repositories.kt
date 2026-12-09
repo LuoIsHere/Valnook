@@ -77,6 +77,12 @@ data class EditTermDeposit(override val operation_id: String, val deposit_id: Lo
     val end_epoch_day: Long, val open_cash_linked: Boolean, val close_cash_linked: Boolean?,
     val openCashAccountId: Long? = null, val closeCashAccountId: Long? = null) : FinancialCommand
 /**
+ * Removes an open or settled deposit and takes back the cash it moved: the principal taken at opening returns, and
+ * the principal and interest paid in at settling come out again.
+ */
+data class DeleteTermDeposit(override val operation_id: String, val deposit_id: Long,
+    val expected_revision: Long) : FinancialCommand
+/**
  * With [setAsCurrentPrice] the execution price, at the instrument's five decimals, also becomes its current price,
  * recorded at the trade's time like a price saved by hand, even when unchanged. Only a trade no older than the
  * current price may do so. The price record stands on its own: editing or deleting the trade leaves it.

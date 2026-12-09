@@ -223,6 +223,15 @@ interface CashDao {
     suspend fun editEntry(id: Long, oldRevision: Long, cashAccountId: Long, accountId: Long, code: String,
         delta: Long, occurred: Long, note: String, deleted: Boolean, now: Long): Int
 
+    /**
+     * Keeps a deleted record's cash entry as removed and no longer pointing at the record. Its id may be given again
+     * (after a restore the sequence starts from the highest id kept), and a new record must be able to take the
+     * same source kind and id.
+     */
+    @Query("""UPDATE cash_entries SET is_deleted=1,source_id=NULL,revision=revision+1,updated_at_ms=:now
+        WHERE id=:id AND revision=:oldRevision""")
+    suspend fun detachRemovedEntry(id: Long, oldRevision: Long, now: Long): Int
+
     @Insert
     suspend fun insert_movement(value: MovementEntity): Long
 }

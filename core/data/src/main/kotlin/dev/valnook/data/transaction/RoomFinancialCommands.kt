@@ -86,6 +86,7 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
                 is OpenTermDeposit -> deposits.open(command, now)
                 is CloseTermDeposit -> deposits.close(command, now)
                 is EditTermDeposit -> deposits.edit(command, now)
+                is DeleteTermDeposit -> deposits.delete(command, now)
                 is RecordInvestmentTrade -> positions.record(command, now)
                 is EditInvestmentTrade -> positions.edit(command, now)
                 is RecordDividend -> positions.recordDividend(command, now)
@@ -165,6 +166,9 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
                     ?: throw DomainException(ErrorCode.NOT_FOUND)
                 minOf(old.start_epoch_day, command.start_epoch_day).coerceAtLeast(baseline)
             }
+            // Its cash and value leave every day from the start; a settled one's payout is later than that.
+            is DeleteTermDeposit -> (db.deposits().deposit(command.deposit_id)?.start_epoch_day ?: baseline)
+                .coerceAtLeast(baseline)
         }
     }
 

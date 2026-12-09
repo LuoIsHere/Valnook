@@ -1183,6 +1183,45 @@ class WebAdminEndToEndTest {
         }
     }
 
+    @Test fun deposit_is_deleted_over_http_with_its_cash_moved_back() = runBlocking<Unit> {
+        val commands = RoomFinancialCommands(database, java.time.Clock.systemUTC())
+        fun id() = UUID.randomUUID().toString()
+        val account = commands.execute(SaveAccount(id(), null, null, "Synthetic web deposits", "", emptyList())).id
+        commands.execute(SetCashBalance(id(), account, "CNY", 50_000, null))
+        val cash = RoomOverview(database).snapshot().cash.single { it.account_id == account }.id
+        val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toEpochDay()
+        val deposit = commands.execute(OpenTermDeposit(id(), account, "CNY", 30_000, dev.valnook.domain.money.DecimalRules.parse_e8("2"),
+            today - 10, today + 80, true, cash)).id
+        web.start()
+        val endpoint = URI(requireNotNull(web.state.value.url) { "web admin did not start: ${web.state.value}" })
+        val origin = "http://${endpoint.host}:${endpoint.port}"
+        val paired = http(endpoint, "POST", "/api/v1/pair/code", origin = origin, body = JSONObject().put("code", web.state.value.pairingCode).toString())
+        val cookie = paired.headers["set-cookie"].orEmpty().substringBefore(';')
+        val csrf = JSONObject(paired.body).getString("csrfToken")
+        openWebSocket(endpoint, origin, cookie).use {
+            awaitPhase(WebAdminPhase.ACTIVE)
+            val listed = JSONObject(http(endpoint, "GET", "/api/v1/accounts/$account", cookie = cookie).body).getJSONArray("deposits")
+            assertEquals(1, listed.length())
+            val revision = listed.getJSONObject(0).getLong("revision")
+            suspend fun body(revision: Long, operationId: String = id()) = JSONObject().put("operationId", operationId)
+                .put("dataGeneration", database.audit().generation()).put("expectedRevision", revision).toString()
+            val stale = http(endpoint, "DELETE", "/api/v1/deposits/$deposit", origin = origin, cookie = cookie, csrf = csrf, body = body(revision + 1))
+            assertEquals(stale.body, 409, stale.status)
+            assertEquals(20_000L, RoomOverview(database).snapshot().cash.single { it.id == cash }.balance_minor)
+            val operationId = id()
+            val deleted = http(endpoint, "DELETE", "/api/v1/deposits/$deposit", origin = origin, cookie = cookie, csrf = csrf,
+                body = body(revision, operationId))
+            assertEquals(deleted.body, 200, deleted.status)
+            // The principal taken at opening is back, and the account lists no deposit.
+            assertEquals(50_000L, RoomOverview(database).snapshot().cash.single { it.id == cash }.balance_minor)
+            assertEquals(0, JSONObject(http(endpoint, "GET", "/api/v1/accounts/$account", cookie = cookie).body)
+                .getJSONArray("deposits").length())
+            val receipt = JSONObject(http(endpoint, "GET", "/api/v1/operations/$operationId", cookie = cookie).body)
+            assertEquals("TERM_DEPOSIT", receipt.getString("kind"))
+            assertEquals(deposit, receipt.getLong("id"))
+        }
+    }
+
     private fun step(name: String) = Log.i("WebAdminE2E", "STEP $name")
 
     private suspend fun awaitPhase(expected: WebAdminPhase) {

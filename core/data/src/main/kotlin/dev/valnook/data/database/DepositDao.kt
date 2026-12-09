@@ -27,4 +27,9 @@ interface DepositDao {
     @Query("UPDATE term_deposits SET principal_minor=:principal,annual_rate_percent_e8=:rate,start_epoch_day=:start,end_epoch_day=:end,expected_interest_minor=:interest,open_cash_linked=:openCashAccountId IS NOT NULL,close_cash_linked=CASE WHEN :closedKnown=0 THEN NULL ELSE :closeCashAccountId IS NOT NULL END,open_cash_account_id=:openCashAccountId,close_cash_account_id=:closeCashAccountId,revision=revision+1,updated_at_ms=:now WHERE id=:id AND revision=:old_revision")
     suspend fun edit_deposit(id: Long, old_revision: Long, principal: Long, rate: Long, start: Long, end: Long,
         interest: Long, openCashAccountId: Long?, closeCashAccountId: Long?, closedKnown: Boolean, now: Long): Int
+    @Query("DELETE FROM term_deposits WHERE id=:id AND revision=:revision")
+    suspend fun delete_deposit(id: Long, revision: Long): Int
+    /** A deleted deposit leaves no baseline row behind, as deleted cash accounts and positions do not. */
+    @Query("DELETE FROM statistics_baseline_items WHERE item_kind='DEPOSIT' AND reference_id=:id")
+    suspend fun delete_deposit_baseline(id: Long)
 }

@@ -36,7 +36,8 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         val after = when (command) {
             is UpdateInstrumentPrices -> priceBatchJson(command)
             is SaveAccount -> accountAggregateJson(result.id)
-            is DeleteBalanceAccount, is DeleteAccount, is DeleteAssetType, is DeleteInstrument, is DeleteBillCategory -> null
+            is DeleteBalanceAccount, is DeleteAccount, is DeleteAssetType, is DeleteInstrument, is DeleteBillCategory,
+            is DeleteTermDeposit -> null
             is AccountGroupCommand -> groupLayoutJson()
             // Order and favourites touch several rows; the command itself says what changed.
             is ReorderBillCategories, is SaveBillFavorites, is SettleBills -> null
@@ -46,7 +47,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         val eventId = UUID.randomUUID().toString()
         val afterJson = enrich(after ?: commandJson(command), context).toString()
         val auditedBeforeJson = beforeJson?.let { enrich(JSONObject(it), context).toString() }
-        val accounts = linkedAccounts(command, result)
+        val accounts = linkedAccounts(command, result, beforeJson)
         val cashEffects = cashEffects(command.operation_id)
         db.audit().insertEvent(AuditEventEntity(
             event_id = eventId,
@@ -141,6 +142,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         is OpenTermDeposit -> null
         is CloseTermDeposit -> "term_deposits" to command.deposit_id
         is EditTermDeposit -> "term_deposits" to command.deposit_id
+        is DeleteTermDeposit -> "term_deposits" to command.deposit_id
         is RecordInvestmentTrade, is RecordDividend -> null
         is EditInvestmentTrade -> "investment_trades" to command.trade_id
         is EditDividend -> "investment_trades" to command.trade_id
@@ -177,7 +179,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         is DeleteBalanceAccount, is DeleteAccount, is DeleteAccountGroup, is DeleteAssetType, is DeleteInstrument -> "DELETE"
         is SaveInstrument -> if (command.instrumentId == null) "CREATE" else "UPDATE"
         is CreateInvestmentPosition, is SetCashBalance, is OpenTermDeposit, is RecordInvestmentTrade, is RecordDividend -> "CREATE"
-        is DeleteInvestmentTrade, is DeleteBill, is DeleteBillCategory, is DeleteCashEntry -> "DELETE"
+        is DeleteInvestmentTrade, is DeleteBill, is DeleteBillCategory, is DeleteCashEntry, is DeleteTermDeposit -> "DELETE"
         is SaveBill -> if (command.billId == null) "CREATE" else "UPDATE"
         is SettleBill, is SettleBills -> "CREATE"
         is SaveBillCategory -> if (command.categoryId == null) "CREATE" else "UPDATE"
@@ -204,7 +206,8 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         }
     }
 
-    private suspend fun linkedAccounts(command: FinancialCommand, result: OperationResult): Set<Long> {
+    /** [beforeJson] names the account of a record this command deleted, which can no longer be looked up. */
+    private suspend fun linkedAccounts(command: FinancialCommand, result: OperationResult, beforeJson: String?): Set<Long> {
         val accounts = linkedSetOf<Long>()
         when (command) {
             is SaveAccount -> command.accountId?.let(accounts::add)
@@ -227,6 +230,8 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
             is DeleteCashEntry -> accountForCashEntry(command.entry_id)?.let(accounts::add)
             is CloseTermDeposit -> accountForDeposit(command.deposit_id)?.let(accounts::add)
             is EditTermDeposit -> accountForDeposit(command.deposit_id)?.let(accounts::add)
+            is DeleteTermDeposit -> beforeJson?.let { JSONObject(it).optString("savings_account_id").toLongOrNull() }
+                ?.let(accounts::add)
             is MoveAccountsToGroup -> accounts.addAll(command.accountIds)
             is ReorderGroupAccounts -> accounts.addAll(command.orderedIds)
             is SaveAccountGroup, is DeleteAccountGroup, is ReorderAccountGroups -> Unit

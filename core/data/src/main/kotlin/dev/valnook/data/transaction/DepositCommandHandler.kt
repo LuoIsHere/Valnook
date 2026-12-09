@@ -8,6 +8,7 @@ import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.model.OperationResult
 import dev.valnook.domain.money.DecimalRules as R
 import dev.valnook.domain.repository.CloseTermDeposit
+import dev.valnook.domain.repository.DeleteTermDeposit
 import dev.valnook.domain.repository.EditTermDeposit
 import dev.valnook.domain.repository.OpenTermDeposit
 import java.time.Clock
@@ -95,6 +96,43 @@ internal class DepositCommandHandler(
         if (closed) syncEntry(old, "TERM_CLOSE", requireNotNull(old.close_operation_id),
             old.close_cash_account_id, closeTarget, newReturn, requireNotNull(old.closed_at_ms), now)
         return OperationResult("TERM_DEPOSIT", old.id)
+    }
+
+    /**
+     * Removes an open or settled deposit with the cash it moved: the principal taken at opening goes back and the
+     * principal plus interest paid in at settling comes out. Its cash entries stay as removed and are detached from
+     * the deposit; a linked entry that no longer matches the deposit is refused as a source record problem.
+     */
+    suspend fun delete(command: DeleteTermDeposit, now: Long): OperationResult {
+        val old = dao.deposit(command.deposit_id) ?: throw DomainException(ErrorCode.NOT_FOUND)
+        if (old.revision != command.expected_revision) throw DomainException(ErrorCode.STALE_RECORD)
+        val returned = R.add(old.principal_minor, old.expected_interest_minor)
+        val openEntry = linkedEntry(old, "TERM_OPEN", old.open_cash_account_id, -old.principal_minor)
+        val closeEntry = linkedEntry(old, "TERM_CLOSE", old.close_cash_account_id, returned)
+        if (dao.delete_deposit(old.id, old.revision) != 1) throw DomainException(ErrorCode.STALE_RECORD)
+        dao.delete_deposit_baseline(old.id)
+        fault(TransactionPoint.AFTER_BUSINESS)
+        cash.applyChanges(command.operation_id, listOf(
+            old.open_cash_account_id to old.principal_minor,
+            old.close_cash_account_id to -returned
+        ), "TERM_DELETE", now)
+        listOfNotNull(openEntry, closeEntry).forEach { entry ->
+            if (db.cash().detachRemovedEntry(entry.id, entry.revision, now) != 1) throw DomainException(ErrorCode.STALE_RECORD)
+        }
+        return OperationResult("TERM_DEPOSIT", old.id)
+    }
+
+    /**
+     * The deposit's own entry of [kind]: live, in [target] and of [delta] while the deposit links there, otherwise
+     * absent or already removed. An entry left removed by an earlier unlink is returned too, so it is detached with
+     * the rest.
+     */
+    private suspend fun linkedEntry(deposit: DepositEntity, kind: String, target: Long?, delta: Long): CashEntryEntity? {
+        val entry = db.cash().source_entry(kind, deposit.id)
+        val matches = if (target == null) entry == null || entry.is_deleted
+            else entry != null && !entry.is_deleted && entry.cash_account_id == target && entry.delta_minor == delta
+        if (!matches) throw DomainException(ErrorCode.SOURCE_RECORD)
+        return entry
     }
 
     private suspend fun syncEntry(

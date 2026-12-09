@@ -55,6 +55,7 @@ internal object CommandFingerprint {
             is EditTermDeposit -> listOf("TERM_EDIT",command.deposit_id,command.expected_revision,command.principal_minor,
                 command.annual_rate_percent_e8,command.start_epoch_day,command.end_epoch_day,command.open_cash_linked,
                 command.close_cash_linked,command.openCashAccountId,command.closeCashAccountId)
+            is DeleteTermDeposit -> listOf("TERM_DELETE",command.deposit_id,command.expected_revision)
             is RecordInvestmentTrade -> listOf(command.direction.name,command.investment_id,command.quantity_e8,
                 command.execution_price_e8,command.occurred_at_ms,command.cash_linked,command.cashAccountId,
                 command.fee_minor) + (if (command.investment_id == 0L) listOf(command.accountId, command.instrumentId) else emptyList()) +
