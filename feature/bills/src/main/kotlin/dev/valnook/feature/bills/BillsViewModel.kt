@@ -26,11 +26,29 @@ data class BillFilter(
 ) {
     val active: Boolean get() = type != null || categoryId != null || cashAccountId != null || counted != null
 
+    /**
+     * A top-level category matches its bills and its sub-categories' (a bill's sub-category always belongs to its
+     * category); a sub-category matches only its own.
+     */
     fun matches(bill: Bill): Boolean =
         (type == null || bill.type == type) &&
             (categoryId == null || bill.categoryId == categoryId || bill.subCategoryId == categoryId) &&
             (cashAccountId == null || bill.cashAccountId == cashAccountId || bill.toCashAccountId == cashAccountId) &&
             (counted == null || (bill.type != BillType.TRANSFER && bill.counted == counted))
+
+    /** Picks [category] (null: any), and the type of its kind with it, so the two never contradict each other. */
+    fun withCategory(category: BillCategory?): BillFilter =
+        if (category == null) copy(categoryId = null) else copy(categoryId = category.id, type = category.kind.billType)
+
+    /**
+     * Picks [type] (null: any). The category goes when it cannot match that type: always for a transfer, which has
+     * none, and when it is of the other kind. [categories] are looked up for the current category's kind.
+     */
+    fun withType(type: BillType?, categories: Map<Long, BillCategory>): BillFilter {
+        val kind = categoryId?.let(categories::get)?.kind
+        val conflicts = type == BillType.TRANSFER || (type != null && kind != null && kind.billType != type)
+        return copy(type = type, categoryId = if (conflicts) null else categoryId)
+    }
 }
 
 /** Where a note search looks besides the month on screen (the default, null): another month, a year, or everywhere. */
@@ -59,7 +77,15 @@ data class BillsState(
     val query: String,
     val filter: BillFilter,
     val days: List<BillDay> = emptyList(),
+    /**
+     * The header's expense and income: of the bills the filter keeps while one is set, of every bill in the month
+     * (or cycle) otherwise; null while searching.
+     */
     val monthTotals: BillTotals? = null,
+    /** How many bills [monthTotals] counts while a filter narrows them; null when they count the whole month. */
+    val filteredCount: Int? = null,
+    /** The search found as many bills as it fetches at most: older matches are left out. */
+    val searchCapped: Boolean = false,
     val categories: Map<Long, BillCategory> = emptyMap(),
     val allCategories: List<BillCategory> = emptyList(),
     val accounts: Map<Long, BillAccountChoice> = emptyMap(),
@@ -102,6 +128,10 @@ class BillsViewModel(
 
     private val counter = BillCounter(bills, settings, fx, clock.zone)
     private val accountChoices = bills.observeAccountChoices().shareIn(viewModelScope, SharingStarted.Eagerly, 1)
+    private val categoryList = bills.observeCategories().shareIn(viewModelScope, SharingStarted.Eagerly, 1)
+    /** The latest categories by id, to keep the type and category filters consistent. */
+    private val categoryMap = categoryList.map { list -> list.associateBy { it.id } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /**
      * The cycle to list and the card it is for, once the card's statement settings are known; null lists [month].
@@ -120,20 +150,24 @@ class BillsViewModel(
         val found = if (q.isEmpty()) {
             if (c != null) bills.observeRange(c.start, c.end.plusDays(1), clock.zone) else bills.observeMonth(m, clock.zone)
         } else {
+            fun search(from: LocalDate?, until: LocalDate?) =
+                bills.observeSearch(q, from?.let(::start), until?.let(::start), SEARCH_LIMIT)
             when (s) {
-                null -> if (c != null) bills.observeSearch(q, start(c.start), start(c.end.plusDays(1)))
-                    else bills.observeSearch(q, start(m.atDay(1)), start(m.plusMonths(1).atDay(1)))
-                is BillSearchScope.Month -> bills.observeSearch(q, start(s.month.atDay(1)), start(s.month.plusMonths(1).atDay(1)))
-                is BillSearchScope.Year -> bills.observeSearch(q, start(java.time.LocalDate.of(s.year, 1, 1)),
-                    start(java.time.LocalDate.of(s.year + 1, 1, 1)))
-                BillSearchScope.All -> bills.observeSearch(q, null, null)
+                null -> if (c != null) search(c.start, c.end.plusDays(1)) else search(m.atDay(1), m.plusMonths(1).atDay(1))
+                is BillSearchScope.Month -> search(s.month.atDay(1), s.month.plusMonths(1).atDay(1))
+                is BillSearchScope.Year -> search(LocalDate.of(s.year, 1, 1), LocalDate.of(s.year + 1, 1, 1))
+                BillSearchScope.All -> search(null, null)
             }
         }
         // Each list is counted at its own days' rates, so the month and day totals agree with the statistics.
-        found.flatMapLatest { list -> counter.observe(list).map { Fetched(m, q, s, card, it) } }
+        found.flatMapLatest { list ->
+            // The search fetches the newest matches only; a full fetch may have left older ones out.
+            val capped = q.isNotEmpty() && list.size >= SEARCH_LIMIT
+            counter.observe(list).map { Fetched(m, q, s, card, it, capped) }
+        }
     }
 
-    val state: StateFlow<BillsState> = combine(listed, filter, bills.observeCategories(), accountChoices,
+    val state: StateFlow<BillsState> = combine(listed, filter, categoryList, accountChoices,
         bills.observeFirstBillAt()) { fetched, filterValue, categories, accounts, first ->
         // A cycle listed for another account than the filter's now is not loaded yet: the account changed and the
         // month is still being asked for. The screen keeps what it shows until then, as for another month.
@@ -147,10 +181,13 @@ class BillsViewModel(
         val profile = cycleProfile(listed.filter, accounts)
         val today = LocalDate.now(clock)
         val current = profile?.let { runCatching { CreditBillingCalendar.currentCycle(today, it) }.getOrNull() }
-        // A cycle is one card's: its header counts what the list shows, where a month's counts every bill in it.
         val shownCycle = fetched.cycle?.cycle?.takeIf { profile != null }
+        // With a filter set (a cycle always has one: its card), the header counts what the list shows; without one,
+        // every bill in the month. A search shows none: its matches can come from any month.
+        val narrowed = listed.query.isEmpty() && listed.filter.active
         BillsState(listed.month, listed.query, listed.filter, days,
-            if (listed.query.isNotEmpty()) null else if (shownCycle != null) counting.totals(shown) else counting.totals(),
+            if (listed.query.isNotEmpty()) null else if (narrowed) counting.totals(shown) else counting.totals(),
+            if (narrowed) shown.size else null, fetched.capped,
             categories.associateBy { it.id }, categories, accounts.associateBy { it.cashAccountId }, accounts,
             counting.base, true, firstMonth,
             listed.scope, first?.let { firstAt ->
@@ -183,7 +220,7 @@ class BillsViewModel(
     private data class Request(val month: YearMonth, val query: String, val scope: BillSearchScope?, val cycle: CardCycle?)
 
     private data class Fetched(val month: YearMonth, val query: String, val scope: BillSearchScope?,
-        val cycle: CardCycle?, val counting: BillCounting)
+        val cycle: CardCycle?, val counting: BillCounting, val capped: Boolean)
 
     private data class Listed(val month: YearMonth, val query: String, val filter: BillFilter, val bills: List<Bill>,
         val scope: BillSearchScope?)
@@ -194,14 +231,34 @@ class BillsViewModel(
     fun setScope(value: BillSearchScope?) { scope.value = value; saved["scope"] = value?.encode() }
     /** Shows the credit card's cycle with its statement in [statementMonth]; null goes back to the month. */
     fun setCycle(statementMonth: YearMonth?) { cycleMonth.value = statementMonth; saved["cycle"] = statementMonth?.toString() }
-    fun setFilter(value: BillFilter) {
-        // A cycle belongs to the card it was chosen for.
-        if (value.cashAccountId != filter.value.cashAccountId) setCycle(null)
+
+    /**
+     * Changes the filter from its latest value, not from what the screen last showed: the shown state can lag behind
+     * while bills load, and a change built on it would undo the one before.
+     */
+    fun updateFilter(change: (BillFilter) -> BillFilter) {
+        val before = filter.value
+        val value = change(before)
+        if (value == before) return
+        // A cycle belongs to the card it was chosen for; it goes before the new account is seen.
+        if (value.cashAccountId != before.cashAccountId) setCycle(null)
         filter.value = value
         saved["type"] = value.type?.name; saved["category"] = value.categoryId
         saved["account"] = value.cashAccountId; saved["counted"] = value.counted
     }
+
+    /** The category goes with a type it cannot match (see [BillFilter.withType]). */
+    fun setType(type: BillType?) = updateFilter { it.withType(type, categoryMap.value) }
+    /** The type follows the category's kind (see [BillFilter.withCategory]). */
+    fun setCategory(categoryId: Long?) = updateFilter { it.withCategory(categoryId?.let(categoryMap.value::get)) }
+    fun setAccount(cashAccountId: Long?) = updateFilter { it.copy(cashAccountId = cashAccountId) }
+    fun setCounted(counted: Boolean?) = updateFilter { it.copy(counted = counted) }
+    /** Clears every filter; with the account gone, a cycle goes back to the month. */
+    fun clearFilter() = updateFilter { BillFilter() }
 }
 
 /** How many of a card's cycles the cycle filter offers, newest first: two years. */
 private const val CYCLE_CHOICES = 24
+
+/** The most bills a note search fetches, newest first. */
+internal const val SEARCH_LIMIT = 500

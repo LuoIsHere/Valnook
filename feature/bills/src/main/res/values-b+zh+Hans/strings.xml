@@ -109,6 +109,10 @@
     <string name="bills_none_found">没有找到备注相符的账单。</string>
     <string name="bills_none_this_month">这个月没有账单。</string>
     <string name="bills_totals_partial">没有汇率的币种未计入合计。</string>
+    <plurals name="bills_filtered_count">
+        <item quantity="other">已筛选 · %1$d 笔</item>
+    </plurals>
+    <string name="bills_search_capped">只在备注相符的最近 %1$d 笔账单中查找。</string>
     <string name="bills_month_income_balance">收入 %1$s · 结余 %2$s</string>
     <string name="bill_no_account">不计入账户</string>
     <string name="bill_no_account_hint">只记账，不改变任何账户的余额</string>

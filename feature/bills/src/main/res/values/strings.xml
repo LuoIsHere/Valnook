@@ -109,6 +109,11 @@
     <string name="bills_none_found">No bills with this note.</string>
     <string name="bills_none_this_month">No bills this month.</string>
     <string name="bills_totals_partial">Bills in a currency without a rate are left out.</string>
+    <plurals name="bills_filtered_count">
+        <item quantity="one">Filtered · %1$d bill</item>
+        <item quantity="other">Filtered · %1$d bills</item>
+    </plurals>
+    <string name="bills_search_capped">Only the latest bills with this note are searched, at most %1$d.</string>
     <string name="bills_month_income_balance">Income %1$s · Balance %2$s</string>
     <string name="bill_no_account">No account</string>
     <string name="bill_no_account_hint">Recorded only; no account balance changes</string>

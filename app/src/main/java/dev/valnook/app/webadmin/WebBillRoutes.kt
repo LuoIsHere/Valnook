@@ -37,6 +37,8 @@ internal data class WebBillFilter(
     /** True: only bills counted in income and expense; false: only those left out. Transfers are neither. */
     val counted: Boolean? = null,
 ) {
+    val active: Boolean get() = type != null || categoryId != null || cashAccountId != null || counted != null
+
     fun matches(bill: Bill): Boolean =
         (type == null || bill.type == type) &&
             (categoryId == null || bill.categoryId == categoryId || bill.subCategoryId == categoryId) &&
@@ -95,9 +97,13 @@ internal class WebBillRoutes(private val source: () -> WebBillSource) {
                 SEARCH_LIMIT).first()
         }
         val shown = pool.filter(filter::matches)
-        val counted = counting(s, monthBills)
-        val before = counting(s, s.bills.observeMonth(month.minusMonths(1), s.clock.zone).first())
+        // As in the app: with a filter set, the summary counts the bills it keeps, and last month's through the same
+        // filter; without one, or while searching, every bill of both months.
+        val narrowed = text.isEmpty() && filter.active
         val listed = counting(s, shown)
+        val counted = if (narrowed) listed else counting(s, monthBills)
+        val before = counting(s, s.bills.observeMonth(month.minusMonths(1), s.clock.zone).first()
+            .let { if (narrowed) it.filter(filter::matches) else it })
         val settings = s.settings.observeSettings().first()
         val pending = ReimbursementsViewModel.summary(s.bills.observeReimbursable().first(), settings,
             s.overview.observeFxContext().first())
@@ -109,6 +115,8 @@ internal class WebBillRoutes(private val source: () -> WebBillSource) {
             put("firstMonth", first?.toString())
             put("lastMonth", last.toString())
             put("monthCount", monthBills.size)
+            // Whether totals, previous and savings count only the listed items.
+            put("filtered", narrowed)
             put("totals", totals(counted.totals()))
             put("previous", if (before.bills.isEmpty()) JsonNull else totals(before.totals()))
             put("savings", counted.savings().let { decimal(it.value) })

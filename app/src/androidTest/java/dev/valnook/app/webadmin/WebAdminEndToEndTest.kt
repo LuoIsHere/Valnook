@@ -1217,8 +1217,9 @@ class WebAdminEndToEndTest {
             fun notes(value: JSONObject) = value.getJSONArray("items").let { items -> (0 until items.length()).map { items.getJSONObject(it).getString("note") } }
             val march = get("/api/v1/bills?month=2025-03")
             // Fields the page reads.
-            listOf("dataGeneration", "month", "baseCurrency", "firstMonth", "lastMonth", "monthCount", "totals", "previous",
-                "savings", "pending", "items", "days", "cashAccounts").forEach { assertTrue(it, march.has(it)) }
+            listOf("dataGeneration", "month", "baseCurrency", "firstMonth", "lastMonth", "monthCount", "filtered", "totals",
+                "previous", "savings", "pending", "items", "days", "cashAccounts").forEach { assertTrue(it, march.has(it)) }
+            assertFalse(march.getBoolean("filtered"))
             val totals = march.getJSONObject("totals")
             // 100 for lunch and 300 - 100 refunded for the coat; the trip is not counted.
             assertEquals("300.00", totals.getString("expense")); assertEquals("1000.00", totals.getString("income"))
@@ -1232,7 +1233,18 @@ class WebAdminEndToEndTest {
                 assertTrue(it, coatJson.has(it)) }
             assertEquals("100.00", coatJson.getString("refunded")); assertEquals("200.00", coatJson.getString("value"))
             assertEquals(listOf("Synthetic pay"), notes(get("/api/v1/bills?month=2025-03&type=income")))
-            assertEquals(listOf("Synthetic web lunch"), notes(get("/api/v1/bills?month=2025-03&categoryId=$food")))
+            val foodOnly = get("/api/v1/bills?month=2025-03&categoryId=$food")
+            assertEquals(listOf("Synthetic web lunch"), notes(foodOnly))
+            // A filter narrows the summary to the bills it keeps, last month's through the same filter.
+            assertTrue(foodOnly.getBoolean("filtered"))
+            assertEquals("100.00", foodOnly.getJSONObject("totals").getString("expense"))
+            assertEquals("0.00", foodOnly.getJSONObject("totals").getString("income"))
+            assertEquals("50.00", foodOnly.getJSONObject("previous").getString("expense"))
+            assertEquals("5.00", foodOnly.getString("savings"))
+            // A search keeps the whole month's summary.
+            val searched = get("/api/v1/bills?month=2025-03&categoryId=$food&query=web%20lunch")
+            assertFalse(searched.getBoolean("filtered"))
+            assertEquals("300.00", searched.getJSONObject("totals").getString("expense"))
             // As on the phone, the reimbursement (no note of its own) is not counted either.
             assertEquals(listOf("", "Synthetic trip"), notes(get("/api/v1/bills?month=2025-03&counted=false")))
             assertEquals(listOf("Synthetic web lunch"), notes(get("/api/v1/bills?month=2025-03&query=web%20lunch")))

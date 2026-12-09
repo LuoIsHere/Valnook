@@ -114,25 +114,40 @@ export async function billsPage(r) {
   const head = pageHead(t("bills"), [`${ymLabel(ym)} · ${t("billCount").replace("{n}", data.monthCount)} · ${t("viewOnly")}`],
     [monthSwitcher(ym, m => `bills/${m}`, { first: data.firstMonth, last: data.lastMonth })], "Bills");
   head.querySelector(".head-actions").classList.add("with-month");
+  const main = el("div", {}, kpis(ym, data), el("div", { id: "bills-totals-notes" }, totalsNotes(data)),
+    el("div", { class: "reveal spaced-l" }, filterBar(ym, data), el("div", { id: "bill-list", class: "slide" }, billList(ym, data, id, accounts))));
+  return [head, el("div", { class: "page" }, split(main, open ? billDetail(open, accounts) : null))];
+}
+
+/** The summary tiles: with a filter set, expense, income and balance count the bills it keeps (data.filtered). */
+function kpis(ym, data) {
   const totals = data.totals, previous = data.previous;
   const tileLink = (label, value, foot, href) => el("a", { class: "tile kpi kpi-link", href }, el("div", { class: "k" }, label, sym("chevron_right", "sm")),
     el("div", { class: "v" }, value), foot ? el("div", { class: "d" }, foot) : null);
-  const kpis = el("div", { class: "kpis slide" },
+  return el("div", { class: "kpis slide" },
     tileLink(t("expense"), keyed("bills-expense", totals.expense), compareTag(totals.expense, previous?.expense, true), `#/statistics/expense/${ym}`),
     tileLink(t("income"), keyed("bills-income", totals.income), compareTag(totals.income, previous?.income, false), `#/statistics/income/${ym}`),
     el("div", { class: "tile kpi" }, el("div", { class: "k", text: t("balanceShort") }), el("div", { class: "v" }, keyed("bills-balance", totals.balance, { tone: true, sign: true })),
       Number(data.savings) > 0 ? el("div", { class: "d faint" }, `${t("savedByDiscounts")} `, el("span", { class: "mask", text: fmt(data.savings, B()) })) : null),
     el("div", { class: "tile kpi" }, el("div", { class: "k", text: t("pendingReimbursement") }), el("div", { class: "v" }, keyed("bills-pending", data.pending.total)),
       el("div", { class: "d faint", text: data.pending.count ? t("pendingCount").replace("{n}", data.pending.count) : t("nonePending") })));
-  const main = el("div", {}, kpis, totals.partial ? el("p", { class: "incomplete-note", text: t("ratesMissingLeftOut") }) : null,
-    el("div", { class: "reveal spaced-l" }, filterBar(ym, data), el("div", { id: "bill-list", class: "slide" }, billList(ym, data, id, accounts))));
-  return [head, el("div", { class: "page" }, split(main, open ? billDetail(open, accounts) : null))];
 }
+
+/** Under the tiles: how many bills a filtered total counts, and whether some currencies had no rate. */
+const totalsNotes = data => [data.filtered ? el("p", { class: "filtered-note", text: t("filteredCount").replace("{n}", data.items.length) }) : null,
+  data.totals.partial ? el("p", { class: "incomplete-note", text: t("ratesMissingLeftOut") }) : null].filter(Boolean);
 
 async function redraw() {
   const ym = state.bills.month, id = Number(location.hash.split("/")[3]) || null;
   const data = await api(query(ym)); state.billsData = data;
   const accounts = new Map(data.cashAccounts.map(c => [c.id, c]));
+  // The tiles stay and only their contents change, so their entrance animation does not run again.
+  const tiles = $(".kpis"), next = kpis(ym, data);
+  if (tiles) [...tiles.children].forEach((tile, i) => {
+    const fresh = next.children[i]; if (!fresh) return;
+    tile.replaceChildren(...fresh.childNodes); if (fresh.hasAttribute("href")) tile.setAttribute("href", fresh.getAttribute("href"));
+  });
+  $("#bills-totals-notes")?.replaceChildren(...totalsNotes(data));
   $("#bill-list")?.replaceChildren(billList(ym, data, id, accounts));
   const bar = $(".filters"), focused = document.activeElement, label = focused?.getAttribute("aria-label");
   if (bar) { const next = filterBar(ym, data); bar.replaceWith(next); if (bar.contains(focused) && label) $(`[aria-label="${label}"]`, next)?.focus(); }

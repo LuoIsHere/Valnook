@@ -403,7 +403,7 @@ const v3 = {
   waived: ["已放弃回款", "Given up"], notYetPosted: ["未入账", "Not yet posted"], deletedAccount: ["已删除的账户", "Deleted account"], noAccount: ["不记账户", "No account"],
   externalAccount: ["外部账户", "External account"], billCount: ["{n} 笔", "{n} bills"], viewOnly: ["仅可查看", "View only"], balanceShort: ["结余", "Balance"],
   savedByDiscounts: ["优惠共省", "Saved by discounts"], pendingReimbursement: ["待回款", "To be paid back"], pendingCount: ["{n} 笔 · 全部月份", "{n} bills · all months"],
-  nonePending: ["没有待回款", "Nothing to be paid back"], ratesMissingLeftOut: ["没有汇率的币种未计入合计。", "Currencies without a rate are left out of the totals."],
+  nonePending: ["没有待回款", "Nothing to be paid back"], filteredCount: ["已筛选 · {n} 笔", "Filtered · {n} bills"], ratesMissingLeftOut: ["没有汇率的币种未计入合计。", "Currencies without a rate are left out of the totals."],
   allCategories: ["全部分类", "All categories"], filterCategory: ["按分类筛选", "Filter by category"], countedAll: ["计入收支：全部", "Counted: all"],
   countedYes: ["计入收支", "Counted"], countedNo: ["不计入收支", "Not counted"], filterCounted: ["按是否计入收支筛选", "Filter by counted"],
   thisMonthShort: ["当月", "This month"], allMonths: ["全部月份", "All months"], searchScope: ["搜索范围", "Search in"], searchNotes: ["搜索备注", "Search notes"],

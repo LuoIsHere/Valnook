@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
@@ -73,6 +74,9 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
                     GlassTextField(state.query, vm::setQuery, stringResource(R.string.bill_search_notes),
                         Modifier.fillMaxWidth().testTag("bills-search"))
                     SearchScopeRow(state, vm, locale)
+                    if (state.searchCapped) Text(stringResource(R.string.bills_search_capped, SEARCH_LIMIT),
+                        Modifier.padding(horizontal = 4.dp).testTag("bills-search-capped"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else MonthHeader(state, vm)
                 FilterRow(state, vm)
             }
@@ -143,7 +147,14 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("bills-month-summary"),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.bills_month_expense), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        // With a filter set, the totals count only what it keeps, and say so.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Text(stringResource(R.string.bills_month_expense), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            state.filteredCount?.let { count ->
+                StatusTag(pluralStringResource(R.plurals.bills_filtered_count, count, count), TagTone.NEUTRAL,
+                    Modifier.testTag("bills-filtered-count"))
+            }
+        }
         Text(totals?.let { totalText(it.expense, base, it) } ?: "—", Modifier.testTag("bills-month-expense"),
             style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"), maxLines = 1,
             overflow = TextOverflow.Ellipsis)
@@ -318,18 +329,18 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
         FilterMenu(stringResource(R.string.bills_filter_type), filter.type?.let { stringResource(typeLabel(it)) },
             listOf<BillType?>(null, BillType.EXPENSE, BillType.INCOME, BillType.TRANSFER),
             { it?.let { type -> stringResource(typeLabel(type)) } ?: stringResource(R.string.bills_filter_all) },
-            { vm.setFilter(filter.copy(type = it)) }, "bills-filter-type")
+            vm::setType, "bills-filter-type")
         val categories = state.allCategories.filter { !it.hidden || it.id == filter.categoryId }
         FilterMenu(stringResource(R.string.bills_filter_category), filter.categoryId?.let { categoryName(state.categories[it]) },
             listOf<Long?>(null) + categories.map { it.id },
             { id -> id?.let { key -> state.categories[key]?.let { c ->
                 (c.parentId?.let { p -> categoryName(state.categories[p]) + " › " } ?: "") + categoryName(c) } }
                 ?: stringResource(R.string.bills_filter_all) },
-            { vm.setFilter(filter.copy(categoryId = it)) }, "bills-filter-category")
+            vm::setCategory, "bills-filter-category")
         FilterMenu(stringResource(R.string.bills_filter_account), filter.cashAccountId?.let { state.accounts[it]?.label() },
             listOf<Long?>(null) + state.accountList.map { it.cashAccountId },
             { id -> id?.let { state.accounts[it]?.label() } ?: stringResource(R.string.bills_filter_all) },
-            { vm.setFilter(filter.copy(cashAccountId = it)) }, "bills-filter-account")
+            vm::setAccount, "bills-filter-account")
         // A credit card with a statement day can be read by billing cycle instead of by month.
         if (state.cycleProfile != null) {
             val label = cycleLabel(state)
@@ -342,8 +353,8 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
             stringResource(if (it) R.string.bills_filter_counted_yes else R.string.bills_filter_counted_no) },
             listOf(null, true, false), { value -> stringResource(when (value) {
                 true -> R.string.bills_filter_counted_yes; false -> R.string.bills_filter_counted_no; else -> R.string.bills_filter_all }) },
-            { vm.setFilter(filter.copy(counted = it)) }, "bills-filter-counted")
-        if (filter.active) TextButton({ vm.setFilter(BillFilter()) }, Modifier.testTag("bills-filter-clear")) {
+            vm::setCounted, "bills-filter-counted")
+        if (filter.active) TextButton(vm::clearFilter, Modifier.testTag("bills-filter-clear")) {
             Text(stringResource(R.string.bills_filter_clear))
         }
     }
