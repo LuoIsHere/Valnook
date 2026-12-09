@@ -865,7 +865,7 @@ class BackupPortabilityTest {
         val service = dev.valnook.data.ai.RoomAiService(source, keys, dev.valnook.data.ai.MemoryAiCheckStore(), clock, { true })
         service.saveConnection(dev.valnook.domain.ai.AiConnection(null, "http://192.0.2.10:11434/v1/", "local-model",
             "{\"temperature\": 0.1}"), "synthetic-key")
-        service.saveDefaults(9 * 60 + 30, null, null, null)
+        service.saveDefaults(9 * 60 + 30, false, null, null, null)
         service.savePersonal("Synthetic rule.", "Sam", "Penny")
         service.saveKeepImages(false)
         val output = ByteArrayOutputStream()
@@ -928,7 +928,7 @@ class BackupPortabilityTest {
         assertEquals(720_000_000L, cash("Synthetic shared").creditProfile?.limitRatioE8)
         assertNull(cash("Synthetic root").creditProfile?.limitRatioE8)
         dev.valnook.data.ai.RoomAiService(source, dev.valnook.data.ai.MemoryAiKeyStore(), dev.valnook.data.ai.MemoryAiCheckStore(),
-            clock, { true }).saveDefaults(9 * 60, null, null, null)
+            clock, { true }).saveDefaults(9 * 60, false, null, null, null)
         source.openHelper.writableDatabase.execSQL("UPDATE ai_settings SET default_time_now=1")
         val output = ByteArrayOutputStream()
         engine(source).createBackup(testOperationId(), output) {}

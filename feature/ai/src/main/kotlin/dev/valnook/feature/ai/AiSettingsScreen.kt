@@ -342,10 +342,18 @@ private fun DefaultsCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {
     val english = LocalConfiguration.current.locales[0].language != "zh"
     Section(stringResource(R.string.ai_section_defaults)) {
         Text(stringResource(R.string.ai_defaults_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val minutes = settings.defaultTimeMinutes
-        TimeField(stringResource(R.string.ai_default_time), "%02d:%02d".format(minutes / 60, minutes % 60), { text ->
-            runCatching { java.time.LocalTime.parse(text) }.getOrNull()?.let { vm.saveDefaults(timeMinutes = it.hour * 60 + it.minute) }
-        })
+        ChoiceField(stringResource(R.string.ai_default_time), if (settings.defaultTimeNow) TIME_NOW else TIME_FIXED,
+            listOf(TIME_NOW to stringResource(R.string.ai_default_time_now),
+                TIME_FIXED to stringResource(R.string.ai_default_time_fixed)),
+            { key -> vm.saveDefaults(timeNow = key == TIME_NOW) })
+        // The fixed time stays saved under the current time, so switching back finds it again.
+        if (!settings.defaultTimeNow) {
+            val minutes = settings.defaultTimeMinutes
+            TimeField(stringResource(R.string.ai_default_time_fixed), "%02d:%02d".format(minutes / 60, minutes % 60), { text ->
+                runCatching { java.time.LocalTime.parse(text) }.getOrNull()
+                    ?.let { vm.saveDefaults(timeMinutes = it.hour * 60 + it.minute) }
+            })
+        }
         val none = stringResource(R.string.ai_default_account_none)
         val accounts = ui.choices.accounts
         ChoiceField(stringResource(R.string.ai_default_account),
@@ -436,6 +444,9 @@ fun AiAvatarImage(image: androidx.compose.ui.graphics.ImageBitmap?, name: String
 }
 
 private const val MAX_PICTURE = 20 * 1024 * 1024
+/** The keys of the default time choice. */
+private const val TIME_NOW = "now"
+private const val TIME_FIXED = "fixed"
 
 private fun itemName(item: AiCheckItem) = when (item) {
     AiCheckItem.CONNECT -> R.string.ai_check_connect

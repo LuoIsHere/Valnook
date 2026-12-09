@@ -67,6 +67,8 @@
     <string name="ai_section_defaults">默认值</string>
     <string name="ai_defaults_note">AI 未提供或提供的内容无效时使用</string>
     <string name="ai_default_time">默认时间（仅提及日期时）</string>
+    <string name="ai_default_time_now">当前时间</string>
+    <string name="ai_default_time_fixed">固定时间</string>
     <string name="ai_default_account">默认账户</string>
     <string name="ai_default_account_none">无（不计入账户）</string>
     <string name="ai_default_expense">默认支出分类</string>

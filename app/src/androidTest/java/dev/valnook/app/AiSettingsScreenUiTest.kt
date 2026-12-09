@@ -51,8 +51,9 @@ class AiSettingsScreenUiTest {
             if (apiKey != null) keySaved.value = apiKey.isNotEmpty()
             settings.value = settings.value.copy(connection = connection)
         }
-        override suspend fun saveDefaults(timeMinutes: Int, cashAccountId: Long?, expenseCategoryId: Long?, incomeCategoryId: Long?) {
-            settings.value = settings.value.copy(defaultTimeMinutes = timeMinutes, defaultCashAccountId = cashAccountId,
+        override suspend fun saveDefaults(timeMinutes: Int, timeNow: Boolean, cashAccountId: Long?, expenseCategoryId: Long?,
+            incomeCategoryId: Long?) {
+            settings.value = settings.value.copy(defaultTimeMinutes = timeMinutes, defaultTimeNow = timeNow, defaultCashAccountId = cashAccountId,
                 defaultExpenseCategoryId = expenseCategoryId, defaultIncomeCategoryId = incomeCategoryId)
         }
         override suspend fun savePersonal(myRules: String, userNickname: String, aiNickname: String) {
@@ -236,6 +237,25 @@ class AiSettingsScreenUiTest {
         rule.scrollToTag("ai-prompt-entry").performClick()
         assertEquals(1, prompts)
         rule.scrollToTag("ai-disclaimer").assertExists()
+    }
+
+    @Test fun the_default_time_is_fixed_until_the_current_time_is_chosen_and_keeps_its_time() {
+        settings.value = settings.value.copy(defaultTimeMinutes = 7 * 60 + 30)
+        show()
+        val choice = "input-" + text(AiR.string.ai_default_time)
+        val fixed = "input-" + text(AiR.string.ai_default_time_fixed)
+        rule.scrollToTag(choice).assert(hasAnyDescendant(hasText("固定时间")))
+        rule.scrollToTag(fixed).assert(hasAnyDescendant(hasText("07:30")))
+        rule.onNodeWithTag(choice).performClick()
+        rule.onNode(hasText("当前时间") and hasAnyAncestor(isPopup())).performClick()
+        rule.waitUntil(5_000) { settings.value.defaultTimeNow }
+        rule.onNodeWithTag(fixed).assertDoesNotExist()
+        assertEquals(7 * 60 + 30, settings.value.defaultTimeMinutes)
+        // Back to the fixed time: the one set before is still there.
+        rule.onNodeWithTag(choice).performClick()
+        rule.onNode(hasText("固定时间") and hasAnyAncestor(isPopup())).performClick()
+        rule.waitUntil(5_000) { !settings.value.defaultTimeNow }
+        rule.scrollToTag(fixed).assert(hasAnyDescendant(hasText("07:30")))
     }
 
     @Test fun keeping_pictures_is_on_by_default_and_saves_at_once() {

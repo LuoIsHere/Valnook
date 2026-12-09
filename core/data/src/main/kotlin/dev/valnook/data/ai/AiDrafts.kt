@@ -28,7 +28,7 @@ data class AiDraftCall(val message: String, val drafts: List<Pair<String?, AiBil
  * account to the category's last one and then the default account, a missing time to now.
  *
  * [categories] and [accounts] are the lists the request sent (hidden categories and unsent accounts are not on them);
- * [allAccounts] are every account, for the fallbacks.
+ * [allAccounts] are every account, for the fallbacks. [now] is when the user's message was sent, also on a retry.
  */
 class AiDraftReader(
     private val settings: AiSettings,
@@ -44,6 +44,9 @@ class AiDraftReader(
     private val byId = categories.associateBy { it.id }
     private val sentAccounts = accounts.map { it.id }.toSet()
     private val knownAccounts = allAccounts.associateBy { it.id }
+    /** The time of day of a bill that names a day only: [now]'s with [AiSettings.defaultTimeNow], else the fixed one. */
+    private val dayTime: LocalTime = if (settings.defaultTimeNow) now.toLocalTime().withSecond(0).withNano(0)
+        else LocalTime.of(settings.defaultTimeMinutes / 60, settings.defaultTimeMinutes % 60)
 
     /** Reads one call's arguments; throws [IllegalArgumentException] when they are not the tool's shape at all. */
     fun read(arguments: String): AiDraftCall {
@@ -165,8 +168,7 @@ class AiDraftReader(
 
     private fun parseTime(raw: String): LocalDateTime? {
         val text = raw.replace(' ', 'T').removeSuffix("Z")
-        if (text.length == 10) return runCatching { LocalDate.parse(text) }.getOrNull()
-            ?.atTime(LocalTime.of(settings.defaultTimeMinutes / 60, settings.defaultTimeMinutes % 60))
+        if (text.length == 10) return runCatching { LocalDate.parse(text) }.getOrNull()?.atTime(dayTime)
         return runCatching { LocalDateTime.parse(text.take(19)) }.getOrNull()?.withSecond(0)?.withNano(0)
             ?: runCatching { LocalDateTime.parse(text.take(16)) }.getOrNull()
     }

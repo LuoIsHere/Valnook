@@ -204,11 +204,12 @@ class AiSettingsViewModel(private val service: AiService, val avatars: AiAvatars
     }
 
     fun saveDefaults(timeMinutes: Int = state.value.settings.defaultTimeMinutes,
+        timeNow: Boolean = state.value.settings.defaultTimeNow,
         cashAccountId: Long? = state.value.settings.defaultCashAccountId,
         expenseCategoryId: Long? = state.value.settings.defaultExpenseCategoryId,
         incomeCategoryId: Long? = state.value.settings.defaultIncomeCategoryId) {
         viewModelScope.launch {
-            runCatching { service.saveDefaults(timeMinutes, cashAccountId, expenseCategoryId, incomeCategoryId) }
+            runCatching { service.saveDefaults(timeMinutes, timeNow, cashAccountId, expenseCategoryId, incomeCategoryId) }
                 .onFailure { if (it is CancellationException) throw it; mutable.update { ui -> ui.copy(saveFailed = true) } }
         }
     }

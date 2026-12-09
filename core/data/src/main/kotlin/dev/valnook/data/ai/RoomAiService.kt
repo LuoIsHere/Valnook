@@ -78,10 +78,12 @@ class RoomAiService(
         if (old.connection.fingerprint != clean.fingerprint) checks.clear()
     }
 
-    override suspend fun saveDefaults(timeMinutes: Int, cashAccountId: Long?, expenseCategoryId: Long?, incomeCategoryId: Long?) {
+    override suspend fun saveDefaults(timeMinutes: Int, timeNow: Boolean, cashAccountId: Long?, expenseCategoryId: Long?,
+        incomeCategoryId: Long?) {
         require(timeMinutes in 0 until 24 * 60)
-        update { it.copy(default_time_minutes = timeMinutes, default_cash_account_id = cashAccountId,
-            default_expense_category_id = expenseCategoryId, default_income_category_id = incomeCategoryId) }
+        update { it.copy(default_time_minutes = timeMinutes, default_time_now = timeNow,
+            default_cash_account_id = cashAccountId, default_expense_category_id = expenseCategoryId,
+            default_income_category_id = incomeCategoryId) }
     }
 
     override suspend fun savePersonal(myRules: String, userNickname: String, aiNickname: String) {

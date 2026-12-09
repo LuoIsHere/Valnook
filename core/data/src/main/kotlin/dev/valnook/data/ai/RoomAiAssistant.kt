@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
 import java.util.UUID
@@ -124,7 +125,7 @@ class RoomAiAssistant(
             id to messageId
         }
         onStored(id, messageId)
-        answer(id, context(), thinking, allowQueries)
+        answer(id, context(now), thinking, allowQueries)
         return id
     }
 
@@ -134,7 +135,8 @@ class RoomAiAssistant(
         // Only an unanswered message is sent again: everything after it is an error or a cancel.
         val after = messages.filter { it.id > last.id }
         if (after.any { it.kind == AiMessageKind.ASSISTANT.name }) return
-        val context = context()
+        // Read as when it was sent: "yesterday" or a bill without a time must not move with the retry.
+        val context = context(last.created_at_ms)
         check(if (last.shared) context.features.shareAllows(dao.pictures(last.id).isNotEmpty()) else context.features.chatEntry)
         dao.deleteMessages(after.map { it.id })
         answer(conversationId, context, thinking, allowQueries)
@@ -396,13 +398,14 @@ class RoomAiAssistant(
         try { keys.read() } catch (_: Exception) { throw AiException(AiProblem.NO_KEY_STORAGE) }
     }
 
-    private suspend fun context(): Context {
+    /** [sentAtMs]: when the user's message was stored; the prompt's Now and the drafts' times follow it. */
+    private suspend fun context(sentAtMs: Long): Context {
         val settings = service.observeSettings().first()
         val choices = db.withAccountUse(service.observeChoices().first())
         val habits = if (settings.sendHabits) db.bills().recentHabits(AiRules.HABITS).map { AiHabit(it.note, it.category_id) }
             else emptyList()
         return Context(settings, service.observeFeatures().first(), choices, db.overview().settings()?.base_currency,
-            habits, LocalDateTime.now(clock).withSecond(0).withNano(0))
+            habits, Instant.ofEpochMilli(sentAtMs).atZone(clock.zone).toLocalDateTime().withSecond(0).withNano(0))
     }
 
     /** Everything one request is built from, read once so the prompt and the checks of its reply agree. */

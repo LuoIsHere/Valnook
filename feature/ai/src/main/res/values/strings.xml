@@ -67,6 +67,8 @@
     <string name="ai_section_defaults">Defaults</string>
     <string name="ai_defaults_note">Used when the AI provides no value or an invalid one</string>
     <string name="ai_default_time">Default time (when only a date is given)</string>
+    <string name="ai_default_time_now">Current time</string>
+    <string name="ai_default_time_fixed">Fixed time</string>
     <string name="ai_default_account">Default account</string>
     <string name="ai_default_account_none">None (no account balance changes)</string>
     <string name="ai_default_expense">Default expense category</string>

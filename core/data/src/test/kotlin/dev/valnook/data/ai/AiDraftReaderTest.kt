@@ -103,6 +103,24 @@ class AiDraftReaderTest {
         }
     }
 
+    @Test fun a_day_alone_takes_the_time_of_day_of_now_only_when_chosen() {
+        val current = AiSettings(defaultTimeMinutes = 450, defaultTimeNow = true)
+        assertEquals(LocalDateTime.of(2026, 11, 12, 9, 30), one("""{"type":"EXPENSE","amount":"1","occurred_at":"2026-11-12"}""", current).occurredAt)
+        assertEquals(LocalDateTime.of(2026, 11, 14, 9, 30), one("""{"type":"EXPENSE","amount":"1","occurred_at":"2026-11-14"}""", current).occurredAt)
+        // Seconds of now are dropped, as for every other time.
+        val reader = AiDraftReader(current, categories, sent, all, now.withSecond(42), "CNY")
+        assertEquals(LocalDateTime.of(2026, 11, 12, 9, 30), reader.read("""{"bills":[{"type":"EXPENSE","amount":"1","occurred_at":"2026-11-12"}]}""")
+            .drafts.single().second.occurredAt)
+        // Everything else is as with the fixed time.
+        assertEquals(LocalDateTime.of(2026, 11, 12, 8, 1), one("""{"type":"EXPENSE","amount":"1","occurred_at":"2026-11-12T08:01"}""", current).occurredAt)
+        assertEquals(now, one("""{"type":"EXPENSE","amount":"1"}""", current).occurredAt)
+        val bad = one("""{"type":"EXPENSE","amount":"1","occurred_at":"2028-01-01"}""", current)
+        assertEquals(now, bad.occurredAt)
+        assertTrue(AiDraftFlag.TIME in bad.flags)
+        // The fixed time stays as set even when it is later today than now.
+        assertEquals(LocalDateTime.of(2026, 11, 14, 12, 0), one("""{"type":"EXPENSE","amount":"1","occurred_at":"2026-11-14"}""").occurredAt)
+    }
+
     @Test fun amounts_are_positive_and_in_the_currency_places() {
         for (bad in listOf("", ",\"amount\":\"0\"", ",\"amount\":\"-3\"", ",\"amount\":\"abc\"")) {
             val draft = one("""{"type":"EXPENSE"$bad}""")

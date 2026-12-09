@@ -228,7 +228,9 @@ interface AiService {
     fun observeFeatures(): Flow<AiFeatures>
     /** [apiKey]: null keeps the saved key, empty removes it. */
     suspend fun saveConnection(connection: AiConnection, apiKey: String?)
-    suspend fun saveDefaults(timeMinutes: Int, cashAccountId: Long?, expenseCategoryId: Long?, incomeCategoryId: Long?)
+    /** [timeNow]: [AiSettings.defaultTimeNow]; [timeMinutes] is kept either way, for switching back. */
+    suspend fun saveDefaults(timeMinutes: Int, timeNow: Boolean, cashAccountId: Long?, expenseCategoryId: Long?,
+        incomeCategoryId: Long?)
     suspend fun savePersonal(myRules: String, userNickname: String, aiNickname: String)
     /** The master switch; switching on needs the required checks passed for the saved connection. */
     suspend fun setEnabled(enabled: Boolean)

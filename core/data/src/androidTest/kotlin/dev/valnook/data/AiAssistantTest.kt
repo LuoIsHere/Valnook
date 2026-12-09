@@ -183,6 +183,22 @@ class AiAssistantTest {
         assertEquals(2, requests.size)
     }
 
+    @Test fun a_retry_reads_the_message_as_when_it_was_sent() = runBlocking {
+        // Sent at 09:15 in Shanghai with the current time chosen; retried the next day.
+        nowMs = Instant.parse("2026-11-14T01:15:00Z").toEpochMilli()
+        service.saveDefaults(12 * 60, true, null, null, null)
+        replies += { AiHttpResponse(401, "") }
+        val id = assistant.send(null, "Taxi 32 yesterday, water 5", emptyList())
+        nowMs = Instant.parse("2026-11-15T03:30:00Z").toEpochMilli()
+        replies += toolReply("""{"bills":[{"type":"EXPENSE","amount":"32","occurred_at":"2026-11-13"},
+            {"type":"EXPENSE","amount":"5"}]}""")
+        assistant.retry(id)
+        val system = requests.last()["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system, system.contains("Now: 2026-11-14 09:15, Saturday."))
+        val times = messages(id).last().drafts.map { it.draft.occurredAt }
+        assertEquals(listOf(java.time.LocalDateTime.of(2026, 11, 13, 9, 15), java.time.LocalDateTime.of(2026, 11, 14, 9, 15)), times)
+    }
+
     @Test fun a_share_joins_the_conversation_and_is_read_as_a_share() = runBlocking {
         service.saveFeatures(billChat = true, shareText = true, shareImage = true, thinking = false, chat = true, sendHabits = false)
         replies += textReply("Hello")
