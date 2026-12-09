@@ -31,23 +31,23 @@ class CreditAccountDatabaseTest {
     @After fun close() = db.close()
 
     private suspend fun createCredit(accountId: Long, name: String, currency: String = "CNY",
-        limit: Long? = 2_000_000L, source: Long? = null, balance: Long = 0): Long {
+        limit: Long? = 2_000_000L, source: Long? = null, balance: Long = 0, ratioE8: Long? = null): Long {
         val owner = requireNotNull(db.accounts().account(accountId))
         commands.execute(SaveAccount(testOperationId(), accountId, owner.revision, owner.name, owner.note,
             listOf(BalanceAccountChange(currency, balance, null, name = name, type = BalanceAccountType.CREDIT,
-                credit = CreditAccountInput(limit, 12, CreditDueRule.AfterStatementDays(20), source)))))
+                credit = CreditAccountInput(limit, 12, CreditDueRule.AfterStatementDays(20), source,
+                    limitRatioE8 = ratioE8)))))
         return db.cash().cash(accountId).first().single { it.account.name == name }.account.id
     }
 
-    @Test fun sharedLimitRequiresSameParentAndRejectsChainCurrencyAndRootReparenting() = runBlocking {
+    @Test fun sharedLimitCrossesMainAccountsAndCurrenciesAndRejectsChainsAndRootReparenting() = runBlocking {
         val first = commands.testAccount("A")
         val second = commands.testAccount("B")
         val root = createCredit(first, "Root")
         val otherRoot = createCredit(first, "Other root")
-        val crossParent = assertThrows(DomainException::class.java) {
-            runBlocking { createCredit(second, "Cross-parent child", source = root, limit = null) }
-        }
-        assertEquals(ErrorCode.CREDIT_SOURCE_PARENT, crossParent.code)
+        val crossParent = createCredit(second, "Cross-parent child", source = root, limit = null)
+        assertEquals(root, db.credit().profile(crossParent)?.limit_source_account_id)
+        assertNull(db.credit().profile(crossParent)?.limit_ratio_e8)
 
         val child = createCredit(first, "Child", source = root, limit = null)
         assertEquals(root, db.credit().profile(child)?.limit_source_account_id)
@@ -60,6 +60,25 @@ class CreditAccountDatabaseTest {
             runBlocking { createCredit(first, "USD child", "USD", source = root, limit = null) }
         }
         assertEquals(ErrorCode.CREDIT_SOURCE_CURRENCY, crossCurrency.code)
+        val sameCurrencyRatio = assertThrows(DomainException::class.java) {
+            runBlocking { createCredit(second, "Ratio child", source = root, limit = null, ratioE8 = 100_000_000) }
+        }
+        assertEquals(ErrorCode.CREDIT_SOURCE_CURRENCY, sameCurrencyRatio.code)
+        val usdChild = createCredit(second, "USD child", "USD", source = root, limit = null, ratioE8 = 700_000_000)
+        assertEquals(700_000_000L, db.credit().profile(usdChild)?.limit_ratio_e8)
+
+        // Saved again without a ratio and with the same source, the card keeps its ratio.
+        val usdRow = requireNotNull(db.cash().cashAccount(usdChild))
+        val secondOwner = requireNotNull(db.accounts().account(second))
+        commands.execute(SaveAccount(testOperationId(), second, secondOwner.revision, secondOwner.name, secondOwner.note,
+            listOf(BalanceAccountChange("USD", -10_000, usdRow.revision, usdChild, usdRow.name, usdRow.note,
+                BalanceAccountType.CREDIT, CreditAccountInput(null, 15, CreditDueRule.AfterStatementDays(20), root)))))
+        assertEquals(700_000_000L, db.credit().profile(usdChild)?.limit_ratio_e8)
+        val usdSummary = dev.valnook.domain.calculation.CreditLimitCalculator.calculate(
+            usdChild, dev.valnook.data.repository.RoomOverview(db).snapshot().cash)
+        // 20,000.00 CNY at 1 USD = 7 CNY, with 100.00 USD owed.
+        assertEquals(java.math.BigDecimal("285714"), usdSummary.totalLimitMinor)
+        assertEquals(java.math.BigDecimal("275714"), usdSummary.availableLimitMinor)
 
         val rootRow = requireNotNull(db.cash().cashAccount(root))
         val owner = requireNotNull(db.accounts().account(first))

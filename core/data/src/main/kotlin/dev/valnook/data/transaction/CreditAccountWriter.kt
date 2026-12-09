@@ -2,6 +2,7 @@ package dev.valnook.data.transaction
 
 import dev.valnook.data.database.CreditAccountProfileEntity
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.domain.calculation.CreditLimitRatio
 import dev.valnook.domain.model.*
 
 internal class CreditAccountWriter(private val db: ValnookDatabase) {
@@ -34,17 +35,19 @@ internal class CreditAccountWriter(private val db: ValnookDatabase) {
         }
         val sourceId = credit.limitSourceAccountId
         val localLimit = credit.creditLimitMinor
+        // A ratio left out keeps the stored one while the source stays; any other is checked against the currencies.
+        val ratio = credit.limitRatioE8
+            ?: old?.limit_ratio_e8?.takeIf { sourceId != null && sourceId == old.limit_source_account_id }
         if (sourceId == null) {
             if (localLimit == null || localLimit < 0) {
                 throw DomainException(ErrorCode.INVALID_CREDIT_LIMIT)
             }
+            if (ratio != null) throw DomainException(ErrorCode.CREDIT_SOURCE_CURRENCY)
         } else {
             if (localLimit != null) throw DomainException(ErrorCode.INVALID_CREDIT_LIMIT)
             if (sourceId == accountId) throw DomainException(ErrorCode.CREDIT_SOURCE_CYCLE)
             if (db.credit().dependents(accountId).isNotEmpty()) throw DomainException(ErrorCode.CREDIT_LIMIT_IN_USE)
             val sourceAccount = db.cash().cashAccount(sourceId)
-                ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID)
-            val targetAccount = db.cash().cashAccount(accountId)
                 ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID)
             val source = db.credit().profile(sourceId)
                 ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID)
@@ -52,13 +55,9 @@ internal class CreditAccountWriter(private val db: ValnookDatabase) {
             if (source.credit_limit_minor == null || source.credit_limit_minor < 0) {
                 throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID)
             }
-            if (sourceAccount.savings_account_id != targetAccount.savings_account_id) {
-                throw DomainException(ErrorCode.CREDIT_SOURCE_PARENT)
-            }
-            if (sourceAccount.currency_code != currencyCode) throw DomainException(ErrorCode.CREDIT_SOURCE_CURRENCY)
+            // The source may be in any main account; another currency needs the fixed ratio between the two.
+            CreditLimitRatio.check(Currency.of(sourceAccount.currency_code), Currency.of(currencyCode), ratio)
         }
-        // The input carries no limit ratio: one stored for this card stays while it keeps the same source.
-        val ratio = old?.limit_ratio_e8?.takeIf { sourceId != null && sourceId == old.limit_source_account_id }
         return CreditAccountProfileEntity(accountId, localLimit, credit.statementDay,
             dueType, dueValue, sourceId, credit.statementDayIncluded, ratio)
     }

@@ -6,6 +6,8 @@ import dev.valnook.data.database.BillEntryEntity
 import dev.valnook.data.database.BillRow
 import dev.valnook.data.database.CreditAccountProfileEntity
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.domain.calculation.CreditLimitCalculator
+import dev.valnook.domain.calculation.CreditLimitCard
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.BillAccountChoice
 import dev.valnook.domain.repository.BillRepository
@@ -87,21 +89,22 @@ class RoomBills(private val db: ValnookDatabase) : BillRepository {
 }
 
 /**
- * A credit sub-account's limit is its own or, when shared, the source's; every member's debt uses it up and every
- * member's overpayment adds to it, as in CreditLimitCalculator. Without a limit, only an overpayment is available.
+ * A credit sub-account's available credit as CreditLimitCalculator works it out, shared limits in other main accounts
+ * and currencies included. When the limit cannot be worked out, only an overpayment is available.
  */
-internal fun choices(rows: List<BillAccountRow>): List<BillAccountChoice> = rows.map { row ->
-    val available = if (!row.is_credit) null else {
-        val root = rows.firstOrNull { it.id == (row.limit_source_account_id ?: row.id) }
-        val limit = root?.credit_limit_minor
-        when {
-            root == null -> null
-            limit == null -> row.balance_minor.takeIf { it > 0 }
-            else -> rows.filter { it.id == root.id || it.limit_source_account_id == root.id }
-                .fold(limit) { left, member -> left - maxOf(0L, -member.balance_minor) + maxOf(0L, member.balance_minor) }
-        }
+internal fun choices(rows: List<BillAccountRow>): List<BillAccountChoice> {
+    val cards = rows.filter { it.is_credit }.map {
+        CreditLimitCard(it.id, Currency.of(it.currency_code), it.balance_minor, it.credit_limit_minor,
+            it.limit_source_account_id, it.limit_ratio_e8)
     }
-    BillAccountChoice(row.id, row.savings_account_id, row.account_name, row.name, Currency.of(row.currency_code),
+    return rows.map { row -> choice(row, cards) }
+}
+
+private fun choice(row: BillAccountRow, cards: List<CreditLimitCard>): BillAccountChoice {
+    val available = if (!row.is_credit) null else runCatching {
+        CreditLimitCalculator.calculateCards(row.id, cards).availableLimitMinor.longValueExact()
+    }.getOrElse { row.balance_minor.takeIf { it > 0 } }
+    return BillAccountChoice(row.id, row.savings_account_id, row.account_name, row.name, Currency.of(row.currency_code),
         row.balance_minor, row.is_credit, available, row.is_favorite, row.favorite_order, row.show_on_accounts_page,
         row.account_order, row.display_order,
         if (row.icon_type == "SYMBOL") row.icon_value else "account_balance",

@@ -120,6 +120,49 @@ class AccountDeletionTest {
         assertEquals(0,count("SELECT * FROM pragma_foreign_key_check"))
     }
 
+    /** A main account holding one credit card; [source] and [ratio] make it share another card's limit. */
+    private suspend fun creditAccount(name:String,currency:String="CNY",limit:Long?=null,source:Long?=null,
+        ratio:Long?=null,balance:Long=0):CashAccount {
+        val parent=commands.execute(SaveAccount(id(),null,null,name,"",listOf(CashBalanceChange(currency,balance,null,
+            name="Card",type=BalanceAccountType.CREDIT,credit=CreditAccountInput(limit,12,
+                CreditDueRule.AfterStatementDays(20),source,limitRatioE8=ratio))))).id
+        return cash(parent,"Card")
+    }
+
+    @Test fun main_deletion_gives_cards_in_other_accounts_their_own_limit()=runBlocking {
+        val root=creditAccount("Delete bank",limit=2_000_000,balance=-1_000)
+        val sameCurrency=creditAccount("Keep A",source=root.id,balance=-500)
+        val usd=creditAccount("Keep B","USD",source=root.id,ratio=700_000_000,balance=-300)
+        val p=commands.previewAccountDeletion(root.account_id)
+        assertEquals(listOf(CreditLimitTransfer("Keep A · Card","CNY",2_000_000),
+            CreditLimitTransfer("Keep B · Card","USD",285_714)),p.transfers)
+        deleteParent(root.account_id)
+        assertNull(db.accounts().account(root.account_id))
+        val kept=RoomOverview(db).snapshot().cash.associateBy{it.id}
+        assertEquals(CreditAccountProfile(2_000_000,12,CreditDueRule.AfterStatementDays(20),null),
+            kept.getValue(sameCurrency.id).creditProfile)
+        // 20,000.00 CNY at 1 USD = 7 CNY, rounded down; the ratio goes with the source.
+        assertEquals(CreditAccountProfile(285_714,12,CreditDueRule.AfterStatementDays(20),null),
+            kept.getValue(usd.id).creditProfile)
+        assertEquals(-500L,kept.getValue(sameCurrency.id).balance_minor);assertEquals(-300L,kept.getValue(usd.id).balance_minor)
+        assertEquals(sameCurrency.revision+1,kept.getValue(sameCurrency.id).revision)
+        assertEquals(0,count("SELECT * FROM pragma_foreign_key_check"))
+        verifyBackup()
+    }
+
+    @Test fun child_deletion_gives_a_card_in_another_account_and_currency_its_own_limit()=runBlocking {
+        val root=creditAccount("Source bank",limit=1_000_000)
+        val jpy=creditAccount("Yen bank","JPY",source=root.id,ratio=4_700_000,balance=-1_000)
+        val p=commands.previewAccountDeletion(root.account_id,root.id)
+        // 10,000.00 CNY at 1 JPY = 0.047 CNY: 212,765.95... JPY, rounded down to whole yen.
+        assertEquals(listOf(CreditLimitTransfer("Yen bank · Card","JPY",212_765)),p.transfers)
+        deleteCash(root.account_id,root.id)
+        val profile=db.credit().profile(jpy.id)!!
+        assertEquals(212_765L,profile.credit_limit_minor);assertNull(profile.limit_source_account_id)
+        assertNull(profile.limit_ratio_e8);assertEquals(-1_000L,db.cash().cashAccount(jpy.id)!!.balance_minor)
+        assertEquals(0,count("SELECT * FROM pragma_foreign_key_check"))
+    }
+
     @Test fun main_deletion_preserves_global_instrument_other_account_and_backup_roundtrip()=runBlocking {
         val parent=account("Delete bank");val other=account("Keep broker");val instrument=instrument()
         buy(parent,instrument,cash(parent,"A").id);val otherTrade=buy(other,instrument,cash(other,"A").id)

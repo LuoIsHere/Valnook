@@ -1,46 +1,139 @@
 package dev.valnook.domain.calculation
 
 import dev.valnook.domain.model.CashAccount
+import dev.valnook.domain.model.CreditLimitConversion
 import dev.valnook.domain.model.CreditLimitSummary
+import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.DomainException
 import dev.valnook.domain.model.ErrorCode
 import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 
+/**
+ * One credit card as the shared-limit calculation reads it. [limitMinor] is its own limit, null when it shares the
+ * limit of [sourceId]; [ratioE8] is how many units of the source's currency one unit of this card's currency uses,
+ * times 1e8, null for a card with its own limit or sharing in the same currency.
+ */
+data class CreditLimitCard(
+    val id: Long,
+    val currency: Currency,
+    val balanceMinor: Long,
+    val limitMinor: Long?,
+    val sourceId: Long?,
+    val ratioE8: Long? = null
+)
+
+/**
+ * The one place a credit limit is worked out, for every screen, the bill account picker, the web admin and exports.
+ *
+ * A shared limit is a root card with its own limit and the cards that point to it, in any main account. All of it is
+ * worked out in the root's currency: every member's debt uses the limit up and every member's overpayment adds to it,
+ * each times its ratio (1 in the same currency). Only then is the result taken into the card's own currency, through
+ * its ratio and at its currency's fraction digits. Used is rounded up and limit and available down, so no card ever
+ * shows more credit than there is. No exchange rate is involved: the ratio is a fixed number the user set.
+ */
 object CreditLimitCalculator {
     fun calculate(accountId: Long, accounts: List<CashAccount>): CreditLimitSummary {
-        val account = accounts.firstOrNull { it.id == accountId }
-            ?: throw DomainException(ErrorCode.NOT_FOUND)
-        val profile = account.creditProfile ?: throw DomainException(ErrorCode.INVALID_ACCOUNT_TYPE)
-        val rootId = profile.limitSourceAccountId ?: account.id
-        val root = accounts.firstOrNull { it.id == rootId }
-            ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID)
-        val rootProfile = root.creditProfile ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID)
-        if (rootProfile.limitSourceAccountId != null) throw DomainException(ErrorCode.CREDIT_SOURCE_CHAIN)
-        if (root.account_id != account.account_id) throw DomainException(ErrorCode.CREDIT_SOURCE_PARENT)
-        if (root.currency != account.currency) throw DomainException(ErrorCode.CREDIT_SOURCE_CURRENCY)
-        val total = rootProfile.creditLimitMinor?.takeIf { it >= 0 }?.let(BigDecimal::valueOf)
-            ?: throw DomainException(ErrorCode.INVALID_CREDIT_LIMIT)
-        val members = accounts.filter { candidate ->
-            candidate.id == rootId || candidate.creditProfile?.limitSourceAccountId == rootId
+        val account = accounts.firstOrNull { it.id == accountId } ?: throw DomainException(ErrorCode.NOT_FOUND)
+        if (account.creditProfile == null) throw DomainException(ErrorCode.INVALID_ACCOUNT_TYPE)
+        return calculateCards(accountId, accounts.mapNotNull { it.limitCard() })
+    }
+
+    fun calculateCards(accountId: Long, cards: List<CreditLimitCard>): CreditLimitSummary {
+        val card = cards.firstOrNull { it.id == accountId } ?: throw DomainException(ErrorCode.NOT_FOUND)
+        val rootId = card.sourceId ?: card.id
+        val root = cards.firstOrNull { it.id == rootId } ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID)
+        if (root.sourceId != null) throw DomainException(ErrorCode.CREDIT_SOURCE_CHAIN)
+        if (root.ratioE8 != null) throw DomainException(ErrorCode.CREDIT_SOURCE_CURRENCY)
+        val limit = root.limitMinor?.takeIf { it >= 0 } ?: throw DomainException(ErrorCode.INVALID_CREDIT_LIMIT)
+        val members = cards.filter { it.id == rootId || it.sourceId == rootId }
+        var used = BigDecimal.ZERO
+        var overpaid = BigDecimal.ZERO
+        members.forEach { member ->
+            CreditLimitRatio.check(root.currency, member.currency, member.ratioE8.takeIf { member.id != rootId })
+            used += CreditLimitRatio.toSource(debt(member.balanceMinor), member.currency, root.currency, member.ratioE8)
+            overpaid += CreditLimitRatio.toSource(overpayment(member.balanceMinor), member.currency, root.currency,
+                member.ratioE8)
         }
-        if (members.any { it.account_id != root.account_id }) {
-            throw DomainException(ErrorCode.CREDIT_SOURCE_PARENT)
-        }
-        if (members.any { it.currency != root.currency }) {
-            throw DomainException(ErrorCode.CREDIT_SOURCE_CURRENCY)
-        }
-        val used = members.fold(BigDecimal.ZERO) { sum, member -> sum + debt(member.balance_minor) }
-        val overpaid = members.fold(BigDecimal.ZERO) { sum, member -> sum + overpayment(member.balance_minor) }
-        val ownDebt = debt(account.balance_minor)
-        val ownOverpayment = overpayment(account.balance_minor)
         // Money overpaid onto any card of the group can be spent like limit, so it adds to what is available.
-        val available = total - used + overpaid
-        return CreditLimitSummary(account.id, rootId, members.map { it.id }, ownDebt, ownOverpayment,
-            total, used, available, available.negate().max(BigDecimal.ZERO))
+        val available = BigDecimal.valueOf(limit) - used + overpaid
+        fun shown(value: BigDecimal, mode: RoundingMode) =
+            CreditLimitRatio.fromSource(value, root.currency, card.currency, card.ratioE8, mode)
+        val availableShown = shown(available, RoundingMode.FLOOR)
+        val conversions = members.filter { it.ratioE8 != null }
+            .map { CreditLimitConversion(it.currency, requireNotNull(it.ratioE8)) }.distinct()
+            .sortedWith(compareBy({ it.currency.code }, { it.ratioE8 }))
+        return CreditLimitSummary(card.id, rootId, members.map { it.id }, debt(card.balanceMinor),
+            overpayment(card.balanceMinor), shown(BigDecimal.valueOf(limit), RoundingMode.FLOOR),
+            shown(used, RoundingMode.CEILING), availableShown, availableShown.negate().max(BigDecimal.ZERO),
+            root.currency, card.ratioE8, conversions)
     }
 
     private fun debt(balanceMinor: Long): BigDecimal = BigDecimal.valueOf(balanceMinor)
         .negate().max(BigDecimal.ZERO)
 
     private fun overpayment(balanceMinor: Long): BigDecimal = BigDecimal.valueOf(balanceMinor).max(BigDecimal.ZERO)
+}
+
+/** A credit sub-account as the limit calculation reads it; null for savings. */
+fun CashAccount.limitCard(): CreditLimitCard? = creditProfile?.let {
+    CreditLimitCard(id, currency, balance_minor, it.creditLimitMinor, it.limitSourceAccountId, it.limitRatioE8)
+}
+
+/**
+ * The fixed ratio between a card and the card whose limit it shares in another currency: how many units of the
+ * source's currency one unit of the card's currency uses, stored times 1e8 like exchange rates.
+ */
+object CreditLimitRatio {
+    private const val SCALE = 8
+
+    /** Same currency takes no ratio; another currency needs one above zero. */
+    fun check(sourceCurrency: Currency, currency: Currency, ratioE8: Long?) {
+        val valid = if (sourceCurrency.code == currency.code) ratioE8 == null else ratioE8 != null && ratioE8 > 0
+        if (!valid) throw DomainException(ErrorCode.CREDIT_SOURCE_CURRENCY)
+    }
+
+    /** [minor] of [currency] in minor units of [sourceCurrency], exact; [ratioE8] is null in the same currency. */
+    fun toSource(minor: BigDecimal, currency: Currency, sourceCurrency: Currency, ratioE8: Long?): BigDecimal =
+        if (ratioE8 == null) minor
+        else minor.multiply(BigDecimal.valueOf(ratioE8, SCALE))
+            .movePointRight(sourceCurrency.fraction_digits - currency.fraction_digits)
+
+    /** [sourceMinor] of [sourceCurrency] in whole minor units of [currency], rounded with [mode]. */
+    fun fromSource(sourceMinor: BigDecimal, sourceCurrency: Currency, currency: Currency, ratioE8: Long?,
+        mode: RoundingMode): BigDecimal =
+        if (ratioE8 == null) sourceMinor.setScale(0, mode)
+        else sourceMinor.movePointRight(currency.fraction_digits - sourceCurrency.fraction_digits)
+            .divide(BigDecimal.valueOf(ratioE8, SCALE), 0, mode)
+
+    /** This card's limit from the source's, rounded down; what the card keeps when its source goes away. */
+    fun limitFor(sourceLimitMinor: Long, sourceCurrency: Currency, currency: Currency, ratioE8: Long?): Long = try {
+        fromSource(BigDecimal.valueOf(sourceLimitMinor), sourceCurrency, currency, ratioE8, RoundingMode.FLOOR)
+            .longValueExact()
+    } catch (_: ArithmeticException) {
+        throw DomainException(ErrorCode.OVERFLOW)
+    }
+
+    /**
+     * The ratio under which a source limit of [sourceLimitMinor] gives this card a limit of [limitMinor] through
+     * [limitFor]. Rounded down to eight decimals it does whenever any ratio of eight decimals can; otherwise it is
+     * rounded up, so the card shows a little less than [limitMinor], never more. Both limits must be above zero.
+     */
+    fun fromLimits(sourceLimitMinor: Long, sourceCurrency: Currency, limitMinor: Long, currency: Currency): Long {
+        if (sourceLimitMinor <= 0 || limitMinor <= 0) throw DomainException(ErrorCode.CREDIT_SOURCE_CURRENCY)
+        val exact = BigDecimal.valueOf(sourceLimitMinor).movePointLeft(sourceCurrency.fraction_digits)
+            .divide(BigDecimal.valueOf(limitMinor).movePointLeft(currency.fraction_digits), MathContext.DECIMAL128)
+        fun e8(mode: RoundingMode) = try {
+            exact.setScale(SCALE, mode).unscaledValue().longValueExact()
+        } catch (_: ArithmeticException) {
+            throw DomainException(ErrorCode.OVERFLOW)
+        }
+        val down = e8(RoundingMode.FLOOR)
+        return if (down > 0 && limitFor(sourceLimitMinor, sourceCurrency, currency, down) == limitMinor) down
+            else e8(RoundingMode.CEILING)
+    }
+
+    /** "7.1" for 710000000: the ratio as typed, without trailing zeros. */
+    fun format(ratioE8: Long): String = BigDecimal.valueOf(ratioE8, SCALE).stripTrailingZeros().toPlainString()
 }

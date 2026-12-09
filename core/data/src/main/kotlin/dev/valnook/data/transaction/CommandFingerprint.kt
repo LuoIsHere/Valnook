@@ -32,7 +32,12 @@ internal object CommandFingerprint {
                         listOf(it.cashAccountId, it.name.trim(), it.credit?.statementDayIncluded)
                     } else emptyList()) +
                 // Only a save that names a group adds it, so earlier saves keep their fingerprints.
-                (command.groupId?.let { listOf("ACCOUNT_GROUP", it) } ?: emptyList())
+                (command.groupId?.let { listOf("ACCOUNT_GROUP", it) } ?: emptyList()) +
+                // Only a card given a limit ratio adds to the fingerprint.
+                (if (command.cashChanges.any { it.credit?.limitRatioE8 != null })
+                    listOf("LIMIT_RATIO") + command.cashChanges.sortedBy { it.cashAccountId ?: Long.MAX_VALUE }.flatMap {
+                        listOf(it.cashAccountId, it.name.trim(), it.credit?.limitRatioE8)
+                    } else emptyList())
             is DeleteBalanceAccount -> listOf("BALANCE_ACCOUNT_DELETE", command.accountId,
                 command.balanceAccountId, command.expectedRevision, command.confirmation?.ticket, command.confirmation?.code)
             is DeleteAccount -> listOf("ACCOUNT_DELETE", command.accountId, command.expectedRevision,

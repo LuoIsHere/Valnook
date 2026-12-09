@@ -596,6 +596,10 @@ internal class ArchiveReader(
             .use { if (it.moveToFirst()) relationship() }
     }
 
+    /**
+     * The same rules as saving a card: a limit source may be in any main account and must have its own limit; a source
+     * in another currency needs a ratio above zero, one in the same currency none.
+     */
     private fun validateCreditAccounts(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.query("""SELECT 1 FROM credit_account_profiles p
             JOIN cash_accounts a ON a.id=p.account_id
@@ -611,8 +615,10 @@ internal class ArchiveReader(
                OR (p.limit_source_account_id IS NOT NULL AND source.account_id IS NULL)
                OR (p.limit_source_account_id IS NOT NULL AND source.limit_source_account_id IS NOT NULL)
                OR (p.limit_source_account_id IS NOT NULL AND (source.credit_limit_minor IS NULL OR source.credit_limit_minor<0))
-               OR (p.limit_source_account_id IS NOT NULL AND source_account.savings_account_id!=a.savings_account_id)
-               OR (p.limit_source_account_id IS NOT NULL AND source_account.currency_code!=a.currency_code)
+               OR (p.limit_source_account_id IS NOT NULL AND source_account.currency_code=a.currency_code
+                   AND p.limit_ratio_e8 IS NOT NULL)
+               OR (p.limit_source_account_id IS NOT NULL AND source_account.currency_code!=a.currency_code
+                   AND p.limit_ratio_e8 IS NULL)
                OR (p.limit_ratio_e8 IS NOT NULL AND (p.limit_ratio_e8<=0 OR p.limit_source_account_id IS NULL))
             LIMIT 1""").use { if (it.moveToFirst()) relationship() }
         db.query("""SELECT 1 FROM credit_account_profiles root

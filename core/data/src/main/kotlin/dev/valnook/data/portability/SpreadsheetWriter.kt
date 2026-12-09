@@ -7,6 +7,7 @@ import dev.valnook.data.repository.RoomOverview
 import dev.valnook.domain.calculation.AssetValuation
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
 import dev.valnook.domain.calculation.CreditLimitCalculator
+import dev.valnook.domain.calculation.CreditLimitRatio
 import dev.valnook.domain.model.AppLanguage
 import dev.valnook.domain.model.AssetSnapshot
 import dev.valnook.domain.model.Currency
@@ -165,11 +166,14 @@ internal class SpreadsheetWriter(
                 number(snapshot.cash.count { it.type == BalanceAccountType.SAVINGS }.toString()))
             sheet.row(text(label(english, "信用账户数", "Credit account count")),
                 number(snapshot.cash.count { it.type == BalanceAccountType.CREDIT }.toString()))
+            // A limit that cannot be worked out is left out, as the app shows none for it, instead of failing the export.
             val roots = snapshot.cash.filter { it.creditProfile?.limitSourceAccountId == null && it.type == BalanceAccountType.CREDIT }
-            val totalLimit = roots.fold(BigDecimal.ZERO) { sum, root -> sum + convert(snapshot, root.currency,
-                BigDecimal.valueOf(root.creditProfile!!.creditLimitMinor!!, root.currency.fraction_digits)).orZero() }
-            val usedLimit = roots.fold(BigDecimal.ZERO) { sum, root -> sum + convert(snapshot, root.currency,
-                CreditLimitCalculator.calculate(root.id, snapshot.cash).usedLimitMinor.movePointLeft(root.currency.fraction_digits)).orZero() }
+                .mapNotNull { root -> runCatching { CreditLimitCalculator.calculate(root.id, snapshot.cash) }.getOrNull()
+                    ?.let { root to it } }
+            val totalLimit = roots.fold(BigDecimal.ZERO) { sum, (root, summary) -> sum + convert(snapshot, root.currency,
+                summary.totalLimitMinor.movePointLeft(root.currency.fraction_digits)).orZero() }
+            val usedLimit = roots.fold(BigDecimal.ZERO) { sum, (root, summary) -> sum + convert(snapshot, root.currency,
+                summary.usedLimitMinor.movePointLeft(root.currency.fraction_digits)).orZero() }
             sheet.row(text(label(english, "信用总额度", "Total credit limit")), decimal(totalLimit), text(base))
             sheet.row(text(label(english, "已用信用额度", "Used credit limit")), decimal(usedLimit), text(base))
             sheet.blank()
@@ -209,10 +213,15 @@ internal class SpreadsheetWriter(
             val accountNames = snapshot.accounts.associate { it.id to it.name }
             val balanceNames = snapshot.cash.associateBy { it.id }
             snapshot.cash.filter { it.account_id == accountId }.forEach { cash ->
+                // Cells of a limit that cannot be worked out stay empty, as the app shows none for it.
                 val summary = if (cash.type == BalanceAccountType.CREDIT)
-                    CreditLimitCalculator.calculate(cash.id, snapshot.cash) else null
+                    runCatching { CreditLimitCalculator.calculate(cash.id, snapshot.cash) }.getOrNull() else null
                 val source = cash.creditProfile?.limitSourceAccountId?.let(balanceNames::get)
-                val sourceLabel = source?.let { "${accountNames[it.account_id].orEmpty()} · ${it.name}" }.orEmpty()
+                val ratio = cash.creditProfile?.limitRatioE8?.let { value -> source?.let { from ->
+                    val text = "1 ${cash.currency.code} = ${CreditLimitRatio.format(value)} ${from.currency.code}"
+                    label(english, "（$text）", " ($text)")
+                } }.orEmpty()
+                val sourceLabel = source?.let { "${accountNames[it.account_id].orEmpty()} · ${it.name}$ratio" }.orEmpty()
                 val dueRule = when (val rule = cash.creditProfile?.dueRule) {
                     is CreditDueRule.AfterStatementDays -> label(english, "账单日后 ${rule.days} 天", "${rule.days} days after statement")
                     is CreditDueRule.FixedDayOfMonth -> label(english, "每月 ${rule.day} 日", "Day ${rule.day} each month")

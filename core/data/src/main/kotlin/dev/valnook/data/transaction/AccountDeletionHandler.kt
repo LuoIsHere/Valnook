@@ -1,6 +1,8 @@
 package dev.valnook.data.transaction
 
+import dev.valnook.data.database.CreditAccountProfileEntity
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.domain.calculation.CreditLimitRatio
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.*
 import java.security.SecureRandom
@@ -21,10 +23,8 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
             ?: throw DomainException(ErrorCode.NOT_FOUND) }
         val scope = if (cashId == null) "savings_account_id" else "cash_account_id"
         val target = cashId ?: accountId
-        val transfers = if (cashId == null) emptyList() else db.credit().dependents(cashId).map {
-            val child = requireNotNull(db.cash().cashAccount(it.account_id))
-            CreditLimitTransfer(child.name, child.currency_code, requireNotNull(db.credit().profile(cashId)?.credit_limit_minor))
-        }
+        val transfers = releasedCards(if (cashId == null) db.cash().accountIds(accountId) else listOf(cashId))
+            .map { it.second }
         val value = AccountDeletionPreview(UUID.randomUUID().toString(),
             random.nextInt(1_000_000).toString().padStart(6, '0'), accountId, cashId,
             cash?.name ?: parent.name, cash?.revision ?: parent.revision, cash?.currency_code, cash?.balance_minor,
@@ -58,11 +58,7 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
             ?: throw DomainException(ErrorCode.NOT_FOUND)
         if (row.revision != command.expectedRevision) throw DomainException(ErrorCode.STALE_BALANCE)
         keepBills(listOf(id), now)
-        db.credit().dependents(id).forEach { dependent ->
-            db.credit().upsert(dependent.copy(limit_source_account_id = null,
-                credit_limit_minor = requireNotNull(db.credit().profile(id)?.credit_limit_minor)))
-            exec("UPDATE cash_accounts SET revision=revision+1,updated_at_ms=? WHERE id=?", now, dependent.account_id)
-        }
+        releaseCards(listOf(id), now)
         exec("UPDATE investments SET revision=revision+1,updated_at_ms=? WHERE id IN (SELECT investment_id FROM investment_trades WHERE cash_account_id=?)", now, id)
         exec("UPDATE investment_trades SET cash_account_id=NULL,cash_linked=0,revision=revision+1,updated_at_ms=? WHERE cash_account_id=?", now, id)
         exec("UPDATE term_deposits SET open_cash_account_id=NULL,open_cash_linked=0,revision=revision+1,updated_at_ms=? WHERE open_cash_account_id=?", now, id)
@@ -86,6 +82,8 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
         val parent = db.accounts().account(id) ?: throw DomainException(ErrorCode.NOT_FOUND)
         if (parent.revision != command.expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
         keepBills(db.cash().accountIds(id), clock.millis())
+        // Before its profiles go: a card elsewhere sharing one of their limits would otherwise block the deletion.
+        releaseCards(db.cash().accountIds(id), clock.millis())
         // Keep global instrument/type/price events and events shared with other accounts.
         exec("""DELETE FROM audit_events WHERE event_id IN
             (SELECT event_id FROM audit_event_accounts WHERE account_id=?)
@@ -109,6 +107,38 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
         fault(TransactionPoint.AFTER_BUSINESS)
         pending.remove(command.confirmation.ticket)
         return OperationResult("ACCOUNT", id)
+    }
+
+    /**
+     * Cards that share the limit of one of [cashIds] and are not deleted with them, in any main account, each with
+     * what it keeps on its own: the source's limit in the same currency, or the source's limit over its ratio, rounded
+     * down, in another.
+     */
+    private suspend fun releasedCards(cashIds: List<Long>): List<Pair<CreditAccountProfileEntity, CreditLimitTransfer>> =
+        cashIds.flatMap { sourceId ->
+            val dependents = db.credit().dependents(sourceId).filter { it.account_id !in cashIds }
+            if (dependents.isEmpty()) return@flatMap emptyList()
+            val source = requireNotNull(db.cash().cashAccount(sourceId))
+            val sourceLimit = requireNotNull(db.credit().profile(sourceId)?.credit_limit_minor)
+            dependents.map { dependent ->
+                val card = requireNotNull(db.cash().cashAccount(dependent.account_id))
+                val limit = CreditLimitRatio.limitFor(sourceLimit, Currency.of(source.currency_code),
+                    Currency.of(card.currency_code), dependent.limit_ratio_e8)
+                // A card in another main account is named with it, as the limit source picker shows it.
+                val name = if (card.savings_account_id == source.savings_account_id) card.name else
+                    listOf(db.accounts().account(card.savings_account_id)?.name.orEmpty(), card.name)
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                dependent to CreditLimitTransfer(name, card.currency_code, limit)
+            }
+        }
+
+    /** Gives every card of [releasedCards] its own limit; its debt stays as it is. */
+    private suspend fun releaseCards(cashIds: List<Long>, now: Long) {
+        releasedCards(cashIds).forEach { (dependent, transfer) ->
+            db.credit().upsert(dependent.copy(limit_source_account_id = null, credit_limit_minor = transfer.limitMinor,
+                limit_ratio_e8 = null))
+            exec("UPDATE cash_accounts SET revision=revision+1,updated_at_ms=? WHERE id=?", now, dependent.account_id)
+        }
     }
 
     /** Bills on [cashIds] that stay after they are deleted: all but transfers with no side of the user's left. */

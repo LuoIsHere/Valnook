@@ -563,42 +563,57 @@ class BackupPortabilityTest {
         }
     }
 
-    @Test fun crossParentCreditGraphIsRejectedBeforeTargetRowsChange() = runBlocking {
+    @Test fun limits_shared_across_main_accounts_and_currencies_round_trip_and_bad_ratios_are_rejected() = runBlocking {
         val source = database("cross-parent-source")
         val sourceCommands = RoomFinancialCommands(source, clock)
         val first = sourceCommands.testAccount("root parent")
         val second = sourceCommands.testAccount("child parent")
 
-        suspend fun independent(parentId: Long, name: String): Long {
+        suspend fun card(parentId: Long, name: String, currency: String, limit: Long?, from: Long? = null,
+            ratio: Long? = null): Long {
             val owner = requireNotNull(source.accounts().account(parentId))
             sourceCommands.execute(SaveAccount(testOperationId(), parentId, owner.revision, owner.name, owner.note,
-                listOf(BalanceAccountChange("CNY", 0, null, name = name, type = BalanceAccountType.CREDIT,
-                    credit = CreditAccountInput(100_000, 12, CreditDueRule.AfterStatementDays(20), null)))))
+                listOf(BalanceAccountChange(currency, -1_000, null, name = name, type = BalanceAccountType.CREDIT,
+                    credit = CreditAccountInput(limit, 12, CreditDueRule.AfterStatementDays(20), from,
+                        limitRatioE8 = ratio)))))
             return RoomOverview(source).snapshot().cash.single { it.account_id == parentId && it.name == name }.id
         }
 
-        val root = independent(first, "Root")
-        val child = independent(second, "Child")
+        val root = card(first, "Root", "CNY", 100_000)
+        val child = card(second, "Child", "CNY", null, root)
+        val dollar = card(second, "Dollar", "USD", null, root, 720_000_000)
         val output = ByteArrayOutputStream()
         engine(source).createBackup(UUID.randomUUID().toString(), output) {}
-        val invalidPackage = rewriteArchive(output.toByteArray()) { files, _ ->
-            files.rewriteJsonl("data/credit_account_profiles.jsonl") { row ->
-                if (row.getLong("account_id") == child) {
-                    row.put("credit_limit_minor", JSONObject.NULL)
-                    row.put("limit_source_account_id", root.toString())
-                }
-            }
-        }
 
         val target = database("cross-parent-target")
-        RoomFinancialCommands(target, clock).testAccount("keep")
-        val targetEngine = engine(target)
-        expect(PortabilityErrorCode.RELATIONSHIP_ERROR) {
-            runBlocking {
-                targetEngine.prepareRestore(ByteArrayInputStream(invalidPackage), "cross-parent.val_backup") {}
+        restore(target, output.toByteArray())
+        assertEquals(RoomOverview(source).snapshot().cash, RoomOverview(target).snapshot().cash)
+        assertEquals(720_000_000L, target.credit().profile(dollar)?.limit_ratio_e8)
+        assertEquals(root, target.credit().profile(child)?.limit_source_account_id)
+
+        // The same currency takes no ratio, another currency needs one.
+        val bad = listOf<(JSONObject) -> Unit>(
+            { row -> if (row.getLong("account_id") == child) row.put("limit_ratio_e8", "100000000") },
+            { row -> if (row.getLong("account_id") == dollar) row.put("limit_ratio_e8", JSONObject.NULL) })
+        val keep = database("cross-parent-keep")
+        RoomFinancialCommands(keep, clock).testAccount("keep")
+        bad.forEach { change ->
+            val tampered = rewriteArchive(output.toByteArray()) { files, _ ->
+                files.rewriteJsonl("data/credit_account_profiles.jsonl", change)
+            }
+            expect(PortabilityErrorCode.RELATIONSHIP_ERROR) {
+                runBlocking { engine(keep).prepareRestore(ByteArrayInputStream(tampered), "cross-parent.val_backup") {} }
             }
         }
-        assertEquals("keep", RoomOverview(target).snapshot().accounts.single().name)
+        assertEquals("keep", RoomOverview(keep).snapshot().accounts.single().name)
+
+        // A card that takes its own limit again drops the ratio.
+        val owner = requireNotNull(source.accounts().account(second))
+        val row = requireNotNull(source.cash().cashAccount(dollar))
+        sourceCommands.execute(SaveAccount(testOperationId(), second, owner.revision, owner.name, owner.note,
+            listOf(BalanceAccountChange("USD", row.balance_minor, row.revision, dollar, row.name, row.note,
+                BalanceAccountType.CREDIT, CreditAccountInput(30_000, 12, CreditDueRule.AfterStatementDays(20), null)))))
+        assertNull(source.credit().profile(dollar)?.limit_ratio_e8)
     }
 
     @Test fun audit_is_idempotent_and_rolls_back_with_the_business_transaction() = runBlocking {
@@ -921,12 +936,7 @@ class BackupPortabilityTest {
         }
         saveShared(null, root)
         val shared = cash("Synthetic shared").id
-        // Nothing writes a ratio yet; one stored for the card is read and kept while it keeps its source.
-        source.openHelper.writableDatabase.execSQL("UPDATE credit_account_profiles SET limit_ratio_e8=720000000 WHERE account_id=?", arrayOf(shared))
-        assertEquals(720_000_000L, cash("Synthetic shared").creditProfile?.limitRatioE8)
-        saveShared(null, root)
-        assertEquals(720_000_000L, cash("Synthetic shared").creditProfile?.limitRatioE8)
-        assertNull(cash("Synthetic root").creditProfile?.limitRatioE8)
+        assertNull(cash("Synthetic shared").creditProfile?.limitRatioE8)
         dev.valnook.data.ai.RoomAiService(source, dev.valnook.data.ai.MemoryAiKeyStore(), dev.valnook.data.ai.MemoryAiCheckStore(),
             clock, { true }).saveDefaults(9 * 60, false, null, null, null)
         source.openHelper.writableDatabase.execSQL("UPDATE ai_settings SET default_time_now=1")
@@ -937,7 +947,6 @@ class BackupPortabilityTest {
         restore(target, output.toByteArray())
         assertTrue(target.ai().settings()!!.default_time_now)
         assertEquals(540, target.ai().settings()!!.default_time_minutes)
-        assertEquals(720_000_000L, target.credit().profile(shared)?.limit_ratio_e8)
         // A backup from before the two columns: the fixed default time and no ratio.
         restore(target, downgradeToLegacySchema(output.toByteArray(), 16))
         assertFalse(target.ai().settings()!!.default_time_now)
@@ -945,7 +954,8 @@ class BackupPortabilityTest {
         assertNull(target.credit().profile(shared)?.limit_ratio_e8)
         assertEquals(root, target.credit().profile(shared)?.limit_source_account_id)
 
-        // A ratio is above zero and only on a card that shares another's limit; the switch is a boolean.
+        // A ratio is above zero and only on a card that shares another's limit in another currency; the switch is a
+        // boolean.
         val bad = listOf<Triple<PortabilityErrorCode, String, (JSONObject) -> Unit>>(
             Triple(PortabilityErrorCode.RELATIONSHIP_ERROR, "data/credit_account_profiles.jsonl") { row ->
                 if (row.getLong("account_id") == shared) row.put("limit_ratio_e8", "0") },
@@ -956,9 +966,6 @@ class BackupPortabilityTest {
             val tampered = rewriteArchive(output.toByteArray()) { files, _ -> files.rewriteJsonl(path, change) }
             expect(code) { runBlocking { engine(target).prepareRestore(ByteArrayInputStream(tampered), "bad.val_backup") {} } }
         }
-        // A card that takes its own limit again drops the ratio.
-        saveShared(300_000, null)
-        assertNull(cash("Synthetic shared").creditProfile?.limitRatioE8)
     }
 
     @Test fun ai_settings_a_form_could_not_hold_are_rejected() = runBlocking {

@@ -6,9 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BillAccountChoicesTest {
-    private fun row(id: Long, balance: Long, credit: Boolean = true, limit: Long? = null, source: Long? = null) =
-        BillAccountRow(id, 1, "Synthetic Bank", "Card $id", "CNY", balance, false, 0, true, 0, id, "SYMBOL",
-            "account_balance", credit, limit, source)
+    private fun row(id: Long, balance: Long, credit: Boolean = true, limit: Long? = null, source: Long? = null,
+        main: Long = 1, currency: String = "CNY", ratioE8: Long? = null) =
+        BillAccountRow(id, main, "Synthetic Bank $main", "Card $id", currency, balance, false, 0, true, 0, id, "SYMBOL",
+            "account_balance", credit, limit, source, limit_ratio_e8 = ratioE8)
 
     private fun available(rows: List<BillAccountRow>, id: Long) =
         choices(rows).single { it.cashAccountId == id }.availableCreditMinor
@@ -22,6 +23,15 @@ class BillAccountChoicesTest {
         val rows = listOf(row(1, -12_000, limit = 20_000), row(2, -3_000, source = 1), row(3, 3_000, source = 1))
         assertEquals(8_000L, available(rows, 1))
         assertEquals(8_000L, available(rows, 3))
+    }
+
+    @Test fun a_shared_limit_reaches_other_main_accounts_and_currencies_through_the_ratio() {
+        // 100.00 CNY shared by a CNY card in another main account and a USD card at 1 USD = 7.1 CNY.
+        val rows = listOf(row(1, -1_000, limit = 10_000), row(2, -500, source = 1, main = 2),
+            row(3, -1, source = 1, main = 3, currency = "USD", ratioE8 = 710_000_000))
+        assertEquals(8_492L, available(rows, 1))
+        assertEquals(8_492L, available(rows, 2))
+        assertEquals(1_196L, available(rows, 3))
     }
 
     @Test fun without_a_limit_only_an_overpayment_is_available() {

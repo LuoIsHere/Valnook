@@ -98,8 +98,7 @@
     <string name="error_statement_day">账单日必须为 1 至 31 日。</string>
     <string name="error_due_rule">请检查最后还款日规则和日期数值。</string>
     <string name="error_credit_source">所选额度来源已不可用，请刷新后重新选择。</string>
-    <string name="error_credit_source_currency">共享额度的信用账户必须使用相同币种。</string>
-    <string name="error_credit_source_parent">共享额度的信用账户必须属于同一个主账户。</string>
+    <string name="error_credit_source_currency">跨币种共享额度需要大于 0 的比例。</string>
     <string name="error_credit_source_chain">请选择具有独立额度的信用账户作为额度来源。</string>
     <string name="error_credit_limit_in_use">有其他信用账户正在共享该额度，请先解除关联。</string>
     <string name="error_balance_account_in_use">该账户有余额、历史记录或关联记录，无法删除。</string>
@@ -121,6 +120,15 @@
     <plurals name="credit_due_in">
         <item quantity="other">还款日还有 %1$d 天</item>
     </plurals>
+    <!-- Shared credit limits (CreditLimitTexts). -->
+    <string name="credit_limit_shared_tag">共享</string>
+    <plurals name="credit_limit_shared_with">
+        <item quantity="other">与 %1$d 张卡共享</item>
+    </plurals>
+    <string name="credit_limit_ratio_value">1 %1$s 占用 %2$s %3$s 额度</string>
+    <string name="credit_limit_conversion_part">%1$s 卡按 1:%2$s</string>
+    <string name="credit_limit_conversion_separator">、</string>
+    <string name="credit_limit_conversion_note">已用含 %1$s 折算</string>
     <string name="record_type">类型</string>
     <!-- Groups in the bill category icon picker (BillIcons). -->
     <string name="bill_icon_group_food">餐饮</string>

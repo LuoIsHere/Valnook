@@ -98,8 +98,7 @@
     <string name="error_statement_day">Statement day must be between 1 and 31.</string>
     <string name="error_due_rule">Check the payment due rule and its day value.</string>
     <string name="error_credit_source">The selected credit-limit source is no longer available. Refresh and choose again.</string>
-    <string name="error_credit_source_currency">Shared credit accounts must use the same currency.</string>
-    <string name="error_credit_source_parent">Shared credit accounts must belong to the same main account.</string>
+    <string name="error_credit_source_currency">Sharing a limit in another currency needs a ratio greater than 0.</string>
     <string name="error_credit_source_chain">Choose an independent credit account as the limit source.</string>
     <string name="error_credit_limit_in_use">Other credit accounts share this limit. Unlink them first.</string>
     <string name="error_balance_account_in_use">This account has a balance, history or linked records and cannot be deleted.</string>
@@ -123,6 +122,16 @@
         <item quantity="one">Payment due in %1$d day</item>
         <item quantity="other">Payment due in %1$d days</item>
     </plurals>
+    <!-- Shared credit limits (CreditLimitTexts). -->
+    <string name="credit_limit_shared_tag">Shared</string>
+    <plurals name="credit_limit_shared_with">
+        <item quantity="one">Shared with %1$d card</item>
+        <item quantity="other">Shared with %1$d cards</item>
+    </plurals>
+    <string name="credit_limit_ratio_value">1 %1$s uses %2$s %3$s of limit</string>
+    <string name="credit_limit_conversion_part">%1$s cards at 1:%2$s</string>
+    <string name="credit_limit_conversion_separator">,\u0020</string>
+    <string name="credit_limit_conversion_note">Used includes %1$s</string>
     <string name="record_type">Type</string>
     <!-- Groups in the bill category icon picker (BillIcons). -->
     <string name="bill_icon_group_food">Food &amp; drink</string>

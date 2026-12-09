@@ -711,7 +711,7 @@ internal class WebAdminApiRouter(
         ErrorCode.WEB_ADMIN_ACTIVE, ErrorCode.MAINTENANCE_ACTIVE -> failure(423, code.name)
         ErrorCode.CURRENCY_LOCKED, ErrorCode.SYMBOL_LOCKED, ErrorCode.INSUFFICIENT_CASH,
         ErrorCode.INSUFFICIENT_HOLDING, ErrorCode.CASH_ACCOUNT_IN_USE, ErrorCode.ALREADY_CLOSED,
-        ErrorCode.CREDIT_SOURCE_INVALID, ErrorCode.CREDIT_SOURCE_CURRENCY, ErrorCode.CREDIT_SOURCE_PARENT,
+        ErrorCode.CREDIT_SOURCE_INVALID, ErrorCode.CREDIT_SOURCE_CURRENCY,
         ErrorCode.CREDIT_SOURCE_CHAIN,
         ErrorCode.CREDIT_SOURCE_CYCLE, ErrorCode.CREDIT_LIMIT_IN_USE, ErrorCode.BALANCE_ACCOUNT_IN_USE ->
             failure(409, code.name)
