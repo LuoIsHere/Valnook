@@ -424,7 +424,7 @@ export async function deleteDialog(accountId, balanceAccountId) {
     p.billCount > 0 ? el("div", { class: "callout neu" }, sym("bills", "sm"), el("div", { text: tn("billsKept", p.billCount) })) : null,
     el("div", { class: "callout neg" }, sym("alert", "sm"), el("div", { text: t(balanceAccountId == null ? "deleteParentScope" : "deleteChildScope") })),
     p.transfers?.length ? el("div", { class: "callout" }, sym("info", "sm"), el("div", {}, el("div", { text: t("deleteLimitNotice") }),
-      ...p.transfers.map(v => el("div", { class: "small", text: t("transferTo").replace("{name}", v.name).replace("{amount}", `${v.limit} ${v.currencyCode}`) })))) : null,
+      ...p.transfers.map(v => el("div", { class: "small", text: t("transferTo").replace("{name}", v.name).replace("{amount}", fmt(v.limit, v.currencyCode)) })))) : null,
     el("div", {}, el("p", { class: "small muted spaced-b", text: t("typeCodeToConfirm") }), el("div", { class: "code-box", text: p.code })),
     field(t("deletionCode"), codeInput));
   const del = btn(t("deleteForever"), async () => {

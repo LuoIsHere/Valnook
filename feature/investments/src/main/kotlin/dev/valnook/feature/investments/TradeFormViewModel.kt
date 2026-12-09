@@ -144,7 +144,7 @@ class TradeFormViewModel(initialAccountId: Long, mode: TradeFormMode, instrument
         val amount = R.amount(R.parse_e8(input.quantityInput, true),
             R.parse_e8(input.executionPriceInput, true), currency, true)
         val fee = R.parse_units(input.feeInput, currency.fraction_digits)
-        R.format_units(tradeAmountWithFee(input.direction, amount, fee), currency.fraction_digits) + " " + currency.code
+        R.format_display(tradeAmountWithFee(input.direction, amount, fee), currency.fraction_digits) + " " + currency.code
     }.getOrNull()
     fun cashImpactPreview(): String? = runCatching {
         val input = state.value
@@ -156,7 +156,7 @@ class TradeFormViewModel(initialAccountId: Long, mode: TradeFormMode, instrument
             if (input.direction == Direction.BUY) -settled else settled
         }
         val delta = R.replace_contribution(0, input.originalCashImpactMinor, nextImpact)
-        (if (delta > 0) "+" else "") + R.format_units(delta, currency.fraction_digits) + " " + currency.code
+        (if (delta > 0) "+" else "") + R.format_display(delta, currency.fraction_digits) + " " + currency.code
     }.getOrNull()
     fun submit() = session.submit {
         val input = state.value

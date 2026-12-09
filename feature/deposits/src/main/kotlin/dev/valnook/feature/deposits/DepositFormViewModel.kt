@@ -123,7 +123,7 @@ class DepositFormViewModel(private val accountId: Long, val mode: DepositFormMod
         else R.add(if (input.cashLinked) -principal else 0L,
             if (input.closeCashLinked == true) R.add(principal, interest) else 0L)
         val delta = R.replace_contribution(0, input.originalCashContributionMinor, nextContribution)
-        (if (delta > 0) "+" else "") + R.format_units(delta, input.currency.fraction_digits) + " " + input.currency.code
+        (if (delta > 0) "+" else "") + R.format_display(delta, input.currency.fraction_digits) + " " + input.currency.code
     }.getOrNull()
     fun submit() = session.submit {
         val input = state.value

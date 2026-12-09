@@ -351,7 +351,7 @@ class UiFlowTest {
         summary.assert(hasAnyDescendant(hasText("+"+R.format_display(interest,2))))
         summary.assert(hasAnyDescendant(hasText(R.format_display(400000+interest,2)+" CNY")))
         rule.onNodeWithText(localized(dev.valnook.feature.deposits.R.string.deposit_link_open)).performScrollTo().performClick()
-        rule.onNodeWithTag("deposit-cash-change").assertTextContains("-4000.00 CNY",substring=true)
+        rule.onNodeWithTag("deposit-cash-change").assertTextContains("-4 000.00 CNY",substring=true)
         shot("deposit-open-form")
         save_deposit()
         rule.waitUntil(10000){rule.onAllNodesWithTag("deposit-form-summary").fetchSemanticsNodes().isEmpty()}

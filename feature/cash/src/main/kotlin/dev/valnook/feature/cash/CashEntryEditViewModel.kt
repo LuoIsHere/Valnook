@@ -57,7 +57,7 @@ class CashEntryEditViewModel(private val cashAccountId: Long, private val entryI
         val amount = R.parse_minor(input.amountInput, currency)
         val effect = R.replace_contribution(0, input.originalDeltaMinor,
             if (input.direction == CashChangeDirection.DECREASE) -amount else amount)
-        (if (effect > 0) "+" else "") + R.format_units(effect, currency.fraction_digits) + " " + currency.code
+        (if (effect > 0) "+" else "") + R.format_display(effect, currency.fraction_digits) + " " + currency.code
     }.getOrNull()
     fun submit() = session.submit {
         val input = state.value
