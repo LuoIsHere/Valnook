@@ -60,9 +60,10 @@ import java.time.format.DateTimeFormatter
 
 /**
  * The bill form. The figures and categories scroll; under them, always in the same place, a row of pills (account,
- * time, whether it counts), a low note box with notes used before, and the keypad. The keypad gives way to the
- * system keyboard while the note is typed; the pills and the note stay above it. Without [balances] the accounts show
- * their currency only, in the picker and on a transfer's two sides.
+ * time, whether it counts), a low note box with notes used before, and the keypad; in a short landscape window the
+ * keypad sits beside them instead ([BillPageLayout]). The keypad gives way to the system keyboard while the note is
+ * typed; the pills and the note stay above it. Without [balances] the accounts show their currency only, in the picker
+ * and on a transfer's two sides.
  */
 @Composable fun BillEditorScreen(vm: BillEditorViewModel, onDone: () -> Unit, onManageCategories: () -> Unit,
     balances: Boolean = true) {
@@ -74,32 +75,26 @@ import java.time.format.DateTimeFormatter
     val p = state.preview
     var picking by remember { mutableStateOf<AccountPickTarget?>(null) }
     var timeOpen by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
     val accounts = remember(state.accounts) { state.accounts.associateBy { it.cashAccountId } }
     val pictures = rememberPicturePicker(state, vm)
-    // No bottom padding here: the keypad paints under the navigation bar and keeps its room inside.
-    Column(Modifier.fillMaxSize().testTag("bill-editor")) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            Spacer(Modifier.height(LocalPageTopSpace.current))
-            if (!state.editing || f.tab != BillTab.TRANSFER) CapsuleChoiceRow(
-                // An edit stays the kind of bill it is between expense and income; a transfer stays a transfer.
-                if (state.editing) BillTab.entries.filter { (it == BillTab.TRANSFER) == (f.tab == BillTab.TRANSFER) } else BillTab.entries,
-                f.tab, vm::selectTab, optionModifier = { Modifier.testTag("bill-tab-${it.name}") }) { Text(stringResource(it.label)) }
-            if (f.tab == BillTab.TRANSFER) TransferFields(state, accounts, vm, balances, onPick = { picking = it })
-            else SpendingFields(state, vm, onManageCategories)
-            if (pictures.available && (f.images.isNotEmpty() || state.imagesWorking > 0 || state.imageFailed))
-                EditorImages(state, vm, onAdd = { pictures.menu = true })
-            Spacer(Modifier.height(Space.sm))
-        }
+    BillPageLayout("bill-editor", form = {
+        if (!state.editing || f.tab != BillTab.TRANSFER) CapsuleChoiceRow(
+            // An edit stays the kind of bill it is between expense and income; a transfer stays a transfer.
+            if (state.editing) BillTab.entries.filter { (it == BillTab.TRANSFER) == (f.tab == BillTab.TRANSFER) } else BillTab.entries,
+            f.tab, vm::selectTab, optionModifier = { Modifier.testTag("bill-tab-${it.name}") }) { Text(stringResource(it.label)) }
+        if (f.tab == BillTab.TRANSFER) TransferFields(state, accounts, vm, balances, onPick = { picking = it })
+        else SpendingFields(state, vm, onManageCategories)
+        if (pictures.available && (f.images.isNotEmpty() || state.imagesWorking > 0 || state.imageFailed))
+            EditorImages(state, vm, onAdd = { pictures.menu = true })
+    }, bottom = {
         BottomBlock(state, accounts, vm, onAccount = { picking = AccountPickTarget.OWN }, onTime = { timeOpen = true }, pictures = pictures)
-        if (!keyboardOpen) BillKeypad(
+    }) { bottomSpace, rowHeight ->
+        BillKeypad(
             confirmLabel = if (currentField(f).hasOperator) "=" else stringResource(if (state.editing) R.string.bill_save else R.string.bill_confirm),
             confirmEnabled = state.phase != BillSavePhase.WORKING,
             againEnabled = !state.editing && state.phase == BillSavePhase.IDLE,
             onKey = vm::press, onConfirm = { vm.confirm() }, onAgain = { vm.confirm(again = true) },
-            bottomSpace = LocalPageBottomSpace.current)
+            bottomSpace = bottomSpace, rowHeight = rowHeight)
     }
     picking?.let { target ->
         BillAccountPicker(state.accounts,
@@ -440,6 +435,57 @@ private const val CATEGORY_COLUMNS = 5
 
 /** The keypad's padding above and below its keys. */
 private val KEYPAD_VERTICAL_PADDING = 6.dp
+
+/** A landscape window lower than this has no room for the form above the keypad, so the two go side by side. */
+private val SIDE_BY_SIDE_MAX_HEIGHT = 480.dp
+
+/**
+ * A page with the bill keypad (the bill form, a refund): [form] scrolls, [bottom] stays under it, and the keypad goes
+ * under both, given the space to keep under it and its row height. A landscape window lower than
+ * [SIDE_BY_SIDE_MAX_HEIGHT] would leave the form almost no room, so there the keypad goes on the right, its rows as
+ * tall as that side allows but never under 48dp (it scrolls in a window too low even for that). The keypad gives way
+ * to the system keyboard while text is typed.
+ */
+@Composable internal fun BillPageLayout(tag: String, form: @Composable ColumnScope.() -> Unit, bottom: @Composable () -> Unit,
+    keypad: @Composable (bottomSpace: Dp, rowHeight: Dp) -> Unit) {
+    val density = LocalDensity.current
+    val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
+    val window = LocalWindowInfo.current.containerSize
+    val sideBySide = window.width > window.height && with(density) { window.height.toDp() } < SIDE_BY_SIDE_MAX_HEIGHT
+    val bottomSpace = LocalPageBottomSpace.current
+    val topSpace = LocalPageTopSpace.current
+    val scroll = rememberScrollState()
+    val formColumn = @Composable { modifier: Modifier ->
+        Column(modifier.verticalScroll(scroll).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Spacer(Modifier.height(topSpace))
+            form()
+            Spacer(Modifier.height(Space.sm))
+        }
+    }
+    if (!sideBySide) {
+        // No bottom padding here: the keypad paints under the navigation bar and keeps its room inside.
+        Column(Modifier.fillMaxSize().testTag(tag)) {
+            formColumn(Modifier.weight(1f))
+            bottom()
+            if (!keyboardOpen) keypad(bottomSpace, keypadRowHeight())
+        }
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().testTag(tag)) {
+        val keypadWidth = (maxWidth * 0.42f).coerceIn(280.dp, 420.dp)
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                formColumn(Modifier.weight(1f))
+                // Nothing paints under the navigation bar on this side, so the block keeps clear of it.
+                Box(Modifier.padding(bottom = if (keyboardOpen) 0.dp else bottomSpace)) { bottom() }
+            }
+            if (!keyboardOpen) BoxWithConstraints(Modifier.width(keypadWidth).fillMaxHeight().padding(top = topSpace + Space.md)) {
+                val rowHeight = ((maxHeight - KEYPAD_VERTICAL_PADDING * 2 - bottomSpace) / 4).coerceAtLeast(48.dp)
+                Box(Modifier.align(Alignment.BottomCenter).verticalScroll(rememberScrollState())) { keypad(bottomSpace, rowHeight) }
+            }
+        }
+    }
+}
 
 /**
  * A keypad row as tall as about 5.6% of the window, so the keypad gives a short screen more room for the form,

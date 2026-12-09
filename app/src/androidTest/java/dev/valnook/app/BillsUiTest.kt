@@ -1,7 +1,9 @@
 package dev.valnook.app
 
+import android.content.pm.ActivityInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
@@ -108,6 +110,35 @@ class BillsUiTest {
         rule.waitUntil(8_000) { balance() == 100_000L }
         waitTag("bills-list")
         rule.onNodeWithText("这个月没有账单。").assertExists()
+    }
+
+    /** In a low landscape window the keypad sits beside the form, keeps its keys big enough to hit, and still records. */
+    @Test fun in_landscape_the_keypad_sits_beside_the_form_and_still_records() {
+        rule.onNodeWithTag("add-bill").performClick()
+        waitTag("bill-editor")
+        keys("12")
+        rule.onNodeWithTag("bill-account").performClick()
+        waitTag("bill-account-picker")
+        rule.onNodeWithTag("bill-account-$cashId").performClick()
+        try {
+            rule.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            // The page is made again; once turned, the keypad no longer starts at the left edge.
+            rule.waitUntil(8_000) { runCatching {
+                rule.onAllNodesWithTag("bill-keypad").fetchSemanticsNodes().single().boundsInRoot.left > 0f
+            }.getOrDefault(false) }
+            assertTrue(rule.onNodeWithTag("bill-keypad").getBoundsInRoot().left >= rule.onNodeWithTag("bill-amount").getBoundsInRoot().right)
+            rule.onNodeWithTag("bill-key-D1").assertHeightIsAtLeast(48.dp)
+            rule.onNodeWithTag("bill-amount").assertTextContains("12.00", substring = true)
+            keys("3")
+            rule.onNodeWithTag("bill-category-food").performScrollTo().performClick()
+            rule.onNodeWithTag("bill-sub-food.lunch").performScrollTo().performClick()
+            rule.onNodeWithTag("bill-account").assertTextEquals("合成银行 · 合成储蓄卡")
+            rule.onNodeWithTag("bill-confirm").performClick()
+            rule.waitUntil(8_000) { balance() == 100_000L - 12_300 }
+            waitTag("bills-list")
+        } finally {
+            rule.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
     }
 
     @Test fun money_sent_to_an_outside_account_names_the_other_side() {

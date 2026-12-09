@@ -3,12 +3,10 @@ package dev.valnook.feature.bills
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -232,40 +230,35 @@ class BillSettleViewModel(
     val f = state.form
     var picking by remember { mutableStateOf(false) }
     var timeOpen by remember { mutableStateOf(false) }
-    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val accounts = remember(state.accounts) { state.accounts.associateBy { it.cashAccountId } }
     val currency = parent.currency
-    Column(Modifier.fillMaxSize().testTag("bill-settle")) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(Space.md)) {
-            Spacer(Modifier.height(LocalPageTopSpace.current))
-            ParentSummary(parent, state)
-            FigureBox(stringResource(typeLabel(state.type)), amountText(f.amount, currency.fraction_digits),
-                f.target == SettleField.AMOUNT, { vm.focus(SettleField.AMOUNT) }, large = true, tag = "bill-settle-amount",
-                leading = { Text(currency.code, style = MaterialTheme.typography.titleMedium) },
-                expression = f.amount.text.takeIf { f.amount.hasOperator })
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.bill_settle_left, plainAmount(parent.remainingMinor, currency.fraction_digits), currency.code),
-                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(vm::full, Modifier.testTag("bill-settle-full")) { Text(stringResource(R.string.bill_settle_full)) }
-            }
-            val to = state.accountCurrency
-            if (state.crossCurrency && to != null) {
-                val typed = f.received
-                FigureBox(stringResource(R.string.bill_settle_received, to.code),
-                    if (typed != null) amountText(typed, to.fraction_digits)
-                    else state.receivedMinor?.let { plainAmount(it, to.fraction_digits) } ?: "",
-                    f.target == SettleField.RECEIVED, { vm.focus(SettleField.RECEIVED) }, tag = "bill-settle-received")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(state.rate?.let { "1 ${currency.code} = ${it.stripTrailingZeros().toPlainString()} ${to.code}" }
-                        ?: stringResource(R.string.bill_settle_no_rate, currency.code, to.code),
-                        Modifier.weight(1f).testTag("bill-settle-rate"), style = MaterialTheme.typography.bodySmall,
-                        color = if (state.rate == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (typed != null) TextButton(vm::useRate) { Text(stringResource(R.string.bill_settle_use_rate)) }
-                }
-            }
-            Spacer(Modifier.height(Space.sm))
+    BillPageLayout("bill-settle", form = {
+        ParentSummary(parent, state)
+        FigureBox(stringResource(typeLabel(state.type)), amountText(f.amount, currency.fraction_digits),
+            f.target == SettleField.AMOUNT, { vm.focus(SettleField.AMOUNT) }, large = true, tag = "bill-settle-amount",
+            leading = { Text(currency.code, style = MaterialTheme.typography.titleMedium) },
+            expression = f.amount.text.takeIf { f.amount.hasOperator })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.bill_settle_left, plainAmount(parent.remainingMinor, currency.fraction_digits), currency.code),
+                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(vm::full, Modifier.testTag("bill-settle-full")) { Text(stringResource(R.string.bill_settle_full)) }
         }
+        val to = state.accountCurrency
+        if (state.crossCurrency && to != null) {
+            val typed = f.received
+            FigureBox(stringResource(R.string.bill_settle_received, to.code),
+                if (typed != null) amountText(typed, to.fraction_digits)
+                else state.receivedMinor?.let { plainAmount(it, to.fraction_digits) } ?: "",
+                f.target == SettleField.RECEIVED, { vm.focus(SettleField.RECEIVED) }, tag = "bill-settle-received")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(state.rate?.let { "1 ${currency.code} = ${it.stripTrailingZeros().toPlainString()} ${to.code}" }
+                    ?: stringResource(R.string.bill_settle_no_rate, currency.code, to.code),
+                    Modifier.weight(1f).testTag("bill-settle-rate"), style = MaterialTheme.typography.bodySmall,
+                    color = if (state.rate == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (typed != null) TextButton(vm::useRate) { Text(stringResource(R.string.bill_settle_use_rate)) }
+            }
+        }
+    }, bottom = {
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val problem = when {
                 state.error != null -> errorText(state.error!!.name)
@@ -288,12 +281,13 @@ class BillSettleViewModel(
                 NoteBox(f.note, vm::setNote, stringResource(R.string.bill_note), "bill-settle-note", Modifier.fillMaxWidth())
             }
         }
+    }) { bottomSpace, rowHeight ->
         val current = if (f.target == SettleField.AMOUNT) f.amount else f.received ?: BillExpression()
-        if (!keyboardOpen) BillKeypad(
+        BillKeypad(
             confirmLabel = if (current.hasOperator) "=" else stringResource(R.string.bill_confirm),
             confirmEnabled = !state.busy && (current.hasOperator || state.problem == null),
             againEnabled = false, onKey = vm::press, onConfirm = vm::confirm, onAgain = {},
-            bottomSpace = LocalPageBottomSpace.current)
+            bottomSpace = bottomSpace, rowHeight = rowHeight)
     }
     if (picking) BillAccountPicker(state.accounts, f.cashAccountId, option = null, optionSelected = false,
         onPick = { id -> vm.chooseAccount(id); picking = false }, onFavorites = {}, onDismiss = { picking = false })
