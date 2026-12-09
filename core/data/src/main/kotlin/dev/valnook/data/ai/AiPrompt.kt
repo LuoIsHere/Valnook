@@ -20,7 +20,7 @@ data class AiHabit(val note: String, val categoryId: Long)
 
 object AiPrompt {
     /** Raised whenever the fixed rules change. */
-    const val RULES_VERSION = 9
+    const val RULES_VERSION = 10
 
     /** The most accounts a request lists; past it the frequent and the most recently used are kept. */
     const val ACCOUNT_LIMIT = 100
@@ -132,7 +132,7 @@ object AiPrompt {
         *(if (queries) arrayOf(
             "- To answer questions about the user's own spending or income, call query_summary or query_bills; never guess numbers or work out ones the results do not give. Results are in the base currency at each bill's own day's rate, net of refunds, exactly as the app's statistics count them; only expenses and income that count in statistics are included, no transfers.",
             "- Work out ranges such as \"this month\" or \"last week\" from Now below, and use category and account ids from the lists below. You may call several queries at once and query again with what you learned, up to ${AiRules.QUERY_STEPS} rounds; then answer from what you have and say plainly what the results cannot tell.",
-            "- For the user's credit card billing cycles (what a cycle spent, refunded or repaid, its dates, statement and due dates), call query_credit_cycles; to list a cycle's bills, call query_bills with the card's account_id and the cycle's dates.",
+            "- For the user's credit card billing cycles (what a cycle spent, refunded or repaid, its dates, statement and due dates), call query_credit_cycles; to list a cycle's bills, call query_bills with the card's account_id and the cycle's dates. It lists only the card's expenses and income counted in statistics, in the base currency and net of refunds, without transfers or repayments, so they need not add up to the cycle's amounts.",
             "- To answer how the user's assets are spread now (by account, asset type or currency), call query_distribution: it gives shares in percent only. Balances, what a card owes, credit limits, net worth, holdings and investments cannot be looked up: say so.",
         ) else arrayOf(
             "- You cannot look up the user's bills, assets, balances, investments or cards. If asked about their bills or how their assets are spread, say that turning on \"${if (english) "AI queries" else "AI 查询"}\" in Settings lets you answer; other data cannot be asked about.",

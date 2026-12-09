@@ -109,6 +109,8 @@ class AiPromptTest {
         assertTrue(on.contains("call query_distribution: it gives shares in percent only"))
         // Billing cycles can be asked, without what a card owes or its limit.
         assertTrue(on.contains("call query_credit_cycles"))
+        // A cycle's bills are counted as the statistics count them, not as the cycle is.
+        assertTrue(on.contains("so they need not add up to the cycle's amounts"))
         assertTrue(on.contains("Balances, what a card owes, credit limits"))
         assertTrue(off.contains("how their assets are spread"))
         assertFalse(on.contains("You cannot look up the user's bills"))

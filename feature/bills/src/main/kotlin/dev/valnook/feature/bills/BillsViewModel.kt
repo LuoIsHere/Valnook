@@ -103,14 +103,20 @@ class BillsViewModel(
     private val counter = BillCounter(bills, settings, fx, clock.zone)
     private val accountChoices = bills.observeAccountChoices().shareIn(viewModelScope, SharingStarted.Eagerly, 1)
 
-    /** The cycle to list, once the filtered card's statement settings are known; null lists [month]. */
-    private val cycle = combine(cycleMonth, filter, accountChoices) { m, f, accounts ->
-        val profile = cycleProfile(f, accounts) ?: return@combine null
-        m?.let { runCatching { CreditBillingCalendar.cycle(it, profile) }.getOrNull() }
+    /**
+     * The cycle to list and the card it is for, once the card's statement settings are known; null lists [month].
+     * Without a cycle chosen it does not wait for the accounts, so a month is asked for at once.
+     */
+    private val cycle = cycleMonth.flatMapLatest { m ->
+        if (m == null) flowOf(null) else combine(filter, accountChoices) { f, accounts ->
+            val profile = cycleProfile(f, accounts) ?: return@combine null
+            runCatching { CreditBillingCalendar.cycle(m, profile) }.getOrNull()?.let { CardCycle(f.cashAccountId, it) }
+        }
     }.distinctUntilChanged()
 
-    private val listed = combine(month, query, scope, cycle) { m, q, s, c -> Request(m, q.trim(), s, c) }.flatMapLatest { (m, q, s, c) ->
+    private val listed = combine(month, query, scope, cycle) { m, q, s, c -> Request(m, q.trim(), s, c) }.flatMapLatest { (m, q, s, card) ->
         fun start(day: LocalDate) = day.atStartOfDay(clock.zone).toInstant().toEpochMilli()
+        val c = card?.cycle
         val found = if (q.isEmpty()) {
             if (c != null) bills.observeRange(c.start, c.end.plusDays(1), clock.zone) else bills.observeMonth(m, clock.zone)
         } else {
@@ -124,11 +130,14 @@ class BillsViewModel(
             }
         }
         // Each list is counted at its own days' rates, so the month and day totals agree with the statistics.
-        found.flatMapLatest { list -> counter.observe(list).map { Fetched(m, q, s, c, it) } }
+        found.flatMapLatest { list -> counter.observe(list).map { Fetched(m, q, s, card, it) } }
     }
 
     val state: StateFlow<BillsState> = combine(listed, filter, bills.observeCategories(), accountChoices,
         bills.observeFirstBillAt()) { fetched, filterValue, categories, accounts, first ->
+        // A cycle listed for another account than the filter's now is not loaded yet: the account changed and the
+        // month is still being asked for. The screen keeps what it shows until then, as for another month.
+        if (fetched.cycle != null && fetched.cycle.cashAccountId != filterValue.cashAccountId) return@combine null
         val listed = Listed(fetched.month, fetched.query, filterValue, fetched.counting.bills, fetched.scope)
         val counting = fetched.counting
         val shown = listed.bills.filter(listed.filter::matches)
@@ -139,7 +148,7 @@ class BillsViewModel(
         val today = LocalDate.now(clock)
         val current = profile?.let { runCatching { CreditBillingCalendar.currentCycle(today, it) }.getOrNull() }
         // A cycle is one card's: its header counts what the list shows, where a month's counts every bill in it.
-        val shownCycle = fetched.cycle?.takeIf { profile != null }
+        val shownCycle = fetched.cycle?.cycle?.takeIf { profile != null }
         BillsState(listed.month, listed.query, listed.filter, days,
             if (listed.query.isNotEmpty()) null else if (shownCycle != null) counting.totals(shown) else counting.totals(),
             categories.associateBy { it.id }, categories, accounts.associateBy { it.cashAccountId }, accounts,
@@ -150,7 +159,7 @@ class BillsViewModel(
                 generateSequence(to) { it.minusMonths(1) }.takeWhile { !it.isBefore(from) }.toList()
             } ?: listOf(listed.month), shownCycle, profile?.takeIf { current != null }, current,
             if (profile == null || current == null) emptyList() else cycleChoices(profile, current, firstMonth, shownCycle))
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, BillsState(month.value, query.value, filter.value))
+    }.filterNotNull().stateIn(viewModelScope, SharingStarted.Eagerly, BillsState(month.value, query.value, filter.value))
 
     /** The filtered account's statement settings, when it is a credit card that has them. */
     private fun cycleProfile(filter: BillFilter, accounts: List<BillAccountChoice>): CreditAccountProfile? =
@@ -168,10 +177,13 @@ class BillsViewModel(
         return if (shown == null || shown in list) list else (list + shown).sortedByDescending { it.start }
     }
 
-    private data class Request(val month: YearMonth, val query: String, val scope: BillSearchScope?, val cycle: CreditCycle?)
+    /** A card's cycle as asked for: [cashAccountId] is the account filter it was worked out for. */
+    private data class CardCycle(val cashAccountId: Long?, val cycle: CreditCycle)
+
+    private data class Request(val month: YearMonth, val query: String, val scope: BillSearchScope?, val cycle: CardCycle?)
 
     private data class Fetched(val month: YearMonth, val query: String, val scope: BillSearchScope?,
-        val cycle: CreditCycle?, val counting: BillCounting)
+        val cycle: CardCycle?, val counting: BillCounting)
 
     private data class Listed(val month: YearMonth, val query: String, val filter: BillFilter, val bills: List<Bill>,
         val scope: BillSearchScope?)

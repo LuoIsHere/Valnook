@@ -280,7 +280,9 @@ class AiQueryRunner(categories: List<BillCategory>, accounts: List<AiAccountChoi
                 rows++
             }
         }
-        lines += "To list a cycle's bills, call query_bills with the card's account_id and the cycle's first and last days."
+        lines += "To list a cycle's bills, call query_bills with the card's account_id and the cycle's first and last days. " +
+            "It gives only expenses and income counted in statistics, in the base currency and net of refunds, so they " +
+            "need not add up to these amounts."
         return AiQueryResult(lines.joinToString("\n"), rows)
     }
 
