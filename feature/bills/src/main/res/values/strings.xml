@@ -100,7 +100,14 @@
     <string name="bills_filter_counted">Counted</string>
     <string name="bills_filter_counted_no">Not counted</string>
     <string name="bills_filter_counted_yes">Counted</string>
-    <string name="bills_filter_type">Type</string>
+    <string name="bills_filter_counted_yes_chip">Counted</string>
+    <string name="bills_filter_counted_no_chip">Not counted</string>
+    <string name="bills_filter_summary">Filtered: %1$s</string>
+    <string name="bills_filter_clear_all">Clear filters</string>
+    <string name="bills_filter_any_category">All categories</string>
+    <string name="bills_filter_any_account">All accounts</string>
+    <string name="bills_filter_show_subcategories">Show subcategories</string>
+    <string name="bills_filter_hide_subcategories">Hide subcategories</string>
     <string name="bills_filter_cycle">Cycle</string>
     <string name="bills_cycle_by_month">By month</string>
     <string name="bills_cycle_this_one">%1$s (this cycle)</string>

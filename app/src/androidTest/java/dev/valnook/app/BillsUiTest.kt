@@ -578,32 +578,123 @@ class BillsUiTest {
         spend(card, now, 8_800, "合成本期消费")
         spend(card, current.start.minusDays(1).atTime(12, 0).atZone(graph.clock.zone), 4_400, "合成上期消费")
         spend(cashId, now, 500, "合成储蓄消费")
-        fun shown(note: String) = rule.onAllNodesWithText(note).fetchSemanticsNodes().isNotEmpty()
         rule.waitUntil(8_000) { shown("合成储蓄消费") }
         // Only a credit card offers cycles.
         rule.onAllNodesWithTag("bills-filter-cycle").assertCountEquals(0)
 
-        rule.onNodeWithTag("bills-filter-account").performClick()
-        rule.onNodeWithText("合成信用银行 · 合成信用卡").performClick()
+        pickAccount(card)
         waitTag("bills-filter-cycle")
         rule.onNodeWithTag("bills-filter-cycle").performClick()
         rule.onNode(hasText("（本期）", substring = true)).performClick()
         rule.waitUntil(8_000) { shown("合成本期消费") && !shown("合成上期消费") && !shown("合成储蓄消费") }
         rule.onNodeWithTag("ledger-month").assertTextContains("（本期）", substring = true)
         // The header counts the card's bills in the cycle.
-        fun expense(text: String) = rule.waitUntil(8_000) {
-            rule.onAllNodes(hasTestTag("bills-month-expense") and hasText(text)).fetchSemanticsNodes().isNotEmpty()
-        }
         expense("88.00 CNY")
 
         rule.onNodeWithTag("month-previous").performClick()
         rule.waitUntil(8_000) { shown("合成上期消费") && !shown("合成本期消费") }
         expense("44.00 CNY")
 
-        // Another account goes back to the month.
-        rule.onNodeWithTag("bills-filter-account").performClick()
-        rule.onNodeWithText("合成银行 · 合成储蓄卡").performClick()
+        // Another account goes back to the month, counted for that account.
+        pickAccount(cashId)
         rule.waitUntil(8_000) { shown("合成储蓄消费") && rule.onAllNodesWithTag("bills-filter-cycle").fetchSemanticsNodes().isEmpty() }
         assertTrue(!shown("合成本期消费"))
+        expense("5.00 CNY")
+        rule.onNodeWithTag("bills-filter-summary-text").assertTextEquals("已筛选：合成银行 · 合成储蓄卡")
+
+        // Clearing counts the whole month again.
+        rule.onNodeWithTag("bills-filter-clear").performClick()
+        rule.waitUntil(8_000) { shown("合成本期消费") && shown("合成储蓄消费") }
+        expense("93.00 CNY")
+        rule.onAllNodesWithTag("bills-filter-summary").assertCountEquals(0)
+    }
+
+    /** Picks the account filter in its sheet; the sheet closes. */
+    private fun pickAccount(cashAccountId: Long) {
+        rule.onNodeWithTag("bills-filter-account").performClick()
+        waitTag("bills-account-sheet")
+        rule.onNodeWithTag("bills-account-options").performScrollToNode(hasTestTag("bills-account-$cashAccountId"))
+        rule.onNodeWithTag("bills-account-$cashAccountId").performClick()
+        rule.waitUntil(8_000) { rule.onAllNodesWithTag("bills-account-sheet").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Lunch and a taxi ride as expenses, and pay as income, all today; totals in yuan. */
+    private fun recordForFilters() {
+        val categories = runBlocking { graph.bills!!.observeCategories().first() }
+        fun key(value: String) = categories.single { it.builtinKey == value }.id
+        runBlocking {
+            val settings = graph.settings.observeSettings().first()
+            graph.settingsWriter.applyChange(dev.valnook.domain.repository.SaveFinancialSettings(settings.revision,
+                dev.valnook.domain.model.Currency.of("CNY"), emptyList()))
+            fun save(type: BillType, amount: Long, top: String, sub: String, note: String) = runBlocking {
+                graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(type,
+                    graph.clock.millis() - 60_000, amount, "CNY", 0, cashId, amount, categoryId = key(top),
+                    subCategoryId = key(sub), note = note)))
+            }
+            save(BillType.EXPENSE, 3_000, "food", "food.lunch", "合成午餐")
+            save(BillType.EXPENSE, 2_000, "transport", "transport.taxi", "合成打车")
+            save(BillType.INCOME, 100_000, "income.pay", "income.pay.salary", "合成工资")
+        }
+    }
+
+    private fun shown(note: String) = rule.onAllNodesWithText(note).fetchSemanticsNodes().isNotEmpty()
+
+    private fun expense(text: String) = rule.waitUntil(8_000) {
+        rule.onAllNodes(hasTestTag("bills-month-expense") and hasText(text)).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** A category picked in its sheet narrows the list, and the header counts only what is left. */
+    @Test fun a_category_picked_in_its_sheet_narrows_the_list_and_the_totals() {
+        recordForFilters()
+        val categories = runBlocking { graph.bills!!.observeCategories().first() }
+        fun key(value: String) = categories.single { it.builtinKey == value }.id
+        rule.waitUntil(8_000) { shown("合成午餐") && shown("合成打车") && shown("合成工资") }
+        expense("50.00 CNY")
+        rule.onAllNodesWithTag("bills-filter-summary").assertCountEquals(0)
+
+        rule.onNodeWithTag("bills-filter-category").performClick()
+        waitTag("bills-category-sheet")
+        // With any type it opens on expense categories.
+        rule.onNodeWithTag("bills-category-kind-EXPENSE").assertIsSelected()
+        rule.onNodeWithTag("bills-category-expand-${key("food")}").performClick()
+        rule.onNodeWithTag("bills-category-${key("food.lunch")}").performClick()
+        rule.waitUntil(8_000) { rule.onAllNodesWithTag("bills-category-sheet").fetchSemanticsNodes().isEmpty() }
+        rule.waitUntil(8_000) { shown("合成午餐") && !shown("合成打车") && !shown("合成工资") }
+        expense("30.00 CNY")
+        rule.onNodeWithText("已筛选 · 1 笔").assertExists()
+        rule.onNodeWithTag("bills-filter-category").assertTextContains("餐饮 › 午餐")
+        rule.onNodeWithTag("bills-filter-summary-text").assertTextEquals("已筛选：餐饮 › 午餐")
+        // The type follows the category.
+        rule.onNodeWithTag("bills-type-EXPENSE").assertIsSelected()
+
+        // Its parent takes in every food subcategory; the sheet now opens on the chosen one.
+        rule.onNodeWithTag("bills-filter-category").performClick()
+        waitTag("bills-category-sheet")
+        rule.onNodeWithTag("bills-category-${key("food.lunch")}").assertIsSelected()
+        rule.onNodeWithTag("bills-category-${key("food")}").performClick()
+        rule.waitUntil(8_000) { rule.onAllNodesWithTag("bills-category-sheet").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithTag("bills-filter-category").assertTextContains("餐饮")
+        rule.waitUntil(8_000) { shown("合成午餐") && !shown("合成打车") }
+
+        // Income cannot have a food category, so it goes.
+        rule.onNodeWithTag("bills-type-INCOME").performClick()
+        rule.waitUntil(8_000) { shown("合成工资") && !shown("合成午餐") }
+        rule.onNodeWithTag("bills-filter-category").assertTextContains("分类")
+        rule.onNodeWithTag("bills-filter-summary-text").assertTextEquals("已筛选：收入")
+    }
+
+    /** With nothing left after filtering, the empty list offers to clear the filters. */
+    @Test fun an_empty_filtered_list_clears_its_filters() {
+        recordForFilters()
+        rule.waitUntil(8_000) { shown("合成午餐") }
+        // A transfer has no category to pick, and there are none this month.
+        rule.onNodeWithTag("bills-type-TRANSFER").performClick()
+        rule.onNodeWithTag("bills-filter-category").assertIsNotEnabled()
+        waitTag("bills-empty-clear")
+        rule.onNodeWithText("没有符合条件的账单。").assertExists()
+        rule.onNodeWithTag("bills-empty-clear").assertTextEquals("清除筛选").performClick()
+        rule.waitUntil(8_000) { shown("合成午餐") && shown("合成打车") && shown("合成工资") }
+        rule.onNodeWithTag("bills-type-ALL").assertIsSelected()
+        expense("50.00 CNY")
     }
 }

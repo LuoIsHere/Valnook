@@ -31,6 +31,7 @@ import dev.valnook.designsystem.*
 import dev.valnook.domain.calculation.CreditBillingCalendar
 import dev.valnook.domain.calculation.CreditCycle
 import dev.valnook.domain.model.Bill
+import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillTotals
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.ReimburseState
@@ -66,42 +67,73 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
         onToolbar(BillsToolbarState(searching) { toggle() })
         onDispose { onToolbar(null) }
     }
-    LazyColumn(Modifier.fillMaxSize().testTag("bills-list"), state = list, contentPadding = pageContentPadding(),
-        verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        item(key = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                if (searching) {
-                    GlassTextField(state.query, vm::setQuery, stringResource(R.string.bill_search_notes),
-                        Modifier.fillMaxWidth().testTag("bills-search"))
-                    SearchScopeRow(state, vm, locale)
-                    if (state.searchCapped) Text(stringResource(R.string.bills_search_capped, SEARCH_LIMIT),
-                        Modifier.padding(horizontal = 4.dp).testTag("bills-search-capped"),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else MonthHeader(state, vm)
-                FilterRow(state, vm)
-            }
-        }
-        if (state.loaded && state.days.isEmpty()) item(key = "empty") {
-            EmptyState(stringResource(when {
-                state.query.isNotBlank() -> R.string.bills_none_found
-                state.filter.active -> R.string.bills_none_filtered
-                else -> R.string.bills_none_this_month
-            }))
-        }
-        state.days.forEach { day ->
-            item(key = "day-${day.date}") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DayHeader(day, locale, state.base?.code)
-                    GlassCard {
-                        day.bills.forEachIndexed { index, bill ->
-                            BillRow(bill, state, { onOpen(bill.id) }, { onCopy(bill.id) }, showDivider = index < day.bills.lastIndex)
+    var sheet by rememberSaveable { mutableStateOf<FilterSheet?>(null) }
+    val topSpace = LocalPageTopSpace.current
+    // The filter bar stays above the list, under the title bar, while the list scrolls below it.
+    Column(Modifier.fillMaxSize()) {
+        FilterBar(state, vm, { sheet = it }, Modifier.padding(top = topSpace)
+            .padding(start = 16.dp, end = 16.dp, top = Space.sm, bottom = Space.xs))
+        // The list starts below the bar, not under the title bar.
+        CompositionLocalProvider(LocalPageTopSpace provides 0.dp) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("bills-list"), state = list, contentPadding = pageContentPadding(),
+                verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                item(key = "header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        if (searching) {
+                            GlassTextField(state.query, vm::setQuery, stringResource(R.string.bill_search_notes),
+                                Modifier.fillMaxWidth().testTag("bills-search"))
+                            SearchScopeRow(state, vm, locale)
+                            if (state.searchCapped) Text(stringResource(R.string.bills_search_capped, SEARCH_LIMIT),
+                                Modifier.padding(horizontal = 4.dp).testTag("bills-search-capped"),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FilterSummary(state, vm)
+                        } else MonthHeader(state, vm)
+                    }
+                }
+                if (state.loaded && state.days.isEmpty()) item(key = "empty") {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyState(stringResource(when {
+                            state.query.isNotBlank() -> R.string.bills_none_found
+                            state.filter.active -> R.string.bills_none_filtered
+                            else -> R.string.bills_none_this_month
+                        }))
+                        if (state.filter.active) TextButton(vm::clearFilter, Modifier.testTag("bills-empty-clear")) {
+                            Text(stringResource(R.string.bills_filter_clear_all))
+                        }
+                    }
+                }
+                state.days.forEach { day ->
+                    item(key = "day-${day.date}") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DayHeader(day, locale, state.base?.code)
+                            GlassCard {
+                                day.bills.forEachIndexed { index, bill ->
+                                    BillRow(bill, state, { onOpen(bill.id) }, { onCopy(bill.id) }, showDivider = index < day.bills.lastIndex)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+    when (sheet) {
+        FilterSheet.CATEGORY -> {
+            val filter = state.filter
+            val kind = when (filter.type) {
+                BillType.EXPENSE -> BillCategoryKind.EXPENSE
+                BillType.INCOME -> BillCategoryKind.INCOME
+                else -> filter.categoryId?.let(state.categories::get)?.kind ?: BillCategoryKind.EXPENSE
+            }
+            CategoryFilterSheet(state.allCategories, filter.categoryId, kind, vm::setCategory) { sheet = null }
+        }
+        FilterSheet.ACCOUNT -> AccountFilterSheet(state.accountList, state.filter.cashAccountId, vm::setAccount) { sheet = null }
+        null -> Unit
+    }
 }
+
+/** The bottom sheets the filter bar opens. */
+private enum class FilterSheet { CATEGORY, ACCOUNT }
 
 /** The month's expense large, its income and balance small under it, and the month switcher below. */
 /** Where the search looks: the month on screen, one chosen month or year, or everywhere. */
@@ -171,6 +203,7 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
         }
         if (totals?.partial == true) Text(stringResource(R.string.bills_totals_partial), style = MaterialTheme.typography.bodySmall,
             color = colors.error)
+        FilterSummary(state, vm)
         val cycle = state.cycle
         val profile = state.cycleProfile
         if (cycle == null || profile == null) MonthPager(state.month, vm::setMonth, horizontalArrangement = Arrangement.Start,
@@ -321,43 +354,91 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
     }
 }
 
-@Composable private fun FilterRow(state: BillsState, vm: BillsViewModel) {
+/** What each set filter is called, for its chip and the summary; null where that filter is not set. */
+private data class FilterLabels(val type: String?, val category: String?, val account: String?, val cycle: String?,
+    val counted: String?) {
+    /** The set filters in a line; the type is left out with a category, which already says it. */
+    fun summary(): String = listOfNotNull(type.takeIf { category == null }, category, account, cycle, counted)
+        .joinToString(" · ")
+}
+
+@Composable private fun filterLabels(state: BillsState): FilterLabels {
     val filter = state.filter
-    // Out to the screen edges, so a chip scrolls off the edge instead of being cut at the page padding.
-    Row(Modifier.fillMaxWidth().bleedHorizontally(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        FilterMenu(stringResource(R.string.bills_filter_type), filter.type?.let { stringResource(typeLabel(it)) },
-            listOf<BillType?>(null, BillType.EXPENSE, BillType.INCOME, BillType.TRANSFER),
-            { it?.let { type -> stringResource(typeLabel(type)) } ?: stringResource(R.string.bills_filter_all) },
-            vm::setType, "bills-filter-type")
-        val categories = state.allCategories.filter { !it.hidden || it.id == filter.categoryId }
-        FilterMenu(stringResource(R.string.bills_filter_category), filter.categoryId?.let { categoryName(state.categories[it]) },
-            listOf<Long?>(null) + categories.map { it.id },
-            { id -> id?.let { key -> state.categories[key]?.let { c ->
-                (c.parentId?.let { p -> categoryName(state.categories[p]) + " › " } ?: "") + categoryName(c) } }
-                ?: stringResource(R.string.bills_filter_all) },
-            vm::setCategory, "bills-filter-category")
-        FilterMenu(stringResource(R.string.bills_filter_account), filter.cashAccountId?.let { state.accounts[it]?.label() },
-            listOf<Long?>(null) + state.accountList.map { it.cashAccountId },
-            { id -> id?.let { state.accounts[it]?.label() } ?: stringResource(R.string.bills_filter_all) },
-            vm::setAccount, "bills-filter-account")
-        // A credit card with a statement day can be read by billing cycle instead of by month.
-        if (state.cycleProfile != null) {
-            val label = cycleLabel(state)
-            FilterMenu(stringResource(R.string.bills_filter_cycle), state.cycle?.let(label),
-                listOf<CreditCycle?>(null) + state.cycles,
-                { cycle -> cycle?.let(label) ?: stringResource(R.string.bills_cycle_by_month) },
-                { vm.setCycle(it?.month) }, "bills-filter-cycle")
+    val english = englishNames()
+    val missing = categoryName(null)
+    val expense = stringResource(R.string.bill_expense)
+    val income = stringResource(R.string.bill_income)
+    val category = filter.categoryId?.let { id ->
+        state.categories[id]?.let { categoryFilterLabel(it, state.allCategories, { c -> c.name(english).ifEmpty { missing } },
+            { kind -> if (kind == BillCategoryKind.EXPENSE) expense else income }) } ?: missing
+    }
+    val cycle = state.cycle?.let(cycleLabel(state))
+    return FilterLabels(filter.type?.let { stringResource(typeLabel(it)) }, category,
+        filter.cashAccountId?.let { state.accounts[it]?.label() ?: stringResource(R.string.bills_filter_account) }, cycle,
+        filter.counted?.let { stringResource(if (it) R.string.bills_filter_counted_yes_chip else R.string.bills_filter_counted_no_chip) })
+}
+
+/** The type picker's choices; "all" stands for no type filter. */
+private enum class TypeChoice(val type: BillType?) { ALL(null), EXPENSE(BillType.EXPENSE), INCOME(BillType.INCOME), TRANSFER(BillType.TRANSFER) }
+
+/**
+ * The filters, in two rows: the type, picked in one tap; then category and account (each in a sheet), the billing
+ * cycle while the account is a credit card with a statement day, and whether bills are counted in income and expense.
+ * A transfer has no category, so that chip is off for one.
+ */
+@Composable private fun FilterBar(state: BillsState, vm: BillsViewModel, onSheet: (FilterSheet) -> Unit, modifier: Modifier) {
+    val filter = state.filter
+    val labels = filterLabels(state)
+    Column(modifier.fillMaxWidth().testTag("bills-filter-bar"), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        CapsuleChoiceRow(TypeChoice.entries, TypeChoice.entries.first { it.type == filter.type }, { vm.setType(it.type) },
+            Modifier.fillMaxWidth(), optionModifier = { Modifier.testTag("bills-type-${it.name}") }, controlHeight = 40.dp) {
+            Text(it.type?.let { type -> stringResource(typeLabel(type)) } ?: stringResource(R.string.bills_filter_all))
         }
-        FilterMenu(stringResource(R.string.bills_filter_counted), filter.counted?.let {
-            stringResource(if (it) R.string.bills_filter_counted_yes else R.string.bills_filter_counted_no) },
-            listOf(null, true, false), { value -> stringResource(when (value) {
-                true -> R.string.bills_filter_counted_yes; false -> R.string.bills_filter_counted_no; else -> R.string.bills_filter_all }) },
-            vm::setCounted, "bills-filter-counted")
-        if (filter.active) TextButton(vm::clearFilter, Modifier.testTag("bills-filter-clear")) {
+        // Out to the screen edges, so a chip scrolls off the edge instead of being cut at the page padding.
+        Row(Modifier.fillMaxWidth().bleedHorizontally(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            FilterSheetChip(stringResource(R.string.bills_filter_category), labels.category, "bills-filter-category",
+                enabled = filter.type != BillType.TRANSFER) { onSheet(FilterSheet.CATEGORY) }
+            FilterSheetChip(stringResource(R.string.bills_filter_account), labels.account, "bills-filter-account") {
+                onSheet(FilterSheet.ACCOUNT)
+            }
+            // A credit card with a statement day can be read by billing cycle instead of by month.
+            if (state.cycleProfile != null) {
+                val label = cycleLabel(state)
+                FilterMenu(stringResource(R.string.bills_filter_cycle), labels.cycle,
+                    listOf<CreditCycle?>(null) + state.cycles,
+                    { cycle -> cycle?.let(label) ?: stringResource(R.string.bills_cycle_by_month) },
+                    { vm.setCycle(it?.month) }, "bills-filter-cycle")
+            }
+            FilterMenu(stringResource(R.string.bills_filter_counted), labels.counted,
+                listOf(null, true, false), { value -> stringResource(when (value) {
+                    true -> R.string.bills_filter_counted_yes; false -> R.string.bills_filter_counted_no; else -> R.string.bills_filter_all }) },
+                vm::setCounted, "bills-filter-counted")
+        }
+    }
+}
+
+/** While a filter is set: what it keeps, in a line, and a way to clear them all. */
+@Composable private fun FilterSummary(state: BillsState, vm: BillsViewModel) {
+    if (!state.filter.active) return
+    val summary = filterLabels(state).summary()
+    Row(Modifier.fillMaxWidth().testTag("bills-filter-summary"), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.bills_filter_summary, summary), Modifier.weight(1f).testTag("bills-filter-summary-text"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
+        TextButton(vm::clearFilter, Modifier.testTag("bills-filter-clear")) {
+            FaIcon(FaIcons.xmark, null, Modifier.size(12.dp))
+            Spacer(Modifier.width(Space.xs))
             Text(stringResource(R.string.bills_filter_clear))
         }
     }
+}
+
+/** A filter chip that opens a sheet: its [label] until set, then what is chosen ([value]). */
+@Composable private fun FilterSheetChip(label: String, value: String?, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+    FilterChip(value != null, onClick, { Text(value ?: label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        Modifier.widthIn(max = 200.dp).testTag(tag), enabled = enabled,
+        trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
 }
 
 internal fun typeLabel(type: BillType): Int = when (type) {
@@ -368,12 +449,13 @@ internal fun typeLabel(type: BillType): Int = when (type) {
     BillType.REIMBURSEMENT -> R.string.bill_reimbursement
 }
 
+/** A filter chip with a short menu of [options]: its [label] until set, then what is chosen ([value]). */
 @Composable private fun <T> FilterMenu(label: String, value: String?, options: List<T>, optionLabel: @Composable (T) -> String,
     onSelect: (T) -> Unit, tag: String) {
     var open by remember { mutableStateOf(false) }
     Box {
-        FilterChip(value != null, { open = true }, { Text(if (value == null) label else "$label：$value", maxLines = 1,
-            overflow = TextOverflow.Ellipsis) }, Modifier.widthIn(max = 220.dp).testTag(tag),
+        FilterChip(value != null, { open = true }, { Text(value ?: label, maxLines = 1,
+            overflow = TextOverflow.Ellipsis) }, Modifier.widthIn(max = 200.dp).testTag(tag),
             trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
         DropdownMenu(open, { open = false }, Modifier.heightIn(max = 420.dp)) {
             options.forEach { option ->

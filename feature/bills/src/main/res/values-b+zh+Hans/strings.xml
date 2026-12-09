@@ -100,7 +100,14 @@
     <string name="bills_filter_counted">计入收支</string>
     <string name="bills_filter_counted_no">不计入</string>
     <string name="bills_filter_counted_yes">计入</string>
-    <string name="bills_filter_type">类型</string>
+    <string name="bills_filter_counted_yes_chip">计入收支</string>
+    <string name="bills_filter_counted_no_chip">不计入收支</string>
+    <string name="bills_filter_summary">已筛选：%1$s</string>
+    <string name="bills_filter_clear_all">清除筛选</string>
+    <string name="bills_filter_any_category">全部分类</string>
+    <string name="bills_filter_any_account">全部账户</string>
+    <string name="bills_filter_show_subcategories">展开子分类</string>
+    <string name="bills_filter_hide_subcategories">收起子分类</string>
     <string name="bills_filter_cycle">账期</string>
     <string name="bills_cycle_by_month">按月</string>
     <string name="bills_cycle_this_one">%1$s（本期）</string>
