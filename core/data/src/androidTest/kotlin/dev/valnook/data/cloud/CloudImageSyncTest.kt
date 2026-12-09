@@ -105,6 +105,17 @@ class CloudImageSyncTest {
         assertTrue(database.bills().imageFiles().all { it.cloud_size != null && it.cloud_quick_xor != null })
     }
 
+    @Test fun pictures_go_up_while_automatic_backups_are_on() = runBlocking {
+        // A finished backup moves the automatic schedule on before its pictures go up; that must not stop them.
+        coordinator.setAutomatic(true)
+        val pictures = stored(10, 80)
+        bill(pictures)
+        coordinator.manualBackup()
+        assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
+        pictures.forEach { assertTrue(drive.pictures.containsKey(ImagePool.Plain.pictureName(it.key))) }
+        assertEquals(CloudImageStatus(onDevice = 2), status())
+    }
+
     @Test fun pictures_wait_until_the_onedrive_notice_is_read_while_the_data_backs_up() = runBlocking {
         context.getSharedPreferences("valnook_cloud_images", 0).edit().clear().commit()
         val unread = CloudBackupCoordinator(context, database, RoomPortabilityEngine(context, database, clock,

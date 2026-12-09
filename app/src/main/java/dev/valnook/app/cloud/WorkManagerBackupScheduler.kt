@@ -54,6 +54,8 @@ class WorkManagerBackupScheduler(context: Context) : BackupScheduler {
         return true
     }
 
+    override suspend fun cancelManual() { work.cancelUniqueWork(MANUAL_WORK_NAME) }
+
     /**
      * One run finishes every key step left and asks to be tried again while OneDrive cannot be reached. A run going on
      * now may have looked before this request's step was saved, so the new one follows it; one still waiting (perhaps

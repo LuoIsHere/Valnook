@@ -234,6 +234,12 @@ internal class OneDriveRestApi(
             if (ours) "${root.drive}|$id" else null
         }
 
+    override suspend fun imageFolderMissing(accessToken: String, folderId: String, pool: ImagePool): Boolean =
+        withContext(Dispatchers.IO) {
+            // Only a 404 on the pool's path; a file in the folder's place, or a folder that is not Valnook's, is there.
+            try { imageFolderItem(accessToken, Ref.folder(folderId), pool) == null } catch (_: ImageFolderConflict) { false }
+        }
+
     override suspend fun listImages(accessToken: String, imageFolder: String, pool: ImagePool,
         pageToken: String?): RemoteImagePage {
         val (drive, folder) = imageFolder.split('|').also { require(it.size == 2) }

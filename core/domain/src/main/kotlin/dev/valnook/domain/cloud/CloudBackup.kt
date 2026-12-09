@@ -218,6 +218,9 @@ interface BackupScheduler {
      */
     suspend fun runNow(cycleId: String, replace: Boolean): Boolean = false
 
+    /** Stops the manual backup [runNow] started, waiting or running: the connection it was for has ended. */
+    suspend fun cancelManual() {}
+
     /**
      * Asks for background work that finishes key file steps OneDrive could not take just now, once the network is
      * there. Asking again while it waits adds nothing. A scheduler without background work leaves them to the next

@@ -557,6 +557,35 @@ class CloudBackupCoordinatorTest {
         assertEquals(12 * 3_600_000L, next.due - next.reference)
     }
 
+    @Test fun schedule_change_during_a_manual_upload_lets_it_finish() = runBlocking {
+        connect()
+        drive.afterFirstUploadGate = {
+            drive.afterFirstUploadGate = null
+            coordinator.setAutomatic(true)
+        }
+
+        coordinator.manualBackup()
+
+        assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
+        assertEquals("verified", drive.files.single().properties["verificationState"])
+        assertNotNull("automatic backups stay on", scheduler.latest)
+    }
+
+    @Test fun a_key_file_that_cannot_be_read_just_now_makes_a_due_cycle_wait() = runBlocking {
+        val cloud = coordinatorFor(keyStore())
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        cloud.setAutomatic(true)
+        val scheduled = scheduler.latest!!
+        drive.failKeyReads = 1
+
+        val shouldRetry = cloud.executeScheduled(scheduled.cycleId, scheduled.data, scheduled.connection,
+            scheduled.schedule)
+
+        assertTrue(shouldRetry)
+        assertEquals(BackupAttemptState.WAITING_NETWORK, cloud.observeState().first().attemptState)
+        assertEquals(0, drive.uploadCalls)
+    }
+
     @Test fun restore_marker_forces_persistent_pause_and_cancels_schedule() = runBlocking {
         connect()
         coordinator.setAutomatic(true)

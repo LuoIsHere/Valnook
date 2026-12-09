@@ -85,6 +85,12 @@ internal interface CloudDriveApi {
         beforeRemoteSideEffect: suspend () -> Unit): String? = null
     /** The folder of [pool] when it exists and is Valnook's; nothing is written. */
     suspend fun findImageFolder(accessToken: String, folderId: String, pool: ImagePool): String? = null
+    /**
+     * True only when the folder of [pool] is not there at all; a folder there that is not taken for Valnook's is not
+     * missing. Nothing is written.
+     */
+    suspend fun imageFolderMissing(accessToken: String, folderId: String, pool: ImagePool): Boolean =
+        findImageFolder(accessToken, folderId, pool) == null
     /** Pictures in the folder, one page at a time; other files are left out. */
     suspend fun listImages(accessToken: String, imageFolder: String, pool: ImagePool, pageToken: String?): RemoteImagePage =
         unsupported()

@@ -1,6 +1,7 @@
 package dev.valnook.data.cloud
 
 import android.content.Context
+import androidx.room.withTransaction
 import dev.valnook.data.database.CloudBackupAttemptEntity
 import dev.valnook.data.database.CloudBackupIndexEntity
 import dev.valnook.data.database.CloudBackupStateEntity
@@ -73,6 +74,8 @@ class CloudBackupCoordinator internal constructor(
      * once instead of repeating the first; a key change or restore holding the lock only makes a run wait.
      */
     private val cycleRunning = AtomicBoolean(false)
+    /** Set while the run holding [runLock] is a manual one, which a schedule change leaves running. */
+    @Volatile private var manualRunning = false
     private val imageProgress = kotlinx.coroutines.flow.MutableStateFlow(CloudImageStatus())
     /** One picture transfer at a time: a backup's upload or a fetch. */
     private val imageTransfer = kotlinx.coroutines.sync.Mutex()
@@ -385,7 +388,7 @@ class CloudBackupCoordinator internal constructor(
         val token = requireAccess(state.account_reference)
         readingPools(token, state.folder_id).use { pools ->
             val listed = listPools(token, state.folder_id, pools)
-            if (listed.isNotEmpty()) recordListing(pools, listed, candidates())
+            if (listed.isNotEmpty()) recordListing(pools, listed, candidates(), state.connection_generation)
         }
     }
 
@@ -500,7 +503,7 @@ class CloudBackupCoordinator internal constructor(
                 try {
                     val candidates = candidates()
                     val listed = listPools(token, folderId, pools, run.folder)
-                    recordListing(pools, listed, candidates)
+                    recordListing(pools, listed, candidates, generation.connection)
                     val found = listed.associate { it.pool to it.byImage(pools, candidates) }
                     val inTarget = found[target].orEmpty()
                     val wanted = database.bills().imageKeysInUse().filter { key ->
@@ -553,14 +556,17 @@ class CloudBackupCoordinator internal constructor(
                     }
                     try {
                         cleanImages(token, folderId, pools, listed, generation, cycleId, automatic)
-                        finishRetired(token, pools, listed) { assertGeneration(generation, cycleId, automatic) }
+                        finishRetired(token, folderId, pools, listed) { assertGeneration(generation, cycleId, automatic) }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         // Clean-up is tried again after the next backup; nothing is lost by waiting.
                     }
-                    // With every picture safely in OneDrive, the automatic clean-up may let old ones leave this device.
-                    store.autoClean(dev.valnook.data.image.BillImagePreferences.of(appContext))
+                    // With every picture safely in OneDrive, the automatic clean-up may let old ones leave this device;
+                    // not after a disconnect, which leaves them in an account this device no longer reaches.
+                    if (isGenerationCurrent(generation, cycleId, automatic)) {
+                        store.autoClean(dev.valnook.data.image.BillImagePreferences.of(appContext))
+                    }
                 } catch (cancelled: CancellationException) {
                     imageProblem(CloudImageProblem.INCOMPLETE)
                     throw cancelled
@@ -710,13 +716,16 @@ class CloudBackupCoordinator internal constructor(
 
     /**
      * Forgets the retired image keys whose pools hold nothing any more (no folder, or no picture and no list left),
-     * deleting those folders first. Until then the keys stay, so no picture they sealed becomes unreadable.
+     * deleting those folders first. Until then the keys stay, so no picture they sealed becomes unreadable. A pool not
+     * listed counts as gone only when OneDrive says its folder is not there: one found but no longer taken for
+     * Valnook's (its notice changed, other files put in) may still hold pictures only that key opens.
      */
-    private suspend fun finishRetired(token: String, pools: PicturePools, listed: List<PoolFiles>,
+    private suspend fun finishRetired(token: String, folderId: String, pools: PicturePools, listed: List<PoolFiles>,
         guard: suspend () -> Unit) {
         val keys = keys ?: return
         val done = pools.retired.filter { id ->
-            val listing = listed.firstOrNull { it.pool == ImagePool.Encrypted(id) } ?: return@filter true
+            val listing = listed.firstOrNull { it.pool == ImagePool.Encrypted(id) }
+                ?: return@filter drive.imageFolderMissing(token, folderId, ImagePool.Encrypted(id))
             listing.files.isEmpty() && listAllLists(token, listing.folder, listing.pool).isEmpty() &&
                 drive.deleteImageFolder(token, listing.folder, listing.pool, guard)
         }
@@ -808,7 +817,7 @@ class CloudBackupCoordinator internal constructor(
             }
         } finally {
             // What is left, as far as this run got.
-            recordListing(pools, listed, candidates())
+            recordListing(pools, listed, candidates(), generation.connection)
         }
     }
 
@@ -833,7 +842,7 @@ class CloudBackupCoordinator internal constructor(
         return readingPools(token, state.folder_id!!).use { pools ->
             val listed = listPools(token, state.folder_id!!, pools)
             if (listed.isEmpty()) return@use 0
-            recordListing(pools, listed, candidates())
+            recordListing(pools, listed, candidates(), state.connection_generation)
             val wanted = database.bills().imageKeysAttachedSince(attachedSinceMs).filter { !store.has(it) }
             fetch(token, pools, listed.associate { it.pool to it.folder }, wanted)
         }
@@ -964,9 +973,13 @@ class CloudBackupCoordinator internal constructor(
      * recorded in the best ranked ([PicturePools.rank]); a record of a listed pool whose picture none of them holds is
      * forgotten. A record of a pool not listed (unreadable here, or with no folder) stays unless a listed pool ranks
      * at least as well. Encrypted names are told only for [candidates].
+     *
+     * One transaction, reading the records inside it, so a picture deleted or cleared meanwhile is not written back
+     * as it was; and nothing at all once [connection] has ended, whose records disconnecting has already dropped. A
+     * record whose copy is as recorded is left as it is.
      */
-    private suspend fun recordListing(pools: PicturePools, listed: List<PoolFiles>, candidates: Collection<String>) {
-        val dao = database.bills()
+    private suspend fun recordListing(pools: PicturePools, listed: List<PoolFiles>, candidates: Collection<String>,
+        connection: Long) {
         val now = System.currentTimeMillis()
         val best = mutableMapOf<String, Pair<ImagePool, RemoteImageFile>>()
         listed.forEach { listing ->
@@ -978,19 +991,25 @@ class CloudBackupCoordinator internal constructor(
             }
         }
         val listedRecords = listed.map { it.pool.record }.toSet()
-        dao.imageFiles().forEach { record ->
-            val found = best.remove(record.image_key)
-            val elsewhere = record.cloud_size != null && record.cloud_pool !in listedRecords
-            when {
-                found != null -> if (!elsewhere || pools.rank(found.first.record) >= pools.rank(record.cloud_pool)) {
-                    dao.putImageFile(record.cloud(found.first, found.second, now))
+        database.withTransaction {
+            if (database.cloudBackup().state().connection_generation != connection) return@withTransaction
+            val dao = database.bills()
+            dao.imageFiles().forEach { record ->
+                val found = best.remove(record.image_key)
+                val elsewhere = record.cloud_size != null && record.cloud_pool !in listedRecords
+                when {
+                    found != null -> if (!elsewhere || pools.rank(found.first.record) >= pools.rank(record.cloud_pool)) {
+                        val (pool, file) = found
+                        if (record.cloud_size != file.size || record.cloud_quick_xor != file.quickXor ||
+                            record.cloud_pool != pool.record) dao.putImageFile(record.cloud(pool, file, now))
+                    }
+                    record.cloud_size != null && !elsewhere -> forgetCloud(record.image_key)
                 }
-                record.cloud_size != null && !elsewhere -> forgetCloud(record.image_key)
             }
-        }
-        best.forEach { (image, found) ->
-            dao.putImageFile(dev.valnook.data.database.BillImageFileEntity(image, null, null, null, null, null)
-                .cloud(found.first, found.second, now))
+            best.forEach { (image, found) ->
+                dao.putImageFile(dev.valnook.data.database.BillImageFileEntity(image, null, null, null, null, null)
+                    .cloud(found.first, found.second, now))
+            }
         }
     }
 
@@ -1035,7 +1054,10 @@ class CloudBackupCoordinator internal constructor(
             updated_at_ms = now
         ) }
         scheduler.cancel()
-        // What this device knew about OneDrive's pictures belongs to that connection; the files there stay.
+        // A manual backup still running stops at its next step anyway; this ends its work too, waiting or not.
+        scheduler.cancelManual()
+        // What this device knew about OneDrive's pictures belongs to that connection; the files there stay. A run
+        // still on its way records nothing more about them (see recordListing).
         database.bills().forgetCloudCopies()
         database.bills().dropEmptyImageRecords()
         imageProgress.value = CloudImageStatus()
@@ -1129,13 +1151,15 @@ class CloudBackupCoordinator internal constructor(
             if (current.connection_generation != state.connection_generation) stale()
             val generation = current.schedule_generation + 1
             val schedulingAllowed = enabled && current.pause_reason == BackupPauseReason.NONE.name
+            // A manual backup on its way goes on (it is not tied to the schedule), so its progress stays on screen.
+            val keepProgress = manualRunning && current.attempt_state in PROGRESS_STATES
             current.copy(
                 automatic_enabled = enabled,
                 schedule_generation = generation,
                 next_due_at_utc_ms = if (schedulingAllowed) safeAddHours(now, current.interval_hours) else null,
                 scheduled_cycle_id = if (schedulingAllowed) UUID.randomUUID().toString() else null,
-                attempt_state = BackupAttemptState.IDLE.name,
-                latest_error = null,
+                attempt_state = if (keepProgress) current.attempt_state else BackupAttemptState.IDLE.name,
+                latest_error = if (keepProgress) current.latest_error else null,
                 updated_at_ms = now
             ).let { it to it }
         }
@@ -1286,8 +1310,10 @@ class CloudBackupCoordinator internal constructor(
             throw cancelled
         }
         try {
+            manualRunning = !automatic
             runCycle(cycleId, automatic, expected)
         } finally {
+            manualRunning = false
             // Before the lock goes: a run arriving now waits for it rather than ending as if this one still ran.
             cycleRunning.set(false)
             runLock.unlock()
@@ -1304,8 +1330,11 @@ class CloudBackupCoordinator internal constructor(
                 ?.forEach { it.deleteRecursively() }
             reconcileRestorePause()
             var state = requireConnection()
-            val actual = Generation(state.connection_generation, state.schedule_generation)
-            if (expected != null && expected != actual) return
+            val actual = Generation(state.connection_generation, state.schedule_generation,
+                state.observed_restore_attempt_id)
+            if (expected != null && (expected.connection != actual.connection || expected.schedule != actual.schedule)) {
+                return
+            }
             if (automatic && (!state.automatic_enabled || state.pause_reason != BackupPauseReason.NONE.name ||
                     state.scheduled_cycle_id != cycleId)) return
             // WorkManager runs a cycle again after stopping it. One whose attempt ended is done; one cut short goes on.
@@ -1437,8 +1466,10 @@ class CloudBackupCoordinator internal constructor(
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) {}
             }
-            // The data is backed up; pictures follow, and whatever stops them leaves that backup as it is.
-            pictures?.let { syncImages(token, state.folder_id!!, it, actual, cycleId, automatic) }
+            // The data is backed up; pictures follow, and whatever stops them leaves that backup as it is. The backup
+            // has ended its cycle, which moved an automatic schedule on to the next one: from here the pictures are
+            // checked as a manual run is, against the connection and restores only.
+            pictures?.let { syncImages(token, state.folder_id!!, it, actual, cycleId, automatic = false) }
         } catch (cancelled: CancellationException) {
             // Leaving the backup page cancels a manual backup: the screen must not stay "in progress". The attempt
             // keeps its state, so the next cycle reconciles an upload that may have finished.
@@ -1514,6 +1545,12 @@ class CloudBackupCoordinator internal constructor(
             // The file kept appearing and going between reading and creating it.
             retryLater(CloudBackupError.NO_NETWORK)
         } catch (error: DriveRequestException) {
+            // No network, a server error or a session to renew passes: thrown like the other steps before the upload,
+            // so an automatic run waits and is tried again rather than failing until the next interval.
+            if (passing(error)) {
+                releaseProgress()
+                throw mapDrive(error, CloudBackupError.NO_NETWORK)
+            }
             onCycleFinished(BackupAttemptState.FAILED, mapDrive(error, CloudBackupError.UPLOAD_FAILED).error, now,
                 automatic, false, false, generation, cycleId)
             return false
@@ -1698,12 +1735,7 @@ class CloudBackupCoordinator internal constructor(
         cycleId: String
     ) {
         val next: CloudBackupStateEntity? = store.updateReturning { current ->
-            val validCycle = !automatic || current.scheduled_cycle_id == cycleId
-            if (current.connection_generation != expected.connection ||
-                current.schedule_generation != expected.schedule || !validCycle || current.folder_id == null ||
-                automatic && current.pause_reason == BackupPauseReason.AFTER_RESTORE.name) {
-                return@updateReturning current to null
-            }
+            if (!current.allows(expected, cycleId, automatic)) return@updateReturning current to null
             val shouldSchedule = current.automatic_enabled && current.pause_reason == BackupPauseReason.NONE.name
             val generation = if (shouldSchedule) current.schedule_generation + 1 else current.schedule_generation
             current.copy(
@@ -1935,13 +1967,18 @@ class CloudBackupCoordinator internal constructor(
     }
 
     private suspend fun isGenerationCurrent(expected: Generation, cycleId: String,
-        automatic: Boolean): Boolean {
-        val current = store.state()
-        val validCycle = !automatic || current.scheduled_cycle_id == cycleId
-        return current.provider == drive.provider.name && current.connection_generation == expected.connection &&
-            current.schedule_generation == expected.schedule && validCycle && current.folder_id != null &&
-            (!automatic || current.pause_reason != BackupPauseReason.AFTER_RESTORE.name)
-    }
+        automatic: Boolean): Boolean = store.state().allows(expected, cycleId, automatic)
+
+    /**
+     * Whether a run begun at [expected] may still act: the same connection and folder, and no restore since it began.
+     * An automatic run must also still be the scheduled cycle, which turning automatic backups off or a new interval
+     * replaces. A manual run is not tied to the schedule, so changing it while one runs does not cancel that one.
+     */
+    private fun CloudBackupStateEntity.allows(expected: Generation, cycleId: String, automatic: Boolean): Boolean =
+        provider == drive.provider.name && connection_generation == expected.connection && folder_id != null &&
+            observed_restore_attempt_id == expected.restore &&
+            (!automatic || schedule_generation == expected.schedule && scheduled_cycle_id == cycleId &&
+                pause_reason != BackupPauseReason.AFTER_RESTORE.name)
 
     private suspend fun reconcileRestorePause() {
         val maintenance = database.audit().maintenanceState()
@@ -2103,8 +2140,11 @@ class CloudBackupCoordinator internal constructor(
         file.setReadable(true, true); file.setWritable(true, true); file.setExecutable(true, true)
     }
 
-    /** What a cycle depends on. Data edits are not part of it; a restore advances the schedule generation. */
-    private data class Generation(val connection: Long, val schedule: Long)
+    /**
+     * What a cycle depends on. Data edits are not part of it. [restore] is the last restore this device had taken note
+     * of when the run began: one committed during the run is noted under another id, and the run stops.
+     */
+    private data class Generation(val connection: Long, val schedule: Long, val restore: String? = null)
 
     private companion object {
         val SAFE_ID = Regex("[0-9a-fA-F-]{36}")
