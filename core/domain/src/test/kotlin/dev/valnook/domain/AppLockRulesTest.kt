@@ -92,6 +92,20 @@ class AppLockRulesTest {
         assertTrue(lock.locked)
     }
 
+    @Test fun a_page_that_opens_after_the_user_left_does_not_stretch_the_grace() {
+        val lock = rules()
+        lock.started()
+        lock.unlocked()
+        // The page gets ready on another thread; the user leaves meanwhile, and only then is it opened.
+        lock.stopped()
+        time += 1_000
+        lock.departing()
+        time += GRACE_MS
+        assertTrue(lock.wouldLock())
+        lock.started()
+        assertTrue(lock.locked)
+    }
+
     @Test fun without_a_screen_lock_the_app_opens_and_locks_again_once_there_is_one() {
         screenLock = false
         val lock = rules()
@@ -123,6 +137,64 @@ class AppLockRulesTest {
 
         on = false
         assertFalse(lock.wouldLock())
+    }
+
+    @Test fun a_share_showing_data_closes_once_out_of_view_for_longer_than_the_grace() {
+        val lock = rules()
+        lock.started()
+        lock.unlocked()
+        val left = time
+        time += GRACE_MS
+        assertFalse(lock.shareCloses(left, departed = false, newProcess = false))
+        time += 1
+        assertTrue(lock.shareCloses(left, departed = false, newProcess = false))
+        assertTrue("the clock started again", lock.shareCloses(time + 1, departed = false, newProcess = false))
+
+        on = false
+        assertFalse("nothing closes while off", lock.shareCloses(left, departed = false, newProcess = false))
+        on = true
+        screenLock = false
+        assertFalse(lock.shareCloses(left, departed = false, newProcess = false))
+    }
+
+    @Test fun a_share_may_stay_away_longer_for_a_page_it_opened_itself() {
+        val lock = rules()
+        lock.started()
+        lock.unlocked()
+        val left = time
+        time += DEPARTURE_MS
+        assertFalse("back from the camera", lock.shareCloses(left, departed = true, newProcess = false))
+        time += 1
+        assertTrue(lock.shareCloses(left, departed = true, newProcess = false))
+    }
+
+    @Test fun a_share_in_use_is_judged_by_its_own_time_away_and_a_rotation_is_not_away() {
+        val lock = rules()
+        lock.started()
+        lock.unlocked()
+        lock.stopped()
+        // The share opened just after the main screen was left, and was in use since.
+        time += GRACE_MS * 4
+        assertTrue(lock.wouldLock())
+        assertFalse("a short switch to another app", lock.shareCloses(time - 1_000, departed = false, newProcess = false))
+        assertFalse("rotated", lock.shareCloses(null, departed = false, newProcess = false))
+    }
+
+    @Test fun a_share_made_again_in_a_new_process_closes_until_the_user_is_confirmed_there() {
+        // A new process: nobody confirmed in it yet.
+        val lock = rules()
+        assertTrue(lock.shareCloses(time - 1_000, departed = false, newProcess = true))
+        assertTrue("back from the camera too", lock.shareCloses(time - 1_000, departed = true, newProcess = true))
+        assertTrue("even without a recorded leave", lock.shareCloses(null, departed = false, newProcess = true))
+
+        lock.started()
+        lock.unlocked()
+        assertFalse(lock.shareCloses(time - 1_000, departed = false, newProcess = true))
+        assertTrue(lock.shareCloses(time - GRACE_MS - 1, departed = false, newProcess = true))
+
+        on = false
+        val off = rules()
+        assertFalse(off.shareCloses(null, departed = false, newProcess = true))
     }
 
     @Test fun the_locked_screen_asks_once_each_time_it_comes_into_view_and_again_on_request() {

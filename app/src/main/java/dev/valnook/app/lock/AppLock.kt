@@ -81,6 +81,13 @@ class AppLock private constructor(context: Context) : AppLockSettings {
     /** Whether a share opening now must keep existing data out of view. */
     fun restrictsShare(): Boolean = rules.wouldLock()
 
+    /** See [AppLockRules.shareCloses]; [leftAt] is on [now]. */
+    fun shareCloses(leftAt: Long?, departed: Boolean, newProcess: Boolean): Boolean =
+        rules.shareCloses(leftAt, departed, newProcess)
+
+    /** The lock's clock: elapsed time since boot, in milliseconds. */
+    fun now(): Long = SystemClock.elapsedRealtime()
+
     private fun publish() {
         gate.value = rules.state
         Snapshot.sendApplyNotifications()

@@ -65,9 +65,13 @@ class AppLockRules(
     /** Whether the main screen is behind the lock now. */
     val locked: Boolean get() = state.locked
 
-    /** The main screen is about to open a page of another app or of the system, and expects to come back. */
+    /**
+     * The main screen is about to open a page of another app or of the system, and expects to come back. Ignored once
+     * it is out of view already: a page that opens only after the user left on their own (one got ready on another
+     * thread meanwhile) must not stretch the time they may stay away to [DEPARTURE_MS].
+     */
     fun departing() {
-        departedAt = now()
+        if (leftAt == null) departedAt = now()
     }
 
     /** That page could not be opened after all. */
@@ -133,6 +137,24 @@ class AppLockRules(
         val time = now()
         departedAt?.let { return time - it > DEPARTURE_MS }
         return leftAt?.let { time - it > GRACE_MS } ?: false
+    }
+
+    /**
+     * Whether a share page that shows existing data closes as it comes back into view, rather than show it again. It
+     * cannot ask for the user, and it stays in the sharing app's task, so it may come back much later.
+     * - [leftAt] is when it last went out of view, on the clock of `now`; null when it did not (a configuration
+     *   change). Out of view for longer than [GRACE_MS] closes it; so does a clock behind [leftAt] (a restart).
+     * - [departed]: it went out of view for a page it opened itself (a picker, the camera), which may take up to
+     *   [DEPARTURE_MS], as for the main screen.
+     * - [newProcess]: it is made again from saved state in another process than the one it opened in. It closes
+     *   whenever the main screen would be locked, which a new process always is until the user is confirmed.
+     * - In the same process only its own time out of view counts: a page in use for a while does not close on a short
+     *   switch to another app because the main screen was left long ago.
+     */
+    fun shareCloses(leftAt: Long?, departed: Boolean, newProcess: Boolean): Boolean {
+        if (!enabled() || !screenLockSet()) return false
+        if (newProcess && wouldLock()) return true
+        return leftAt != null && now() - leftAt !in 0..(if (departed) DEPARTURE_MS else GRACE_MS)
     }
 
     companion object {

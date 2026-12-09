@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Process
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -68,6 +69,10 @@ class ShareActivity : ComponentActivity() {
     @Inject lateinit var sessions: AppSessionManager
     /** Whether this share keeps existing data out of view; decided when it first opens and kept through a rotation. */
     private var restricted = false
+    /** When this page last went out of view, on the lock's clock; null while in view and across a configuration change. */
+    private var leftAt: Long? = null
+    /** This page opened one of its own (a picker, the camera); cleared once it is in front again. */
+    private var departed = false
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
@@ -88,15 +93,59 @@ class ShareActivity : ComponentActivity() {
         // nothing is looked up.
         val lock = AppLock.of(this)
         restricted = savedInstanceState?.getBoolean(RESTRICTED) ?: lock.restrictsShare()
+        // Made again from saved state, as after this process ended: a page that showed existing data closes when it
+        // may no longer show it. Not remade restricted instead: the chat it restores may hold an earlier conversation.
+        if (savedInstanceState != null && !restricted) {
+            val left = savedInstanceState.takeIf { it.containsKey(LEFT_AT) }?.getLong(LEFT_AT)
+            val newProcess = savedInstanceState.getLong(PROCESS) != Process.getStartElapsedRealtime()
+            if (lock.shareCloses(left, savedInstanceState.getBoolean(DEPARTED), newProcess)) {
+                finish()
+                return
+            }
+        }
         // This page sits in the sharing app's task, and its recents picture would keep what it showed; with the
         // lock on, none is kept.
         lifecycleScope.launch { lock.enabled.collect { setRecentsScreenshotEnabled(!it) } }
         setContent { ShareRoot(sessions, shared, restricted) { saved -> close(saved) } }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Back in view: a page that showed existing data closes once it was away too long, as it cannot ask for the user.
+        val left = leftAt ?: return
+        leftAt = null
+        if (!restricted && AppLock.of(this).shareCloses(left, departed, newProcess = false)) finish()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        departed = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) leftAt = AppLock.of(this).now()
+    }
+
+    // Called after onStop, so a page saved on its way out of view keeps when and how it left.
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(RESTRICTED, restricted)
+        outState.putLong(PROCESS, Process.getStartElapsedRealtime())
+        leftAt?.let { outState.putLong(LEFT_AT, it) }
+        outState.putBoolean(DEPARTED, departed)
+    }
+
+    // The pickers and the camera of the bill page and the chat start here, as does any startActivity.
+    @Deprecated("Deprecated in ComponentActivity")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        departed = true
+        try {
+            @Suppress("DEPRECATION") super.startActivityForResult(intent, requestCode, options)
+        } catch (error: Throwable) {
+            departed = false
+            throw error
+        }
     }
 
     private fun close(saved: Boolean) {
@@ -106,6 +155,9 @@ class ShareActivity : ComponentActivity() {
 
     private companion object {
         const val RESTRICTED = "restricted"
+        const val LEFT_AT = "leftAt"
+        const val PROCESS = "process"
+        const val DEPARTED = "departed"
     }
 }
 
