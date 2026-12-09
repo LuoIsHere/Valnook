@@ -12,6 +12,7 @@ import dev.valnook.domain.repository.BillRepository
 import dev.valnook.domain.repository.OverviewRepository
 import dev.valnook.domain.repository.SettingsRepository
 import dev.valnook.feature.bills.ReimbursementsViewModel
+import dev.valnook.feature.bills.listedType
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -39,8 +40,9 @@ internal data class WebBillFilter(
 ) {
     val active: Boolean get() = type != null || categoryId != null || cashAccountId != null || counted != null
 
+    /** Expense also keeps refunds and reimbursements, which its total nets out ([listedType]). */
     fun matches(bill: Bill): Boolean =
-        (type == null || bill.type == type) &&
+        (type == null || bill.listedType == type) &&
             (categoryId == null || bill.categoryId == categoryId || bill.subCategoryId == categoryId) &&
             (cashAccountId == null || bill.cashAccountId == cashAccountId || bill.toCashAccountId == cashAccountId) &&
             (counted == null || (bill.type != BillType.TRANSFER && bill.counted == counted))

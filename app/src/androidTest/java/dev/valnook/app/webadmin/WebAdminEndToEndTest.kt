@@ -1233,6 +1233,13 @@ class WebAdminEndToEndTest {
                 assertTrue(it, coatJson.has(it)) }
             assertEquals("100.00", coatJson.getString("refunded")); assertEquals("200.00", coatJson.getString("value"))
             assertEquals(listOf("Synthetic pay"), notes(get("/api/v1/bills?month=2025-03&type=income")))
+            // Expense lists the refund and the reimbursement its total nets out, newest first; the total stays.
+            fun types(value: JSONObject) = value.getJSONArray("items")
+                .let { items -> (0 until items.length()).map { items.getJSONObject(it).getString("type") } }
+            val expenses = get("/api/v1/bills?month=2025-03&type=expense")
+            assertEquals(listOf("REIMBURSEMENT", "REFUND", "EXPENSE", "EXPENSE", "EXPENSE"), types(expenses))
+            assertEquals("300.00", expenses.getJSONObject("totals").getString("expense"))
+            assertEquals(listOf("REFUND", "EXPENSE"), types(get("/api/v1/bills?month=2025-03&type=expense&categoryId=$shopping")))
             val foodOnly = get("/api/v1/bills?month=2025-03&categoryId=$food")
             assertEquals(listOf("Synthetic web lunch"), notes(foodOnly))
             // A filter narrows the summary to the bills it keeps, last month's through the same filter.

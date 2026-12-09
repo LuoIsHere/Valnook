@@ -177,17 +177,20 @@ private enum class FilterSheet { CATEGORY, ACCOUNT }
     val totals = state.monthTotals
     val base = state.base?.code
     val colors = MaterialTheme.colorScheme
+    // Transfers are neither expense nor income: with only them listed, the header counts them and has no totals.
+    val transfers = state.filter.type == BillType.TRANSFER
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("bills-month-summary"),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // With a filter set, the totals count only what it keeps, and say so.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Text(stringResource(R.string.bills_month_expense), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (!transfers) Text(stringResource(R.string.bills_month_expense), style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant)
             state.filteredCount?.let { count ->
                 StatusTag(pluralStringResource(R.plurals.bills_filtered_count, count, count), TagTone.NEUTRAL,
                     Modifier.testTag("bills-filtered-count"))
             }
         }
-        Text(totals?.let { totalText(it.expense, base, it) } ?: "—", Modifier.testTag("bills-month-expense"),
+        if (!transfers) Text(totals?.let { totalText(it.expense, base, it) } ?: "—", Modifier.testTag("bills-month-expense"),
             style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"), maxLines = 1,
             overflow = TextOverflow.Ellipsis)
         if (totals != null) {
@@ -355,11 +358,12 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
 }
 
 /** What each set filter is called, for its chip and the summary; null where that filter is not set. */
-private data class FilterLabels(val type: String?, val category: String?, val account: String?, val cycle: String?,
-    val counted: String?) {
-    /** The set filters in a line; the type is left out with a category, which already says it. */
-    fun summary(): String = listOfNotNull(type.takeIf { category == null }, category, account, cycle, counted)
-        .joinToString(" · ")
+internal data class FilterLabels(val category: String?, val account: String?, val cycle: String?, val counted: String?) {
+    /**
+     * The set filters in a line, or null when none is set. The type is never in it: the type control above the list
+     * already shows it.
+     */
+    fun summary(): String? = listOfNotNull(category, account, cycle, counted).joinToString(" · ").ifEmpty { null }
 }
 
 @Composable private fun filterLabels(state: BillsState): FilterLabels {
@@ -373,7 +377,7 @@ private data class FilterLabels(val type: String?, val category: String?, val ac
             { kind -> if (kind == BillCategoryKind.EXPENSE) expense else income }) } ?: missing
     }
     val cycle = state.cycle?.let(cycleLabel(state))
-    return FilterLabels(filter.type?.let { stringResource(typeLabel(it)) }, category,
+    return FilterLabels(category,
         filter.cashAccountId?.let { state.accounts[it]?.label() ?: stringResource(R.string.bills_filter_account) }, cycle,
         filter.counted?.let { stringResource(if (it) R.string.bills_filter_counted_yes_chip else R.string.bills_filter_counted_no_chip) })
 }
@@ -418,10 +422,9 @@ private enum class TypeChoice(val type: BillType?) { ALL(null), EXPENSE(BillType
     }
 }
 
-/** While a filter is set: what it keeps, in a line, and a way to clear them all. */
+/** While a filter besides the type is set: what it keeps, in a line, and a way to clear them all. */
 @Composable private fun FilterSummary(state: BillsState, vm: BillsViewModel) {
-    if (!state.filter.active) return
-    val summary = filterLabels(state).summary()
+    val summary = filterLabels(state).summary() ?: return
     Row(Modifier.fillMaxWidth().testTag("bills-filter-summary"), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.bills_filter_summary, summary), Modifier.weight(1f).testTag("bills-filter-summary-text"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,

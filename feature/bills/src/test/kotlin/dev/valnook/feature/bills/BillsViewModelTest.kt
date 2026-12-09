@@ -238,6 +238,49 @@ class BillsViewModelTest {
         assertEquals(4, vm.state.value.days.sumOf { it.bills.size })
     }
 
+    @Test fun the_expense_type_lists_the_refunds_and_reimbursements_its_total_nets_out() = runTest(dispatcher) {
+        november()
+        // 10.00 of lunch came back as a refund, 2.00 of travel as a reimbursement; both carry their expense's category.
+        val lunch = all[0].copy(refundedMinor = 1_000)
+        val travel = all[3].copy(reimbursedMinor = 200)
+        val refund = bill("2026-11-09", 1_000, 6, type = BillType.REFUND, sub = LUNCH).copy(parentId = lunch.id)
+        val repaid = bill("2026-11-10", 200, 5, type = BillType.REIMBURSEMENT, category = TRAVEL).copy(parentId = travel.id)
+        all = listOf(lunch, all[1], all[2], travel, all[4], all[5], refund, repaid)
+        val vm = viewModel()
+        assertEquals(BigDecimal("55.00"), vm.expense())
+
+        vm.setCategory(LUNCH)
+        assertEquals(listOf(1_000L, 3_000L), vm.listed())
+        assertEquals(BigDecimal("20.00"), vm.expense())
+        assertEquals(2, vm.state.value.filteredCount)
+        vm.setCategory(null)
+        assertEquals(BillType.EXPENSE, vm.state.value.filter.type)
+        assertEquals(listOf(200L, 400L, 700L, 1_000L, 1_000L, 2_000L, 3_000L), vm.listed())
+        assertEquals(BigDecimal("55.00"), vm.expense())
+        // Neither comes off income.
+        vm.setType(BillType.INCOME)
+        assertEquals(listOf(100_000L), vm.listed())
+        assertFalse(BillFilter(type = BillType.INCOME).matches(refund))
+    }
+
+    @Test fun transfers_alone_are_counted_without_totals() = runTest(dispatcher) {
+        november()
+        all = all + bill("2026-11-09", 5_000, 6, type = BillType.TRANSFER, category = null)
+        val vm = viewModel()
+        vm.setType(BillType.TRANSFER)
+        assertEquals(listOf(5_000L), vm.listed())
+        assertNull(vm.state.value.monthTotals)
+        assertEquals(1, vm.state.value.filteredCount)
+        vm.setType(BillType.EXPENSE)
+        assertEquals(BigDecimal("67.00"), vm.expense())
+    }
+
+    @Test fun the_filter_summary_never_names_the_type() {
+        // The type alone leaves nothing to sum up.
+        assertNull(FilterLabels(null, null, null, null).summary())
+        assertEquals("Food · Synthetic bank · Counted", FilterLabels("Food", "Synthetic bank", null, "Counted").summary())
+    }
+
     @Test fun type_and_category_never_contradict_each_other() = runTest(dispatcher) {
         val vm = viewModel()
         fun filter() = vm.state.value.filter

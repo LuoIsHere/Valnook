@@ -27,11 +27,11 @@ data class BillFilter(
     val active: Boolean get() = type != null || categoryId != null || cashAccountId != null || counted != null
 
     /**
-     * A top-level category matches its bills and its sub-categories' (a bill's sub-category always belongs to its
-     * category); a sub-category matches only its own.
+     * A type keeps the bills its total counts, by [listedType]. A top-level category matches its bills and its
+     * sub-categories' (a bill's sub-category always belongs to its category); a sub-category matches only its own.
      */
     fun matches(bill: Bill): Boolean =
-        (type == null || bill.type == type) &&
+        (type == null || bill.listedType == type) &&
             (categoryId == null || bill.categoryId == categoryId || bill.subCategoryId == categoryId) &&
             (cashAccountId == null || bill.cashAccountId == cashAccountId || bill.toCashAccountId == cashAccountId) &&
             (counted == null || (bill.type != BillType.TRANSFER && bill.counted == counted))
@@ -50,6 +50,13 @@ data class BillFilter(
         return copy(type = type, categoryId = if (conflicts) null else categoryId)
     }
 }
+
+/**
+ * The type a bill is listed under by the type filter, so that a type lists exactly the bills its total counts: a
+ * refund or reimbursement comes off the expense it belongs to, so it is listed under expense; no bill comes off
+ * income. Every other bill is listed under its own type.
+ */
+val Bill.listedType: BillType get() = if (isSettlement) BillType.EXPENSE else type
 
 /** Where a note search looks besides the month on screen (the default, null): another month, a year, or everywhere. */
 sealed interface BillSearchScope {
@@ -79,10 +86,10 @@ data class BillsState(
     val days: List<BillDay> = emptyList(),
     /**
      * The header's expense and income: of the bills the filter keeps while one is set, of every bill in the month
-     * (or cycle) otherwise; null while searching.
+     * (or cycle) otherwise. Null while searching, and while the type filter keeps only transfers, which are neither.
      */
     val monthTotals: BillTotals? = null,
-    /** How many bills [monthTotals] counts while a filter narrows them; null when they count the whole month. */
+    /** How many bills the list shows while a filter narrows it; null when the header counts the whole month. */
     val filteredCount: Int? = null,
     /** The search found as many bills as it fetches at most: older matches are left out. */
     val searchCapped: Boolean = false,
@@ -183,10 +190,15 @@ class BillsViewModel(
         val current = profile?.let { runCatching { CreditBillingCalendar.currentCycle(today, it) }.getOrNull() }
         val shownCycle = fetched.cycle?.cycle?.takeIf { profile != null }
         // With a filter set (a cycle always has one: its card), the header counts what the list shows; without one,
-        // every bill in the month. A search shows none: its matches can come from any month.
+        // every bill in the month. A search shows none: its matches can come from any month. Transfers alone have
+        // none either: they are neither income nor expense, so the header only counts them.
         val narrowed = listed.query.isEmpty() && listed.filter.active
-        BillsState(listed.month, listed.query, listed.filter, days,
-            if (listed.query.isNotEmpty()) null else if (narrowed) counting.totals(shown) else counting.totals(),
+        val totals = when {
+            listed.query.isNotEmpty() || listed.filter.type == BillType.TRANSFER -> null
+            narrowed -> counting.totals(shown)
+            else -> counting.totals()
+        }
+        BillsState(listed.month, listed.query, listed.filter, days, totals,
             if (narrowed) shown.size else null, fetched.capped,
             categories.associateBy { it.id }, categories, accounts.associateBy { it.cashAccountId }, accounts,
             counting.base, true, firstMonth,

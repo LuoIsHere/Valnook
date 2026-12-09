@@ -1,9 +1,12 @@
 package dev.valnook.app
 
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
@@ -12,10 +15,12 @@ import dev.valnook.domain.model.BillDraft
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.NavigationConfiguration
 import dev.valnook.domain.model.NavigationItemId
+import dev.valnook.domain.model.SettlementDraft
 import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveBill
 import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.domain.repository.SaveNavigationConfiguration
+import dev.valnook.domain.repository.SettleBill
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -23,6 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
@@ -618,23 +624,35 @@ class BillsUiTest {
         rule.waitUntil(8_000) { rule.onAllNodesWithTag("bills-account-sheet").fetchSemanticsNodes().isEmpty() }
     }
 
-    /** Lunch and a taxi ride as expenses, and pay as income, all today; totals in yuan. */
-    private fun recordForFilters() {
+    /** Lunch and a taxi ride as expenses, and pay as income, all today; totals in yuan. Returns the lunch. */
+    private fun recordForFilters(): Long {
         val categories = runBlocking { graph.bills!!.observeCategories().first() }
         fun key(value: String) = categories.single { it.builtinKey == value }.id
-        runBlocking {
+        return runBlocking {
             val settings = graph.settings.observeSettings().first()
             graph.settingsWriter.applyChange(dev.valnook.domain.repository.SaveFinancialSettings(settings.revision,
                 dev.valnook.domain.model.Currency.of("CNY"), emptyList()))
             fun save(type: BillType, amount: Long, top: String, sub: String, note: String) = runBlocking {
                 graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(type,
                     graph.clock.millis() - 60_000, amount, "CNY", 0, cashId, amount, categoryId = key(top),
-                    subCategoryId = key(sub), note = note)))
+                    subCategoryId = key(sub), note = note))).id
             }
-            save(BillType.EXPENSE, 3_000, "food", "food.lunch", "合成午餐")
+            val lunch = save(BillType.EXPENSE, 3_000, "food", "food.lunch", "合成午餐")
             save(BillType.EXPENSE, 2_000, "transport", "transport.taxi", "合成打车")
             save(BillType.INCOME, 100_000, "income.pay", "income.pay.salary", "合成工资")
+            lunch
         }
+    }
+
+    /** With `-e shots true`, the screen as it is now, for looking at by hand. */
+    private fun capture(name: String) {
+        if (!TestShots.enabled) return
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val output = File(context.getExternalFilesDir(null), "bills-test/$name.png")
+        output.parentFile!!.mkdirs()
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
     }
 
     private fun shown(note: String) = rule.onAllNodesWithText(note).fetchSemanticsNodes().isNotEmpty()
@@ -643,13 +661,21 @@ class BillsUiTest {
         rule.onAllNodes(hasTestTag("bills-month-expense") and hasText(text)).fetchSemanticsNodes().isNotEmpty()
     }
 
-    /** A category picked in its sheet narrows the list, and the header counts only what is left. */
+    /**
+     * A category picked in its sheet narrows the list, and the header counts only what is left. The type follows the
+     * category, and expense keeps the refund its total nets out.
+     */
     @Test fun a_category_picked_in_its_sheet_narrows_the_list_and_the_totals() {
-        recordForFilters()
+        val lunch = recordForFilters()
+        runBlocking {
+            graph.commands.execute(SettleBill(UUID.randomUUID().toString(), lunch,
+                graph.bills!!.observeBill(lunch).first()!!.revision, BillType.REFUND,
+                SettlementDraft(graph.clock.millis() - 30_000, 1_000, cashId, 1_000)))
+        }
         val categories = runBlocking { graph.bills!!.observeCategories().first() }
         fun key(value: String) = categories.single { it.builtinKey == value }.id
-        rule.waitUntil(8_000) { shown("合成午餐") && shown("合成打车") && shown("合成工资") }
-        expense("50.00 CNY")
+        rule.waitUntil(8_000) { shown("合成午餐") && shown("退款 · 合成午餐") && shown("合成打车") && shown("合成工资") }
+        expense("40.00 CNY")
         rule.onAllNodesWithTag("bills-filter-summary").assertCountEquals(0)
 
         rule.onNodeWithTag("bills-filter-category").performClick()
@@ -659,13 +685,14 @@ class BillsUiTest {
         rule.onNodeWithTag("bills-category-expand-${key("food")}").performClick()
         rule.onNodeWithTag("bills-category-${key("food.lunch")}").performClick()
         rule.waitUntil(8_000) { rule.onAllNodesWithTag("bills-category-sheet").fetchSemanticsNodes().isEmpty() }
-        rule.waitUntil(8_000) { shown("合成午餐") && !shown("合成打车") && !shown("合成工资") }
-        expense("30.00 CNY")
-        rule.onNodeWithText("已筛选 · 1 笔").assertExists()
+        rule.waitUntil(8_000) { shown("合成午餐") && shown("退款 · 合成午餐") && !shown("合成打车") && !shown("合成工资") }
+        expense("20.00 CNY")
+        rule.onNodeWithText("已筛选 · 2 笔").assertExists()
         rule.onNodeWithTag("bills-filter-category").assertTextContains("餐饮 › 午餐")
         rule.onNodeWithTag("bills-filter-summary-text").assertTextEquals("已筛选：餐饮 › 午餐")
         // The type follows the category.
         rule.onNodeWithTag("bills-type-EXPENSE").assertIsSelected()
+        capture("bills-filter-category-refund")
 
         // Its parent takes in every food subcategory; the sheet now opens on the chosen one.
         rule.onNodeWithTag("bills-filter-category").performClick()
@@ -676,11 +703,35 @@ class BillsUiTest {
         rule.onNodeWithTag("bills-filter-category").assertTextContains("餐饮")
         rule.waitUntil(8_000) { shown("合成午餐") && !shown("合成打车") }
 
-        // Income cannot have a food category, so it goes.
+        // Income cannot have a food category, so it goes. The type control already shows the type: no summary line.
         rule.onNodeWithTag("bills-type-INCOME").performClick()
-        rule.waitUntil(8_000) { shown("合成工资") && !shown("合成午餐") }
+        rule.waitUntil(8_000) { shown("合成工资") && !shown("合成午餐") && !shown("退款 · 合成午餐") }
         rule.onNodeWithTag("bills-filter-category").assertTextContains("分类")
-        rule.onNodeWithTag("bills-filter-summary-text").assertTextEquals("已筛选：收入")
+        rule.onAllNodesWithTag("bills-filter-summary").assertCountEquals(0)
+    }
+
+    /** Transfers are neither expense nor income: listing only them counts them and shows no totals. */
+    @Test fun transfers_alone_are_counted_without_totals() {
+        recordForFilters()
+        runBlocking {
+            graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.TRANSFER,
+                graph.clock.millis() - 30_000, 2_000, "CNY", 0, cashId, 2_000,
+                transferKind = dev.valnook.domain.model.TransferKind.TO_EXTERNAL, counterparty = "合成家人",
+                note = "合成转账")))
+        }
+        rule.waitUntil(8_000) { shown("合成转账") && shown("合成午餐") }
+        rule.onNodeWithTag("bills-type-TRANSFER").performClick()
+        rule.waitUntil(8_000) { shown("合成转账") && !shown("合成午餐") && !shown("合成工资") }
+        rule.onNodeWithText("已筛选 · 1 笔").assertExists()
+        rule.onAllNodesWithTag("bills-month-expense").assertCountEquals(0)
+        rule.onAllNodesWithTag("bills-month-income-balance").assertCountEquals(0)
+        rule.onAllNodesWithTag("bills-filter-summary").assertCountEquals(0)
+        capture("bills-filter-transfer")
+
+        rule.onNodeWithTag("bills-type-ALL").performClick()
+        rule.waitUntil(8_000) { shown("合成转账") && shown("合成午餐") }
+        expense("50.00 CNY")
+        rule.onNodeWithTag("bills-month-income-balance").assertExists()
     }
 
     /** With nothing left after filtering, the empty list offers to clear the filters. */

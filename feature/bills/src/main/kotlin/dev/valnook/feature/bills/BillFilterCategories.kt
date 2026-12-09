@@ -43,7 +43,7 @@ fun categoryFilterLabel(category: BillCategory, categories: List<BillCategory>, 
 
 /**
  * The bill type a category is chosen for: expense categories on expenses, income ones on income. (Refunds and
- * reimbursements carry their expense's category without being expenses.)
+ * reimbursements carry their expense's category and are listed under expense with it; see [listedType].)
  */
 val BillCategoryKind.billType: BillType get() = when (this) {
     BillCategoryKind.EXPENSE -> BillType.EXPENSE
