@@ -11,12 +11,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -434,9 +438,25 @@ private const val CATEGORY_COLUMNS = 5
         color = MaterialTheme.colorScheme.error)
 }
 
-/** The keypad: digits, the four operations, delete (hold to clear), record another, and confirm. */
+/** The keypad's padding above and below its keys. */
+private val KEYPAD_VERTICAL_PADDING = 6.dp
+
+/**
+ * A keypad row as tall as about 5.6% of the window, so the keypad gives a short screen more room for the form,
+ * never under the 48dp a key needs to be tapped reliably.
+ */
+@Composable internal fun keypadRowHeight(): Dp {
+    val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    return (height * 0.056f).coerceIn(48.dp, 52.dp)
+}
+
+/**
+ * The keypad: digits, the four operations, delete (hold to clear), record another, and confirm. [rowHeight] is each
+ * of the four rows; the confirm key takes two.
+ */
 @Composable fun BillKeypad(confirmLabel: String, confirmEnabled: Boolean, againEnabled: Boolean,
-    onKey: (BillKey) -> Unit, onConfirm: () -> Unit, onAgain: () -> Unit, bottomSpace: Dp = 0.dp) {
+    onKey: (BillKey) -> Unit, onConfirm: () -> Unit, onAgain: () -> Unit, bottomSpace: Dp = 0.dp,
+    rowHeight: Dp = keypadRowHeight()) {
     val rows = listOf(
         listOf(BillKey.D1, BillKey.D2, BillKey.D3, BillKey.PLUS),
         listOf(BillKey.D4, BillKey.D5, BillKey.D6, BillKey.MINUS),
@@ -445,36 +465,47 @@ private const val CATEGORY_COLUMNS = 5
     val againLabel = stringResource(R.string.bill_again)
     val deleteLabel = stringResource(R.string.bill_key_delete)
     GlassSurface(Modifier.fillMaxWidth().testTag("bill-keypad"), shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
-        Row(Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 8.dp + bottomSpace)) {
+        Row(Modifier.padding(start = 8.dp, top = KEYPAD_VERTICAL_PADDING, end = 8.dp, bottom = KEYPAD_VERTICAL_PADDING + bottomSpace)) {
             Column(Modifier.weight(4f)) {
                 rows.forEach { row ->
-                    Row { row.forEach { key -> KeyButton(key.symbol, Modifier.weight(1f), onClick = { onKey(key) }, tag = "bill-key-${key.name}") } }
+                    Row { row.forEach { key -> KeyButton(key.symbol, Modifier.weight(1f), rowHeight, onClick = { onKey(key) },
+                        tag = "bill-key-${key.name}") } }
                 }
             }
             Column(Modifier.weight(1f)) {
-                KeyButton("⌫", Modifier.fillMaxWidth(), description = deleteLabel, onClick = { onKey(BillKey.BACKSPACE) },
+                KeyButton("⌫", Modifier.fillMaxWidth(), rowHeight, description = deleteLabel, onClick = { onKey(BillKey.BACKSPACE) },
                     onLongClick = { onKey(BillKey.CLEAR) }, tag = "bill-key-BACKSPACE")
-                KeyButton(againLabel, Modifier.fillMaxWidth(), enabled = againEnabled, onClick = onAgain, small = true, tag = "bill-again")
-                KeyButton(confirmLabel, Modifier.fillMaxWidth(), height = 112.dp, enabled = confirmEnabled, primary = true,
+                KeyButton(againLabel, Modifier.fillMaxWidth(), rowHeight, enabled = againEnabled, onClick = onAgain, small = true,
+                    tag = "bill-again")
+                KeyButton(confirmLabel, Modifier.fillMaxWidth(), rowHeight * 2, enabled = confirmEnabled, primary = true,
                     onClick = onConfirm, tag = "bill-confirm")
             }
         }
     }
 }
 
+/**
+ * One key. The whole cell takes the touch, gaps included, so no tap between keys is lost; the rounded key inside it
+ * shows the press. The label shrinks to fit a narrow key or a large font instead of being cut off.
+ */
 @OptIn(ExperimentalFoundationApi::class)
-@Composable private fun KeyButton(label: String, modifier: Modifier, height: Dp = 56.dp, enabled: Boolean = true,
+@Composable private fun KeyButton(label: String, modifier: Modifier, height: Dp, enabled: Boolean = true,
     primary: Boolean = false, small: Boolean = false, description: String? = null, onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit, tag: String) {
     val colors = MaterialTheme.colorScheme
-    Box(modifier.height(height).padding(3.dp).clip(RoundedCornerShape(14.dp))
+    val interaction = remember { MutableInteractionSource() }
+    val style = if (small) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleLarge
+    Box(modifier.height(height)
+        .combinedClickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick,
+            onLongClick = onLongClick)
+        .semantics { if (description != null) contentDescription = description }.testTag(tag)
+        .padding(3.dp).clip(RoundedCornerShape(14.dp))
         .background(if (primary && enabled) colors.primary else colors.surfaceContainerHigh.copy(alpha = if (enabled) 0.7f else 0.35f))
-        .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick, onLongClick = onLongClick)
-        .semantics { if (description != null) contentDescription = description }.testTag(tag),
+        .indication(interaction, ripple()),
         contentAlignment = Alignment.Center) {
-        Text(label, style = if (small) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleLarge,
+        Text(label, Modifier.padding(horizontal = 4.dp), style = style,
             color = when { primary && enabled -> colors.onPrimary; enabled -> colors.onSurface; else -> colors.onSurfaceVariant },
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, style.fontSize, .5.sp))
     }
 }
 
