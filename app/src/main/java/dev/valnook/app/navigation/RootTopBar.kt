@@ -188,11 +188,11 @@ internal fun RootTopBarActions(current: NavKey, walletDetail: Boolean, wallet: W
         is CashBalanceEditKey -> dev.valnook.feature.cash.CashBalanceSaveAction(toolbars.balance)
         is DepositFormKey -> dev.valnook.feature.deposits.DepositSaveAction(toolbars.deposit)
         is CashKey -> dev.valnook.designsystem.DeleteIconButton(
-            stringResource(dev.valnook.feature.accounts.R.string.account_delete_title),
+            stringResource(dev.valnook.feature.accounts.R.string.account_delete_balance_account),
             { onDeleteAccount(current.accountId, current.cashAccountId) }, Modifier.testTag("cash-delete-open"))
         is AccountEditKey -> {
             current.id?.let { id -> dev.valnook.designsystem.DeleteIconButton(
-                stringResource(dev.valnook.feature.accounts.R.string.account_delete_title),
+                stringResource(dev.valnook.feature.accounts.R.string.account_delete_account),
                 { onDeleteAccount(id, null) }, Modifier.testTag("account-delete-open"),
                 enabled = toolbars.accountEdit?.enabled == true) }
             IconButton({ toolbars.editSort?.invoke() },

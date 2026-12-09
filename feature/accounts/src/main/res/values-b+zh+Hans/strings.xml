@@ -49,6 +49,8 @@
     <string name="account_cancel_balance_account">放弃添加子账户</string>
     <string name="account_delete_balance_account">删除子账户</string>
     <string name="account_delete_title">删除这个账户？</string>
+    <string name="account_delete_child_title">删除这个子账户？</string>
+    <string name="account_delete_account">删除账户</string>
     <string name="account_delete_confirm">删除</string>
     <string name="account_add_balance_account">＋ 添加子账户</string>
     <string name="account_review_retry">核对并重试</string>

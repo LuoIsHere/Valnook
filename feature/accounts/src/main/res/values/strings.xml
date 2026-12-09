@@ -49,6 +49,8 @@
     <string name="account_cancel_balance_account">Discard new subaccount</string>
     <string name="account_delete_balance_account">Delete subaccount</string>
     <string name="account_delete_title">Delete this account?</string>
+    <string name="account_delete_child_title">Delete this subaccount?</string>
+    <string name="account_delete_account">Delete account</string>
     <string name="account_delete_confirm">Delete</string>
     <string name="account_add_balance_account">+ Add subaccount</string>
     <string name="account_review_retry">Review and retry</string>

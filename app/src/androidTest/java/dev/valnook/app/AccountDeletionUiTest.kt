@@ -79,6 +79,7 @@ class AccountDeletionUiTest {
         rule.onNodeWithText("Mastercard",substring=true).assertExists()
         // Each new own limit is grouped like other amounts.
         assertEquals(2,rule.onAllNodesWithText("20 000.00 CNY",substring=true).fetchSemanticsNodes().size)
+        rule.onNodeWithText(rule.activity.getString(dev.valnook.feature.accounts.R.string.account_delete_child_title)).assertExists()
         image("account-delete-light")
         rule.onNodeWithText(rule.activity.getString(dev.valnook.core.designsystem.R.string.cancel)).performClick()
         assertTrue(cancelled);assertEquals(0,calls)

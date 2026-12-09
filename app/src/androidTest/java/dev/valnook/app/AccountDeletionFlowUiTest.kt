@@ -38,7 +38,8 @@ class AccountDeletionFlowUiTest {
         rule.waitUntil(10000){rule.onAllNodesWithContentDescription(edit).fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithContentDescription(edit).performClick()
         rule.waitUntil(10000){rule.onAllNodesWithTag("account-delete-open").fetchSemanticsNodes().any{!it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled)}}
-        rule.onNodeWithTag("account-delete-open").performClick()
+        rule.onNodeWithTag("account-delete-open")
+            .assertContentDescriptionEquals(rule.activity.getString(dev.valnook.feature.accounts.R.string.account_delete_account)).performClick()
         val prefix=rule.activity.getString(dev.valnook.feature.accounts.R.string.account_delete_code,"")
         try { rule.waitUntil(10000){rule.onAllNodesWithText(prefix,substring=true).fetchSemanticsNodes().isNotEmpty()} }
         catch(failure:Throwable) {
@@ -48,6 +49,7 @@ class AccountDeletionFlowUiTest {
             }
             throw failure
         }
+        rule.onNodeWithText(rule.activity.getString(dev.valnook.feature.accounts.R.string.account_delete_title)).assertExists()
         val text=rule.onNodeWithText(prefix,substring=true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString{it.text}
         val code=Regex("[0-9]{6}").find(text)!!.value
         rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performScrollTo().performTextInput(code)

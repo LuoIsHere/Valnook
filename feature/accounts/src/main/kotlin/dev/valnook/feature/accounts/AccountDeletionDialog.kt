@@ -39,7 +39,7 @@ import java.util.UUID
     } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (!busy) onDismiss() }
     ValnookDialog(onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.account_delete_title)) },
+        title = { Text(stringResource(if (cashId == null) R.string.account_delete_title else R.string.account_delete_child_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val p = preview
