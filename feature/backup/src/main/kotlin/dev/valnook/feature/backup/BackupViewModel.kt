@@ -153,6 +153,7 @@ class BackupViewModel(
     }
 
     private suspend fun stageCloudRestore(value: CloudBackupDescriptor) {
+        releaseStagedCloud()
         try {
             val preview = cloudPreview(value, null)
             mutable.value = state.value.copy(busy = false, stage = null, preview = preview,
@@ -167,9 +168,21 @@ class BackupViewModel(
         }
     }
 
-    /** Downloads [value] again for each attempt: the staged copy is released as soon as it was read. */
+    /** The cloud backup downloaded for a restore that waits for its passphrase or recovery key. */
+    private var stagedCloud: CloudRestoreDownload? = null
+
+    private fun releaseStagedCloud() {
+        stagedCloud?.let { cloudBackup.releaseStagedRestore(it.localId) }
+        stagedCloud = null
+    }
+
+    /**
+     * Downloads [value] once. While its secret is asked for, the (still encrypted) copy stays for the next attempt; any
+     * other outcome releases it as soon as it was read, and closing the prompt or the screen releases it too.
+     */
     private suspend fun cloudPreview(value: CloudBackupDescriptor, unlock: BackupUnlock?): RestorePreview {
-        val download = cloudBackup.stageForRestore(value.fileId)
+        val download = stagedCloud ?: cloudBackup.stageForRestore(value.fileId).also { stagedCloud = it }
+        var waiting = false
         try {
             return withContext(Dispatchers.IO) {
                 cloudBackup.openStagedRestore(download.localId).use {
@@ -178,8 +191,12 @@ class BackupViewModel(
                     else portability.prepareRestore(it, download.fileName, unlock, keyFile, ::progress)
                 }
             }
+        } catch (error: PortabilityException) {
+            waiting = error.errorCode == PortabilityErrorCode.SECRET_REQUIRED ||
+                error.errorCode == PortabilityErrorCode.WRONG_SECRET
+            throw error
         } finally {
-            cloudBackup.releaseStagedRestore(download.localId)
+            if (!waiting) releaseStagedCloud()
         }
     }
 
@@ -230,7 +247,12 @@ class BackupViewModel(
     fun cancelSecret() {
         if (state.value.busy) return
         retryWithSecret = null
+        releaseStagedCloud()
         mutable.value = state.value.copy(secretPrompt = null)
+    }
+
+    override fun onCleared() {
+        releaseStagedCloud()
     }
 
     /** [savedName] is the name the file was saved under, shown in place of the suggested one. */

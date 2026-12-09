@@ -285,11 +285,12 @@ class BackupViewModelTest {
         assertEquals("the file is opened again for each attempt", 3, opened)
     }
 
-    @Test fun an_encrypted_cloud_backup_is_downloaded_again_with_the_secret_and_its_key_file() = runTest(dispatcher) {
+    @Test fun an_encrypted_cloud_backup_is_downloaded_once_and_read_again_with_the_secret_and_its_key_file() = runTest(dispatcher) {
         val descriptor = CloudBackupDescriptor("file", "backup.val_backup", "created", "drive", 1,
             "app", "build", 10, 2, 1, "verified", true, encrypted = true)
         val keyFile = byteArrayOf(7, 7)
         var staged = 0
+        var released = 0
         val cloud = object : CloudBackupService by UnavailableCloudBackupService {
             override val cloudAllowed = true
             override fun observeState() = MutableStateFlow(CloudBackupRuntimeState(connected = true, backups = listOf(descriptor)))
@@ -298,7 +299,7 @@ class BackupViewModelTest {
                 return CloudRestoreDownload("local", descriptor.fileName, keyFile)
             }
             override fun openStagedRestore(localId: String): InputStream = ByteArrayInputStream(byteArrayOf(1))
-            override fun releaseStagedRestore(localId: String) = Unit
+            override fun releaseStagedRestore(localId: String) { released++ }
         }
         val portability = object : DataPortability by UnavailableDataPortability {
             override val backupAndRestoreAllowed = true
@@ -306,16 +307,20 @@ class BackupViewModelTest {
                 cloudKeyFile: ByteArray?, progress: (PortabilityProgress) -> Unit): RestorePreview {
                 assertTrue(keyFile.contentEquals(cloudKeyFile))
                 if (unlock == null) throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED)
-                assertEquals("ABCDE-FGHIJ", unlock.text())
+                if (unlock.text() != "ABCDE-FGHIJ") throw PortabilityException(PortabilityErrorCode.WRONG_SECRET)
                 return preview(RestoreKeyChange.SAVE)
             }
         }
         val vm = BackupViewModel(portability, settings, demo = false, cloudBackup = cloud)
         vm.prepareCloudRestore(descriptor)
         vm.await { it.secretPrompt != null && !it.cloudBusy }
+        vm.submitSecret(BackupUnlock.RecoveryKey("ABCDE-WRONG".toCharArray()))
+        vm.await { it.secretPrompt?.wrong == true && !it.busy }
+        assertEquals("kept while the secret is asked for", 0, released)
         vm.submitSecret(BackupUnlock.RecoveryKey("ABCDE-FGHIJ".toCharArray()))
         assertEquals(RestoreKeyChange.SAVE, vm.await { it.preview != null }.preview?.keyChange)
-        assertEquals(2, staged)
+        assertEquals(1, staged)
+        assertEquals(1, released)
     }
 
     @Test fun cancelling_the_key_replacement_does_not_restore() = runTest(dispatcher) {
