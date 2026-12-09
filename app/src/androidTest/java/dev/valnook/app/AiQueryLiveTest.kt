@@ -5,10 +5,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.data.ai.*
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.repository.RoomBills
+import dev.valnook.data.repository.RoomCash
 import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.ai.*
+import dev.valnook.domain.calculation.CreditBillingCalendar
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.*
 import kotlinx.coroutines.flow.first
@@ -97,6 +99,21 @@ class AiQueryLiveTest {
             bill(BillType.EXPENSE, earlier, 1, 300_000, "housing.rent", "合成房租")
             bill(BillType.EXPENSE, earlier, 15, 8_800, "food.dinner", "合成晚饭")
             bill(BillType.INCOME, earlier, 10, 1_500_000, "income.pay.salary", "合成工资")
+            // A credit card whose current cycle has a partly refunded expense: the cycle's amounts (spent, refunded)
+            // and the bills listed for it (net of the refund) do not add up the same way.
+            val due = CreditDueRule.AfterStatementDays(20)
+            commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成信用银行", "",
+                listOf(CashBalanceChange("CNY", 0, null, name = "合成信用卡", type = BalanceAccountType.CREDIT,
+                    credit = CreditAccountInput(5_000_000, 5, due, null)))))
+            val credit = RoomOverview(db).snapshot().cash.single { it.name == "合成信用卡" }.id
+            val cycle = CreditBillingCalendar.currentCycle(today, CreditAccountProfile(5_000_000, 5, due, null))
+            val cycleMonth = YearMonth.from(cycle.start)
+            bill(BillType.EXPENSE, cycleMonth, cycle.start.dayOfMonth, 26_800, "food.dinner", "合成火锅", account = credit)
+            val shoes = bill(BillType.EXPENSE, cycleMonth, cycle.start.dayOfMonth, 59_900, "shopping.clothing", "合成跑鞋",
+                account = credit)
+            commands.execute(SettleBill(UUID.randomUUID().toString(), shoes, RoomBills(db).observeBill(shoes).first()!!.revision,
+                BillType.REFUND, SettlementDraft(cycle.start.atTime(18, 0).atZone(zone).toInstant().toEpochMilli(), 20_000,
+                credit, 20_000)))
 
             val checks = MemoryAiCheckStore()
             val keys = MemoryAiKeyStore(key)
@@ -116,7 +133,7 @@ class AiQueryLiveTest {
             val bills = RoomBills(db)
             val counter = BillCounter(bills, settings.observeSettings(), RoomOverview(db).observeFxContext(), zone)
             val distribution = suspend { dev.valnook.domain.calculation.AssetDistribution.calculate(RoomOverview(db).snapshot()) }
-            val queries = AiBillQueries(bills, counter, zone, distribution)
+            val queries = AiBillQueries(bills, counter, zone, distribution, AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())))
             val assistant = RoomAiAssistant(db, chat, service, keys, clock, { false }, pictures, pictures, client, queries)
 
             // What the app itself counts, to hold the answers against.
@@ -128,6 +145,7 @@ class AiQueryLiveTest {
                     report("truth_${month}_$type", queries.run(call, runner).text)
                 }
             }
+            report("truth_cycles", queries.run(AiQueryCall(true, null, today, today, accountId = credit, cycles = true), runner).text)
             report("truth_distribution", AiDistributionText.format(distribution(), AiDistributionBy.ALL, english = false).text)
 
             var conversation: Long? = null
