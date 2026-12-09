@@ -15,6 +15,7 @@
     <string name="setup_intro_what">备份会先在本机加密，再保存或上传，只有用口令或恢复密钥才能打开。</string>
     <string name="setup_intro_loss">口令和恢复密钥都丢失后，任何人都无法打开加密的备份，Valnook 也不能。</string>
     <string name="setup_intro_devices">请先把连接同一个 OneDrive 的所有设备升级到这个版本，旧版本无法读取加密的备份。</string>
+    <string name="setup_intro_local_backup">开启前，建议先在“设置 › 备份与导出”保存一份本机备份，恢复它不需要口令。这份文件未加密，也不含账单图片，请妥善保管。</string>
     <string name="setup_intro_join">这个 OneDrive 目录里的备份已由另一台设备加密。输入它的口令或恢复密钥后，这台设备会使用同一个密钥。</string>
     <string name="setup_intro_reenable">这个 OneDrive 目录之前关闭过加密。输入原来的口令或恢复密钥即可重新开启，也可以使用新的主密钥。</string>
     <string name="setup_continue">继续</string>
@@ -57,7 +58,7 @@
     <string name="setup_check_done">完成</string>
     <string name="setup_check_show_again">再看一次恢复密钥</string>
 
-    <string name="notice_local_exports_plain">加密已开启。以前保存到本机的备份文件仍未加密，请自行删除。</string>
+    <string name="notice_local_exports_plain">加密已开启。之前保存到本机的备份文件仍未加密，不再需要时请删除。</string>
     <string name="notice_ok">知道了</string>
 
     <string name="error_wrong_secret">口令或恢复密钥不正确。</string>

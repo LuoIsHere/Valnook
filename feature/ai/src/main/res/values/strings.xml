@@ -154,6 +154,7 @@
     <string name="ai_draft_flag_amount">Amount needed</string>
     <string name="ai_draft_add_amount">Add amount</string>
     <string name="ai_draft_keep_images">Keep the pictures with the bill</string>
+    <string name="ai_draft_keep_images_hint">Pictures take storage and backup time. Keep them only when needed.</string>
     <string name="ai_draft_images_dropped">Pictures not saved</string>
     <string name="ai_draft_no_account">No account</string>
     <string name="ai_draft_no_category">No category</string>
@@ -181,7 +182,7 @@
     <string name="ai_feature_habits">Send recent bills as hints</string>
     <string name="ai_feature_habits_summary">Each request includes the notes and categories of the last 20 bills</string>
     <string name="ai_feature_keep_images">Keep pictures with bills by default</string>
-    <string name="ai_feature_keep_images_summary">New cards start with \"Keep the pictures with the bill\" ticked</string>
+    <string name="ai_feature_keep_images_summary">New cards start with \"Keep the pictures with the bill\" ticked. Pictures take storage and backup time; keep them only when needed.</string>
     <string name="ai_section_data">Data</string>
     <string name="ai_usage">Usage this month</string>
     <plurals name="ai_usage_value">

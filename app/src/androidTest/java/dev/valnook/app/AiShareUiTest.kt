@@ -386,6 +386,8 @@ class AiShareUiTest {
         val parts = ScriptedAiTransport.requests.single()!!["messages"]!!.jsonArray.last().jsonObject["content"]!!.jsonArray
         assertEquals(listOf("text", "image_url"), parts.map { it.jsonObject["type"]!!.jsonPrimitive.content })
         rule.onNodeWithTag("ai-draft-d1-keep-images").assertIsOn()
+        rule.onNodeWithTag("ai-draft-d1-keep-images-hint")
+            .assertTextEquals(context.getString(AiR.string.ai_draft_keep_images_hint))
         // No currency read off the picture: the account's is used and the card says so.
         rule.onNodeWithTag("ai-draft-flag-currency").assertExists()
         rule.onNodeWithTag("ai-draft-d1-confirm").performClick()
@@ -465,6 +467,8 @@ class AiShareUiTest {
         waitTag("ai-draft-d1-images-dropped")
         rule.onAllNodesWithTag("ai-draft-picture-dropped", useUnmergedTree = true).assertCountEquals(1)
         rule.onNodeWithTag("ai-draft-d1-keep-images").assertIsNotEnabled().assertIsOff()
+        // Nothing left to keep: no hint about keeping pictures either.
+        rule.onAllNodesWithTag("ai-draft-d1-keep-images-hint").assertCountEquals(0)
         rule.onAllNodesWithTag("bill-image-missing", useUnmergedTree = true).assertCountEquals(0)
     }
 

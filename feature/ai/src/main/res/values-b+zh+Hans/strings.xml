@@ -151,6 +151,7 @@
     <string name="ai_draft_flag_amount">需要补充金额</string>
     <string name="ai_draft_add_amount">补充金额</string>
     <string name="ai_draft_keep_images">保存图片为附件</string>
+    <string name="ai_draft_keep_images_hint">图片占用空间和备份时间，建议按需保存。</string>
     <string name="ai_draft_images_dropped">未保存图片</string>
     <string name="ai_draft_no_account">无账户</string>
     <string name="ai_draft_no_category">未分类</string>
@@ -178,7 +179,7 @@
     <string name="ai_feature_habits">发送最近的记账习惯作为参考</string>
     <string name="ai_feature_habits_summary">每次请求附带最近 20 条账单的备注及其分类</string>
     <string name="ai_feature_keep_images">图片默认保存到账单</string>
-    <string name="ai_feature_keep_images_summary">新的记账卡片默认勾选“保存图片为附件”</string>
+    <string name="ai_feature_keep_images_summary">新的记账卡片默认勾选“保存图片为附件”。图片占用空间和备份时间，建议按需保存。</string>
     <string name="ai_section_data">数据</string>
     <string name="ai_usage">本月用量</string>
     <plurals name="ai_usage_value">

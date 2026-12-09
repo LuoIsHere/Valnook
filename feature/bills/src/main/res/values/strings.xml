@@ -186,6 +186,7 @@
     <string name="bill_images_count">Pictures %1$d/%2$d</string>
     <!-- The limit is always more than one picture, so the plural wording is always right. -->
     <string name="bill_images_full" tools:ignore="PluralsCandidate">Up to %1$d pictures</string>
+    <string name="bill_images_hint">Pictures take storage and backup time. Add them only when needed.</string>
     <string name="bill_image_from_photos">Choose from photos</string>
     <string name="bill_image_take_photo">Take a photo</string>
     <string name="bill_image_no_camera">No camera app is available.</string>

@@ -15,6 +15,7 @@
     <string name="setup_intro_what">Backups are encrypted on this device before they are saved or uploaded. They open only with your passphrase or your recovery key.</string>
     <string name="setup_intro_loss">If you lose both the passphrase and the recovery key, nobody can open the encrypted backups, Valnook included.</string>
     <string name="setup_intro_devices">Update Valnook on every device connected to the same OneDrive first. Older versions can\'t read encrypted backups.</string>
+    <string name="setup_intro_local_backup">Before you turn it on, consider saving a local backup in Settings › Backup &amp; export; restoring it needs no passphrase. The file is not encrypted and holds no bill pictures, so keep it somewhere safe.</string>
     <string name="setup_intro_join">Another device already encrypts the backups in this OneDrive folder. Enter its passphrase or recovery key and this device uses the same key.</string>
     <string name="setup_intro_reenable">Encryption was turned off for this OneDrive folder before. Enter its old passphrase or recovery key to turn it on again, or use a new key.</string>
     <string name="setup_continue">Continue</string>
@@ -58,7 +59,7 @@
     <string name="setup_check_done">Finish</string>
     <string name="setup_check_show_again">Show the key again</string>
 
-    <string name="notice_local_exports_plain">Encryption is on. Backup files saved on this device before are still not encrypted; delete them yourself.</string>
+    <string name="notice_local_exports_plain">Encryption is on. Backup files saved on this device before are still not encrypted; delete them once you no longer need them.</string>
     <string name="notice_ok">OK</string>
 
     <string name="error_wrong_secret">The passphrase or recovery key is wrong.</string>

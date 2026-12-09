@@ -106,7 +106,7 @@ private fun Intro(mode: EncryptionSetupMode, vm: EncryptionViewModel) {
         EncryptionSetupMode.JOIN -> stringResource(R.string.setup_intro_join)
     }
     Paragraphs(*listOfNotNull(first, stringResource(R.string.setup_intro_what), stringResource(R.string.setup_intro_loss),
-        stringResource(R.string.setup_intro_devices)).toTypedArray())
+        stringResource(R.string.setup_intro_devices), stringResource(R.string.setup_intro_local_backup)).toTypedArray())
     Buttons {
         SecondaryButton(stringResource(R.string.setup_cancel), vm::back, Modifier.testTag("setup-cancel"))
         PrimaryButton(stringResource(R.string.setup_continue), vm::continueFromIntro, Modifier.testTag("setup-continue"))

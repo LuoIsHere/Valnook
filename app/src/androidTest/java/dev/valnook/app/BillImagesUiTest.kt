@@ -153,6 +153,8 @@ class BillImagesUiTest {
         try { waitTag("bill-image-from-photos", 3_000) } catch (e: Throwable) {
             throw AssertionError(rule.onRoot(useUnmergedTree = true).printToString(), e)
         }
+        // While there is room, the menu says what pictures cost.
+        rule.onNodeWithTag("bill-images-note").assertTextEquals(text(BillsR.string.bill_images_hint))
         rule.onNodeWithTag("bill-image-from-photos").performClick()
         waitTag("bill-editor-image-1")
         rule.onNodeWithTag("bill-images-pill").performScrollTo().performClick()

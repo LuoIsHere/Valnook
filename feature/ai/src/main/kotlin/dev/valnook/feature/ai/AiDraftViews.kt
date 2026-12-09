@@ -260,6 +260,10 @@ private fun DraftPictures(card: AiDraftCard, actions: AiDraftActions, thumbnails
             color = if (kept.isNotEmpty()) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
     }
+    // Under the label: a checkbox takes a 48dp touch target, its label starts there.
+    if (card.state == AiDraftState.PENDING && kept.isNotEmpty()) Text(stringResource(R.string.ai_draft_keep_images_hint),
+        Modifier.padding(start = 48.dp).testTag("ai-draft-${card.label}-keep-images-hint"),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     viewing?.let { BillImageViewer(kept, it) { viewing = null } }
 }
 
