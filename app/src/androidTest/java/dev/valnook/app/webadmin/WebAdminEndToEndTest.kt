@@ -765,15 +765,18 @@ class WebAdminEndToEndTest {
             .getLong("dataGeneration")
 
         fun creditChange(name: String, balance: String, sourceId: Long? = null,
-            limit: String = "5000.00", cashId: Long? = null, revision: Long? = null, included: Boolean? = null) =
+            limit: String = "5000.00", cashId: Long? = null, revision: Long? = null, included: Boolean? = null,
+            currency: String = "CNY", ratio: String? = null, ratioLimit: String? = null) =
             JSONObject().put("cashAccountId", cashId ?: JSONObject.NULL)
                 .put("expectedRevision", revision ?: JSONObject.NULL)
-                .put("currencyCode", "CNY").put("balance", balance).put("name", name).put("note", "Web credit")
+                .put("currencyCode", currency).put("balance", balance).put("name", name).put("note", "Web credit")
                 .put("type", "CREDIT").put("credit", JSONObject()
                     .put("limitSourceAccountId", sourceId ?: JSONObject.NULL)
                     .put("creditLimit", if (sourceId == null) limit else JSONObject.NULL)
                     .put("statementDay", 25)
                     .apply { if (included != null) put("statementDayIncluded", included) }
+                    .apply { if (ratio != null) put("limitRatio", ratio) }
+                    .apply { if (ratioLimit != null) put("ratioLimit", ratioLimit) }
                     .put("dueRule", JSONObject().put("type", "AFTER_STATEMENT_DAYS").put("value", 20)))
 
         fun createParent(name: String, change: JSONObject): JSONObject {
@@ -829,15 +832,76 @@ class WebAdminEndToEndTest {
         // Sent without the switch: a new card starts with it on.
         assertTrue(childCash.getJSONObject("credit").getBoolean("statementDayIncluded"))
 
-        val crossParent = JSONObject().put("operationId", UUID.randomUUID().toString())
-            .put("dataGeneration", generation).put("expectedRevision", JSONObject.NULL)
-            .put("name", "Invalid cross-parent credit").put("note", "")
-            .put("cashChanges", org.json.JSONArray().put(
-                creditChange("Invalid card", "0", rootCash.getLong("id"))))
-        val crossParentResponse = http(endpoint, "POST", "/api/v1/accounts", origin = origin,
-            cookie = cookie, csrf = csrf, body = crossParent.toString())
-        assertEquals(crossParentResponse.body, 409, crossParentResponse.status)
-        assertTrue(crossParentResponse.body.contains("CREDIT_SOURCE_PARENT"))
+        fun detail(accountId: Long) = JSONObject(http(endpoint, "GET", "/api/v1/accounts/$accountId",
+            cookie = cookie).body)
+        fun amount(text: String) = java.math.BigDecimal(text)
+        fun rejected(change: JSONObject, code: String) {
+            val body = JSONObject().put("operationId", UUID.randomUUID().toString())
+                .put("dataGeneration", generation).put("expectedRevision", JSONObject.NULL)
+                .put("name", "Rejected shared credit").put("note", "")
+                .put("cashChanges", org.json.JSONArray().put(change))
+            val response = http(endpoint, "POST", "/api/v1/accounts", origin = origin,
+                cookie = cookie, csrf = csrf, body = body.toString())
+            assertEquals(response.body, 409, response.status)
+            assertTrue(response.body, response.body.contains(code))
+        }
+        // A ratio only goes with a source in another currency, and such a source needs one.
+        rejected(creditChange("Same currency card", "0", rootCash.getLong("id"), ratio = "2"), "CREDIT_SOURCE_CURRENCY")
+        rejected(creditChange("Unconverted card", "0", rootCash.getLong("id"), currency = "USD"), "CREDIT_SOURCE_CURRENCY")
+
+        // Another main account shares the root's limit in USD, the ratio given as this card's limit:
+        // 5000.00 CNY over 800.00 USD is 1 USD to 6.25 CNY.
+        val crossId = createParent("Web credit travel", creditChange("Travel card", "-10.00", rootCash.getLong("id"),
+            currency = "USD", ratioLimit = "800.00")).getLong("id")
+        var crossDetail = detail(crossId)
+        val candidates = crossDetail.getJSONArray("creditSourceCandidates")
+        val candidateList = (0 until candidates.length()).map(candidates::getJSONObject)
+        val rootCandidate = candidateList.single { it.getLong("id") == rootCash.getLong("id") }
+        assertEquals("Web credit root · Root card", rootCandidate.getString("label"))
+        assertEquals("CNY", rootCandidate.getString("currencyCode"))
+        assertEquals("5000.00", rootCandidate.getString("creditLimit"))
+        // A card that shares a limit is never offered as a source.
+        assertTrue(candidateList.none { it.getLong("id") == childCash.getLong("id") })
+        var travel = crossDetail.getJSONArray("cash").getJSONObject(0)
+        var travelCredit = travel.getJSONObject("credit")
+        assertEquals("6.25", travelCredit.getString("limitRatio"))
+        assertEquals("Web credit root · Root card", travelCredit.getString("limitSourceName"))
+        assertEquals("CNY", travelCredit.getString("limitSourceCurrencyCode"))
+        // Used: 1200 + 300 + 10.00 USD x 6.25 = 1562.50 CNY of 5000.00, so 250.00 USD of 800.00.
+        assertEquals(0, amount("800").compareTo(amount(travelCredit.getString("totalLimit"))))
+        assertEquals(0, amount("250").compareTo(amount(travelCredit.getString("used"))))
+        assertEquals(0, amount("550").compareTo(amount(travelCredit.getString("available"))))
+        val sharedRoot = detail(rootParent.getLong("id")).getJSONArray("cash").let { rows ->
+            (0 until rows.length()).map(rows::getJSONObject).single { it.getLong("id") == rootCash.getLong("id") }
+        }.getJSONObject("credit")
+        assertEquals(2, sharedRoot.getInt("sharedCount"))
+        assertEquals(0, amount("1562.5").compareTo(amount(sharedRoot.getString("used"))))
+        val conversion = sharedRoot.getJSONArray("conversions").getJSONObject(0)
+        assertEquals("USD", conversion.getString("currencyCode"))
+        assertEquals("6.25", conversion.getString("ratio"))
+
+        fun saveTravel(ratio: String?) {
+            val account = crossDetail.getJSONObject("account")
+            val body = JSONObject().put("operationId", UUID.randomUUID().toString())
+                .put("dataGeneration", generation).put("expectedRevision", account.getLong("revision"))
+                .put("name", account.getString("name")).put("note", account.getString("note"))
+                .put("cashChanges", org.json.JSONArray().put(creditChange("Travel card", "-10.00",
+                    rootCash.getLong("id"), cashId = travel.getLong("id"), revision = travel.getLong("revision"),
+                    currency = "USD", ratio = ratio)))
+            val response = http(endpoint, "PUT", "/api/v1/accounts/$crossId", origin = origin,
+                cookie = cookie, csrf = csrf, body = body.toString())
+            assertEquals(response.body, 200, response.status)
+            generation = JSONObject(response.body).getLong("dataGeneration")
+            crossDetail = detail(crossId)
+            travel = crossDetail.getJSONArray("cash").getJSONObject(0)
+            travelCredit = travel.getJSONObject("credit")
+        }
+        // Saved without a ratio, as a page that does not touch it sends the card: it keeps the one it has.
+        saveTravel(null)
+        assertEquals("6.25", travelCredit.getString("limitRatio"))
+        // Typed as the ratio itself.
+        saveTravel("6.4")
+        assertEquals("6.4", travelCredit.getString("limitRatio"))
 
         rootAccount = rootDetail.getJSONObject("account")
         val invalidChain = JSONObject().put("operationId", UUID.randomUUID().toString())
@@ -874,16 +938,20 @@ class WebAdminEndToEndTest {
         assertEquals(staleResponse.body, 409, staleResponse.status)
         assertTrue(JSONObject(staleResponse.body).getJSONObject("error").getBoolean("refreshRequired"))
 
-        // Deleting a shared limit source needs the confirmation code; dependents inherit its full limit.
+        // Deleting a shared limit source needs the confirmation code; dependents keep its full limit, a card in another
+        // currency over its ratio (6000.00 CNY / 6.4 = 937.50 USD), named with its main account when that differs.
         val previewResponse = http(endpoint, "POST", "/api/v1/account-deletion-preview", origin = origin,
             cookie = cookie, csrf = csrf, body = JSONObject().put("accountId", rootParent.getLong("id"))
                 .put("balanceAccountId", rootCash.getLong("id")).toString())
         assertEquals(previewResponse.body, 200, previewResponse.status)
         val preview = JSONObject(previewResponse.body)
-        val transfer = preview.getJSONArray("transfers").getJSONObject(0)
-        assertEquals(1, preview.getJSONArray("transfers").length())
-        assertEquals("Supplementary card", transfer.getString("name"))
-        assertEquals("6000.00", transfer.getString("limit"))
+        val transfers = preview.getJSONArray("transfers").let { rows ->
+            (0 until rows.length()).map(rows::getJSONObject).associateBy { it.getString("name") }
+        }
+        assertEquals(setOf("Supplementary card", "Web credit travel · Travel card"), transfers.keys)
+        assertEquals("6000.00", transfers.getValue("Supplementary card").getString("limit"))
+        assertEquals("937.50", transfers.getValue("Web credit travel · Travel card").getString("limit"))
+        assertEquals("USD", transfers.getValue("Web credit travel · Travel card").getString("currencyCode"))
         val confirmedDelete = JSONObject().put("operationId", UUID.randomUUID().toString())
             .put("dataGeneration", preview.getLong("dataGeneration")).put("accountId", rootParent.getLong("id"))
             .put("expectedRevision", preview.getLong("revision"))
@@ -899,6 +967,10 @@ class WebAdminEndToEndTest {
         assertEquals(childCash.getLong("id"), remaining.getJSONObject(0).getLong("id"))
         assertTrue(inherited.isNull("limitSourceAccountId"))
         assertEquals("6000.00", inherited.getString("creditLimit"))
+        val released = detail(crossId).getJSONArray("cash").getJSONObject(0).getJSONObject("credit")
+        assertTrue(released.isNull("limitSourceAccountId"))
+        assertTrue(released.isNull("limitRatio"))
+        assertEquals("937.50", released.getString("creditLimit"))
         socket.close()
     }
 

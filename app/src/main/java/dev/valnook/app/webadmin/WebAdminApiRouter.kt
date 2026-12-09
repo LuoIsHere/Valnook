@@ -10,6 +10,7 @@ import dev.valnook.domain.calculation.CreditBillingCalendar
 import dev.valnook.domain.calculation.CreditCycle
 import dev.valnook.domain.calculation.CreditCycleSummary
 import dev.valnook.domain.calculation.CreditLimitCalculator
+import dev.valnook.domain.calculation.CreditLimitRatio
 import dev.valnook.domain.model.*
 import dev.valnook.domain.money.DecimalRules
 import dev.valnook.domain.repository.*
@@ -225,13 +226,17 @@ internal class WebAdminApiRouter(
             put("cash", buildJsonArray {
                 snapshot.cash.filter { it.account_id == id }.forEach { add(cash(it, snapshot, cycles[it.id])) }
             })
+            // Cards with their own limit in every main account, this one's first, as the app lists them.
             put("creditSourceCandidates", buildJsonArray {
                 val names = snapshot.accounts.associate { it.id to it.name }
-                snapshot.cash.filter { it.account_id == id && it.type == BalanceAccountType.CREDIT &&
-                    it.creditProfile?.limitSourceAccountId == null }
+                snapshot.cash.filter { it.type == BalanceAccountType.CREDIT && it.creditProfile?.limitSourceAccountId == null }
+                    .sortedBy { if (it.account_id == id) 0 else 1 }
                     .forEach { value -> add(buildJsonObject {
                         put("id", value.id); put("name", value.name); put("currencyCode", value.currency.code)
                         put("accountId", value.account_id); put("accountName", names[value.account_id].orEmpty())
+                        put("label", "${names[value.account_id].orEmpty()} · ${value.name}")
+                        put("creditLimit", value.creditProfile?.creditLimitMinor?.let {
+                            DecimalRules.format_units(it, value.currency.fraction_digits) })
                     }) }
             })
             put("deposits", buildJsonArray { deposits.forEach { add(deposit(it)) } })
@@ -242,7 +247,8 @@ internal class WebAdminApiRouter(
     private suspend fun saveAccount(sessionId: String, id: Long?, request: WebHttpRequest): WebHttpResponse {
         val body = body(request)
         // A page from before the statement-day switch sends none: the card keeps what it has.
-        val profiles = reads.snapshot().cash.associate { it.id to it.creditProfile }
+        val cashRows = reads.snapshot().cash.associateBy { it.id }
+        val profiles = cashRows.mapValues { it.value.creditProfile }
         val changes = body["cashChanges"]?.jsonArray?.map { value ->
             val row = value.jsonObject
             val currency = Currency.of(row.text("currencyCode"))
@@ -250,6 +256,15 @@ internal class WebAdminApiRouter(
             val credit = if (type == BalanceAccountType.CREDIT) {
                 val value = row["credit"]?.jsonObject ?: throw IllegalArgumentException()
                 val source = value.optionalLong("limitSourceAccountId")
+                // A source in another currency takes the ratio as typed or as this card's limit; without either the
+                // card keeps the ratio it has while its source stays.
+                val ratio = value.optionalText("limitRatio")?.let { DecimalRules.parse_e8(it, positive = true) }
+                    ?: value.optionalText("ratioLimit")?.let { text ->
+                        val sourceRow = source?.let(cashRows::get) ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID)
+                        CreditLimitRatio.fromLimits(sourceRow.creditProfile?.creditLimitMinor
+                            ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID), sourceRow.currency,
+                            DecimalRules.parse_minor(text, currency, positive = true), currency)
+                    }
                 val due = value["dueRule"]?.jsonObject ?: throw IllegalArgumentException()
                 CreditAccountInput(
                     if (source == null) DecimalRules.parse_minor(value.text("creditLimit"), currency) else null,
@@ -260,7 +275,8 @@ internal class WebAdminApiRouter(
                         else -> throw IllegalArgumentException()
                     }, source,
                     value.optionalBoolean("statementDayIncluded")
-                        ?: row.optionalLong("cashAccountId")?.let { profiles[it]?.statementDayIncluded } ?: true)
+                        ?: row.optionalLong("cashAccountId")?.let { profiles[it]?.statementDayIncluded } ?: true,
+                    ratio)
             } else null
             CashBalanceChange(currency.code, DecimalRules.parse_signed_minor(row.text("balance"), currency),
                 row.optionalLong("expectedRevision"), row.optionalLong("cashAccountId"),
@@ -566,8 +582,20 @@ internal class WebAdminApiRouter(
             val profile = requireNotNull(value.creditProfile)
             val summary = runCatching { CreditLimitCalculator.calculate(value.id, snapshot.cash) }.getOrNull()
             val billing = CreditBillingCalendar.calculate(LocalDate.now(), profile.statementDay, profile.dueRule)
+            val source = profile.limitSourceAccountId?.let { id -> snapshot.cash.firstOrNull { it.id == id } }
             put("credit", buildJsonObject {
                 put("limitSourceAccountId", profile.limitSourceAccountId)
+                // The source in any main account, as "account · card"; a ratio only with a source in another currency.
+                put("limitSourceName", source?.let { from ->
+                    "${snapshot.accounts.firstOrNull { it.id == from.account_id }?.name.orEmpty()} · ${from.name}" })
+                put("limitSourceCurrencyCode", source?.currency?.code)
+                put("limitRatio", profile.limitRatioE8?.let(CreditLimitRatio::format))
+                put("sharedCount", summary?.takeIf { it.rootAccountId == value.id }?.sharedWithCount ?: 0)
+                put("conversions", buildJsonArray {
+                    summary?.takeIf { it.ratioE8 == null }?.conversions?.forEach { conversion -> add(buildJsonObject {
+                        put("currencyCode", conversion.currency.code); put("ratio", CreditLimitRatio.format(conversion.ratioE8))
+                    }) }
+                })
                 put("creditLimit", profile.creditLimitMinor?.let {
                     DecimalRules.format_units(it, value.currency.fraction_digits) })
                 put("statementDay", profile.statementDay)

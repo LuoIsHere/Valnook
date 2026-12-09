@@ -126,6 +126,7 @@ function subCard(detail, x) {
     el("div", { class: "top" }, el("strong", { text: x.name }), el("span", { class: "tag", text: x.type === "CREDIT" ? t("credit") : t("savings") }),
       el("span", { class: "faint small", text: x.currencyCode }), x.showOnAccountsPage === false ? el("span", { class: "tag", text: t("hiddenOnAccounts") }) : null,
       x.type === "SAVINGS" && x.includeInAvailableCash === false ? el("span", { class: "tag", text: t("notAvailableCash") }) : null,
+      x.credit && (x.credit.limitSourceAccountId || x.credit.sharedCount) ? el("span", { class: "tag", text: t("sharedTag") }) : null,
       el("div", { class: "acts" }, iconBtn("pen", `${t("edit")} ${x.name}`, () => subDialog(detail, x)),
         iconBtn("delete", `${t("delete")} ${x.name}`, () => deleteDialog(detail.account.id, x.id), "danger"))),
     el("div", { class: "amt" }, money(x.balance, x.currencyCode, { tone: x.type === "CREDIT" })),
@@ -135,15 +136,48 @@ function subCard(detail, x) {
 function creditBlock(x, detail) {
   const c = x.credit, used = c.used ?? "0", total = c.totalLimit ?? c.creditLimit ?? "0", usedPct = Math.min(100, pct(used, total));
   const due = c.dueRule?.type === "AFTER_STATEMENT_DAYS" ? t("dueAfterDays").replace("{n}", c.dueRule.value) : t("dueOnDay").replace("{n}", c.dueRule?.value);
-  const source = c.limitSourceAccountId ? detail.cash.find(v => v.id === c.limitSourceAccountId) : null;
-  const sharing = detail.cash.filter(v => v.credit?.limitSourceAccountId === x.id).length;
+  // The source may be in another main account: the server names it.
+  const source = c.limitSourceAccountId ? c.limitSourceName ?? detail.cash.find(v => v.id === c.limitSourceAccountId)?.name : null;
+  const sharing = c.sharedCount ?? 0;
+  const ratio = c.limitRatio ? ratioText(x.currencyCode, c.limitRatio, c.limitSourceCurrencyCode) : null;
+  const converted = c.conversions?.length ? t("conversionNote").replace("{parts}", c.conversions
+    .map(v => t("conversionPart").replace("{cur}", v.currencyCode).replace("{ratio}", v.ratio)).join(t("listSeparator"))) : null;
   return el("div", { class: "limit" },
     el("div", { class: "bar", role: "img", "aria-label": `${t("limitUsed")} ${Math.round(usedPct)}%` }, el("i", { class: usedPct > 80 ? "hot" : "", css: { width: `${usedPct}%` } })),
     el("div", { class: "meta" }, el("span", {}, `${t("used")} `, money(used, x.currencyCode), " / ", money(total, x.currencyCode)),
       el("span", {}, `${t("availableLimit")} `, money(c.available ?? "0", x.currencyCode))),
     el("div", { class: "meta" }, el("span", { text: `${t("statementOn").replace("{n}", c.statementDay)} · ${due}` }),
-      source ? el("span", { text: t("sharesLimitOf").replace("{name}", source.name) }) : sharing ? el("span", { text: t("sharedWith").replace("{n}", sharing) }) : null),
+      source ? el("span", { text: t("sharesLimitOf").replace("{name}", source) }) : sharing ? el("span", { text: t("sharedWith").replace("{n}", sharing) }) : null),
+    ratio || converted ? el("div", { class: "meta" }, el("span", { text: ratio ?? converted })) : null,
     cycleBlock(c.cycle, x.currencyCode));
+}
+/** "1 USD uses 7.1 CNY of limit": a card's fixed ratio to the card whose limit it shares in another currency. */
+const ratioText = (currency, ratio, sourceCurrency) =>
+  t("ratioValue").replace("{cur}", currency).replace("{ratio}", ratio).replace("{src}", sourceCurrency ?? "");
+/** A plain decimal as whole units of [scale] decimals, or null when it is not one or has more decimals. */
+function units(text, scale) {
+  const m = String(text ?? "").trim().replaceAll(",", "").match(/^(\d+)(?:\.(\d+))?$/);
+  if (!m || (m[2] || "").replace(/0+$/, "").length > scale) return null;
+  return BigInt(m[1] + (m[2] || "").padEnd(scale, "0").slice(0, scale));
+}
+const unitsText = (value, scale) => {
+  const text = value.toString().padStart(scale + 1, "0");
+  return scale ? `${text.slice(0, -scale)}.${text.slice(-scale)}` : text;
+};
+/**
+ * What the phone works out, for the hint: the ratio as the source's limit over this card's, rounded down to eight
+ * decimals, or this card's limit as the source's over the ratio, rounded down. The phone keeps the exact figure.
+ */
+function ratioFromLimit(sourceLimit, sourceCurrency, limit, currency) {
+  const src = units(sourceLimit, digitsOf(sourceCurrency)), own = units(limit, digitsOf(currency));
+  if (src == null || !own) return null;
+  const e8 = src * 10n ** BigInt(digitsOf(currency) + 8) / (own * 10n ** BigInt(digitsOf(sourceCurrency)));
+  return e8 > 0n ? unitsText(e8, 8).replace(/\.?0+$/, "") : null;
+}
+function limitFromRatio(sourceLimit, sourceCurrency, ratio, currency) {
+  const src = units(sourceLimit, digitsOf(sourceCurrency)), e8 = units(ratio, 8);
+  if (src == null || !e8) return null;
+  return unitsText(src * 10n ** BigInt(digitsOf(currency) + 8) / (e8 * 10n ** BigInt(digitsOf(sourceCurrency))), digitsOf(currency));
 }
 const thisYear = day => new Date(`${day}T00:00:00`).getFullYear() === new Date().getFullYear();
 /** "11/13", with the year when it is not this year's or when withYear asks for it. */
@@ -210,6 +244,7 @@ const currencyOk = c => /^[A-Z]{3}$/.test(c);
 const unchanged = v => ({ cashAccountId: v.id, expectedRevision: v.revision, currencyCode: v.currencyCode, balance: v.balance, name: v.name,
   note: v.note || "", type: v.type, showOnAccountsPage: v.showOnAccountsPage, includeInAvailableCash: v.includeInAvailableCash,
   credit: v.type === "CREDIT" && v.credit ? { limitSourceAccountId: v.credit.limitSourceAccountId ?? null, creditLimit: v.credit.creditLimit ?? "",
+    limitRatio: v.credit.limitRatio ?? null,
     statementDay: v.credit.statementDay, statementDayIncluded: v.credit.statementDayIncluded ?? true, dueRule: v.credit.dueRule } : null });
 
 export function accountDialog(detail) {
@@ -269,9 +304,32 @@ export function subDialog(detail, x) {
   const note = textarea("note", x?.note || "", { rows: 2 });
   const visible = toggle(t("showOnAccounts"), "visible", x?.showOnAccountsPage ?? true, t("showOnAccountsHint"));
   const available = toggle(t("includeAvailable"), "available", x?.includeInAvailableCash ?? true, t("includeAvailableHint"));
-  const candidates = () => (detail.creditSourceCandidates || []).filter(v => v.id !== x?.id && v.currencyCode === cur.value.trim().toUpperCase());
-  const source = select("source", [{ value: "", label: t("independentLimit") }, ...candidates().map(v => ({ value: v.id, label: t("shareLimitOf").replace("{name}", v.name) }))],
-    x?.credit?.limitSourceAccountId ?? "");
+  // Cards with their own limit in every main account; those in other currencies only once shown.
+  const all = (detail.creditSourceCandidates || []).filter(v => v.id !== x?.id);
+  const code = () => cur.value.trim().toUpperCase();
+  const savedSource = String(x?.credit?.limitSourceAccountId ?? "");
+  const others = toggle(t("otherCurrencies"), "otherCurrencies", all.some(v => String(v.id) === savedSource && v.currencyCode !== x?.currencyCode));
+  const source = select("source", [{ value: "", label: t("independentLimit") }], "");
+  const chosen = () => all.find(v => String(v.id) === source.value) ?? null;
+  const crossCurrency = () => !!chosen() && chosen().currencyCode !== code();
+  function fillSources(keep) {
+    const shown = $("input", others).checked;
+    const list = all.filter(v => shown || v.currencyCode === code() || String(v.id) === keep);
+    source.replaceChildren(...[{ value: "", label: t("independentLimit") }, ...list.map(v => ({ value: v.id,
+      label: t("shareLimitOf").replace("{name}", v.label ?? v.name) + (v.currencyCode === code() ? "" : ` · ${v.currencyCode}`) }))]
+      .map(o => el("option", { value: o.value, text: o.label })));
+    source.value = list.some(v => String(v.id) === keep) ? keep : "";
+  }
+  fillSources(savedSource);
+  // The ratio to a source in another currency: typed as this card's limit (the default) or as the ratio.
+  let ratioMode = "LIMIT";
+  const ratioSeg = seg([{ value: "LIMIT", label: t("ratioByLimit") }, { value: "RATIO", label: t("ratioByRatio") }], ratioMode, v => { ratioMode = v; sync(); });
+  const ownLimit = input("ownLimit", x?.credit?.limitRatio && x.credit.totalLimit ? x.credit.totalLimit : "", { inputmode: "decimal" });
+  const ratio = input("ratio", x?.credit?.limitRatio ?? "", { inputmode: "decimal" });
+  const ownLimitField = field(t("ratioByLimit"), ownLimit), ratioField = field(t("ratioByRatio"), ratio);
+  const ratioHint = el("p", { class: "hint full" });
+  const ratioBox = el("div", { class: "form full" }, el("div", { class: "fld full" }, el("span", { class: "lbl", text: t("ratioMode") }), ratioSeg),
+    ownLimitField, ratioField, ratioHint);
   const limit = input("limit", x?.credit?.creditLimit ?? "10000", { inputmode: "decimal" });
   const stmt = input("stmt", String(x?.credit?.statementDay ?? 12), { inputmode: "numeric", maxlength: 2 });
   let dueType = x?.credit?.dueRule?.type || "AFTER_STATEMENT_DAYS";
@@ -282,7 +340,8 @@ export function subDialog(detail, x) {
   const balField = field(t("balance"), bal);
   const savingsBox = el("div", { class: "full" }, visible, available);
   const creditBox = el("div", { class: "form full" },
-    el("p", { class: "form-sec", text: t("creditSettings") }), field(t("limitSource"), source), field(t("creditLimit"), limit),
+    el("p", { class: "form-sec", text: t("creditSettings") }), field(t("limitSource"), source), el("div", { class: "full" }, others),
+    ratioBox, field(t("creditLimit"), limit),
     field(t("statementDay"), stmt), el("div", { class: "fld" }, el("span", { class: "lbl", text: t("dueRule") }), dueSeg), dueField,
     el("div", { class: "full" }, included),
     el("div", { class: "full" }, toggle(t("showOnAccounts"), "visible2", x?.showOnAccountsPage ?? true)));
@@ -295,8 +354,27 @@ export function subDialog(detail, x) {
     $("label", balField).textContent = type === "CREDIT" ? t("creditBalanceLabel") : t("balance");
     limit.readOnly = !!source.value;
     $("label", dueField).textContent = dueType === "AFTER_STATEMENT_DAYS" ? t("dueDaysLabel") : t("dueDayLabel");
+    const from = chosen(), c = code();
+    ratioBox.hidden = !crossCurrency();
+    ownLimitField.hidden = ratioMode !== "LIMIT"; ratioField.hidden = ratioMode !== "RATIO";
+    if (from && crossCurrency()) {
+      $("label", ownLimitField).textContent = t("ratioLimitField").replace("{cur}", c);
+      $("label", ratioField).textContent = t("ratioField").replace("{cur}", c).replace("{src}", from.currencyCode);
+      const typed = ratioMode === "LIMIT" ? ratioFromLimit(from.creditLimit, from.currencyCode, ownLimit.value, c) : ratio.value.trim();
+      const derived = ratioMode === "RATIO" ? limitFromRatio(from.creditLimit, from.currencyCode, ratio.value, c) : null;
+      ratioHint.textContent = ratioMode === "LIMIT" ? (typed ? ratioText(c, typed, from.currencyCode) : "")
+        : derived ? t("derivedLimit").replace("{amount}", `${derived} ${c}`) : "";
+    }
   }
-  source.addEventListener("change", sync); sync();
+  source.addEventListener("change", () => {
+    // A ratio belongs to its source: another one starts empty.
+    if (source.value !== savedSource) { ownLimit.value = ""; ratio.value = ""; }
+    sync();
+  });
+  $("input", others).addEventListener("change", () => { fillSources(source.value); sync(); });
+  cur.addEventListener("input", () => { fillSources(source.value); sync(); });
+  [ownLimit, ratio].forEach(n => n.addEventListener("input", sync));
+  sync();
   const ok = btn(isNew ? t("add") : t("save"), () => save(), "primary");
   const d = dialog({ title: isNew ? t("addSubaccount") : t("editSubaccount"), sub: isNew ? t("addTo").replace("{name}", a.name) : `${a.name} · ${x.name}`,
     width: 560, body: form, foot: [btn(t("cancel"), () => d.close(), "ghost"), ok] });
@@ -307,6 +385,10 @@ export function subDialog(detail, x) {
     if (!validDecimal(bal.value, { signed: true, scale: digitsOf(c) })) return markInvalid(bal, t("enterAmountDigits").replace("{n}", digitsOf(c)));
     if (type === "CREDIT") {
       if (!source.value && !validDecimal(limit.value, { scale: digitsOf(c), positive: true })) return markInvalid(limit, t("enterLimit"));
+      if (crossCurrency() && ratioMode === "LIMIT" && !validDecimal(ownLimit.value, { scale: digitsOf(c), positive: true }))
+        return markInvalid(ownLimit, t("enterLimit"));
+      if (crossCurrency() && ratioMode === "RATIO" && !validDecimal(ratio.value, { scale: 8, positive: true }))
+        return markInvalid(ratio, t("enterRatio"));
       if (!/^(?:[1-9]|[12]\d|3[01])$/.test(stmt.value)) return markInvalid(stmt, t("statementRange"));
       const max = dueType === "FIXED_DAY_OF_MONTH" ? 31 : 365, n = Number(dueValue.value);
       if (!Number.isInteger(n) || n < 1 || n > max) return markInvalid(dueValue, t("rangeOf").replace("{max}", max));
@@ -315,6 +397,11 @@ export function subDialog(detail, x) {
     const edited = { cashAccountId: x?.id ?? null, expectedRevision: x?.revision ?? null, currencyCode: c, balance: bal.value.trim(), name: name.value.trim(),
       note: note.value.trim(), type, showOnAccountsPage: shown, includeInAvailableCash: type === "SAVINGS" ? $("input", available).checked : false,
       credit: type === "CREDIT" ? { limitSourceAccountId: source.value ? Number(source.value) : null, creditLimit: source.value ? "" : limit.value.trim(),
+        // The phone works the ratio out from this card's limit; one left as loaded is sent back as it is.
+        limitRatio: !crossCurrency() ? null : ratioMode === "RATIO" ? ratio.value.trim()
+          : source.value === savedSource && ownLimit.value.trim() === ownLimit.defaultValue ? x?.credit?.limitRatio ?? null : null,
+        ratioLimit: crossCurrency() && ratioMode === "LIMIT" && !(source.value === savedSource && ownLimit.value.trim() === ownLimit.defaultValue)
+          ? ownLimit.value.trim() : null,
         statementDay: Number(stmt.value), statementDayIncluded: $("input", included).checked,
         dueRule: { type: dueType, value: Number(dueValue.value) } } : null };
     const cashChanges = detail.cash.map(v => (v.id === x?.id ? edited : unchanged(v)));
@@ -336,7 +423,8 @@ export async function deleteDialog(accountId, balanceAccountId) {
       .map(([k, v]) => el("div", {}, el("b", { text: String(v) }), el("span", { text: k })))),
     p.billCount > 0 ? el("div", { class: "callout neu" }, sym("bills", "sm"), el("div", { text: `${p.billCount} ${t("billsKept")}` })) : null,
     el("div", { class: "callout neg" }, sym("alert", "sm"), el("div", { text: t(balanceAccountId == null ? "deleteParentScope" : "deleteChildScope") })),
-    p.transfers?.length ? el("div", { class: "callout" }, sym("info", "sm"), el("div", { text: t("deleteLimitNotice") })) : null,
+    p.transfers?.length ? el("div", { class: "callout" }, sym("info", "sm"), el("div", {}, el("div", { text: t("deleteLimitNotice") }),
+      ...p.transfers.map(v => el("div", { class: "small", text: t("transferTo").replace("{name}", v.name).replace("{amount}", `${v.limit} ${v.currencyCode}`) })))) : null,
     el("div", {}, el("p", { class: "small muted spaced-b", text: t("typeCodeToConfirm") }), el("div", { class: "code-box", text: p.code })),
     field(t("deletionCode"), codeInput));
   const del = btn(t("deleteForever"), async () => {
