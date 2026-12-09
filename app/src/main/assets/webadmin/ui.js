@@ -1,6 +1,6 @@
 // Building blocks shared by every page: icons, amounts, buttons, dialogs, menus, notes and form controls.
 // The server allows no inline style attributes: styles set here go through the CSSOM (style.setProperty).
-import { state, t, hooks } from "./core.js";
+import { state, t, tn, hooks } from "./core.js";
 import { decimalText } from "./decimal.js";
 import { symbols, uiSymbols, billSymbols } from "./symbols.js";
 
@@ -136,7 +136,7 @@ export function relative(ms) {
   if (m < 1) return t("justNow");
   if (m < 60) return t("minutesAgo").replace("{n}", m);
   const h = Math.round(m / 60); if (h < 24) return t("hoursAgo").replace("{n}", h);
-  const d = Math.round(h / 24); return d < 30 ? t("daysAgo").replace("{n}", d) : when(ms, "date");
+  const d = Math.round(h / 24); return d < 30 ? tn("daysAgo", d) : when(ms, "date");
 }
 export function dayLabel(ms) {
   const d = new Date(ms), today = new Date(); today.setHours(0, 0, 0, 0);

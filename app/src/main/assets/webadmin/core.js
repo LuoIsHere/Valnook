@@ -94,6 +94,10 @@ const copy = {
 Object.assign(copy["zh-CN"], { basicInformation: "基本信息", addSubaccount: "添加子账户", newCashName: "子账户名称", newCashCurrency: "币种", newCashBalance: "初始余额" });
 Object.assign(copy.en, { basicInformation: "Basic information", addSubaccount: "Add subaccount", newCashName: "Subaccount name", newCashCurrency: "Currency", newCashBalance: "Opening balance" });
 const t = key => (copy[state.locale] || copy["zh-CN"])[key] || key;
+// English forms for a count of one, by key: the optional third entry of a v2 or v3 row. Chinese has no plural.
+const singular = { en: {} };
+/** A count string with {n} filled in, in its form for one when n is 1 and the language has one. */
+const tn = (key, n) => ((Number(n) === 1 && singular[state.locale]?.[key]) || t(key)).replace("{n}", n);
 
 function el(tag, attrs = {}, ...children) {
   const node = ["svg", "g", "path", "line", "polyline", "circle"].includes(tag)
@@ -294,11 +298,11 @@ Object.assign(copy["zh-CN"], { uncategorized: "未分类", defaultType: "默认"
 Object.assign(copy.en, { uncategorized: "Uncategorized", defaultType: "Default", deletedInstrumentTrade: "Deleted instrument's trade" });
 Object.assign(copy["zh-CN"], { dividend: "派息", deletedInstrumentDividend: "已删除标的的派息", dividendOnPhone: "派息只能在手机上记录和修改。" });
 Object.assign(copy.en, { dividend: "Dividend", deletedInstrumentDividend: "Deleted instrument's dividend", dividendOnPhone: "Dividends can only be recorded and edited on the phone." });
-Object.assign(copy["zh-CN"], { bill: "账单", billTransferIn: "转账转入", billOnPhone: "账单只能在手机上记录和修改。", billsKept: "笔账单会保留，账户显示为已删除。", deletedBill: "已删除的账单" });
-Object.assign(copy.en, { bill: "Bill", billTransferIn: "Transfer in", billOnPhone: "Bills can only be recorded and edited on the phone.", billsKept: "bills stay, showing this account as deleted.", deletedBill: "Deleted bill" });
+Object.assign(copy["zh-CN"], { bill: "账单", billTransferIn: "转账转入", billOnPhone: "账单只能在手机上记录和修改。", deletedBill: "已删除的账单" });
+Object.assign(copy.en, { bill: "Bill", billTransferIn: "Transfer in", billOnPhone: "Bills can only be recorded and edited on the phone.", deletedBill: "Deleted bill" });
 // Copy for the redesigned pages (v0.0.19).
 const v2 = {
-  accountCount: ["{n} 个账户", "{n} accounts"], accountCreated: ["账户已创建", "Account created"], accountName: ["账户名称", "Account name"],
+  accountCount: ["{n} 个账户", "{n} accounts", "{n} account"], accountCreated: ["账户已创建", "Account created"], accountName: ["账户名称", "Account name"],
   accountTotalBase: ["账户合计（已折算）", "Account total (converted)"], actions: ["操作", "Actions"], addThisInstrument: ["添加这个标的", "Add this instrument"],
   addTo: ["添加到“{name}”", "Add to “{name}”"], allAccounts: ["全部账户", "All accounts"], allTime: ["全部时间", "All time"], annualRatePct: ["年利率（%）", "Annual rate (%)"],
   asOf: ["截至 {when}", "As of {when}"], assetTypesSub: ["用于在统计页按类型查看投资分布", "Used to group investments on the statistics page"],
@@ -310,7 +314,7 @@ const v2 = {
   connectedSameLan: ["已连接 · 同一局域网", "Connected · same network"], connectingPhone: ["正在连接手机…", "Connecting to the phone…"], createAccount: ["创建账户", "Create account"],
   credit: ["信用", "Credit"], savings: ["储蓄", "Savings"], creditBalanceLabel: ["当前余额（欠款为负数）", "Balance (debt is negative)"], creditDebt: ["信用负债", "Credit debt"],
   creditSettings: ["信用设置", "Credit settings"], currencyHint: ["3 位字母代码，例如 CNY、USD", "Three letters, such as CNY or USD"],
-  currencyLockedHint: ["已有记录，不能修改币种", "In use; the currency is fixed"], customRange: ["自定义…", "Custom…"], daysAgo: ["{n} 天前", "{n} days ago"],
+  currencyLockedHint: ["已有记录，不能修改币种", "In use; the currency is fixed"], customRange: ["自定义…", "Custom…"], daysAgo: ["{n} 天前", "{n} days ago", "{n} day ago"],
   defaultSubName: ["活期", "Current"], defaultTypeFixed: ["默认类型，不可修改", "Default, cannot be changed"], deleteAccountMenu: ["删除账户…", "Delete account…"],
   deleteAccountTitle: ["删除账户“{name}”", "Delete account “{name}”"], deleteCashTitle: ["删除这条余额调整？", "Delete this balance adjustment?"],
   deleteCashUnchanged: ["删除后余额不变。", "The balance stays the same."], deleteCashLowers: ["删除后余额减少 {amount}。", "The balance goes down by {amount}."],
@@ -320,14 +324,15 @@ const v2 = {
   deleteDepositClose: ["结算时转入的本息 {amount} 将从子账户扣回。", "The principal and interest paid in at settling, {amount}, come out of the subaccount."],
   deleteDepositUnchanged: ["余额不变。", "No balance changes."], depositDeleted: ["存单已删除", "Deposit deleted"],
   deleteGroupTitle: ["删除分组“{name}”？", "Delete group “{name}”?"], deleteSubaccountTitle: ["删除子账户“{name}”", "Delete subaccount “{name}”"],
+  billsKept: ["{n} 笔账单会保留，账户显示为已删除。", "{n} bills stay, showing this account as deleted.", "{n} bill stays, showing this account as deleted."],
   deleteTradeMessage: ["持仓数量、成本和盈亏会重新计算。此操作无法撤销。", "Holdings, cost and profit are recalculated. This cannot be undone."],
   deleted: ["已删除", "Deleted"], deletedName: ["已删除“{name}”", "Deleted “{name}”"], deleting: ["正在删除…", "Deleting…"], depositOpened: ["存单已开立", "Deposit opened"],
   depositRecord: ["定期记录", "Deposit record"], depositSettled: ["存单已结算", "Deposit settled"], discardConfirm: ["放弃修改", "Discard"],
   discardMessage: ["关闭后，这次填写的内容不会保存。", "What you entered will not be saved."], distribution: ["分布", "Distribution"], done: ["完成", "Done"],
-  dueAfterDays: ["账单日后 {n} 天还款", "Due {n} days after the statement"], dueDayLabel: ["每月还款日", "Due day of month"], dueDaysLabel: ["账单日后天数", "Days after statement"],
+  dueAfterDays: ["账单日后 {n} 天还款", "Due {n} days after the statement", "Due {n} day after the statement"], dueDayLabel: ["每月还款日", "Due day of month"], dueDaysLabel: ["账单日后天数", "Days after statement"],
   dueOnDay: ["每月 {n} 日还款", "Due on day {n}"], editPricesHint: ["直接在表格里改价格，回车跳到下一个", "Edit prices in the table; Enter moves to the next"],
   editSubaccount: ["编辑子账户", "Edit subaccount"], endAfterStart: ["到期日期需晚于开始日期", "Maturity must be after the start"],
-  enterAmountDigits: ["请输入有效金额，最多 {n} 位小数", "Enter an amount with up to {n} decimal places"], enterCodeAbove: ["输入上方 6 位数字", "Enter the 6 digits above"],
+  enterAmountDigits: ["请输入有效金额，最多 {n} 位小数", "Enter an amount with up to {n} decimal places", "Enter an amount with up to {n} decimal place"], enterCodeAbove: ["输入上方 6 位数字", "Enter the 6 digits above"],
   enterCurrency: ["请输入 3 位字母币种代码", "Enter a three-letter currency code"], enterFee: ["请输入有效的手续费", "Enter a valid fee"],
   enterLimit: ["请输入大于 0 的额度", "Enter a limit above zero"], enterName: ["请输入名称", "Enter a name"], enterPrice: ["请输入大于 0 的单价，最多 8 位小数", "Enter a price above zero, up to 8 decimal places"],
   enterQuantity: ["请输入大于 0 的数量，最多 8 位小数", "Enter units above zero, up to 8 decimal places"], enterRate: ["请输入有效的年利率", "Enter a valid annual rate"],
@@ -337,10 +342,10 @@ const v2 = {
   showAmounts: ["显示金额", "Show amounts"], holding: ["持有", "Holding"], holdingNow: ["当前持有", "Now holding"], hoursAgo: ["{n} 小时前", "{n} h ago"],
   idleCountdown: ["长时间没有操作，{n} 秒后断开连接。", "No activity: disconnecting in {n} s."], inBase: ["已折算为 {c}", "Converted to {c}"],
   includeAvailableHint: ["备用金、冻结资金等可以不计入", "Leave out reserves or frozen money"], includesDividends: ["含派息", "Includes dividends"],
-  instrumentAdded: ["标的已添加", "Instrument added"], instrumentCountSub: ["{n} 个标的", "{n} instruments"], instrumentShared: ["标的在所有账户间共享", "Instruments are shared by all accounts"],
-  interest: ["利息", "Interest"], itemCount: ["{n} 项", "{n} items"], justNow: ["刚刚", "just now"], last3Months: ["近 3 个月", "Last 3 months"], last90Days: ["近 90 天", "Last 90 days"],
+  instrumentAdded: ["标的已添加", "Instrument added"], instrumentCountSub: ["{n} 个标的", "{n} instruments", "{n} instrument"], instrumentShared: ["标的在所有账户间共享", "Instruments are shared by all accounts"],
+  interest: ["利息", "Interest"], itemCount: ["{n} 项", "{n} items", "{n} item"], justNow: ["刚刚", "just now"], last3Months: ["近 3 个月", "Last 3 months"], last90Days: ["近 90 天", "Last 90 days"],
   limitUsed: ["额度已用", "Limit used"], linkedCashNote: ["这笔现金随交易联动，请修改对应交易。", "This cash follows its trade; edit the trade instead."],
-  lockedByTrades: ["已有交易使用，不能修改", "Used by trades; cannot change"], maturedUnsettled: ["已到期，待结算", "Matured, not settled"], maturesIn: ["{n} 天后到期", "Matures in {n} days"],
+  lockedByTrades: ["已有交易使用，不能修改", "Used by trades; cannot change"], maturedUnsettled: ["已到期，待结算", "Matured, not settled"], maturesIn: ["{n} 天后到期", "Matures in {n} days", "Matures in {n} day"],
   maturityDate: ["到期日期", "Maturity date"], minutesAgo: ["{n} 分钟前", "{n} min ago"], missingRate: ["缺汇率", "No rate"], missingRates: ["部分币种缺少汇率", "Some rates are missing"],
   moreActions: ["更多操作", "More actions"], negativeLeftOut: ["负值账户不计入", "Accounts below zero are left out"], newAccountSub: ["余额记在子账户里", "Balances are kept in subaccounts"],
   newBalanceOf: ["“{name}”余额将为", "“{name}” will have"], newPrice: ["新价格", "New price"], newPriceOf: ["{name} 新价格（{currency}）", "New price of {name} ({currency})"],
@@ -357,8 +362,8 @@ const v2 = {
   pairDigit: ["配对码第 {n} 位", "Pairing code digit {n}"], pairLead: ["输入手机上显示的 6 位配对码", "Enter the 6-digit code shown on the phone"],
   pairStep1: ["手机打开 设置 › 网页端管理", "On the phone, open Settings › Web admin"], pairStep2: ["扫码或输入配对码", "Scan the code or enter it"],
   pairStep3: ["保持亮屏，连接同一 Wi-Fi", "Keep the screen on, on the same Wi-Fi"], paletteHint: ["搜索账户、标的、页面或操作…", "Search accounts, instruments, pages or actions…"],
-  phoneOnly: ["仅手机可改", "Phone only"], positionCount: ["{n} 个持仓", "{n} holdings"], priceChecked: ["已核对现价", "Price checked"],
-  priceCheckedHint: ["更换币种后，请确认现价对应新币种", "After changing the currency, check the price is in it"], pricesSaved: ["已更新 {n} 个价格", "{n} prices updated"],
+  phoneOnly: ["仅手机可改", "Phone only"], positionCount: ["{n} 个持仓", "{n} holdings", "{n} holding"], priceChecked: ["已核对现价", "Price checked"],
+  priceCheckedHint: ["更换币种后，请确认现价对应新币种", "After changing the currency, check the price is in it"], pricesSaved: ["已更新 {n} 个价格", "{n} prices updated", "{n} price updated"],
   pricesUpdated: ["价格更新：{when}", "Prices: {when}"], qrFailedUseCode: ["二维码已失效，请输入手机上的配对码。", "The QR code has expired. Enter the code on the phone."],
   quickSearch: ["快速搜索（Ctrl K）", "Quick search (Ctrl K)"], range1m: ["1 月", "1M"], range3m: ["3 月", "3M"], range6m: ["6 月", "6M"], range1y: ["1 年", "1Y"], rangeAll: ["全部", "All"],
   rangeChange: ["区间变化", "Change over range"], rangeOf: ["请输入 1–{max}", "Enter 1–{max}"], realizedShort: ["已实现", "Realized"], unrealizedShort: ["浮动", "Unrealized"],
@@ -369,7 +374,7 @@ const v2 = {
   settleIntoMessage: ["本金和利息将转入“{name}”。结算后存单不能再修改。", "Principal and interest go to “{name}”. A settled deposit cannot be changed."],
   settleOnlyMessage: ["只记录结算，不改变余额。结算后存单不能再修改。", "Only the settlement is recorded; no balance changes. A settled deposit cannot be changed."],
   settleTitle: ["结算这笔存单？", "Settle this deposit?"], settleTo: ["结算转入", "Settle into"], settleToHint: ["结算时本金和利息转入所选子账户", "Principal and interest go here when settled"],
-  shareLimitOf: ["共享“{name}”的额度", "Share the limit of “{name}”"], shareOf: ["占", "Share"], sharedWith: ["与 {n} 张卡共享", "Shared with {n} cards"], sharedWithOne: ["与 {n} 张卡共享", "Shared with {n} card"],
+  shareLimitOf: ["共享“{name}”的额度", "Share the limit of “{name}”"], shareOf: ["占", "Share"], sharedWith: ["与 {n} 张卡共享", "Shared with {n} cards", "Shared with {n} card"],
   sharesLimitOf: ["共享“{name}”额度", "Shares the limit of “{name}”"], showOnAccountsHint: ["关闭后余额仍计入合计", "Still counted in totals when hidden"],
   sharedTag: ["共享", "Shared"], otherCurrencies: ["显示其他币种", "Show other currencies"], ratioMode: ["比例填法", "Ratio from"],
   ratioByLimit: ["本卡额度", "This card\u2019s limit"], ratioByRatio: ["比例", "Ratio"], ratioLimitField: ["本卡额度（{cur}）", "This card\u2019s limit ({cur})"],
@@ -381,7 +386,7 @@ const v2 = {
   statementOn: ["每月 {n} 日出账", "Statement on day {n}"],
   statementDayIncluded: ["账单日消费计入当日账单", "Statement-day spending on that day\u2019s statement"],
   statementDayIncludedHint: ["关闭后计入下一期账单。各银行规则不同，以账单为准。", "When off, it goes on the next statement. Banks differ; check your statement."], statementRange: ["账单日为 1–31", "The statement day is 1–31"], subaccountAdded: ["子账户已添加", "Subaccount added"],
-  subaccountCount: ["{n} 个子账户", "{n} subaccounts"], subaccountName: ["子账户名称", "Subaccount name"], subaccounts: ["子账户", "Subaccounts"], syncedAt: ["{when}同步", "synced {when}"],
+  subaccountCount: ["{n} 个子账户", "{n} subaccounts", "{n} subaccount"], subaccountName: ["子账户名称", "Subaccount name"], subaccounts: ["子账户", "Subaccounts"], syncedAt: ["{when}同步", "synced {when}"],
   syncsToPhone: ["此操作会立即同步到手机", "This applies on the phone at once"], thisMonth: ["本月", "This month"], thisYear: ["今年", "This year"], timeRange: ["时间范围", "Time range"],
   toDark: ["切换到深色外观", "Switch to dark"], toLight: ["切换到浅色外观", "Switch to light"], today: ["今天", "Today"], yesterday: ["昨天", "Yesterday"], total: ["合计", "Total"],
   totalPaid: ["共支出", "Total paid"], totalReceived: ["共收入", "Total received"], tradeDeleted: ["交易已删除", "Trade deleted"], tradeRecord: ["交易记录", "Trade"],
@@ -392,7 +397,7 @@ const v2 = {
   browserEnded: ["已在电脑上结束。如需继续，请在手机上重新开启网页端管理。", "Ended from this computer. To continue, start Web admin on the phone again."],
   saveFailedShort: ["保存失败", "Save failed"], unknownResult: ["正在确认保存结果，请勿重复新建。点保存可继续确认。", "Checking whether it was saved. Do not create it again; choose Save to check again."],
 };
-Object.entries(v2).forEach(([key, [zh, en]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; });
+Object.entries(v2).forEach(([key, [zh, en, enOne]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; if (enOne) singular.en[key] = enOne; });
 // Copy for the bills pages and income/expense statistics (v0.0.19). Bill words follow the app's bill screens.
 const v3 = {
   bills: ["账单", "Bills"], expenseStats: ["支出统计", "Expense statistics"], incomeStats: ["收入统计", "Income statistics"],
@@ -401,33 +406,33 @@ const v3 = {
   expense: ["支出", "Expense"], income: ["收入", "Income"], transfer: ["转账", "Transfer"], refund: ["退款", "Refund"], reimbursement: ["报销回款", "Reimbursement"],
   notCounted: ["不计入", "Not counted"], refundedShort: ["已退", "Refunded"], reimbursedShort: ["已报", "Paid back"], pendingShort: ["待回款", "To be paid back"],
   waived: ["已放弃回款", "Given up"], notYetPosted: ["未入账", "Not yet posted"], deletedAccount: ["已删除的账户", "Deleted account"], noAccount: ["不记账户", "No account"],
-  externalAccount: ["外部账户", "External account"], billCount: ["{n} 笔", "{n} bills"], viewOnly: ["仅可查看", "View only"], balanceShort: ["结余", "Balance"],
-  savedByDiscounts: ["优惠共省", "Saved by discounts"], pendingReimbursement: ["待回款", "To be paid back"], pendingCount: ["{n} 笔 · 全部月份", "{n} bills · all months"],
-  nonePending: ["没有待回款", "Nothing to be paid back"], filteredCount: ["已筛选 · {n} 笔", "Filtered · {n} bills"], ratesMissingLeftOut: ["没有汇率的币种未计入合计。", "Currencies without a rate are left out of the totals."],
+  externalAccount: ["外部账户", "External account"], billCount: ["{n} 笔", "{n} bills", "{n} bill"], viewOnly: ["仅可查看", "View only"], balanceShort: ["结余", "Balance"],
+  savedByDiscounts: ["优惠共省", "Saved by discounts"], pendingReimbursement: ["待回款", "To be paid back"], pendingCount: ["{n} 笔 · 全部月份", "{n} bills · all months", "{n} bill · all months"],
+  nonePending: ["没有待回款", "Nothing to be paid back"], filteredCount: ["已筛选 · {n} 笔", "Filtered · {n} bills", "Filtered · {n} bill"], ratesMissingLeftOut: ["没有汇率的币种未计入合计。", "Currencies without a rate are left out of the totals."],
   allCategories: ["全部分类", "All categories"], filterCategory: ["按分类筛选", "Filter by category"], countedAll: ["计入收支：全部", "Counted: all"],
   countedYes: ["计入收支", "Counted"], countedNo: ["不计入收支", "Not counted"], filterCounted: ["按是否计入收支筛选", "Filter by counted"],
   thisMonthShort: ["当月", "This month"], allMonths: ["全部月份", "All months"], searchScope: ["搜索范围", "Search in"], searchNotes: ["搜索备注", "Search notes"],
   noNoteMatch: ["没有找到备注相符的账单", "No bill notes match"], noBillMatch: ["没有符合条件的账单", "No bills match the filters"], noBillsThisMonth: ["这个月还没有账单", "No bills this month"],
   foundCount: ["找到 {n} 笔", "{n} found"], foundAllMonths: ["在全部月份找到 {n} 笔", "{n} found in all months"], loadMoreLeft: ["加载更多（还有 {n} 笔）", "Load more ({n} left)"],
-  imageCount: ["{n} 张图片", "{n} images"], discountShort: ["优惠", "Discount"], transferOut: ["转出", "From"], transferIn: ["转入", "To"], notFilled: ["未填写", "Not given"],
+  imageCount: ["{n} 张图片", "{n} images", "{n} image"], discountShort: ["优惠", "Discount"], transferOut: ["转出", "From"], transferIn: ["转入", "To"], notFilled: ["未填写", "Not given"],
   amountOut: ["转出金额", "Amount sent"], amountIn: ["转入金额", "Amount received"], receivedIn: ["到账账户", "Received in"], category: ["分类", "Category"],
   originalAmount: ["原金额", "Original amount"], discount: ["优惠", "Discount"], paid: ["实付", "Paid"], rateAuto: ["自动汇率", "Automatic rate"], rateManual: ["手动汇率", "Manual rate"],
   rateOneTime: ["仅本次使用", "This time only"], rateDerived: ["按实际金额反推", "From the amount moved"], accountAmount: ["账户实际金额", "Amount in the account"],
   countedInStats: ["计入收支", "Counted"], countedWaived: ["计入（已放弃回款）", "Counted (given up)"], countedYesShort: ["计入", "Counted"], countedNoShort: ["不计入", "Not counted"],
   reimbursementLabel: ["报销", "Reimbursement"], leftToReceive: ["还剩", "Left"], payer: ["回款方", "Paid back by"], images: ["图片", "Images"],
-  imagesOnPhone: ["{n} 张 · 在手机上查看", "{n} · view them on the phone"], refundsAndReimbursements: ["退款和报销回款", "Refunds and reimbursements"],
+  imagesOnPhone: ["{n} 张 · 在手机上查看", "{n} · view them on the phone", "{n} · view it on the phone"], refundsAndReimbursements: ["退款和报销回款", "Refunds and reimbursements"],
   netAmount: ["净额", "Net"], allReturned: ["已全部退回", "All returned"], originalBill: ["原账单", "Original bill"], viewCategoryStats: ["查看分类统计", "Category statistics"],
   viewBill: ["查看账单", "Open bill"], betweenAccounts: ["账户之间", "Between accounts"], netWorthTab: ["净资产", "Net worth"],
   expenseTotal: ["支出合计", "Total expense"], incomeTotal: ["收入合计", "Total income"], dailyAverage: ["日均", "Daily average"],
   dailyExpense: ["每日支出", "Daily expense"], dailyIncome: ["每日收入", "Daily income"],
   dailyExpenseAria: ["每日支出，用左右方向键查看每天的数值，回车查看当天账单", "Daily expense; arrow keys read each day, Enter opens its bills"],
   dailyIncomeAria: ["每日收入，用左右方向键查看每天的数值，回车查看当天账单", "Daily income; arrow keys read each day, Enter opens its bills"],
-  notYet: ["还没到", "Not yet"], dayBillsOpen: ["{n} 笔 · 点击查看", "{n} bills · click to open"], noBillsDay: ["没有账单", "No bills"],
+  notYet: ["还没到", "Not yet"], dayBillsOpen: ["{n} 笔 · 点击查看", "{n} bills · click to open", "{n} bill · click to open"], noBillsDay: ["没有账单", "No bills"],
   notSplit: ["未细分", "Not split"], categories: ["分类", "Categories"], categoryCountHint: ["{n} 类 · 点开查看子分类", "{n} · open one for its subcategories"],
   categoryShares: ["分类占比", "Category shares"], noExpenseThisMonth: ["这个月没有支出", "No expense this month"], noIncomeThisMonth: ["这个月没有收入", "No income this month"],
   reimburse_PENDING: ["待回款", "To be paid back"], reimburse_PARTIAL: ["部分回款", "Partly paid back"], reimburse_DONE: ["已回款", "Paid back"],
   reimburse_WAIVED: ["已放弃", "Given up"], reimburse_NONE: ["—", "—"],
-  priceTrend: ["价格走势", "Price trend"], priceDays: ["{n} 天", "{n} days"], noPriceHistory: ["还没有价格记录", "No prices recorded yet"],
+  priceTrend: ["价格走势", "Price trend"], priceDays: ["{n} 天", "{n} days", "{n} day"], noPriceHistory: ["还没有价格记录", "No prices recorded yet"],
   priceTrendAria: ["价格走势，用左右方向键查看每天的价格", "Price trend; arrow keys read each day's price"],
   cycleCurrent: ["本期 · {range}", "This cycle · {range}"], cyclePrevious: ["上期 · {range}", "Last statement · {range}"],
   cycleSpent: ["已消费", "Spent"], cycleSpending: ["消费", "Spending"], cycleRefunded: ["退款", "Refunds"], cycleRepaid: ["还款", "Repaid"],
@@ -436,8 +441,8 @@ const v3 = {
   cycleNoRecord: ["出账时还没有这个子账户", "Added after that statement"],
   cycleEstimate: ["按记录推算，以银行账单为准。", "Worked out from your records. Your bank statement is what counts."],
 };
-Object.entries(v3).forEach(([key, [zh, en]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; });
+Object.entries(v3).forEach(([key, [zh, en, enOne]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; if (enOne) singular.en[key] = enOne; });
 // The built-in class is stored under its Chinese name; other classes read as the user named them.
 const DEFAULT_TYPE_NAME = "未分类";
 function typeLabel(name, isDefault = false) { return isDefault || name === DEFAULT_TYPE_NAME ? t("uncategorized") : name; }
-export { el, clear, fmt, fmtPrice, fmtQuantity, when, epochDay, gainClass, accountName, uuid, restoreSessionCredentials, rememberSessionCredentials, clearSessionCredentials, api, $, state, hooks, t, typeLabel, iconLabel };
+export { el, clear, fmt, fmtPrice, fmtQuantity, when, epochDay, gainClass, accountName, uuid, restoreSessionCredentials, rememberSessionCredentials, clearSessionCredentials, api, $, state, hooks, t, tn, typeLabel, iconLabel };

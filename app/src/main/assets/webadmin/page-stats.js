@@ -1,4 +1,4 @@
-import { api, state, t, typeLabel } from "./core.js";
+import { api, state, t, tn, typeLabel } from "./core.js";
 import { decAdd } from "./decimal.js";
 import { el, sym, money, fmt, gradient, compact, seg, tone, when, pctText, pct, paren } from "./ui.js";
 import { pageHead, chartDefs, kpi, tabBar, emptyState } from "./layout.js";
@@ -152,7 +152,7 @@ export function distCard(title, items, note = "") {
   const sorted = [...items].sort((a, b) => Number(b.value) - Number(a.value));
   const R = 46, C = 2 * Math.PI * R;
   let offset = 0;
-  const center = el("text", { x: 60, y: 62 }, t("itemCount").replace("{n}", sorted.length)), centerLabel = el("text", { x: 60, y: 77, class: "lbl" }, t("total"));
+  const center = el("text", { x: 60, y: 62 }, tn("itemCount", sorted.length)), centerLabel = el("text", { x: 60, y: 77, class: "lbl" }, t("total"));
   const segs = sorted.map((v, i) => {
     const len = Math.max(0, Number(v.value)) / total * C;
     const c = el("circle", { class: "seg", cx: 60, cy: 60, r: R, stroke: `var(--cat-${Math.min(i + 1, 6)})`, "stroke-dasharray": `${Math.max(0.1, len - 4)} ${C}`,
@@ -162,7 +162,7 @@ export function distCard(title, items, note = "") {
   const focus = i => {
     segs.forEach((g, j) => { g.style.setProperty("opacity", i == null || i === j ? "1" : ".25"); g.style.setProperty("stroke-width", i === j ? "16" : ""); });
     rows.forEach((r, j) => r.classList.toggle("on", i === j));
-    center.textContent = i == null ? t("itemCount").replace("{n}", sorted.length) : pctText(pct(sorted[i].value, total));
+    center.textContent = i == null ? tn("itemCount", sorted.length) : pctText(pct(sorted[i].value, total));
     centerLabel.textContent = i == null ? t("total") : sorted[i].label;
   };
   // Each row: the name (a currency over its own amount, unless it is the base) and the share over its base-currency value.
@@ -188,7 +188,7 @@ function flowStats(side, ym, data) {
     el("div", { class: "chart-top" },
       el("div", {}, el("div", { class: "tile-k", text: t(expense ? "expenseTotal" : "incomeTotal") }), gradient(el("div", { class: "hero-num" }, keyed(`${side}-total`, total))),
         el("div", { class: "hero-delta" }, compareTag(total, prev, expense),
-          el("span", {}, `${t("billCount").replace("{n}", s.count)} · ${t("dailyAverage")} `, el("span", { class: "mask", text: fmt(s.average, B()) })),
+          el("span", {}, `${tn("billCount", s.count)} · ${t("dailyAverage")} `, el("span", { class: "mask", text: fmt(s.average, B()) })),
           expense && Number(data.savings.value) > 0 ? el("span", {}, `${t("savedByDiscounts")} `, el("span", { class: "mask gain", text: fmt(data.savings.value, B()) })) : null))),
     data.totals.partial ? el("p", { class: "incomplete-note", text: t("ratesMissingLeftOut") }) : null,
     dailyBars(s, ym, side));
@@ -230,7 +230,7 @@ function dailyBars(s, ym, side) {
       svg.querySelectorAll(".bars rect").forEach((rect, j) => rect.classList.toggle("dim", j !== at));
       tip.replaceChildren(el("span", { class: "faint", text: new Date(y, m - 1, at + 1).toLocaleDateString(state.locale, { month: "long", day: "numeric", weekday: "short" }) }),
         el("strong", { class: "mask", text: fmt(d.text, B()) }),
-        el("span", { class: "faint", text: d.future ? t("notYet") : d.count ? t("dayBillsOpen").replace("{n}", d.count) : t("noBillsDay") }));
+        el("span", { class: "faint", text: d.future ? t("notYet") : d.count ? tn("dayBillsOpen", d.count) : t("noBillsDay") }));
       tip.hidden = false; tip.style.setProperty("left", `${Math.max(90, Math.min(W - 90, x(at) + bw / 2))}px`); tip.style.setProperty("top", `${Math.min(yv(d.value), yv(0) - 6)}px`);
     };
     const hide = () => { at = -1; tip.hidden = true; svg.querySelectorAll(".bars rect").forEach(rect => rect.classList.remove("dim")); };
@@ -275,14 +275,14 @@ function categoryCard(s, total, ym, side) {
       el("span", {}), el("span", { class: "name" }, el("span", { class: "lbl", text: x.categoryId ? categoryName(category(x.categoryId)) : t("notSplit") }),
         el("span", { class: "share" }, el("i", { css: { width: `${Number(x.value) / Number(c.value) * 100}%`, background: colorOf(c) } }))),
       el("span", { class: "pct num", text: pctText(pct(x.value, c.value)) }),
-      el("span", { class: "amt" }, el("span", { class: "mask", text: fmt(x.value, B()) }), el("small", { text: t("billCount").replace("{n}", x.count) })),
+      el("span", { class: "amt" }, el("span", { class: "mask", text: fmt(x.value, B()) }), el("small", { text: tn("billCount", x.count) })),
       sym("chevron_right", "sm faint")))));
     const head = el("button", { type: "button", class: "cat-row-head", "aria-expanded": String(isOpen),
       onclick: () => { const open = !wrap.classList.contains("open"); wrap.classList.toggle("open", open); head.setAttribute("aria-expanded", String(open)); if (open) state.statsOpen.add(c.categoryId); else state.statsOpen.delete(c.categoryId); } },
       catIcon(cat?.icon, cat?.color, "sm"),
       el("span", { class: "name" }, el("span", { class: "lbl", text: categoryName(cat) || t("uncategorized") }), el("span", { class: "share" }, el("i", { css: { width: `${Number(c.value) / sum * 100}%`, background: colorOf(c) } }))),
       el("span", { class: "pct num", text: pctText(pct(c.value, sum)) }),
-      el("span", { class: "amt" }, el("span", { class: "mask", text: fmt(c.value, B()) }), el("small", { text: t("billCount").replace("{n}", c.count) })),
+      el("span", { class: "amt" }, el("span", { class: "mask", text: fmt(c.value, B()) }), el("small", { text: tn("billCount", c.count) })),
       sym("chevron_down", "sm chev"));
     const wrap = el("div", { class: `cat-row ${isOpen ? "open" : ""}`, onmouseenter: () => focus(i), onmouseleave: () => focus(null) }, head, subs);
     head.addEventListener("focus", () => focus(i)); head.addEventListener("blur", () => focus(null));

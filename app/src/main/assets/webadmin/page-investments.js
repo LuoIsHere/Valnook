@@ -1,4 +1,4 @@
-import { api, state, t, typeLabel, hooks } from "./core.js";
+import { api, state, t, tn, typeLabel, hooks } from "./core.js";
 import { decAdd, decSub, priceUnits } from "./decimal.js";
 import { el, sym, money, fmt, gradient, btn, iconBtn, dialog, field, input, select, toggle, seg, menu, toast, validDecimal, markInvalid, digitsOf,
   $, $$, when, relative, localInput, keptTime, confirmDialog, confirmDiscard, tone, pct, pctText, qtyText, paren } from "./ui.js";
@@ -24,7 +24,7 @@ export async function investmentsPage(r) {
   const actions = tab === "positions" ? [btn(t("newTrade"), () => tradeDialog(null, null), "primary", "plus")]
     : priceEdit ? [] : [btn(t("assetTypes"), () => assetTypesDialog(), "tonal", "layers"),
       btn(t("updatePrices"), startPriceEdit, "tonal", "pen", { disabled: !state.instruments.length }), btn(t("newInstrument"), () => instrumentDialog(null), "primary", "plus")];
-  const head = pageHead(t("investments"), [[t("positionCount").replace("{n}", held.length), t("instrumentCountSub").replace("{n}", state.instruments.length),
+  const head = pageHead(t("investments"), [[tn("positionCount", held.length), tn("instrumentCountSub", state.instruments.length),
     latest ? t("pricesUpdated").replace("{when}", relative(latest)) : null].filter(Boolean).join(" · ")], actions, "Investments");
   const kpis = el("div", { class: "kpis" },
     kpi(t("investmentValue"), gradient(el("span", {}, money(value, B(), { count: true })))),
@@ -188,7 +188,7 @@ function savebar() {
     const changes = [...priceEdit].map(([id, v]) => ({ instrumentId: id, expectedRevision: state.instruments.find(i => i.id === id).revision, price: v.trim() }));
     const n = changes.length, payload = write({ dataGeneration: generation, changes });
     // The batch goes out from a small dialog of its own, so a lost answer is checked like any other save.
-    const send = () => submit(host, retry, "/api/v1/instrument-prices", "PUT", payload, { message: t("pricesSaved").replace("{n}", n) })
+    const send = () => submit(host, retry, "/api/v1/instrument-prices", "PUT", payload, { message: tn("pricesSaved", n) })
       // The save's own refresh waited for the price edit to end; with it ended, reload the prices now.
       .then(done => { if (done) { priceEdit = null; hooks.saved?.(); } });
     const retry = btn(t("savePrices"), send, "primary");
@@ -216,7 +216,7 @@ function instrumentDetail(id, prices) {
       el("span", { class: "faint small", text: i.priceUpdatedAtMs ? t("updatedWhen").replace("{when}", when(i.priceUpdatedAtMs)) : "" })),
     body: el("div", {},
       el("div", { class: "section" }, el("div", { class: "section-head" }, el("h2", { text: t("priceTrend") }),
-        prices.length ? el("span", { class: "faint small", text: t("priceDays").replace("{n}", prices.length) }) : null), priceChart(prices, i.currencyCode)),
+        prices.length ? el("span", { class: "faint small", text: tn("priceDays", prices.length) }) : null), priceChart(prices, i.currencyCode)),
       el("div", { class: "section" }, el("div", { class: "section-head" }, el("h2", { text: t("heldIn") })),
         holders.length ? holders.map(p => { const a = state.accounts.find(v => v.id === p.accountId);
           return rowKeys(el("div", { class: "mini-row" }, avatar(a?.icon, "sm"),
@@ -414,7 +414,7 @@ export function assetTypesDialog() {
   function draw() {
     body.replaceChildren(...state.assetTypes.map(x => el("div", { class: "mini-row static" },
       el("div", { class: "grow" }, el("strong", { text: typeLabel(x.name, x.isDefault) }),
-        el("div", { class: "sub", text: `${t("instrumentCountSub").replace("{n}", state.instruments.filter(i => i.typeId === x.id).length)}${x.isDefault ? ` · ${t("defaultTypeFixed")}` : ""}` })),
+        el("div", { class: "sub", text: `${tn("instrumentCountSub", state.instruments.filter(i => i.typeId === x.id).length)}${x.isDefault ? ` · ${t("defaultTypeFixed")}` : ""}` })),
       x.isDefault ? null : iconBtn("pen", `${t("rename")} ${x.name}`, () => edit(x)))));
   }
   function edit(x) {

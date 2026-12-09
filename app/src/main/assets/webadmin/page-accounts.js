@@ -1,4 +1,4 @@
-import { api, state, t } from "./core.js";
+import { api, state, t, tn } from "./core.js";
 import { decAdd, decNeg } from "./decimal.js";
 import { el, sym, money, fmt, gradient, btn, iconBtn, dialog, field, input, textarea, select, toggle, seg, menu, validDecimal, markInvalid,
   digitsOf, pct, $, $$, relative, toast, epochDay, localDay, confirmDialog } from "./ui.js";
@@ -19,7 +19,7 @@ export async function accountsPage(r) {
     ...months.map(m => api(`/api/v1/statistics/history?granularity=DAILY&metric=TOTAL_ASSETS&year=${m.getFullYear()}&month=${m.getMonth() + 1}`))]);
   state.accounts = data.items; state.accountGroups = data.groups;
   const points = history.flatMap(h => h.items).filter(p => p.reliable && p.value != null && !p.future).map(p => Number(p.value));
-  const head = pageHead(t("accounts"), [`${t("accountCount").replace("{n}", data.items.length)} · ${t("syncedAt").replace("{when}", relative(state.lastSync))}`],
+  const head = pageHead(t("accounts"), [`${tn("accountCount", data.items.length)} · ${t("syncedAt").replace("{when}", relative(state.lastSync))}`],
     [btn(t("accountGroups"), () => groupsDialog(), "tonal", "layers"), btn(t("newAccount"), () => accountDialog(null), "primary", "plus")], "Accounts");
   const search = el("label", { class: "search" }, sym("search", "sm"),
     el("input", { type: "search", placeholder: t("searchAccounts"), value: state.accountQuery, "aria-label": t("searchAccounts"),
@@ -111,7 +111,7 @@ function accountDetail(detail, data) {
     { label: t("addSubaccount"), icon: "plus", run: () => subDialog(detail, null) },
     { label: t("openDeposit"), icon: "deposit", run: () => depositDialog(detail, null) }, "-",
     { label: t("deleteAccountMenu"), icon: "delete", danger: true, run: () => deleteDialog(a.id, null) }]));
-  return detailPanel({ back: "accounts", avatar: avatar(a.icon, "lg"), title: a.name, sub: a.note || t("subaccountCount").replace("{n}", detail.cash.length),
+  return detailPanel({ back: "accounts", avatar: avatar(a.icon, "lg"), title: a.name, sub: a.note || tn("subaccountCount", detail.cash.length),
     actions: [iconBtn("pen", t("editAccount"), () => accountDialog(detail)), more],
     total: el("div", {}, el("div", { class: "muted small", text: t("accountTotalBase") }),
       el("div", { class: "big" }, row ? money(row.total, B(), { tone: Number(row.total) < 0 }) : "—")),
@@ -135,7 +135,7 @@ function subCard(detail, x) {
 }
 function creditBlock(x, detail) {
   const c = x.credit, used = c.used ?? "0", total = c.totalLimit ?? c.creditLimit ?? "0", usedPct = Math.min(100, pct(used, total));
-  const due = c.dueRule?.type === "AFTER_STATEMENT_DAYS" ? t("dueAfterDays").replace("{n}", c.dueRule.value) : t("dueOnDay").replace("{n}", c.dueRule?.value);
+  const due = c.dueRule?.type === "AFTER_STATEMENT_DAYS" ? tn("dueAfterDays", c.dueRule.value) : t("dueOnDay").replace("{n}", c.dueRule?.value);
   // The source may be in another main account: the server names it.
   const source = c.limitSourceAccountId ? c.limitSourceName ?? detail.cash.find(v => v.id === c.limitSourceAccountId)?.name : null;
   const sharing = c.sharedCount ?? 0;
@@ -147,7 +147,7 @@ function creditBlock(x, detail) {
     el("div", { class: "meta" }, el("span", {}, `${t("used")} `, money(used, x.currencyCode), " / ", money(total, x.currencyCode)),
       el("span", {}, `${t("availableLimit")} `, money(c.available ?? "0", x.currencyCode))),
     el("div", { class: "meta" }, el("span", { text: `${t("statementOn").replace("{n}", c.statementDay)} · ${due}` }),
-      source ? el("span", { text: t("sharesLimitOf").replace("{name}", source) }) : sharing ? el("span", { text: t(sharing === 1 ? "sharedWithOne" : "sharedWith").replace("{n}", sharing) }) : null),
+      source ? el("span", { text: t("sharesLimitOf").replace("{name}", source) }) : sharing ? el("span", { text: tn("sharedWith", sharing) }) : null),
     ratio || converted ? el("div", { class: "meta" }, el("span", { text: ratio ?? converted })) : null,
     cycleBlock(c.cycle, x.currencyCode));
 }
@@ -212,7 +212,7 @@ function depositStatus(d) {
   if (d.closed) return el("span", { class: "tag", text: t("settled") });
   const left = Math.ceil((new Date(`${d.endDate}T00:00:00`) - Date.now()) / 86400000);
   if (left <= 0) return el("span", { class: "tag att", text: t("maturedUnsettled") });
-  if (left <= 90) return el("span", { class: "tag att", text: t("maturesIn").replace("{n}", left) });
+  if (left <= 90) return el("span", { class: "tag att", text: tn("maturesIn", left) });
   return el("span", { class: "tag pos", text: t("depositActive") });
 }
 function depositsTab(detail) {
@@ -284,7 +284,7 @@ export function accountDialog(detail) {
       const c = first.cur.value.trim().toUpperCase();
       if (!first.name.value.trim()) return markInvalid(first.name, t("enterName"));
       if (!currencyOk(c)) return markInvalid(first.cur, t("enterCurrency"));
-      if (!validDecimal(first.bal.value, { signed: true, scale: digitsOf(c) })) return markInvalid(first.bal, t("enterAmountDigits").replace("{n}", digitsOf(c)));
+      if (!validDecimal(first.bal.value, { signed: true, scale: digitsOf(c) })) return markInvalid(first.bal, tn("enterAmountDigits", digitsOf(c)));
       body.cashChanges.push({ cashAccountId: null, expectedRevision: null, currencyCode: c, balance: first.bal.value.trim(), name: first.name.value.trim(), note: "", type: "SAVINGS", credit: null });
     }
     try { body.iconChange = await picker.value(); } catch (e) { d.fail(e.message); return; }
@@ -382,7 +382,7 @@ export function subDialog(detail, x) {
     const c = cur.value.trim().toUpperCase();
     if (!name.value.trim()) return markInvalid(name, t("enterName"));
     if (!currencyOk(c)) return markInvalid(cur, t("enterCurrency"));
-    if (!validDecimal(bal.value, { signed: true, scale: digitsOf(c) })) return markInvalid(bal, t("enterAmountDigits").replace("{n}", digitsOf(c)));
+    if (!validDecimal(bal.value, { signed: true, scale: digitsOf(c) })) return markInvalid(bal, tn("enterAmountDigits", digitsOf(c)));
     if (type === "CREDIT") {
       if (!source.value && !validDecimal(limit.value, { scale: digitsOf(c), positive: true })) return markInvalid(limit, t("enterLimit"));
       if (crossCurrency() && ratioMode === "LIMIT" && !validDecimal(ownLimit.value, { scale: digitsOf(c), positive: true }))
@@ -421,7 +421,7 @@ export async function deleteDialog(accountId, balanceAccountId) {
   const body = el("div", { class: "stack" },
     el("div", { class: "impact" }, [[t("subaccounts"), p.cashCount], [t("cashEntries"), p.entryCount], [t("deposits"), p.depositCount], [t("trades"), p.tradeCount]]
       .map(([k, v]) => el("div", {}, el("b", { text: String(v) }), el("span", { text: k })))),
-    p.billCount > 0 ? el("div", { class: "callout neu" }, sym("bills", "sm"), el("div", { text: `${p.billCount} ${t("billsKept")}` })) : null,
+    p.billCount > 0 ? el("div", { class: "callout neu" }, sym("bills", "sm"), el("div", { text: tn("billsKept", p.billCount) })) : null,
     el("div", { class: "callout neg" }, sym("alert", "sm"), el("div", { text: t(balanceAccountId == null ? "deleteParentScope" : "deleteChildScope") })),
     p.transfers?.length ? el("div", { class: "callout" }, sym("info", "sm"), el("div", {}, el("div", { text: t("deleteLimitNotice") }),
       ...p.transfers.map(v => el("div", { class: "small", text: t("transferTo").replace("{name}", v.name).replace("{amount}", `${v.limit} ${v.currencyCode}`) })))) : null,
@@ -463,7 +463,7 @@ export function depositDialog(detail, dep) {
   function valid() {
     const c = cur.value.trim().toUpperCase();
     if (!currencyOk(c)) return markInvalid(cur, t("enterCurrency"));
-    if (!validDecimal(principal.value, { scale: digitsOf(c), positive: true })) return markInvalid(principal, t("enterAmountDigits").replace("{n}", digitsOf(c)));
+    if (!validDecimal(principal.value, { scale: digitsOf(c), positive: true })) return markInvalid(principal, tn("enterAmountDigits", digitsOf(c)));
     if (!validDecimal(rate.value, { scale: 8 })) return markInvalid(rate, t("enterRate"));
     if (!(end.value > start.value)) return markInvalid(end, t("endAfterStart"));
     return true;

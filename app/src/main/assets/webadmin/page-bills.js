@@ -1,5 +1,5 @@
 // Bills, read-only: they are recorded and changed on the phone. Totals and per-day sums come counted from the phone.
-import { api, state, t } from "./core.js";
+import { api, state, t, tn } from "./core.js";
 import { el, sym, money, fmt, btn, iconBtn, menu, select, seg, $, when, dayLabel, qtyText, digitsOf } from "./ui.js";
 import { go } from "./router.js";
 import { pageHead, detailPanel, split, emptyState, rowKeys, kv } from "./layout.js";
@@ -111,7 +111,7 @@ export async function billsPage(r) {
   const [data, open] = await Promise.all([api(query(ym)), id && !detail ? api(`/api/v1/bills/${id}`).catch(e => (e.code === "NOT_FOUND" ? null : Promise.reject(e))) : detail]);
   state.billsData = data;
   const accounts = new Map(data.cashAccounts.map(c => [c.id, c]));
-  const head = pageHead(t("bills"), [`${ymLabel(ym)} · ${t("billCount").replace("{n}", data.monthCount)} · ${t("viewOnly")}`],
+  const head = pageHead(t("bills"), [`${ymLabel(ym)} · ${tn("billCount", data.monthCount)} · ${t("viewOnly")}`],
     [monthSwitcher(ym, m => `bills/${m}`, { first: data.firstMonth, last: data.lastMonth })], "Bills");
   head.querySelector(".head-actions").classList.add("with-month");
   const main = el("div", {}, kpis(ym, data), el("div", { id: "bills-totals-notes" }, totalsNotes(data)),
@@ -130,11 +130,11 @@ function kpis(ym, data) {
     el("div", { class: "tile kpi" }, el("div", { class: "k", text: t("balanceShort") }), el("div", { class: "v" }, keyed("bills-balance", totals.balance, { tone: true, sign: true })),
       Number(data.savings) > 0 ? el("div", { class: "d faint" }, `${t("savedByDiscounts")} `, el("span", { class: "mask", text: fmt(data.savings, B()) })) : null),
     el("div", { class: "tile kpi" }, el("div", { class: "k", text: t("pendingReimbursement") }), el("div", { class: "v" }, keyed("bills-pending", data.pending.total)),
-      el("div", { class: "d faint", text: data.pending.count ? t("pendingCount").replace("{n}", data.pending.count) : t("nonePending") })));
+      el("div", { class: "d faint", text: data.pending.count ? tn("pendingCount", data.pending.count) : t("nonePending") })));
 }
 
 /** Under the tiles: how many bills a filtered total counts, and whether some currencies had no rate. */
-const totalsNotes = data => [data.filtered ? el("p", { class: "filtered-note", text: t("filteredCount").replace("{n}", data.items.length) }) : null,
+const totalsNotes = data => [data.filtered ? el("p", { class: "filtered-note", text: tn("filteredCount", data.items.length) }) : null,
   data.totals.partial ? el("p", { class: "incomplete-note", text: t("ratesMissingLeftOut") }) : null].filter(Boolean);
 
 async function redraw() {
@@ -206,7 +206,7 @@ function billList(ym, data, selected, accounts) {
     }
     list.append(billRow(b, selected, ym, accounts)); shownCount++;
   }
-  const count = el("p", { class: "faint small centered", text: active() ? t(f.q && f.scope === "all" ? "foundAllMonths" : "foundCount").replace("{n}", items.length) : t("billCount").replace("{n}", items.length) });
+  const count = el("p", { class: "faint small centered", text: active() ? tn(f.q && f.scope === "all" ? "foundAllMonths" : "foundCount", items.length) : tn("billCount", items.length) });
   const out = el("div", {}, list, count);
   if (items.length > shownCount) {
     const more = el("div", { class: "load-more" }, btn(t("loadMoreLeft").replace("{n}", items.length - shownCount), () => { f.shown += PAGE; redraw(); }, "tonal"));
@@ -225,7 +225,7 @@ function billRow(b, selected, ym, accounts) {
   return rowKeys(el("div", { class: `row cols-records ${spent ? "spent" : ""}`, role: "option", "data-key": String(b.id), "aria-selected": String(b.id === selected) },
     catIcon(ic.icon, ic.color),
     el("div", { class: "min0" }, el("div", { class: "rec-title" }, el("strong", { text: billTitle(b) }),
-      b.imageCount ? el("span", { class: "clip", title: t("imageCount").replace("{n}", b.imageCount) }, sym("paperclip", "sm"), String(b.imageCount)) : null),
+      b.imageCount ? el("span", { class: "clip", title: tn("imageCount", b.imageCount) }, sym("paperclip", "sm"), String(b.imageCount)) : null),
       el("div", { class: "rec-sub", text: details.join(" · ") })),
     el("div", { class: "rec-amt" }, el("strong", { class: `mask ${amountTone(b)}`, text: signed(b) }),
       Number(b.discount) > 0 ? el("div", { class: "sub gain" }, `${t("discountShort")} `, el("span", { class: "mask", text: plain(b, b.discount) })) : null,
@@ -257,7 +257,7 @@ function billDetail(data, accounts) {
     if (b.reimbursable) rows.push([t("reimbursementLabel"), el("span", {}, t(`reimburse_${b.reimburseState}`),
       b.reimburseState === "PENDING" || b.reimburseState === "PARTIAL" ? [` · ${t("leftToReceive")} `, money(b.remaining, b.currencyCode)] : null)], [t("payer"), b.counterparty || t("notFilled")]);
   }
-  if (b.imageCount) rows.push([t("images"), t("imagesOnPhone").replace("{n}", b.imageCount)]);
+  if (b.imageCount) rows.push([t("images"), tn("imagesOnPhone", b.imageCount)]);
   if (b.note && billTitle(b) !== b.note) rows.push([t("note"), b.note, true]);
   const mini = (x, title) => { const i = billIcon(x), m = ymOf(x.occurredAtMs);
     return el("div", { class: "mini-row", tabindex: "0", role: "link", onclick: () => go(`bills/${m}/${x.id}`), onkeydown: e => { if (e.key === "Enter") go(`bills/${m}/${x.id}`); } },
