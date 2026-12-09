@@ -2,6 +2,7 @@ package dev.valnook.data.transaction
 
 import dev.valnook.data.database.AccountGroupEntity
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.data.database.appendAccountsToGroup
 import dev.valnook.data.database.insertDefaultAccountGroup
 import dev.valnook.data.database.normalizeAccountOrder
 import dev.valnook.domain.model.AccountGroupRules
@@ -41,7 +42,7 @@ internal class AccountGroupCommandHandler(private val db: ValnookDatabase) {
 
     private suspend fun delete(groupId: Long): Long {
         requireCustom(groupId)
-        append(AccountGroupEntity.DEFAULT_ID, groups.accountIds(groupId))
+        db.appendAccountsToGroup(AccountGroupEntity.DEFAULT_ID, groups.accountIds(groupId))
         groups.delete(groupId)
         groups.groups().forEachIndexed { index, group -> groups.setDisplayOrder(group.id, index.toLong()) }
         db.normalizeAccountOrder()
@@ -59,7 +60,7 @@ internal class AccountGroupCommandHandler(private val db: ValnookDatabase) {
         requireGroup(groupId)
         if (accountIds.toSet().size != accountIds.size) throw DomainException(ErrorCode.OPERATION_CONFLICT)
         accountIds.forEach { db.accounts().account(it) ?: throw DomainException(ErrorCode.STALE_RECORD) }
-        append(groupId, accountIds)
+        db.appendAccountsToGroup(groupId, accountIds)
         db.normalizeAccountOrder()
         return groupId
     }
@@ -70,12 +71,6 @@ internal class AccountGroupCommandHandler(private val db: ValnookDatabase) {
         orderedIds.forEachIndexed { index, id -> groups.placeAccount(id, groupId, index.toLong()) }
         db.normalizeAccountOrder()
         return groupId
-    }
-
-    /** Places [accountIds] after the group's current accounts; normalization later makes the order global. */
-    private suspend fun append(groupId: Long, accountIds: List<Long>) {
-        val members = groups.accountIds(groupId).filterNot { it in accountIds }
-        (members + accountIds).forEachIndexed { index, id -> groups.placeAccount(id, groupId, index.toLong()) }
     }
 
     private suspend fun requireGroup(groupId: Long) {

@@ -59,10 +59,14 @@ data class BalanceAccountChange(val currencyCode: String, val balanceMinor: Long
     val credit: CreditAccountInput? = null, val displayOrder: Long? = null,
     val includeInAvailableCash: Boolean? = null, val showOnAccountsPage: Boolean? = null)
 typealias CashBalanceChange = BalanceAccountChange
+/**
+ * [groupId]: the group a new account goes to the end of (the default group when null), or the group an existing
+ * account moves to the end of when it is another one (null keeps its group). A group deleted since is refused as stale.
+ */
 data class SaveAccount(override val operation_id: String, val accountId: Long?, val expectedRevision: Long?,
     val name: String, val note: String, val cashChanges: List<BalanceAccountChange>,
     val iconChange: AccountIconChange? = null, val showDepositSummary: Boolean? = null,
-    val showInvestmentSummary: Boolean? = null) : FinancialCommand
+    val showInvestmentSummary: Boolean? = null, val groupId: Long? = null) : FinancialCommand
 
 data class DeleteBalanceAccount(override val operation_id: String, val accountId: Long,
     val balanceAccountId: Long, val expectedRevision: Long,

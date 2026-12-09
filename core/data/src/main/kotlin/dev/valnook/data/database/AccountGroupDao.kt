@@ -44,6 +44,15 @@ interface AccountGroupDao {
 }
 
 /**
+ * Places [accountIds] after the other accounts of [groupId], wherever they were; [normalizeAccountOrder] afterwards
+ * makes the order global. Call inside a transaction.
+ */
+internal suspend fun ValnookDatabase.appendAccountsToGroup(groupId: Long, accountIds: List<Long>) {
+    val members = accountGroups().accountIds(groupId).filterNot { it in accountIds }
+    (members + accountIds).forEachIndexed { index, id -> accountGroups().placeAccount(id, groupId, index.toLong()) }
+}
+
+/**
  * Rewrites savings_accounts.display_order as one global sequence (group order first, then position in the
  * group), so every reader that sorts by display_order alone sees the grouped order. Call inside a transaction.
  */

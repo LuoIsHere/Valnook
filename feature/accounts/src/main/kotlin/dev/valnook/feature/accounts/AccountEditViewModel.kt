@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.valnook.domain.command.SubmissionPhase
 import dev.valnook.domain.command.SubmissionSession
+import dev.valnook.domain.model.AccountGroup
 import dev.valnook.domain.model.AccountIcon
 import dev.valnook.domain.model.AccountIconChange
 import dev.valnook.domain.model.AccountIconType
@@ -15,9 +16,12 @@ import dev.valnook.domain.model.CreditAccountInput
 import dev.valnook.domain.model.CreditDueRule
 import dev.valnook.domain.model.DomainException
 import dev.valnook.domain.model.ErrorCode
+import dev.valnook.domain.model.OperationResult
 import dev.valnook.domain.money.DecimalRules as R
+import dev.valnook.domain.repository.AccountGroupWriter
 import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.DeleteBalanceAccount
+import dev.valnook.domain.repository.FinancialCommand
 import dev.valnook.domain.repository.FinancialCommands
 import dev.valnook.domain.repository.OverviewRepository
 import dev.valnook.domain.repository.SaveAccount
@@ -68,19 +72,32 @@ data class AccountEditUiState(
     val iconImage: ByteArray? = null,
     val iconChanged: Boolean = false,
     val showDepositSummary: Boolean = true, val showInvestmentSummary: Boolean = true,
-    val fieldErrors: Map<String, ErrorCode> = emptyMap()
+    val fieldErrors: Map<String, ErrorCode> = emptyMap(),
+    /** The group chosen on the form; [savedGroupId] is the edited account's group when the form opened. */
+    val groupId: Long = AccountGroup.DEFAULT_ID,
+    val savedGroupId: Long? = null,
+    /** The groups to choose from, in display order; read again when a saved draft comes back. */
+    val groups: List<AccountGroup> = emptyList()
 )
 
 class AccountEditViewModel(
     private val accountId: Long?,
     private val repository: OverviewRepository,
     private val commands: FinancialCommands,
-    private val saved: SavedStateHandle
+    private val saved: SavedStateHandle,
+    private val groupWriter: AccountGroupWriter? = null
 ) : ViewModel() {
     val operationId: String = saved.get<String>("operationId") ?: UUID.randomUUID().toString().also {
         saved["operationId"] = it
     }
-    private val session = SubmissionSession(commands, viewModelScope,
+    /** The save, then unfolding the group it named; done before the save counts as finished and the page leaves. */
+    private val saving = object : FinancialCommands by commands {
+        override suspend fun execute(command: FinancialCommand): OperationResult =
+            commands.execute(command).also { unfoldChosenGroup(command) }
+        override suspend fun operationResult(operationId: String): OperationResult? =
+            commands.operationResult(operationId)?.also { unfoldChosenGroup(null) }
+    }
+    private val session = SubmissionSession(saving, viewModelScope,
         saved.get<String>("submission")?.let(SubmissionPhase::valueOf) ?: SubmissionPhase.IDLE) {
         saved["submission"] = it.name
     }
@@ -89,7 +106,7 @@ class AccountEditViewModel(
     val state = mutable.asStateFlow()
 
     init {
-        if (!state.value.loaded) reload() else refreshCreditSources()
+        if (!state.value.loaded) reload() else refreshChoices()
     }
 
     private fun restore(): AccountEditUiState {
@@ -107,14 +124,16 @@ class AccountEditViewModel(
         }, expectedRevision = saved["accountRevision"], loaded = true,
             icon = AccountIcon(AccountIconType.valueOf(saved["iconType"] ?: "SYMBOL"), saved["iconValue"] ?: "account_balance"),
             iconImage = saved["iconImage"], iconChanged = saved["iconChanged"] ?: false,
-            showDepositSummary = saved["showDeposits"] ?: true, showInvestmentSummary = saved["showInvestments"] ?: true)
+            showDepositSummary = saved["showDeposits"] ?: true, showInvestmentSummary = saved["showInvestments"] ?: true,
+            groupId = saved["groupId"] ?: AccountGroup.DEFAULT_ID, savedGroupId = saved["savedGroupId"])
     }
 
     private fun persist(value: AccountEditUiState) {
         val activeKeys = value.rows.map { it.key }.toSet()
         state.value.rows.filter { it.key !in activeKeys }.forEach { row ->
             listOf("cashId", "cashName", "cashNote", "currency", "balance", "before", "revision", "type",
-                "limit", "statement", "dueType", "dueValue", "source", "available", "visible").forEach {
+                "limit", "statement", "dueType", "dueValue", "source", "available", "visible", "included",
+                "savedStatement").forEach {
                 prefix -> saved.remove<Any>("$prefix-${row.key}")
             }
         }
@@ -129,6 +148,8 @@ class AccountEditViewModel(
         saved["iconImage"] = value.iconImage
         saved["iconChanged"] = value.iconChanged
         saved["accountRevision"] = value.expectedRevision
+        saved["groupId"] = value.groupId
+        saved["savedGroupId"] = value.savedGroupId
         saved["rowKeys"] = ArrayList(value.rows.map { it.key })
         value.rows.forEach { row ->
             saved["cashId-${row.key}"] = row.cashAccountId
@@ -158,6 +179,8 @@ class AccountEditViewModel(
                 val account = accountId?.let { id ->
                     snapshot.accounts.firstOrNull { it.id == id } ?: throw DomainException(ErrorCode.NOT_FOUND)
                 }
+                // An account whose group is gone is listed with the default group, as on the accounts page.
+                val groupId = account?.groupId?.takeIf { id -> snapshot.groups.any { it.id == id } } ?: AccountGroup.DEFAULT_ID
                 val accountNames = snapshot.accounts.associate { it.id to it.name }
                 val sources = snapshot.cash.filter { it.account_id == accountId &&
                     it.type == BalanceAccountType.CREDIT &&
@@ -177,7 +200,8 @@ class AccountEditViewModel(
                             cash.includeInAvailableCash, cash.showOnAccountsPage, profile?.statementDayIncluded ?: true,
                             profile?.statementDay)
                     }, account?.revision, sources, true, icon = account?.icon ?: AccountIcon(),
-                    showDepositSummary = account?.showDepositSummary ?: true, showInvestmentSummary = account?.showInvestmentSummary ?: true))
+                    showDepositSummary = account?.showDepositSummary ?: true, showInvestmentSummary = account?.showInvestmentSummary ?: true,
+                    groupId = groupId, savedGroupId = account?.let { groupId }, groups = snapshot.groups))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -186,7 +210,8 @@ class AccountEditViewModel(
         }
     }
 
-    private fun refreshCreditSources() {
+    /** A restored draft keeps its input; only the credit limit sources and the groups are read again. */
+    private fun refreshChoices() {
         viewModelScope.launch {
             try {
                 val snapshot = repository.snapshot()
@@ -196,7 +221,7 @@ class AccountEditViewModel(
                     it.creditProfile?.limitSourceAccountId == null }.map {
                     CreditSourceOption(it.id, "${accountNames[it.account_id].orEmpty()} · ${it.name}", it.currency)
                 }
-                persist(state.value.copy(creditSources = sources))
+                persist(state.value.copy(creditSources = sources, groups = snapshot.groups))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -224,6 +249,11 @@ class AccountEditViewModel(
 
     fun changeNote(value: String) {
         if (submission.value.editable) persist(state.value.copy(note = value))
+    }
+
+    /** Only an existing group: new ones are made on the accounts page. */
+    fun changeGroup(groupId: Long) {
+        if (submission.value.editable && state.value.groups.any { it.id == groupId }) persist(state.value.copy(groupId = groupId))
     }
 
     fun changeVisibility(deposits: Boolean? = null, investments: Boolean? = null) {
@@ -326,7 +356,27 @@ class AccountEditViewModel(
         }
         SaveAccount(operationId, accountId, input.expectedRevision, input.name, input.note, changes,
             if (input.iconChanged) AccountIconChange(input.icon, input.iconImage) else null,
-            input.showDepositSummary, input.showInvestmentSummary)
+            input.showDepositSummary, input.showInvestmentSummary, chosenGroup(input))
+    }
+
+    /** A new account always names its group; an edited one only when it moves, so it keeps its place otherwise. */
+    private fun chosenGroup(input: AccountEditUiState): Long? =
+        if (accountId == null || input.groupId != input.savedGroupId) input.groupId else null
+
+    /**
+     * A new or moved account should be in sight on the accounts page, so a folded group it went to unfolds. [command]
+     * is the save just made, or null when an earlier save of this form turned out to have gone through. Failing here
+     * leaves the save as it is.
+     */
+    private suspend fun unfoldChosenGroup(command: FinancialCommand?) {
+        val writer = groupWriter ?: return
+        val groupId = (if (command != null) (command as? SaveAccount)?.groupId else chosenGroup(state.value)) ?: return
+        try {
+            if (repository.snapshot().groups.firstOrNull { it.id == groupId }?.collapsed == true) writer.setCollapsed(groupId, false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
     }
 
     fun consumeSuccess(): Boolean {

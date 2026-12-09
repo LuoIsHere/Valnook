@@ -410,6 +410,60 @@ class WebAdminEndToEndTest {
         }
     }
 
+    @Test fun account_group_is_chosen_when_an_account_is_created_or_edited_over_http() = runBlocking<Unit> {
+        val commands = RoomFinancialCommands(database, java.time.Clock.systemUTC())
+        fun id() = UUID.randomUUID().toString()
+        val first = commands.execute(SaveAccount(id(), null, null, "Grouped A", "", emptyList())).id
+        web.start()
+        val endpoint = URI(requireNotNull(web.state.value.url))
+        val origin = "http://${endpoint.host}:${endpoint.port}"
+        val paired = http(endpoint, "POST", "/api/v1/pair/code", origin = origin,
+            body = JSONObject().put("code", web.state.value.pairingCode).toString())
+        val cookie = paired.headers["set-cookie"].orEmpty().substringBefore(';')
+        val csrf = JSONObject(paired.body).getString("csrfToken")
+        openWebSocket(endpoint, origin, cookie).use {
+            awaitPhase(WebAdminPhase.ACTIVE)
+            var generation = database.audit().generation()
+            fun send(method: String, path: String, body: JSONObject) = http(endpoint, method, path, origin = origin,
+                cookie = cookie, csrf = csrf, body = body.put("dataGeneration", generation).put("operationId", id()).toString())
+            fun save(method: String, path: String, body: JSONObject): JSONObject {
+                val response = send(method, path, body)
+                assertEquals(response.body, 200, response.status)
+                return JSONObject(response.body).also { generation = it.getLong("dataGeneration") }
+            }
+            fun detail(account: Long) = JSONObject(http(endpoint, "GET", "/api/v1/accounts/$account", cookie = cookie).body)
+                .getJSONObject("account")
+            fun members(group: Long) = JSONObject(http(endpoint, "GET", "/api/v1/accounts", cookie = cookie).body)
+                .getJSONArray("groups").let { values -> List(values.length()) { values.getJSONObject(it) } }
+                .single { it.getLong("id") == group }.getJSONArray("accountIds").let { ids -> List(ids.length()) { ids.getLong(it) } }
+            fun edit(account: Long, groupId: Long?) = detail(account).let { old ->
+                JSONObject().put("expectedRevision", old.getLong("revision")).put("name", old.getString("name"))
+                    .put("note", "edited").put("cashChanges", org.json.JSONArray()).also { if (groupId != null) it.put("groupId", groupId) }
+            }
+
+            val group = save("POST", "/api/v1/account-groups", JSONObject().put("name", "Savings")).getLong("id")
+            val created = save("POST", "/api/v1/accounts", JSONObject().put("name", "Grouped B").put("groupId", group)).getLong("id")
+            assertEquals(group, detail(created).getLong("groupId"))
+            val plain = save("POST", "/api/v1/accounts", JSONObject().put("name", "Grouped C")).getLong("id")
+            assertEquals(AccountGroup.DEFAULT_ID, detail(plain).getLong("groupId"))
+            assertEquals(AccountGroup.DEFAULT_ID, detail(first).getLong("groupId"))
+
+            save("PUT", "/api/v1/accounts/$first", edit(first, group)) // To the end of the chosen group.
+            assertEquals(listOf(created, first), members(group))
+            save("PUT", "/api/v1/accounts/$first", edit(first, null)) // No group sent: it stays.
+            assertEquals(group, detail(first).getLong("groupId"))
+            assertEquals(listOf(created, first), members(group))
+
+            save("DELETE", "/api/v1/account-groups/$group", JSONObject())
+            val refused = send("POST", "/api/v1/accounts", JSONObject().put("name", "Grouped D").put("groupId", group))
+            assertEquals(refused.body, 409, refused.status)
+            assertEquals("STALE_RECORD", JSONObject(refused.body).getJSONObject("error").getString("code"))
+            JSONObject(http(endpoint, "GET", "/api/v1/accounts", cookie = cookie).body).getJSONArray("items").let { items ->
+                assertTrue(List(items.length()) { items.getJSONObject(it).getString("name") }.none { it == "Grouped D" })
+            }
+        }
+    }
+
     @Test fun batch_price_transaction_rolls_back_and_retries_without_changing_costs() = runBlocking<Unit> {
         val clock = java.time.Clock.systemUTC()
         val commands = RoomFinancialCommands(database, clock)

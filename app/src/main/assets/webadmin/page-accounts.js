@@ -219,9 +219,15 @@ export function accountDialog(detail) {
   const note = textarea("note", a?.note || "");
   const showDeposits = toggle(t("showDeposits"), "showDeposits", a?.showDepositSummary ?? true);
   const showInvest = toggle(t("showInvestments"), "showInvestments", a?.showInvestmentSummary ?? true);
+  // Existing groups only, in their order; an account whose group is gone reads as the default group, as in the list.
+  const groups = state.accountGroups.length ? state.accountGroups : [{ id: 1, isDefault: true }];
+  const defaultId = (groups.find(g => g.isDefault) || groups[0]).id;
+  const savedGroup = groups.some(g => g.id === a?.groupId) ? a.groupId : defaultId;
+  const group = select("groupId", groups.map(g => ({ value: g.id, label: groupName(g) })), savedGroup);
   const form = el("form", { class: "form", onsubmit: e => e.preventDefault() },
     field(t("accountName"), name, { full: true }), el("div", { class: "full" }, picker.element),
-    field(t("note"), note, { full: true }), el("div", { class: "full" }, showDeposits, showInvest));
+    field(t("note"), note, { full: true }), field(t("accountGroup"), group, { full: true }),
+    el("div", { class: "full" }, showDeposits, showInvest));
   let first = null;
   if (isNew) {
     first = { name: input("subName", t("defaultSubName")), cur: input("cur", B() || "CNY", { maxlength: 3, class: "upper" }), bal: input("bal", "0", { inputmode: "decimal" }) };
@@ -236,6 +242,9 @@ export function accountDialog(detail) {
     const body = write({ expectedRevision: a?.revision ?? null, name: name.value.trim(), note: note.value.trim(),
       showDepositSummary: $("input", showDeposits).checked, showInvestmentSummary: $("input", showInvest).checked,
       cashChanges: (detail?.cash || []).map(unchanged) });
+    // A new account always names its group; an edited one only when it moves, so it otherwise keeps its place.
+    const groupId = Number(group.value);
+    if (isNew || groupId !== savedGroup) body.groupId = groupId;
     if (first) {
       const c = first.cur.value.trim().toUpperCase();
       if (!first.name.value.trim()) return markInvalid(first.name, t("enterName"));
@@ -244,7 +253,9 @@ export function accountDialog(detail) {
       body.cashChanges.push({ cashAccountId: null, expectedRevision: null, currencyCode: c, balance: first.bal.value.trim(), name: first.name.value.trim(), note: "", type: "SAVINGS", credit: null });
     }
     try { body.iconChange = await picker.value(); } catch (e) { d.fail(e.message); return; }
-    await submit(d, ok, isNew ? "/api/v1/accounts" : `/api/v1/accounts/${a.id}`, isNew ? "POST" : "PUT", body, { message: isNew ? t("accountCreated") : t("saved") });
+    // The page reloads after the save: unfold the group the account went to so it is in sight.
+    if (await submit(d, ok, isNew ? "/api/v1/accounts" : `/api/v1/accounts/${a.id}`, isNew ? "POST" : "PUT", body, { message: isNew ? t("accountCreated") : t("saved") })
+      && body.groupId != null) state.collapsedGroups.set(body.groupId, false);
   }
 }
 

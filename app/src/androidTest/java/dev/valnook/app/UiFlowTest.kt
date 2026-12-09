@@ -964,6 +964,31 @@ class UiFlowTest {
         runBlocking { assertTrue(graph.overview.snapshot().groups.single { it.id == group }.collapsed) }
     }
 
+    @Test fun account_group_is_picked_on_the_edit_form_and_a_folded_group_unfolds_on_save() {
+        val writer = requireNotNull(graph.accountGroupWriter)
+        val group = runBlocking { writer.create("储蓄").also { writer.setCollapsed(it, true) } }
+        wait_text("合成账户 A")
+        rule.onNodeWithTag("account-total-$account_id").performScrollTo().performClick()
+        open_account_edit()
+        wait_text("编辑账户")
+        rule.onNodeWithTag("account-group").performScrollTo()
+            .assertTextContains(localized(dev.valnook.feature.accounts.R.string.account_group_default))
+            .performClick()
+        rule.onNodeWithTag("account-group-option-${AccountGroup.DEFAULT_ID}").assertExists()
+        rule.onNodeWithTag("account-group-option-$group").performClick()
+        rule.onNodeWithTag("account-group").assertTextContains("储蓄")
+        shot("account-edit-group")
+        save_account()
+        rule.waitUntil(5000) {
+            runBlocking {
+                graph.overview.snapshot().let { snapshot ->
+                    snapshot.accounts.single { it.id == account_id }.groupId == group &&
+                        !snapshot.groups.single { it.id == group }.collapsed
+                }
+            }
+        }
+    }
+
     @Test fun subaccount_sort_only_persists_when_account_edit_is_saved() {
         val ids = runBlocking {
             val owner = graph.overview.snapshot().accounts.single { it.id == account_id }

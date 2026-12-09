@@ -60,6 +60,7 @@
     <string name="account_order_down">下移</string>
     <string name="account_groups_title">分类管理</string>
     <string name="account_groups_hint">拖动右侧手柄调整分类内的账户顺序，所有改动都会立即保存。</string>
+    <string name="account_group">分类</string>
     <string name="account_group_default">默认</string>
     <string name="account_group_new">添加分类</string>
     <string name="account_group_sort">分类排序</string>

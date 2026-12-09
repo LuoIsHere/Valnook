@@ -220,7 +220,7 @@ internal class WebAdminApiRouter(
         return success(buildJsonObject {
             put("dataGeneration", reads.generation())
             put("account", buildJsonObject {
-                put("id", account.id); put("revision", account.revision); put("name", account.name); put("note", account.note); put("icon", icon(account.icon)); put("showDepositSummary", account.showDepositSummary); put("showInvestmentSummary", account.showInvestmentSummary)
+                put("id", account.id); put("revision", account.revision); put("name", account.name); put("note", account.note); put("icon", icon(account.icon)); put("showDepositSummary", account.showDepositSummary); put("showInvestmentSummary", account.showInvestmentSummary); put("groupId", account.groupId.takeIf { id -> snapshot.groups.any { it.id == id } } ?: AccountGroup.DEFAULT_ID)
             })
             put("cash", buildJsonArray {
                 snapshot.cash.filter { it.account_id == id }.forEach { add(cash(it, snapshot, cycles[it.id])) }
@@ -269,7 +269,8 @@ internal class WebAdminApiRouter(
         }.orEmpty()
         return save(sessionId, body, SaveAccount(body.operationId(), id, body.optionalLong("expectedRevision"),
             body.text("name"), body.optionalText("note").orEmpty(), changes, iconChange(body),
-            body.optionalBoolean("showDepositSummary"), body.optionalBoolean("showInvestmentSummary")))
+            body.optionalBoolean("showDepositSummary"), body.optionalBoolean("showInvestmentSummary"),
+            groupId = body.optionalLong("groupId")))
     }
 
     private fun icon(value: AccountIcon) = buildJsonObject {

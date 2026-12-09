@@ -75,6 +75,64 @@ class AccountOrderingDatabaseTest {
         expectError(ErrorCode.STALE_RECORD) { writer.moveAccounts(group, listOf(a)) }
     }
 
+    private suspend fun saved(db: ValnookDatabase, id: Long) = RoomOverview(db).snapshot().accounts.single { it.id == id }
+    private fun edit(account: SavingsAccount, groupId: Long?, note: String = account.note) =
+        SaveAccount(operation(), account.id, account.revision, account.name, note, emptyList(), groupId = groupId)
+
+    @Test fun saving_an_account_with_a_group_places_it_last_there_and_an_edit_moves_it(): Unit = runBlocking {
+        val db = database()
+        val commands = RoomFinancialCommands(db, clock)
+        val writer = RoomAccountGroupWriter(db, clock)
+        val group = writer.create("Daily")
+        val a = account(db, "A"); val b = account(db, "B")
+        writer.moveAccounts(group, listOf(a))
+        assertEquals(listOf(b, a), order(db))
+        val c = commands.execute(SaveAccount(operation(), null, null, "C", "", emptyList(), groupId = group)).id
+        assertEquals(listOf(b, a, c), order(db))
+        assertEquals(group, saved(db, c).groupId)
+        val d = account(db, "D")
+        assertEquals(listOf(b, d, a, c), order(db))
+
+        commands.execute(edit(saved(db, b), group)) // To the end of the new group.
+        assertEquals(listOf(d, a, c, b), order(db))
+        commands.execute(edit(saved(db, a), group, note = "same group")) // Its own group: keeps its place.
+        assertEquals(listOf(d, a, c, b), order(db))
+        commands.execute(edit(saved(db, c), null, note = "no group")) // No group named: stays.
+        assertEquals(listOf(d, a, c, b), order(db))
+        assertEquals(group, saved(db, c).groupId)
+        commands.execute(edit(saved(db, b), AccountGroup.DEFAULT_ID))
+        assertEquals(listOf(d, b, a, c), order(db))
+        assertEquals(AccountGroup.DEFAULT_ID, saved(db, b).groupId)
+        assertEquals(listOf(0L, 1L, 2L, 3L), displayOrders(db))
+        assertEquals(0L, count(db, "cash_movements"))
+    }
+
+    @Test fun a_deleted_group_is_refused_and_the_group_is_part_of_the_receipt(): Unit = runBlocking {
+        val db = database()
+        val commands = RoomFinancialCommands(db, clock)
+        val writer = RoomAccountGroupWriter(db, clock)
+        val gone = writer.create("Gone")
+        val a = account(db, "A")
+        writer.delete(gone)
+        expectError(ErrorCode.STALE_RECORD) {
+            commands.execute(SaveAccount(operation(), null, null, "B", "", emptyList(), groupId = gone))
+        }
+        assertEquals(listOf(a), order(db))
+        val before = saved(db, a)
+        expectError(ErrorCode.STALE_RECORD) { commands.execute(edit(before, gone, note = "moved")) }
+        assertEquals(before, saved(db, a))
+
+        val kept = writer.create("Kept")
+        val operationId = operation()
+        val create = SaveAccount(operationId, null, null, "C", "", emptyList(), groupId = kept)
+        val created = commands.execute(create)
+        assertEquals(created, commands.execute(create))
+        expectError(ErrorCode.OPERATION_CONFLICT) { commands.execute(create.copy(groupId = AccountGroup.DEFAULT_ID)) }
+        expectError(ErrorCode.OPERATION_CONFLICT) { commands.execute(create.copy(groupId = null)) }
+        assertEquals(listOf(a, created.id), order(db))
+        assertEquals(kept, saved(db, created.id).groupId)
+    }
+
     @Test fun clearing_data_removes_groups_and_resets_the_default_group(): Unit = runBlocking {
         val db = database()
         val a = account(db, "A")

@@ -27,7 +27,8 @@ internal fun EntryProviderScope<NavKey>.accountEntries(graph: AppGraph, open: (N
     entry<AccountsKey> { AccountsPage(graph, open) }
     entry<HiddenAccountsKey> { AccountsPage(graph, open) }
     entry<AccountEditKey> { route ->
-        val vm = pageViewModel { AccountEditViewModel(route.id, graph.overview, graph.commands, createSavedStateHandle()) }
+        val vm = pageViewModel { AccountEditViewModel(route.id, graph.overview, graph.commands, createSavedStateHandle(),
+            graph.accountGroupWriter) }
         dev.valnook.app.appearance.AccountPhotoPicker(vm::changeImage) { pickImage ->
             AccountEditScreen(vm, back, onEditSortActionChanged, pickImage, onEditSaveChanged) { cashId ->
                 route.id?.let { onDeleteCash(it, cashId) }

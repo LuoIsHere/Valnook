@@ -219,4 +219,136 @@ class AccountsViewModelTest {
         assertEquals("旧名称 · 共享额度主账户", restored.state.value.creditSources.single().label)
     }
 
+    private val groups = listOf(AccountGroup(2, "日常", 0), AccountGroup(3, "储蓄", 1, collapsed = true),
+        AccountGroup(AccountGroup.DEFAULT_ID, "Default", 2))
+
+    /** Account 7 sits in [accountGroup]; group 3 is folded on the accounts page. */
+    private fun grouped(accountGroup: Long = 2) = object : OverviewRepository {
+        val value = snapshot.copy(accounts = listOf(snapshot.accounts.single().copy(groupId = accountGroup)), groups = groups)
+        override fun observeSnapshot() = flowOf(value)
+        override suspend fun snapshot() = value
+    }
+
+    private class RecordingGroupWriter(private val failing: Boolean = false) : AccountGroupWriter {
+        val collapsed = mutableListOf<Pair<Long, Boolean>>()
+        override suspend fun create(name: String): Long = error("not used")
+        override suspend fun rename(groupId: Long, name: String) = error("not used")
+        override suspend fun delete(groupId: Long) = error("not used")
+        override suspend fun reorderGroups(orderedIds: List<Long>) = error("not used")
+        override suspend fun moveAccounts(groupId: Long, accountIds: List<Long>) = error("not used")
+        override suspend fun reorderAccounts(groupId: Long, orderedIds: List<Long>) = error("not used")
+        override suspend fun setCollapsed(groupId: Long, collapsed: Boolean) {
+            if (failing) throw IllegalStateException()
+            this.collapsed += groupId to collapsed
+        }
+    }
+
+    private fun copyOf(saved: SavedStateHandle) = SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) })
+
+    @Test fun new_account_starts_in_the_default_group_and_keeps_a_chosen_one_through_restore() = runTest(dispatcher) {
+        var request: SaveAccount? = null
+        val commands = object : FinancialCommands {
+            override suspend fun execute(command: FinancialCommand): OperationResult {
+                request = command as SaveAccount
+                return OperationResult("ACCOUNT", 8)
+            }
+        }
+        val writer = RecordingGroupWriter()
+        val saved = SavedStateHandle()
+        val vm = AccountEditViewModel(null, grouped(), commands, saved, writer)
+        runCurrent()
+        assertEquals(AccountGroup.DEFAULT_ID, vm.state.value.groupId)
+        assertEquals(listOf(2L, 3L, 1L), vm.state.value.groups.map { it.id })
+        vm.changeGroup(99)
+        assertEquals(AccountGroup.DEFAULT_ID, vm.state.value.groupId)
+        vm.changeName("Bank")
+        vm.addRow()
+        vm.changeRow(vm.state.value.rows.single().key, name = "现金")
+        vm.changeGroup(3)
+
+        val restored = AccountEditViewModel(null, grouped(), commands, copyOf(saved), writer)
+        runCurrent()
+        assertEquals(3L, restored.state.value.groupId)
+        assertEquals(listOf(2L, 3L, 1L), restored.state.value.groups.map { it.id })
+        restored.submit()
+        runCurrent()
+        assertEquals(SubmissionPhase.SUCCEEDED, restored.submission.value.phase)
+        assertEquals(3L, request!!.groupId)
+        assertEquals(listOf(3L to false), writer.collapsed)
+    }
+
+    @Test fun edit_names_the_group_only_when_the_account_moves() = runTest(dispatcher) {
+        val requests = mutableListOf<SaveAccount>()
+        val commands = object : FinancialCommands {
+            override suspend fun execute(command: FinancialCommand): OperationResult {
+                requests += command as SaveAccount
+                return OperationResult("ACCOUNT", 7)
+            }
+        }
+        val writer = RecordingGroupWriter()
+        val stays = AccountEditViewModel(7, grouped(), commands, SavedStateHandle(), writer)
+        runCurrent()
+        assertEquals(2L, stays.state.value.groupId)
+        stays.changeGroup(3)
+        stays.changeGroup(2)
+        stays.submit()
+        runCurrent()
+        assertNull(requests.single().groupId)
+        assertTrue(writer.collapsed.isEmpty())
+
+        // A group that is gone reads as the default one and is not sent unless another is picked.
+        val orphan = AccountEditViewModel(7, grouped(accountGroup = 9), commands, SavedStateHandle(), writer)
+        runCurrent()
+        assertEquals(AccountGroup.DEFAULT_ID, orphan.state.value.groupId)
+        orphan.submit()
+        runCurrent()
+        assertNull(requests.last().groupId)
+
+        // Unfolding failing leaves the save done.
+        val moves = AccountEditViewModel(7, grouped(), commands, SavedStateHandle(), RecordingGroupWriter(failing = true))
+        runCurrent()
+        moves.changeGroup(3)
+        moves.submit()
+        runCurrent()
+        assertEquals(3L, requests.last().groupId)
+        assertEquals(SubmissionPhase.SUCCEEDED, moves.submission.value.phase)
+    }
+
+    @Test fun reconciled_save_unfolds_the_group_it_moved_to() = runTest(dispatcher) {
+        val commands = object : FinancialCommands {
+            override suspend fun execute(command: FinancialCommand): OperationResult = throw java.io.IOException()
+            override suspend fun operationResult(operationId: String) = OperationResult("ACCOUNT", 7)
+        }
+        val writer = RecordingGroupWriter()
+        val saved = SavedStateHandle()
+        val vm = AccountEditViewModel(7, grouped(), commands, saved, writer)
+        runCurrent()
+        vm.changeGroup(3)
+        vm.submit()
+        runCurrent()
+        assertEquals(SubmissionPhase.UNKNOWN, vm.submission.value.phase)
+        assertTrue(writer.collapsed.isEmpty())
+
+        val restored = AccountEditViewModel(7, grouped(), commands, copyOf(saved), writer)
+        restored.submit()
+        runCurrent()
+        assertEquals(SubmissionPhase.SUCCEEDED, restored.submission.value.phase)
+        assertEquals(listOf(3L to false), writer.collapsed)
+    }
+
+    @Test fun removing_a_new_row_drops_every_saved_key_of_it() = runTest(dispatcher) {
+        val commands = object : FinancialCommands {
+            override suspend fun execute(command: FinancialCommand): OperationResult = error("must not write")
+        }
+        val saved = SavedStateHandle()
+        val vm = AccountEditViewModel(null, repository, commands, saved)
+        runCurrent()
+        vm.addRow()
+        val key = vm.state.value.rows.single().key
+        vm.changeRow(key, type = BalanceAccountType.CREDIT, statementDayIncluded = false)
+        assertTrue("included-$key" in saved.keys())
+        assertTrue("savedStatement-$key" in saved.keys())
+        vm.removeRow(key)
+        assertEquals(emptyList<String>(), saved.keys().filter { it.endsWith("-$key") })
+    }
 }

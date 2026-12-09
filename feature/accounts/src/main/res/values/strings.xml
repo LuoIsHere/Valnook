@@ -60,6 +60,7 @@
     <string name="account_order_down">Move down</string>
     <string name="account_groups_title">Account groups</string>
     <string name="account_groups_hint">Drag a handle to reorder accounts within a group. Every change is saved immediately.</string>
+    <string name="account_group">Group</string>
     <string name="account_group_default">Default</string>
     <string name="account_group_new">New group</string>
     <string name="account_group_sort">Sort groups</string>

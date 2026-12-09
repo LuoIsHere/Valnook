@@ -268,7 +268,7 @@ Object.assign(copy.en, {
 });
 Object.assign(copy["zh-CN"], {
   accountGroups: "分类管理", accountGroupsHint: "所有改动都会立即保存。分类的展开和折叠只在本浏览器生效。",
-  defaultGroup: "默认", newAccountGroup: "添加分类", renameAccountGroup: "重命名分类", deleteAccountGroup: "删除分类",
+  accountGroup: "分类", defaultGroup: "默认", newAccountGroup: "添加分类", renameAccountGroup: "重命名分类", deleteAccountGroup: "删除分类",
   groupName: "分类名称", groupNameInvalid: "分类名称需为 1–20 个字符。", rename: "重命名",
   deleteGroupMessage: "删除“{name}”后，其中的 {n} 个账户会移回“默认”。", addAccounts: "添加账户",
   addAccountsTo: "添加账户到“{name}”", addAccountsHint: "选中的账户会从原分类移入此分类。", add: "添加",
@@ -277,7 +277,7 @@ Object.assign(copy["zh-CN"], {
 });
 Object.assign(copy.en, {
   accountGroups: "Account groups", accountGroupsHint: "Every change is saved immediately. Expanding or collapsing a group only applies in this browser.",
-  defaultGroup: "Default", newAccountGroup: "New group", renameAccountGroup: "Rename group", deleteAccountGroup: "Delete group",
+  accountGroup: "Group", defaultGroup: "Default", newAccountGroup: "New group", renameAccountGroup: "Rename group", deleteAccountGroup: "Delete group",
   groupName: "Group name", groupNameInvalid: "Group names must be 1–20 characters.", rename: "Rename",
   deleteGroupMessage: "Deleting “{name}” moves the accounts in it back to Default. Accounts: {n}", addAccounts: "Add accounts",
   addAccountsTo: "Add accounts to “{name}”", addAccountsHint: "Selected accounts move here from their current group.", add: "Add",

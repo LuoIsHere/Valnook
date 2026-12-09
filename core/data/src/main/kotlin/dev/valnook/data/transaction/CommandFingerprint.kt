@@ -30,7 +30,9 @@ internal object CommandFingerprint {
                 (if (command.cashChanges.any { it.credit?.statementDayIncluded == false })
                     listOf("STATEMENT_DAY_NEXT") + command.cashChanges.sortedBy { it.cashAccountId ?: Long.MAX_VALUE }.flatMap {
                         listOf(it.cashAccountId, it.name.trim(), it.credit?.statementDayIncluded)
-                    } else emptyList())
+                    } else emptyList()) +
+                // Only a save that names a group adds it, so earlier saves keep their fingerprints.
+                (command.groupId?.let { listOf("ACCOUNT_GROUP", it) } ?: emptyList())
             is DeleteBalanceAccount -> listOf("BALANCE_ACCOUNT_DELETE", command.accountId,
                 command.balanceAccountId, command.expectedRevision, command.confirmation?.ticket, command.confirmation?.code)
             is DeleteAccount -> listOf("ACCOUNT_DELETE", command.accountId, command.expectedRevision,

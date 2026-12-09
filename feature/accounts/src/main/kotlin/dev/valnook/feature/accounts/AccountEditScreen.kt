@@ -11,11 +11,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
 import dev.valnook.domain.command.SubmissionPhase
+import dev.valnook.domain.model.AccountGroup
 import dev.valnook.domain.model.BalanceAccountType
 import dev.valnook.domain.money.DecimalRules
 
@@ -74,6 +77,8 @@ internal fun errorRowKey(field: String): String? = field.substringBefore(':', ""
             FormTextRow(stringResource(R.string.account_note), state.note, vm::changeNote, enabled = editable,
                 placeholder = stringResource(R.string.account_optional),
                 error = state.fieldErrors["note"]?.name, requestAttention = firstError == "note")
+            FormDivider()
+            GroupRow(state.groups, state.groupId, editable, vm::changeGroup)
         }
         FormSection(stringResource(R.string.account_detail_settings)) {
             FormSwitchRow(stringResource(R.string.account_show_deposits), state.showDepositSummary,
@@ -105,6 +110,37 @@ internal fun errorRowKey(field: String): String? = field.substringBefore(':', ""
     LaunchedEffect(editingKey, editing == null) { if (editingKey != null && editing == null) editingKey = null }
     if (editing != null) SubaccountEditSheet(editing, state, editable, vm,
         onDelete = { id -> editingKey = null; onDelete(id) }, onDismiss = { editingKey = null })
+}
+
+/** The group the account is listed under, chosen from a menu; shown even when only the default group exists. */
+@Composable
+private fun GroupRow(groups: List<AccountGroup>, selected: Long, enabled: Boolean, onChange: (Long) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.bodyLarge
+    val label = stringResource(R.string.account_group)
+    val default = stringResource(R.string.account_group_default)
+    fun name(group: AccountGroup?) = if (group == null || group.isDefault) default else group.name
+    val value = name(groups.firstOrNull { it.id == selected })
+    Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("account-group")
+            .clickable(enabled = enabled, role = Role.Button) { expanded = true }
+            .semantics(mergeDescendants = true) { contentDescription = "$label: $value" }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(label, Modifier.widthIn(min = 48.dp, max = 120.dp), style = style, color = colors.onSurfaceVariant)
+            Text(value, Modifier.weight(1f), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f))
+            if (enabled) FaIcon(FaIcons.chevronDown, null, Modifier.size(14.dp), colors.onSurfaceVariant)
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            groups.forEach { group ->
+                DropdownMenuItem(text = { Text(name(group)) }, modifier = Modifier.testTag("account-group-option-${group.id}"),
+                    trailingIcon = if (group.id == selected) ({ SelectedIcon() }) else null,
+                    onClick = { onChange(group.id); expanded = false })
+            }
+        }
+    }
 }
 
 @Composable

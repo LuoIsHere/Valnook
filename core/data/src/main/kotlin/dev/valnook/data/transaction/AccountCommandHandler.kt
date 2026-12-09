@@ -1,7 +1,9 @@
 package dev.valnook.data.transaction
 
 import dev.valnook.data.database.AccountEntity
+import dev.valnook.data.database.AccountGroupEntity
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.data.database.appendAccountsToGroup
 import dev.valnook.data.database.normalizeAccountOrder
 import dev.valnook.data.repository.valid_name
 import dev.valnook.domain.model.CashSource
@@ -40,10 +42,17 @@ internal class AccountCommandHandler(
             command.cashChanges.mapNotNull { it.cashAccountId }.toSet() != db.cash().accountIds(oldAccount.id).toSet()) {
             throw DomainException(ErrorCode.STALE_RECORD)
         }
-        // A new account joins the default group; the largest order places it last there once normalized.
+        // A group chosen on a form may have been deleted since; the default group always counts as there.
+        command.groupId?.let { groupId ->
+            if (groupId != AccountGroupEntity.DEFAULT_ID && db.accountGroups().group(groupId) == null)
+                throw DomainException(ErrorCode.STALE_RECORD)
+        }
+        // A new account joins its group, the default one unless chosen; the largest order places it last there once
+        // normalized.
         val accountId = oldAccount?.id ?: db.accounts().insert_account(AccountEntity(name = accountName,
             note = command.note, created_at_ms = now, updated_at_ms = now,
-            display_order = db.accounts().nextDisplayOrder())).also { db.normalizeAccountOrder() }
+            display_order = db.accounts().nextDisplayOrder(),
+            group_id = command.groupId ?: AccountGroupEntity.DEFAULT_ID)).also { db.normalizeAccountOrder() }
 
         db.accounts().setVisibility(accountId, command.showDepositSummary ?: oldAccount?.show_deposit_summary ?: true,
             command.showInvestmentSummary ?: oldAccount?.show_investment_summary ?: true)
@@ -66,6 +75,11 @@ internal class AccountCommandHandler(
             R.add(oldAccount.revision, 1)
             if (db.accounts().edit_account(accountId, accountName, command.note, now) != 1) {
                 throw DomainException(ErrorCode.STALE_RECORD)
+            }
+            // Like accounts moved into a group, it goes to the end of the new one.
+            command.groupId?.takeIf { it != oldAccount.group_id }?.let { groupId ->
+                db.appendAccountsToGroup(groupId, listOf(accountId))
+                db.normalizeAccountOrder()
             }
         }
         command.iconChange?.let { change ->
