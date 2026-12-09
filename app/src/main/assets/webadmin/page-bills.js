@@ -119,16 +119,20 @@ export async function billsPage(r) {
   return [head, el("div", { class: "page" }, split(main, open ? billDetail(open, accounts) : null))];
 }
 
-/** The summary tiles: with a filter set, expense, income and balance count the bills it keeps (data.filtered). */
+/**
+ * The summary tiles: with a filter set, expense, income and balance count the bills it keeps (data.filtered). Transfers
+ * are neither expense nor income, so with only transfers kept those three show a dash and no comparison.
+ */
 function kpis(ym, data) {
-  const totals = data.totals, previous = data.previous;
+  const totals = data.totals, previous = data.previous, none = data.filtered && state.bills.type === "TRANSFER";
   const tileLink = (label, value, foot, href) => el("a", { class: "tile kpi kpi-link", href }, el("div", { class: "k" }, label, sym("chevron_right", "sm")),
     el("div", { class: "v" }, value), foot ? el("div", { class: "d" }, foot) : null);
+  const amount = (key, value, opts) => (none ? el("span", { class: "num", text: "—" }) : keyed(key, value, opts));
   return el("div", { class: "kpis slide" },
-    tileLink(t("expense"), keyed("bills-expense", totals.expense), compareTag(totals.expense, previous?.expense, true), `#/statistics/expense/${ym}`),
-    tileLink(t("income"), keyed("bills-income", totals.income), compareTag(totals.income, previous?.income, false), `#/statistics/income/${ym}`),
-    el("div", { class: "tile kpi" }, el("div", { class: "k", text: t("balanceShort") }), el("div", { class: "v" }, keyed("bills-balance", totals.balance, { tone: true, sign: true })),
-      Number(data.savings) > 0 ? el("div", { class: "d faint" }, `${t("savedByDiscounts")} `, el("span", { class: "mask", text: fmt(data.savings, B()) })) : null),
+    tileLink(t("expense"), amount("bills-expense", totals.expense), none ? null : compareTag(totals.expense, previous?.expense, true), `#/statistics/expense/${ym}`),
+    tileLink(t("income"), amount("bills-income", totals.income), none ? null : compareTag(totals.income, previous?.income, false), `#/statistics/income/${ym}`),
+    el("div", { class: "tile kpi" }, el("div", { class: "k", text: t("balanceShort") }), el("div", { class: "v" }, amount("bills-balance", totals.balance, { tone: true, sign: true })),
+      !none && Number(data.savings) > 0 ? el("div", { class: "d faint" }, `${t("savedByDiscounts")} `, el("span", { class: "mask", text: fmt(data.savings, B()) })) : null),
     el("div", { class: "tile kpi" }, el("div", { class: "k", text: t("pendingReimbursement") }), el("div", { class: "v" }, keyed("bills-pending", data.pending.total)),
       el("div", { class: "d faint", text: data.pending.count ? tn("pendingCount", data.pending.count) : t("nonePending") })));
 }
@@ -156,13 +160,22 @@ async function redraw() {
 function filterBar(ym, data) {
   const f = state.bills;
   const set = patch => { Object.assign(f, patch, { shown: PAGE, day: "" }); redraw(); };
-  const chip = (v, text) => el("button", { type: "button", class: "chip", "aria-pressed": String(f.type === v), onclick: () => set({ type: v }) }, text);
+  // As in the app, type and category never contradict each other: a category sets the type to its kind (category
+  // kinds and bill types share the names EXPENSE and INCOME), and a type the category cannot match drops it. A
+  // transfer has no category at all.
+  const kindOf = id => category(Number(id))?.kind;
+  const conflicts = v => { const kind = f.cat ? kindOf(f.cat) : null; return v === "TRANSFER" || (!!v && !!kind && kind !== v); };
+  const chip = (v, text) => el("button", { type: "button", class: "chip", "aria-pressed": String(f.type === v),
+    onclick: () => set({ type: v, cat: conflicts(v) ? "" : f.cat }) }, text);
+  // Expense or income lists only its own kind of categories; any type lists both, each named with its kind.
+  const kinds = f.type === "EXPENSE" || f.type === "INCOME" ? [f.type] : ["EXPENSE", "INCOME"];
   const catOpts = [{ value: "", label: t("allCategories") }];
-  for (const kind of ["EXPENSE", "INCOME"]) for (const c of (state.billCategories || []).filter(x => x.kind === kind && !x.parentId && !x.hidden)) {
-    catOpts.push({ value: c.id, label: `${kind === "EXPENSE" ? t("expense") : t("income")} · ${categoryName(c)}` });
+  for (const kind of kinds) for (const c of (state.billCategories || []).filter(x => x.kind === kind && !x.parentId && !x.hidden)) {
+    catOpts.push({ value: c.id, label: kinds.length > 1 ? `${kind === "EXPENSE" ? t("expense") : t("income")} · ${categoryName(c)}` : categoryName(c) });
     for (const s of state.billCategories.filter(x => x.parentId === c.id && !x.hidden)) catOpts.push({ value: s.id, label: `　${categoryName(s)}` });
   }
-  const cat = select("cat", catOpts, f.cat); cat.setAttribute("aria-label", t("filterCategory")); cat.addEventListener("change", () => set({ cat: cat.value }));
+  const cat = select("cat", catOpts, f.cat); cat.setAttribute("aria-label", t("filterCategory")); cat.disabled = f.type === "TRANSFER";
+  cat.addEventListener("change", () => set(cat.value ? { cat: cat.value, type: kindOf(cat.value) || f.type } : { cat: "" }));
   const acc = select("sub", [{ value: "", label: t("allAccounts") }, ...data.cashAccounts.map(c => ({ value: c.id, label: `${c.accountName} · ${c.name}` }))], f.sub);
   acc.setAttribute("aria-label", t("filterAccount")); acc.addEventListener("change", () => set({ sub: acc.value }));
   const counted = select("counted", [{ value: "", label: t("countedAll") }, { value: "true", label: t("countedYes") }, { value: "false", label: t("countedNo") }], f.counted);
