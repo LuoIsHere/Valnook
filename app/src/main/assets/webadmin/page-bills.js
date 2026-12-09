@@ -170,9 +170,12 @@ function filterBar(ym, data) {
   // Expense or income lists only its own kind of categories; any type lists both, each named with its kind.
   const kinds = f.type === "EXPENSE" || f.type === "INCOME" ? [f.type] : ["EXPENSE", "INCOME"];
   const catOpts = [{ value: "", label: t("allCategories") }];
-  for (const kind of kinds) for (const c of (state.billCategories || []).filter(x => x.kind === kind && !x.parentId && !x.hidden)) {
+  // A hidden category stays listed while it is the one picked, with its parent, so the select can still show it.
+  const picked = (state.billCategories || []).find(x => String(x.id) === String(f.cat));
+  const listed = x => !x.hidden || x === picked || x.id === picked?.parentId;
+  for (const kind of kinds) for (const c of (state.billCategories || []).filter(x => x.kind === kind && !x.parentId && listed(x))) {
     catOpts.push({ value: c.id, label: kinds.length > 1 ? `${kind === "EXPENSE" ? t("expense") : t("income")} · ${categoryName(c)}` : categoryName(c) });
-    for (const s of state.billCategories.filter(x => x.parentId === c.id && !x.hidden)) catOpts.push({ value: s.id, label: `　${categoryName(s)}` });
+    for (const s of state.billCategories.filter(x => x.parentId === c.id && listed(x))) catOpts.push({ value: s.id, label: `　${categoryName(s)}` });
   }
   const cat = select("cat", catOpts, f.cat); cat.setAttribute("aria-label", t("filterCategory")); cat.disabled = f.type === "TRANSFER";
   cat.addEventListener("change", () => set(cat.value ? { cat: cat.value, type: kindOf(cat.value) || f.type } : { cat: "" }));
