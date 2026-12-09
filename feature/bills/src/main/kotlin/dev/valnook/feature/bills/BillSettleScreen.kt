@@ -111,45 +111,6 @@ class BillSettleViewModel(
             busy = busy, error = error, done = done), settingsValue, fxValue, day)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SettleState(type, form = form.value))
 
-    private fun compute(s: SettleState, settings: AppSettings?, fx: FxContext, day: Map<String, BigDecimal>): SettleState {
-        val parent = s.parent ?: return s
-        val f = s.form
-        val currency = parent.currency
-        val amount = f.amount.minor(currency.fraction_digits)?.takeIf { it > 0 }
-        val account = s.accounts.firstOrNull { it.cashAccountId == f.cashAccountId }
-        val to = account?.currency
-        var rate: BigDecimal? = null
-        var source: BillRateSource? = null
-        var received: Long? = null
-        if (amount != null && to != null) {
-            val typed = f.received?.minor(to.fraction_digits)?.takeIf { it > 0 }
-            when {
-                to == currency -> { rate = BigDecimal.ONE; source = BillRateSource.SAME; received = amount }
-                typed != null -> {
-                    received = typed; source = BillRateSource.DERIVED
-                    rate = runCatching { BillRules.derivedRate(amount, currency, typed, to) }.getOrNull()
-                }
-                else -> {
-                    // Back the way it went: the bill's own rate; otherwise the day's.
-                    val suggestion = if (parent.accountCurrency == to && parent.rateSource != BillRateSource.SAME)
-                        BillRates.Suggestion(parent.rate, BillRateSource.ONE_TIME)
-                    else settings?.let { BillRates.suggest(currency, to, it, fx, day) }
-                    rate = suggestion?.rate; source = suggestion?.source
-                    received = suggestion?.let { runCatching { BillRules.convert(amount, currency, to, it.rate) }.getOrNull() }
-                }
-            }
-        }
-        val problem = when {
-            amount == null || f.amount.hasOperator -> SettleProblem.AMOUNT
-            amount > parent.remainingMinor -> SettleProblem.OVER
-            account == null -> SettleProblem.ACCOUNT
-            rate == null || received == null || received <= 0 -> SettleProblem.RATE
-            else -> null
-        }
-        return s.copy(amountMinor = amount, accountCurrency = to, rate = rate, rateSource = source, receivedMinor = received,
-            problem = problem)
-    }
-
     private fun remember(f: SettleForm) {
         saved["amount"] = f.amount.text; saved["account"] = f.cashAccountId; saved["received"] = f.received?.text
         saved["time"] = f.occurredAt.toString(); saved["note"] = f.note
@@ -214,6 +175,53 @@ class BillSettleViewModel(
             } catch (_: Exception) { action.value = Triple(false, ErrorCode.STALE_RECORD, false) }
         }
     }
+
+    companion object {
+        /**
+         * The figures for [s]'s form and what stops it from being confirmed. The rate is looked up whatever the amount,
+         * so an empty or zero amount reads as a missing amount, never as a missing rate; only the amount received, and
+         * a rate worked out from a typed one, need an amount above 0.
+         */
+        internal fun compute(s: SettleState, settings: AppSettings?, fx: FxContext, day: Map<String, BigDecimal>): SettleState {
+            val parent = s.parent ?: return s
+            val f = s.form
+            val currency = parent.currency
+            val amount = f.amount.minor(currency.fraction_digits)?.takeIf { it > 0 }
+            val account = s.accounts.firstOrNull { it.cashAccountId == f.cashAccountId }
+            val to = account?.currency
+            var rate: BigDecimal? = null
+            var source: BillRateSource? = null
+            var received: Long? = null
+            if (to != null) {
+                val typed = f.received?.minor(to.fraction_digits)?.takeIf { it > 0 }
+                when {
+                    to == currency -> { rate = BigDecimal.ONE; source = BillRateSource.SAME; received = amount }
+                    amount != null && typed != null -> {
+                        received = typed; source = BillRateSource.DERIVED
+                        rate = runCatching { BillRules.derivedRate(amount, currency, typed, to) }.getOrNull()
+                    }
+                    else -> {
+                        // Back the way it went: the bill's own rate; otherwise the day's.
+                        val suggestion = if (parent.accountCurrency == to && parent.rateSource != BillRateSource.SAME)
+                            BillRates.Suggestion(parent.rate, BillRateSource.ONE_TIME)
+                        else settings?.let { BillRates.suggest(currency, to, it, fx, day) }
+                        rate = suggestion?.rate; source = suggestion?.source
+                        received = if (amount == null) null
+                            else suggestion?.let { runCatching { BillRules.convert(amount, currency, to, it.rate) }.getOrNull() }
+                    }
+                }
+            }
+            val problem = when {
+                amount == null || f.amount.hasOperator -> SettleProblem.AMOUNT
+                amount > parent.remainingMinor -> SettleProblem.OVER
+                account == null -> SettleProblem.ACCOUNT
+                rate == null || received == null || received <= 0 -> SettleProblem.RATE
+                else -> null
+            }
+            return s.copy(amountMinor = amount, accountCurrency = to, rate = rate, rateSource = source, receivedMinor = received,
+                problem = problem)
+        }
+    }
 }
 
 @Composable fun BillSettleScreen(vm: BillSettleViewModel, onDone: () -> Unit) {
@@ -261,6 +269,8 @@ class BillSettleViewModel(
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val problem = when {
                 state.error != null -> errorText(state.error!!.name)
+                // A sum still being typed is worked out by "=" first, so it is not called missing.
+                state.problem == SettleProblem.AMOUNT && !f.amount.hasOperator -> stringResource(R.string.bill_problem_amount)
                 state.problem == SettleProblem.OVER -> stringResource(R.string.bill_settle_over)
                 state.problem == SettleProblem.ACCOUNT -> stringResource(R.string.bill_settle_choose_account)
                 // A missing rate is said beside the amount received.

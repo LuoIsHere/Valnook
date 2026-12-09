@@ -76,6 +76,40 @@ class BillPrefillTest {
         assertEquals(BillRateSource.DERIVED, both.rateSource)
     }
 
+    @Test fun an_empty_or_zero_amount_is_missing_the_amount_not_the_rate() {
+        val empty = BillPrefill.form(BillType.EXPENSE, null, "USD", time, accounts, "CNY", cashAccountId = 1, categoryId = 10)
+        val forms = listOf(empty, empty.copy(amount = BillExpression("0")), empty.copy(amount = BillExpression("0.00")),
+            // An account amount typed before the amount: there is nothing yet to work a rate out from.
+            empty.copy(accountAmount = BillExpression("72")))
+        forms.forEach { form ->
+            val preview = BillEditorViewModel.preview(form, accounts, settings, FxContext(), emptyMap())
+            assertTrue(preview.crossCurrency)
+            assertFalse(preview.missingRate)
+            assertEquals(0, BigDecimal("7.2").compareTo(preview.rate))
+            assertEquals(BillRateSource.MANUAL, preview.rateSource)
+            assertNull(preview.convertedMinor)
+            assertEquals(BillProblem.AMOUNT, preview.problem)
+        }
+        // A rate typed for this bill shows before the amount is there.
+        val typed = BillEditorViewModel.preview(empty.copy(rate = "7.1"), accounts, settings, FxContext(), emptyMap())
+        assertEquals(0, BigDecimal("7.1").compareTo(typed.rate))
+        assertFalse(typed.missingRate)
+        // A draft from elsewhere (an AI card) with an amount of 0 reads the same.
+        val figures = BillPrefill.figures(BillPrefillFields(BillType.EXPENSE, 0, "USD", time, cashAccountId = 1, categoryId = 10),
+            accounts, settings, FxContext(), emptyMap())
+        assertFalse(figures.missingRate)
+        assertNull(figures.convertedMinor)
+        // Only when there is no rate at all is it missing, amount or not.
+        val noRates = AppSettings(Currency.of("CNY"))
+        assertTrue(BillEditorViewModel.preview(empty, accounts, noRates, FxContext(), emptyMap()).missingRate)
+        // In one currency an empty amount converts to nothing and needs no rate.
+        val same = BillEditorViewModel.preview(BillPrefill.form(BillType.EXPENSE, null, "CNY", time, accounts, "CNY",
+            cashAccountId = 1, categoryId = 10), accounts, noRates, FxContext(), emptyMap())
+        assertFalse(same.missingRate)
+        assertNull(same.convertedMinor)
+        assertEquals(BillProblem.AMOUNT, same.problem)
+    }
+
     @Test fun rates_read_with_six_significant_digits() {
         assertEquals("0.848896", shortRate(BigDecimal("0.848896434635")))
         assertEquals("7.1", shortRate(BigDecimal("7.10000")))

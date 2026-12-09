@@ -124,13 +124,15 @@ class ReimbursementsViewModel(
     private fun line(bill: Bill, text: String, to: Currency?, settings: AppSettings?, fx: FxContext, day: Map<String, BigDecimal>): BatchLine {
         val amount = text.trim().toBigDecimalOrNull()?.takeIf { it.scale() <= bill.currency.fraction_digits && it.signum() > 0 }
             ?.movePointRight(bill.currency.fraction_digits)?.let { runCatching { it.longValueExact() }.getOrNull() }
-        if (to == null || amount == null) return BatchLine(bill, text, amount, null, null, null)
+        if (to == null) return BatchLine(bill, text, amount, null, null, null)
+        // The rate does not depend on the amount: a line still without one is short of an amount, not of a rate.
         val suggestion = when {
             to == bill.currency -> BillRates.Suggestion(BigDecimal.ONE, BillRateSource.SAME)
             bill.accountCurrency == to && bill.rateSource != BillRateSource.SAME -> BillRates.Suggestion(bill.rate, BillRateSource.ONE_TIME)
             else -> settings?.let { BillRates.suggest(bill.currency, to, it, fx, day) }
         }
-        val received = suggestion?.let { runCatching { BillRules.convert(amount, bill.currency, to, it.rate) }.getOrNull() }
+        val received = if (amount == null) null
+            else suggestion?.let { runCatching { BillRules.convert(amount, bill.currency, to, it.rate) }.getOrNull() }
         return BatchLine(bill, text, amount, received, suggestion?.rate, suggestion?.source)
     }
 
@@ -352,11 +354,14 @@ fun pendingText(summary: ReimbursementSummary): String {
                             plainAmount(line.bill.remainingMinor, line.bill.currency.fraction_digits)),
                         Modifier.fillMaxWidth().testTag("reimbursements-batch-amount-${line.bill.id}"), keyboardType = KeyboardType.Decimal,
                         isError = line.amountMinor == null || line.amountMinor > line.bill.remainingMinor)
-                    if (to != null && to != line.bill.currency) Text(
-                        line.receivedMinor?.let { stringResource(R.string.reimbursements_batch_received, plainAmount(it, to.fraction_digits), to.code) }
-                            ?: stringResource(R.string.reimbursements_batch_no_rate, line.bill.currency.code, to.code),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (line.receivedMinor == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Without an amount nothing is received yet; the amount field already shows the error.
+                    if (to != null && to != line.bill.currency) when {
+                        line.rate == null -> Text(stringResource(R.string.reimbursements_batch_no_rate, line.bill.currency.code, to.code),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        line.receivedMinor != null -> Text(stringResource(R.string.reimbursements_batch_received,
+                            plainAmount(line.receivedMinor, to.fraction_digits), to.code),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }

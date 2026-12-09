@@ -571,24 +571,27 @@ class BillEditorViewModel(
             var rate: BigDecimal? = null
             var source: BillRateSource? = null
             var converted: Long? = null
-            if (currency != null && accountCurrency != null && paid != null && paid > 0) {
-                if (!cross) { rate = BigDecimal.ONE; source = BillRateSource.SAME; converted = paid }
+            // The rate is looked up whatever the amount, so an empty or zero amount never reads as a missing rate.
+            // Only converting, and working a rate out of two amounts, need an amount above 0.
+            val positive = paid?.takeIf { it > 0 }
+            if (currency != null && accountCurrency != null) {
+                if (!cross) { rate = BigDecimal.ONE; source = BillRateSource.SAME; converted = positive }
                 else {
                     val typedAmount = f.accountAmount?.minor(accountCurrency.fraction_digits)
                     val typedRate = f.rate?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
                     when {
-                        typedAmount != null && typedAmount > 0 -> {
+                        positive != null && typedAmount != null && typedAmount > 0 -> {
                             converted = typedAmount; source = BillRateSource.DERIVED
-                            rate = BillRules.derivedRate(paid, currency, typedAmount, accountCurrency)
+                            rate = BillRules.derivedRate(positive, currency, typedAmount, accountCurrency)
                         }
                         typedRate != null -> {
                             rate = typedRate.setScale(BillRules.RATE_SCALE, RoundingMode.HALF_UP).stripTrailingZeros()
                             source = BillRateSource.ONE_TIME
-                            converted = runCatching { BillRules.convert(paid, currency, accountCurrency, rate) }.getOrNull()
+                            converted = positive?.let { runCatching { BillRules.convert(it, currency, accountCurrency, rate) }.getOrNull() }
                         }
-                        settings != null -> BillRates.suggest(currency, accountCurrency, settings, fx, dayRates)?.let {
-                            rate = it.rate; source = it.source
-                            converted = runCatching { BillRules.convert(paid, currency, accountCurrency, it.rate) }.getOrNull()
+                        settings != null -> BillRates.suggest(currency, accountCurrency, settings, fx, dayRates)?.let { suggested ->
+                            rate = suggested.rate; source = suggested.source
+                            converted = positive?.let { runCatching { BillRules.convert(it, currency, accountCurrency, suggested.rate) }.getOrNull() }
                         }
                     }
                 }
