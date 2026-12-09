@@ -1,5 +1,6 @@
 package dev.valnook.feature.encryption
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.valnook.domain.cloud.BackupAttemptState
@@ -199,6 +200,9 @@ class EncryptionViewModel(
     private var shown = true
     // Counts card back checks, so one that ends after a newer one does not put back what it found.
     private var cardBackCheck = 0
+    // The shown recovery key's copy on the clipboard. Held here, not in the composition, so a rotation neither loses
+    // track of it nor clears a copy the user has yet to paste; it goes when the step is left. Main thread only.
+    private var shownKeyClip: SensitiveClip? = null
 
     init {
         viewModelScope.launch {
@@ -436,6 +440,14 @@ class EncryptionViewModel(
                         WalletPrivateProblem.KEY_INVALIDATED -> CardBackOutcome.FAILED
                     }))
                 }
+            } finally {
+                // The page went out of view while writing back, when it could not drop them (see pageHidden): backs
+                // that did not get written are not kept in memory for a prompt no one sees. Their content is text,
+                // which cannot be wiped; dropping the last reference is what is left.
+                if (!shown && opened === pending) {
+                    opened = null
+                    mutable.update { it.copy(cardBackRecovery = null) }
+                }
             }
         }
     }
@@ -501,6 +513,7 @@ class EncryptionViewModel(
     /** One step back; leaves a flow from its first steps, but never goes back past a new recovery key. */
     fun back() {
         if (state.value.busy) return
+        shownKeyClip?.clear()
         if (state.value.cardBackRecovery != null) {
             cancelCardBackRecovery()
             return
@@ -659,7 +672,15 @@ class EncryptionViewModel(
         EncryptionNotice.KEY_FILE_UPLOADED
     }
 
+    /**
+     * The clipboard copy of the shown recovery key, made with [context]'s application context the first time. It
+     * outlives the composition (see [shownKeyClip]); the step showing the key times it out.
+     */
+    internal fun keyClip(context: Context): SensitiveClip =
+        shownKeyClip ?: SensitiveClip(context.applicationContext).also { shownKeyClip = it }
+
     fun keySaved() {
+        shownKeyClip?.clear()
         updateSetup(SetupStep.SHOW_KEY) { it.copy(step = SetupStep.CHECK_KEY, checkFailed = false) }
         updateAction(ActionStep.SHOW_KEY) { it.copy(step = ActionStep.CHECK_KEY, checkFailed = false) }
     }
@@ -694,9 +715,17 @@ class EncryptionViewModel(
         } else updateSetup(SetupStep.CHECK_KEY) { it.copy(checkFailed = true) }
     }
 
-    /** Recorded even when the page is left right after: the warning must not come back for a key that was saved. */
+    /**
+     * Recorded even when the page is left right after: the warning must not come back for a key that was saved. The
+     * flow ends here, and with it any copy of the key still on the clipboard.
+     */
     private fun recoveryKeySaved() {
+        shownKeyClip?.clear()
         viewModelScope.launch(NonCancellable) { runCatching { service.confirmRecoveryKeySaved() } }
+    }
+
+    override fun onCleared() {
+        shownKeyClip?.clear()
     }
 
     /** The form's inputs were made again, empty: marks about what was typed before no longer apply. */

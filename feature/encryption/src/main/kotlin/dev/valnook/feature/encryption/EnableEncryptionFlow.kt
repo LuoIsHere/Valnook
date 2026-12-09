@@ -1,9 +1,11 @@
 package dev.valnook.feature.encryption
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.os.PersistableBundle
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
@@ -170,17 +172,19 @@ internal fun SecretKindChoice(recovery: Boolean, enabled: Boolean, onChange: (Bo
 internal fun ShowKey(key: NewRecoveryKey, vm: EncryptionViewModel) {
     val context = LocalContext.current
     var copied by remember { mutableStateOf<Boolean?>(null) }
-    // A copy that is still on the clipboard goes a minute after copying, and when this step is left.
-    val clip = remember { SensitiveClip(context) }
+    // A copy that is still on the clipboard goes a minute after copying, and when this step is left. The view model
+    // keeps track of it, so recreating the activity (a rotation) is not leaving: the copy stays, and its minute goes on.
+    val clip = remember(vm) { vm.keyClip(context) }
     var copies by remember { mutableIntStateOf(0) }
-    DisposableEffect(clip) { onDispose { clip.clear() } }
-    // Each copy starts its own minute. In the background the clipboard cannot be read, so a copy whose minute ran out
-    // there goes when the app is back.
-    LaunchedEffect(copies) {
-        if (copies > 0) {
-            delay(SensitiveClip.KEEP_MS)
-            clip.clearIfDue()
-        }
+    DisposableEffect(clip) {
+        onDispose { if (context.findActivity()?.isChangingConfigurations != true) clip.clear() }
+    }
+    // Each copy starts its own minute; a copy made before the activity was recreated keeps what is left of its own.
+    // In the background the clipboard cannot be read, so a copy whose minute ran out there goes when the app is back.
+    LaunchedEffect(clip, copies) {
+        val left = clip.untilDue() ?: return@LaunchedEffect
+        delay(left)
+        clip.clearIfDue()
     }
     LifecycleResumeEffect(clip) {
         clip.clearIfDue()
@@ -268,6 +272,10 @@ internal class SensitiveClip(context: Context) {
         if (label != null && SystemClock.elapsedRealtime() - copiedAt >= KEEP_MS) clear()
     }
 
+    /** How long until [clearIfDue] clears the last copy: 0 when it is due, null when there is none to clear. */
+    fun untilDue(): Long? =
+        if (label == null) null else (KEEP_MS - (SystemClock.elapsedRealtime() - copiedAt)).coerceAtLeast(0)
+
     /**
      * Clears the clipboard when it still holds the last copy; something copied since stays. While the app is in the
      * background the clipboard reads as empty, so the copy is kept in mind for a later call.
@@ -286,5 +294,11 @@ internal class SensitiveClip(context: Context) {
     companion object {
         const val KEEP_MS = 60_000L
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 

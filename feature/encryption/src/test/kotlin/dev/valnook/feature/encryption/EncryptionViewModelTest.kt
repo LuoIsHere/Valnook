@@ -538,6 +538,8 @@ class EncryptionViewModelTest {
         var checks = 0
         /** When set, opening waits for it, as deriving the secret takes a while. */
         var opening: CompletableDeferred<Unit>? = null
+        /** When set, writing back waits for it. */
+        var restoring: CompletableDeferred<Unit>? = null
 
         override suspend fun status() = status.also { checks++ }
         override suspend fun open(secret: BackupUnlock): OpenedCardBacks {
@@ -553,6 +555,7 @@ class EncryptionViewModelTest {
                 override val count = 2
                 override val remaining = 1
                 override suspend fun restore(): Int {
+                    restoring?.await()
                     restoreErrors.removeFirstOrNull()?.let { throw WalletPrivateException(it) }
                     restored += count
                     status = CardBackStatus(CardBackState.LOST, lost = 1)
@@ -667,6 +670,30 @@ class EncryptionViewModelTest {
         assertEquals(CardBackStep.CONFIRM, vm.state.value.cardBackRecovery?.step)
         vm.cardBacksConfirmed(WalletAuthentication.CONFIRMED)
         assertEquals(2, backs.restored)
+    }
+
+    @Test fun backs_that_fail_to_write_back_after_the_page_went_out_of_view_are_dropped() {
+        val backs = FakeCardBacks()
+        val vm = EncryptionViewModel(FakeService(), cardBacks = backs)
+        vm.pageShown()
+        vm.startCardBackRecovery()
+        vm.submitCardBackSecret(BackupUnlock.Passphrase(chars("the passphrase")))
+        backs.restoring = CompletableDeferred()
+        backs.restoreErrors += WalletPrivateProblem.KEY_INVALIDATED
+        vm.cardBacksConfirmed(WalletAuthentication.CONFIRMED)
+        // Writing back cannot be left half done, so going out of view drops nothing yet.
+        vm.pageHidden()
+        assertEquals(CardBackStep.CONFIRM, vm.state.value.cardBackRecovery?.step)
+        backs.restoring!!.complete(Unit)
+        assertNull(vm.state.value.cardBackRecovery)
+        assertFalse(vm.state.value.busy)
+        assertEquals(CardBackNotice(CardBackOutcome.FAILED), vm.state.value.cardBackNotice)
+
+        // Back in view, nothing is left to write back.
+        vm.pageShown()
+        backs.restoring = null
+        vm.cardBacksConfirmed(WalletAuthentication.CONFIRMED)
+        assertEquals(0, backs.restored)
     }
 
     @Test fun card_backs_are_checked_again_when_backup_encryption_changes() {
