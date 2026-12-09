@@ -18,6 +18,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.nio.CharBuffer
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.time.Instant
 
@@ -58,16 +59,23 @@ internal object ArchiveCrypto {
             out.fd.sync()
         }
         val check = MessageDigest.getInstance("SHA-256")
+        // The file's own SHA-256, taken from the same read as the check instead of a third pass over the archive.
+        val stored = MessageDigest.getInstance("SHA-256")
         try {
-            FileInputStream(target).use { input ->
+            FileInputStream(target).use { file ->
+                val input = DigestInputStream(file, stored)
                 BackupContainer.decrypt(input, DigestStream(check), key.root)
+                // A complete archive leaves nothing unread; any rest is hashed too, so the result is always that of
+                // the whole file.
+                val buffer = ByteArray(64 * 1024)
+                while (input.read(buffer) >= 0) Unit
             }
         } catch (error: CorruptedDataException) {
             // The archive just written does not open: the same outcome as a wrong checksum.
             throw PortabilityException(PortabilityErrorCode.HASH_MISMATCH, error)
         }
         if (hex(check.digest()) != plainSha256) throw PortabilityException(PortabilityErrorCode.HASH_MISMATCH)
-        return sha256(target)
+        return hex(stored.digest())
     }
 
     /**
@@ -150,19 +158,6 @@ internal object ArchiveCrypto {
             throw error
         }
         return hex(digest.digest()) to header
-    }
-
-    fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        FileInputStream(file).use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return hex(digest.digest())
     }
 
     /**

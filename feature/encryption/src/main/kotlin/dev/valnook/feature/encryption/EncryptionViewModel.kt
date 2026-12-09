@@ -27,6 +27,8 @@ import dev.valnook.domain.repository.WalletAuthentication
 import dev.valnook.domain.repository.WalletPrivateException
 import dev.valnook.domain.repository.WalletPrivateProblem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -189,6 +191,11 @@ class EncryptionViewModel(
     private val cloud: CloudBackupService = UnavailableCloudBackupService,
     private val cardBacks: CardBackRecovery? = null,
     private val appLock: AppLockSettings? = null,
+    /**
+     * Where service calls run: they write the keystore and files and wait for them to reach the disk, which the main
+     * thread must not wait for. Tests pass their own.
+     */
+    private val work: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(EncryptionUiState(
         appLock = appLock?.let { AppLockSwitch(it.enabled.value, it.screenLockSet()) }))
@@ -205,6 +212,10 @@ class EncryptionViewModel(
     private var shownKeyClip: SensitiveClip? = null
 
     init {
+        // The first check of a new passphrase reads the list of common ones; read it now, off the main thread, so the
+        // first key typed does not wait for it. WARM_UP is no one's passphrase, only long and varied enough to get as
+        // far as that lookup.
+        viewModelScope.launch(work) { runCatching { service.checkPassphrase(WARM_UP.toCharArray()) } }
         viewModelScope.launch {
             service.observeState().collect { status ->
                 // Whether lost card backs can be brought back depends on backup encryption being on.
@@ -382,7 +393,8 @@ class EncryptionViewModel(
         }
         cardBackAct {
             val result = try {
-                recovery.open(secret)
+                // Reads the key files the copies need, under the key store's lock a backup run may hold.
+                withContext(work) { recovery.open(secret) }
             } finally {
                 secret.clear()
             }
@@ -471,6 +483,10 @@ class EncryptionViewModel(
     /**
      * Runs one card back call, like [act]: not cancelled with the page, so a write back is never left half done. An
      * [EncryptionException] is about the secret and shows by its form; any other failure as [CardBackOutcome.FAILED].
+     *
+     * Unlike [act], [block] stays on the main thread: it reads and writes [opened], [shown] and [cardBackCheck], which
+     * only the main thread touches. Its calls that do I/O move off it themselves (writing back, clearing and checking
+     * already do so in the repository).
      */
     private fun cardBackAct(block: suspend () -> Unit) {
         if (state.value.busy) return
@@ -776,6 +792,9 @@ class EncryptionViewModel(
      * Runs one service call. [secrets] are cleared once it ends, however it ends, and when it is refused for a call
      * already running. The call is not cancelled with the page: a key change stopped half way would leave a key that
      * was never shown or a change that is half saved.
+     *
+     * [block] runs on [work]: the service writes the keystore and files there. It may change [state], which is safe
+     * from any thread, but no other field of this view model.
      */
     private fun act(vararg secrets: CharArray, block: suspend () -> Unit) {
         if (state.value.busy) {
@@ -785,7 +804,7 @@ class EncryptionViewModel(
         mutable.update { it.copy(busy = true, error = null, notice = null) }
         viewModelScope.launch {
             try {
-                withContext(NonCancellable) { block() }
+                withContext(NonCancellable + work) { block() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: EncryptionException) {
@@ -812,6 +831,9 @@ class EncryptionViewModel(
             if (connected && attemptState in FAILED_RUNS) latestError ?: CloudBackupError.INTERNAL else null
 
         val NEW_PASSPHRASE = setOf(ActionKind.CHANGE_PASSPHRASE, ActionKind.RESET_PASSPHRASE, ActionKind.ROTATE_KEY)
+
+        /** Checked once when the page opens, see init. */
+        const val WARM_UP = "warm up the passphrase check"
 
         /** Whether [answer] is [group], ignoring case, dashes and spaces. Compares in place: no copy of it is made. */
         fun sameGroup(answer: CharArray, group: String): Boolean {

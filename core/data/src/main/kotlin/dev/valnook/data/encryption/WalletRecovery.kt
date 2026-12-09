@@ -125,7 +125,17 @@ class WalletRecovery internal constructor(
         if (file.keyId !in missing) return null
         val local = keys.walletKeyFile(file.keyId)
         if (local != null && !local.walletPublicKey.contentEquals(file.walletPublicKey)) return null
+        // [secret] already failed [local] (the key id is among the missing). Its locks change only with the passphrase,
+        // which always gets a new Argon2 salt, or with the recovery key; where OneDrive's file still has the same, the
+        // secret fails it the same way, and another derivation (about a second and 64 MiB) is skipped.
+        if (local != null && sameLock(local, file, secret)) return null
         return openPair(file, secret, recovery, signed = true)?.let { file.keyId to it }
+    }
+
+    /** Whether [secret] meets the same lock, opened the same way, in [a] and [b]. */
+    private fun sameLock(a: KeyFile, b: KeyFile, secret: BackupUnlock): Boolean = when (secret) {
+        is BackupUnlock.Passphrase -> a.kdf == b.kdf && a.passphraseRoot.contentEquals(b.passphraseRoot)
+        is BackupUnlock.RecoveryKey -> a.recoveryRoot.contentEquals(b.recoveryRoot)
     }
 
     /** The pair [file] locks, or null when [secret] does not open it. With [signed], its signature is checked too. */

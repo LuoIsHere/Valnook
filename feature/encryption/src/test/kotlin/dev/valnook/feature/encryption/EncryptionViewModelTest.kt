@@ -151,9 +151,17 @@ class EncryptionViewModelTest {
         }
     }
 
+    /** Service calls run on the test dispatcher, as the rest of the view model does, so each has ended on return. */
+    private fun viewModel(
+        service: BackupEncryptionService,
+        cloud: CloudBackupService = UnavailableCloudBackupService,
+        cardBacks: CardBackRecovery? = null,
+        appLock: AppLockSettings? = null,
+    ) = EncryptionViewModel(service, cloud, cardBacks, appLock, work = dispatcher)
+
     private fun onVm(service: FakeService): EncryptionViewModel {
         service.status.value = BackupEncryptionState.On(1L)
-        return EncryptionViewModel(service)
+        return viewModel(service)
     }
 
     private fun chars(text: String) = text.toCharArray()
@@ -290,7 +298,7 @@ class EncryptionViewModelTest {
     @Test fun key_problems_are_solved_on_the_status_page() {
         val service = FakeService()
         service.status.value = BackupEncryptionState.NeedsAction(EncryptionProblem.KEY_REQUIRED)
-        val vm = EncryptionViewModel(service)
+        val vm = viewModel(service)
         service.secretError = EncryptionError.WRONG_SECRET
         vm.unlock(BackupUnlock.Passphrase(chars("wrong passphrase")))
         assertEquals(EncryptionError.WRONG_SECRET, vm.state.value.error)
@@ -342,7 +350,7 @@ class EncryptionViewModelTest {
         val cloud = object : CloudBackupService by UnavailableCloudBackupService {
             override fun observeState() = cloudState
         }
-        val vm = EncryptionViewModel(FakeService(), cloud)
+        val vm = viewModel(FakeService(), cloud)
         assertFalse(vm.state.value.plainUploads)
         cloudState.value = CloudBackupRuntimeState(plainBackupsSinceEncryption = true)
         assertTrue(vm.state.value.plainUploads)
@@ -360,7 +368,7 @@ class EncryptionViewModelTest {
             }
         }
         val service = FakeService().apply { status.value = BackupEncryptionState.On(1L) }
-        val vm = EncryptionViewModel(service, cloud)
+        val vm = viewModel(service, cloud)
         assertNull(vm.state.value.syncFailure)
         cloudState.value = CloudBackupRuntimeState(connected = true, attemptState = BackupAttemptState.FAILED,
             latestError = CloudBackupError.AUTH_REQUIRED)
@@ -392,7 +400,7 @@ class EncryptionViewModelTest {
 
     @Test fun a_new_key_goes_through_every_step_and_ends_with_the_local_exports_note() {
         val service = FakeService()
-        val vm = EncryptionViewModel(service)
+        val vm = viewModel(service)
         assertEquals(BackupEncryptionState.Off, vm.state.value.status)
 
         vm.startSetup()
@@ -445,7 +453,7 @@ class EncryptionViewModelTest {
         val service = FakeService().apply {
             enableError = EncryptionException(EncryptionError.WEAK_PASSPHRASE, PassphraseIssue.COMMON)
         }
-        val vm = EncryptionViewModel(service)
+        val vm = viewModel(service)
         vm.startSetup()
         vm.continueFromIntro()
         vm.submitPassphrase("password123".toCharArray(), "password123".toCharArray())
@@ -458,7 +466,7 @@ class EncryptionViewModelTest {
     @Test fun a_second_tap_while_the_key_is_derived_is_ignored() {
         val gate = CompletableDeferred<Unit>()
         val service = FakeService().apply { enableGate = gate }
-        val vm = EncryptionViewModel(service)
+        val vm = viewModel(service)
         vm.startSetup()
         vm.continueFromIntro()
         vm.submitPassphrase("correct horse battery".toCharArray(), "correct horse battery".toCharArray())
@@ -476,7 +484,7 @@ class EncryptionViewModelTest {
 
     @Test fun turning_on_again_takes_the_old_secret_or_a_new_key() {
         val service = FakeService(EncryptionSetupMode.REENABLE).apply { secretError = EncryptionError.WRONG_SECRET }
-        val vm = EncryptionViewModel(service)
+        val vm = viewModel(service)
         vm.startSetup()
         vm.continueFromIntro()
         assertEquals(SetupStep.SECRET, vm.state.value.setup?.step)
@@ -506,7 +514,7 @@ class EncryptionViewModelTest {
 
     @Test fun joining_another_device_unlocks_with_its_secret() {
         val service = FakeService(EncryptionSetupMode.JOIN)
-        val vm = EncryptionViewModel(service)
+        val vm = viewModel(service)
         vm.startSetup()
         vm.continueFromIntro()
         vm.useNewKey()
@@ -517,7 +525,7 @@ class EncryptionViewModelTest {
     }
 
     @Test fun cancelling_from_the_first_step_leaves_the_flow() {
-        val vm = EncryptionViewModel(FakeService())
+        val vm = viewModel(FakeService())
         vm.startSetup()
         vm.continueFromIntro()
         vm.back()
@@ -571,7 +579,7 @@ class EncryptionViewModelTest {
 
     @Test fun lost_card_backs_come_back_once_the_secret_opens_them_and_the_user_confirms() {
         val backs = FakeCardBacks()
-        val vm = EncryptionViewModel(FakeService().apply { status.value = BackupEncryptionState.On(1L) },
+        val vm = viewModel(FakeService().apply { status.value = BackupEncryptionState.On(1L) },
             cardBacks = backs)
         assertNull("checked only when the page asks", vm.state.value.cardBacks)
         vm.refreshCardBacks()
@@ -623,7 +631,7 @@ class EncryptionViewModelTest {
 
     @Test fun opened_card_backs_are_dropped_when_the_page_goes_out_of_view() {
         val backs = FakeCardBacks()
-        val vm = EncryptionViewModel(FakeService(), cardBacks = backs)
+        val vm = viewModel(FakeService(), cardBacks = backs)
         vm.refreshCardBacks()
         vm.startCardBackRecovery()
         vm.pageHidden()
@@ -647,7 +655,7 @@ class EncryptionViewModelTest {
 
     @Test fun copies_that_finish_opening_after_the_page_went_out_of_view_are_dropped() {
         val backs = FakeCardBacks()
-        val vm = EncryptionViewModel(FakeService(), cardBacks = backs)
+        val vm = viewModel(FakeService(), cardBacks = backs)
         vm.pageShown()
         vm.startCardBackRecovery()
         backs.opening = CompletableDeferred()
@@ -674,7 +682,7 @@ class EncryptionViewModelTest {
 
     @Test fun backs_that_fail_to_write_back_after_the_page_went_out_of_view_are_dropped() {
         val backs = FakeCardBacks()
-        val vm = EncryptionViewModel(FakeService(), cardBacks = backs)
+        val vm = viewModel(FakeService(), cardBacks = backs)
         vm.pageShown()
         vm.startCardBackRecovery()
         vm.submitCardBackSecret(BackupUnlock.Passphrase(chars("the passphrase")))
@@ -699,7 +707,7 @@ class EncryptionViewModelTest {
     @Test fun card_backs_are_checked_again_when_backup_encryption_changes() {
         val service = FakeService().apply { status.value = BackupEncryptionState.On(1L) }
         val backs = FakeCardBacks()
-        val vm = EncryptionViewModel(service, cardBacks = backs)
+        val vm = viewModel(service, cardBacks = backs)
         service.status.value = BackupEncryptionState.Syncing
         assertEquals("not before the page asks", 0, backs.checks)
 
@@ -715,7 +723,7 @@ class EncryptionViewModelTest {
 
     @Test fun lost_card_backs_are_cleared_but_not_while_they_are_being_brought_back() {
         val backs = FakeCardBacks()
-        val vm = EncryptionViewModel(FakeService(), cardBacks = backs)
+        val vm = viewModel(FakeService(), cardBacks = backs)
         vm.refreshCardBacks()
         vm.startCardBackRecovery()
         vm.clearCardBacks()
@@ -732,7 +740,7 @@ class EncryptionViewModelTest {
     }
 
     @Test fun without_card_backs_to_check_there_is_nothing_to_show() {
-        val vm = EncryptionViewModel(FakeService())
+        val vm = viewModel(FakeService())
         vm.refreshCardBacks()
         vm.startCardBackRecovery()
         assertNull(vm.state.value.cardBacks)
@@ -754,7 +762,7 @@ class EncryptionViewModelTest {
 
     @Test fun the_start_up_lock_turns_either_way_only_once_the_user_is_confirmed() {
         val lock = FakeAppLock()
-        val vm = EncryptionViewModel(FakeService(), appLock = lock)
+        val vm = viewModel(FakeService(), appLock = lock)
         fun switch() = vm.state.value.appLock!!
         assertEquals(AppLockSwitch(on = false, screenLock = true), switch())
 
@@ -796,7 +804,7 @@ class EncryptionViewModelTest {
 
     @Test fun without_a_screen_lock_it_cannot_be_turned_on_but_one_that_is_on_can_be_turned_off() {
         val lock = FakeAppLock(screenLock = false)
-        val vm = EncryptionViewModel(FakeService(), appLock = lock)
+        val vm = viewModel(FakeService(), appLock = lock)
         fun switch() = vm.state.value.appLock!!
         assertFalse(switch().screenLock)
         vm.switchAppLock(true)
@@ -815,7 +823,7 @@ class EncryptionViewModelTest {
 
         // On, with the screen lock since removed: it does not apply, and turning it off asks nothing more.
         val on = FakeAppLock(on = true, screenLock = false)
-        val page = EncryptionViewModel(FakeService(), appLock = on)
+        val page = viewModel(FakeService(), appLock = on)
         page.switchAppLock(false)
         assertEquals(false, page.state.value.appLock!!.turningTo)
         page.appLockConfirmed(WalletAuthentication.NO_SCREEN_LOCK)

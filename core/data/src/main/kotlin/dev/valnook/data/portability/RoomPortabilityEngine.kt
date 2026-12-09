@@ -317,6 +317,14 @@ class RoomPortabilityEngine(
     private fun unlockArchive(header: ContainerHeader, unlock: BackupUnlock, cloudKeyFile: ByteArray?): RootKey {
         val file = cloudKeyFile?.let { runCatching { KeyFile.parse(it) }.getOrNull() }
             ?.takeIf { it.keyId == header.keyId } ?: return ArchiveCrypto.unlock(header, unlock)
+        // Unchanged since the backup: the same lock, and for a passphrase the same Argon2 salt and parameters, gives
+        // the same result, so a secret the header refuses is not run through another derivation for the same answer.
+        val sameLock = when (unlock) {
+            is BackupUnlock.Passphrase ->
+                header.kdf == file.kdf && header.passphraseRoot.contentEquals(file.passphraseRoot)
+            is BackupUnlock.RecoveryKey -> header.recoveryRoot.contentEquals(file.recoveryRoot)
+        }
+        if (sameLock) return ArchiveCrypto.unlock(header, unlock)
         val again = when (unlock) {
             is BackupUnlock.Passphrase -> BackupUnlock.Passphrase(unlock.chars.copyOf())
             is BackupUnlock.RecoveryKey -> BackupUnlock.RecoveryKey(unlock.chars.copyOf())
