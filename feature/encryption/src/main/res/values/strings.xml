@@ -167,7 +167,7 @@
     <string name="app_lock_not_confirmed">Could not verify it\'s you. The setting was not changed.</string>
     <string name="sensitive_sync_label">Sensitive data in backups</string>
     <string name="sync_cards_label">Include card details</string>
-    <string name="sync_cards_description">Card number, expiry and holder, in encrypted backups only. After a restore, bring them back with your passphrase or recovery key.</string>
+    <string name="sync_cards_description">Card number, expiry, holder and colors, in encrypted backups only. After a restore, bring them back with your passphrase or recovery key.</string>
     <string name="sync_cvv_label">Include CVVs</string>
     <string name="sync_ai_key_label">Include the AI key</string>
     <string name="sync_ai_key_description">In encrypted backups only. A restore replaces this device\'s AI key with it.</string>

@@ -166,7 +166,7 @@
     <string name="app_lock_not_confirmed">身份验证未通过，开关没有改变。</string>
     <string name="sensitive_sync_label">敏感信息同步</string>
     <string name="sync_cards_label">备份时带上卡片信息</string>
-    <string name="sync_cards_description">卡号、有效期和持卡人，只放进加密备份。恢复后用口令或恢复密钥找回。</string>
+    <string name="sync_cards_description">卡号、有效期、持卡人和配色，只放进加密备份。恢复后用口令或恢复密钥找回。</string>
     <string name="sync_cvv_label">包括 CVV</string>
     <string name="sync_ai_key_label">备份时带上 AI 密钥</string>
     <string name="sync_ai_key_description">只放进加密备份。恢复时会替换本机的 AI 密钥。</string>

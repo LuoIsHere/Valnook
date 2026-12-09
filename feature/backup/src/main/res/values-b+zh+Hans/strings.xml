@@ -13,7 +13,7 @@
     <string name="backup_created">备份时间</string>
     <string name="backup_versions">来源版本</string>
     <string name="backup_counts">主账户 / 子账户 / 交易 / 修改历史</string>
-    <string name="backup_overwrite_warning">这会覆盖全部当前记录、卡包卡片及图片，并恢复财务和显示偏好，不会合并。不含卡包的旧备份会将卡包恢复为空。卡片背面私密内容及配色不参与备份，成功恢复后会永久清除。备份文件未加密。</string>
+    <string name="backup_overwrite_warning">这会覆盖全部当前记录、卡包卡片及图片，并恢复财务和显示偏好，不会合并。不含卡包的旧备份会将卡包恢复为空。卡片背面内容及配色不在这份备份中，成功恢复后会永久清除。备份文件未加密。</string>
     <string name="backup_audit_incomplete">部分较早的操作发生在开始记录修改历史之前，因此没有修改前后的数值。</string>
     <string name="backup_continue">继续</string>
     <string name="backup_cancel">取消</string>
@@ -104,7 +104,7 @@
     <string name="cloud_notice_pictures_encrypted">账单图片：加密后保存在 Valnook_backup 下的 bill_images_encrypted 文件夹，文件名也加密，供所有备份共用，每次备份仅上传新增的图片。开启加密前上传的图片会在之后的备份中移入该文件夹。请勿手动修改这些文件夹，否则图片可能无法恢复。</string>
     <string name="cloud_notice_keep">保留规则：保留最近 5 份已验证的备份。不再被任何保留的备份或现有账单使用的图片，在上传满 3 天后删除。</string>
     <string name="cloud_notice_disconnect">断开连接：仅对本设备生效，不会删除 OneDrive 中的文件，也不会撤销 Microsoft 授权；如需撤销，请使用“管理 Microsoft 授权”。</string>
-    <string name="cloud_notice_not_sent">不上传的内容：卡包中卡片的背面信息、AI 的 API Key 和对话记录。</string>
+    <string name="cloud_notice_not_sent">不上传的内容：AI 对话记录；卡包中卡片的背面信息和 AI 的 API Key，除非您在“设置 › 加密”中选择放进加密备份。</string>
     <string name="cloud_notice_access">访问范围：Valnook 仅能读写 OneDrive 中自己的应用文件夹，并读取 Microsoft 账户的基本资料，无法访问您 OneDrive 中的其他文件。备份文件未加密，能访问您 OneDrive 的人均可读取其内容。</string>
     <string name="cloud_notice_connect">继续连接</string>
     <string name="cloud_notice_done">知道了</string>
@@ -167,7 +167,7 @@
     <string name="bill_images_clear_no_cloud">没有连接 OneDrive，清理会把这些图片从账单里彻底删除。无法撤销。</string>
     <string name="bill_images_delete">删除</string>
     <string name="bill_images_clear_action">清理</string>
-    <string name="backup_overwrite_warning_encrypted">这会覆盖全部当前记录、卡包卡片及图片，并恢复财务和显示偏好，不会合并。不含卡包的旧备份会将卡包恢复为空。卡片背面私密内容及配色不参与备份，成功恢复后会永久清除。</string>
+    <string name="backup_overwrite_warning_encrypted">这会覆盖全部当前记录、卡包卡片及图片，并恢复财务和显示偏好，不会合并。不含卡包的旧备份会将卡包恢复为空。成功恢复后，本机的卡片背面内容及配色会被清除；如果这份备份带上了卡片信息，可在“设置 › 加密”中用它的口令或恢复密钥找回。</string>
     <string name="cloud_notice_access_encrypted">访问范围：Valnook 仅能读写 OneDrive 中自己的应用文件夹，并读取 Microsoft 账户的基本资料，无法访问您 OneDrive 中的其他文件。备份文件已加密，没有口令或恢复密钥无法读取其内容。</string>
     <string name="backup_encryption_row">备份加密</string>
     <string name="backup_encryption_off">未开启</string>

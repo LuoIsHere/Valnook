@@ -65,8 +65,9 @@ private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPoli
 @Composable internal fun WalletPrivateDialogs(state:WalletPrivateState,onResolve:(()->Unit)?=null) {
     // The text is in res/values and res/values-b+zh+Hans (wallet_*): edit both translations together. Keep the encryption
     // algorithm and exclusions aligned with docs/PRIVACY_POLICY_{CN,EN}.md and feature/settings/src/main/res/raw*/privacy_policy.txt.
-    // 英文在 values、中文在 values-b+zh+Hans。风险提示保留 Keystore / AES-GCM，不写“及背面、侧面配色”；
-    // 配色仍不备份。免责声明两种语言都必须加粗，且与 PrivacyPolicyScreen 加粗的句子一致；“不再显示”只影响本机提示。
+    // The notice names Keystore and AES-GCM but not the back and edge colors, which an encrypted backup carries only
+    // with the card details it includes. Both disclaimers are bold in both languages and must match the sentences
+    // PrivacyPolicyScreen bolds; "don't show again" only affects this device.
     if(state.warning) {
         dev.valnook.designsystem.PolicyNoticeDialog(stringResource(R.string.wallet_private_card_details),
             listOf(R.string.wallet_card_numbers_cardholder_names_expiry, R.string.wallet_details_entered_here_are_encrypted,
