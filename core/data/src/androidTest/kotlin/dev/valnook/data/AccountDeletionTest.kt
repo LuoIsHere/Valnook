@@ -45,11 +45,15 @@ class AccountDeletionTest {
         val p=engine.previewAccountDeletion(parent,cash)
         return DeleteBalanceAccount(id(),parent,cash,p.revision,DeletionConfirmation(p.ticket,p.code)).also { engine.execute(it) }
     }
-    private suspend fun deleteParent(parent:Long) {
+    private suspend fun deleteParent(parent:Long):DeleteAccount {
         val p=commands.previewAccountDeletion(parent)
-        commands.execute(DeleteAccount(id(),parent,p.revision,DeletionConfirmation(p.ticket,p.code)))
+        return DeleteAccount(id(),parent,p.revision,DeletionConfirmation(p.ticket,p.code)).also { commands.execute(it) }
     }
     private fun count(sql:String)=db.openHelper.readableDatabase.query(sql).use{it.count}
+    /** The main accounts whose history shows the audit event of [operation]. */
+    private fun linkedAccounts(operation:String):Set<Long> = db.openHelper.readableDatabase.query(
+        "SELECT a.account_id FROM audit_event_accounts a JOIN audit_events e ON e.event_id=a.event_id WHERE e.operation_id=?",
+        arrayOf(operation)).use{c->buildSet{while(c.moveToNext())add(c.getLong(0))}}
     private suspend fun expect(code:ErrorCode,block:suspend()->Unit) {
         try {block();fail("Expected $code")}catch(e:DomainException){assertEquals(code,e.code)}
     }
@@ -136,8 +140,10 @@ class AccountDeletionTest {
         val p=commands.previewAccountDeletion(root.account_id)
         assertEquals(listOf(CreditLimitTransfer("Keep A · Card","CNY",2_000_000),
             CreditLimitTransfer("Keep B · Card","USD",285_714)),p.transfers)
-        deleteParent(root.account_id)
+        val deletion=deleteParent(root.account_id)
         assertNull(db.accounts().account(root.account_id))
+        // The change to the cards shows in their own accounts' history.
+        assertEquals(setOf(sameCurrency.account_id,usd.account_id),linkedAccounts(deletion.operation_id))
         val kept=RoomOverview(db).snapshot().cash.associateBy{it.id}
         assertEquals(CreditAccountProfile(2_000_000,12,CreditDueRule.AfterStatementDays(20),null),
             kept.getValue(sameCurrency.id).creditProfile)
@@ -156,7 +162,8 @@ class AccountDeletionTest {
         val p=commands.previewAccountDeletion(root.account_id,root.id)
         // 10,000.00 CNY at 1 JPY = 0.047 CNY: 212,765.95... JPY, rounded down to whole yen.
         assertEquals(listOf(CreditLimitTransfer("Yen bank · Card","JPY",212_765)),p.transfers)
-        deleteCash(root.account_id,root.id)
+        val deletion=deleteCash(root.account_id,root.id)
+        assertEquals(setOf(root.account_id,jpy.account_id),linkedAccounts(deletion.operation_id))
         val profile=db.credit().profile(jpy.id)!!
         assertEquals(212_765L,profile.credit_limit_minor);assertNull(profile.limit_source_account_id)
         assertNull(profile.limit_ratio_e8);assertEquals(-1_000L,db.cash().cashAccount(jpy.id)!!.balance_minor)

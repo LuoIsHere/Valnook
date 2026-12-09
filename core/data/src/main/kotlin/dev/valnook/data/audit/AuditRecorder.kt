@@ -16,7 +16,15 @@ import java.util.UUID
 
 /** Writes one immutable event inside the caller's existing Room transaction. */
 class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
-    suspend fun captureBefore(command: FinancialCommand): String? {
+    /**
+     * What an event keeps from before its command runs: [json], the record the command changes or deletes, and
+     * [accounts], main accounts the command changes that can no longer be found once it has run.
+     */
+    class Before(val json: String?, val accounts: Set<Long>)
+
+    suspend fun captureBefore(command: FinancialCommand): Before = Before(beforeJson(command), limitSharerAccounts(command))
+
+    private suspend fun beforeJson(command: FinancialCommand): String? {
         if (command is DeleteAccount || command is DeleteInstrument) return null
         if (command is UpdateInstrumentPrices) return priceBatchJson(command).toString()
         if (command is SaveAccount) return command.accountId?.let(::accountAggregateJson)?.toString()
@@ -29,10 +37,11 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
     suspend fun recordCommand(
         command: FinancialCommand,
         result: OperationResult,
-        beforeJson: String?,
+        before: Before,
         recordedAtMs: Long,
         source: CommandSource = CommandSource.MOBILE
     ) {
+        val beforeJson = before.json
         val after = when (command) {
             is UpdateInstrumentPrices -> priceBatchJson(command)
             is SaveAccount -> accountAggregateJson(result.id)
@@ -47,7 +56,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         val eventId = UUID.randomUUID().toString()
         val afterJson = enrich(after ?: commandJson(command), context).toString()
         val auditedBeforeJson = beforeJson?.let { enrich(JSONObject(it), context).toString() }
-        val accounts = linkedAccounts(command, result, beforeJson)
+        val accounts = linkedAccounts(command, result, beforeJson) + before.accounts
         val cashEffects = cashEffects(command.operation_id)
         db.audit().insertEvent(AuditEventEntity(
             event_id = eventId,
@@ -264,6 +273,21 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
     private fun accountsForType(id: Long): Set<Long> = scalarLongSet(
         """SELECT DISTINCT p.savings_account_id FROM investments p
             JOIN instruments i ON i.id=p.instrument_id WHERE i.asset_type_id=?""", id)
+
+    /**
+     * Main accounts, other than the deleted card's own, of the cards that share the limit of a card [command] deletes.
+     * The deletion gives those cards their own limit, after which nothing ties them to the deleted card.
+     */
+    private fun limitSharerAccounts(command: FinancialCommand): Set<Long> {
+        val (scope, id) = when (command) {
+            is DeleteBalanceAccount -> "s.id=?" to command.balanceAccountId
+            is DeleteAccount -> "s.savings_account_id=?" to command.accountId
+            else -> return emptySet()
+        }
+        return scalarLongSet("""SELECT DISTINCT c.savings_account_id FROM credit_account_profiles p
+            JOIN cash_accounts s ON s.id=p.limit_source_account_id JOIN cash_accounts c ON c.id=p.account_id
+            WHERE $scope AND c.savings_account_id!=s.savings_account_id""", id)
+    }
 
     private fun accountForResult(result: OperationResult): Long? = when (result.kind) {
         "ACCOUNT" -> result.id
