@@ -119,13 +119,19 @@ private fun LimitSourceFields(row: CashAccountRowDraft, state: AccountEditUiStat
     val sourceOptions = listOf("" to stringResource(R.string.account_independent_limit)) + candidates
         .filter { state.showOtherCurrencies || it.currency.code == row.currency.code || it.id == row.limitSourceAccountId }
         .map { it.id.toString() to if (it.currency.code == row.currency.code) it.label else "${it.label} · ${it.currency.code}" }
+    val otherCurrencies = state.showOtherCurrencies || candidates.any { it.currency.code != row.currency.code }
+    // Showing other currencies only filters this list, so it sits at the top of the list and leaves it open.
     FilledDropdownField(stringResource(R.string.account_limit_source), row.limitSourceAccountId?.toString().orEmpty(),
         sourceOptions, { selected -> vm.changeRow(row.key,
             limitSourceAccountId = selected.toLongOrNull(), clearLimitSource = selected.isEmpty()) },
-        Modifier.testTag("account-limit-source"), enabled = editable)
-    if (state.showOtherCurrencies || candidates.any { it.currency.code != row.currency.code })
-        SwitchRow(stringResource(R.string.account_limit_other_currencies), state.showOtherCurrencies, vm::showOtherCurrencies,
-            Modifier.testTag("account-limit-other-currencies"), enabled = editable, contentPadding = PaddingValues(vertical = 4.dp))
+        Modifier.testTag("account-limit-source"), enabled = editable, menuHeader = if (!otherCurrencies) null else {
+            {
+                DropdownMenuItem(text = { Text(stringResource(R.string.account_limit_other_currencies)) },
+                    onClick = { vm.showOtherCurrencies(!state.showOtherCurrencies) },
+                    modifier = Modifier.testTag("account-limit-other-currencies"),
+                    leadingIcon = { Checkbox(state.showOtherCurrencies, onCheckedChange = null) })
+            }
+        })
     val source = state.creditSources.firstOrNull { it.id == row.limitSourceAccountId }
     if (row.limitSourceAccountId == null) FilledField(stringResource(R.string.account_credit_limit),
         row.creditLimitInput, { vm.changeRow(row.key, creditLimit = it) }, numeric = true, enabled = editable,

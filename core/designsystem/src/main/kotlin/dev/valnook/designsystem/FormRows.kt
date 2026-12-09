@@ -302,15 +302,20 @@ internal fun FilledSelector(label: String, value: String, onSelect: () -> Unit, 
     }
 }
 
-/** [FilledChoiceField] with its options in a menu below it. */
+/**
+ * [FilledChoiceField] with its options in a menu below it. [menuHeader], when given, sits above the options with a
+ * divider: for controls that change the list itself, such as a filter, which keep the menu open when used.
+ */
 @Composable
 fun FilledDropdownField(label: String, selected: String, options: List<Pair<String, String>>,
-    onChange: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    onChange: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    menuHeader: (@Composable ColumnScope.() -> Unit)? = null) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier.fillMaxWidth()) {
         FilledChoiceField(label, options.firstOrNull { it.first == selected }?.second.orEmpty(), { expanded = true },
             enabled = enabled)
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            menuHeader?.let { header -> header(); HorizontalDivider() }
             options.forEach { (key, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { onChange(key); expanded = false }) }
         }
     }
