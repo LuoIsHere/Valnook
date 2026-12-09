@@ -299,9 +299,14 @@ class RoomPortabilityEngine(
         val root = unlockArchive(header, unlock ?: throw PortabilityException(PortabilityErrorCode.SECRET_REQUIRED),
             cloudKeyFile)
         val after = (decision as RestoreKeyDecision.NeedSecret).afterUnlock
+        // A key file older than the one this device last took from the folder is an old one put back: its key only
+        // decrypts this backup, so the preview does not offer to take it over ([RestoredKeys.stage] checks it again).
         val restored = if (after == AfterUnlock.KEEP_LOCAL) null
             else RestoredKey.checked(root, cloudKeyFile, replaces = after == AfterUnlock.ASK_OVERWRITE)
-                ?.let { key -> key.takeIf { it.file.keyId == header.keyId } ?: null.also { key.close() } }
+                ?.let { key ->
+                    key.takeIf { it.file.keyId == header.keyId && !KeyDecisions.isOlder(it.file, keys!!.lastTaken()) }
+                        ?: null.also { key.close() }
+                }
         if (restored != null && RestoredKeys.changePending(keys!!)) {
             restored.close()
             root.close()

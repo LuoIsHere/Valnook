@@ -324,6 +324,41 @@ class CloudBackupCoordinatorTest {
         }
     }
 
+    @Test fun a_cloud_restore_does_not_offer_a_key_whose_file_is_older_than_the_one_taken_here() = runBlocking {
+        val device = deviceKey()
+        val cloud = coordinatorFor(device.store)
+        cloud.connect(CloudAuthorizationGrant("synthetic-access-token"))
+        cloud.manualBackup()
+        val backup = drive.files.single().id
+        // The key was replaced since: this device took the new key's file, one revision up. The folder still holds
+        // the old file, as if it had been put back.
+        val newRoot = RootKey.generate()
+        val newKeyId = KeyId.generate()
+        val newFile = Passphrase.derive(passphrase.toCharArray(), kdf).use {
+            KeyFile.create(newRoot, newKeyId, kdf, it, RecoveryKey.generate(), WalletKeyPair.generate(),
+                after = device.file)
+        }
+        device.store.turnOn(newRoot, newKeyId, CachedKeyFile(newFile.encode(), null, uploaded = true), 2L)
+        assertEquals(device.file.revision + 1, device.store.lastTaken())
+
+        val download = cloud.stageForRestore(backup)
+        val engine = engineFor(otherDatabase(), device.store)
+        val staged = cloud.openStagedRestore(download.localId).use {
+            engine.prepareRestore(it, download.fileName, BackupUnlock.Passphrase(passphrase.toCharArray()),
+                download.keyFile) {}
+        }
+        cloud.releaseStagedRestore(download.localId)
+        try {
+            assertEquals(RestoreKeyChange.NONE, engine.preview(staged).keyChange)
+            engine.commitRestore(staged) {}
+        } finally {
+            engine.close(staged)
+        }
+        assertEquals(newKeyId, device.store.keyId)
+        assertArrayEquals(newRoot.copyBytes(), device.store.root()!!.copyBytes())
+        assertNull(device.store.progress())
+    }
+
     @Test fun a_kill_between_restore_and_taking_over_the_key_is_settled_at_start() = runBlocking {
         val device = deviceKey()
         val cloud = coordinatorFor(device.store)
