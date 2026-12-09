@@ -27,6 +27,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.valnook.core.designsystem.R as CoreR
 import dev.valnook.designsystem.CreditLimitProgress
+import dev.valnook.designsystem.creditLimitConversionNote
+import dev.valnook.designsystem.creditLimitRatioText
+import dev.valnook.designsystem.creditLimitSharedText
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.StatusTag
 import dev.valnook.designsystem.TagTone
@@ -132,10 +135,16 @@ internal const val BILL_ATTENTION_DAYS = 3L
             if (summary.overLimitMinor.signum() > 0) Text(stringResource(R.string.cash_over_limit,
                 DecimalRules.format_display(summary.overLimitMinor.longValueExact(), scale), account.currency.code),
                 style = small, color = MaterialTheme.colorScheme.error)
+            creditLimitConversionNote(summary)?.let { Text(it, style = small, color = muted) }
+            creditLimitSharedText(summary)?.let { Text(it, Modifier.testTag("cash-credit-shared-${account.id}"),
+                style = small, color = muted) }
         }
         limitSourceId?.let { sourceId ->
             val source = allAccounts.firstOrNull { it.id == sourceId }
             Text(stringResource(R.string.cash_limit_source, creditSourceLabels[sourceId] ?: source?.name ?: "#$sourceId"),
+                style = small, color = muted)
+            val ratio = account.creditProfile?.limitRatioE8
+            if (ratio != null && source != null) Text(creditLimitRatioText(account.currency, ratio, source.currency),
                 style = small, color = muted)
         }
         Text(stringResource(R.string.cash_statement_day, statementDay), style = small, color = muted)

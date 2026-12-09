@@ -30,6 +30,12 @@
     <string name="account_credit_limit">Credit limit</string>
     <string name="account_independent_limit">Independent limit</string>
     <string name="account_limit_source">Limit source</string>
+    <string name="account_limit_other_currencies">Show other currencies</string>
+    <string name="account_limit_ratio_by_limit">This card\'s limit</string>
+    <string name="account_limit_ratio_by_ratio">Ratio</string>
+    <string name="account_limit_ratio_limit_field">This card\'s limit (%1$s)</string>
+    <string name="account_limit_ratio_field">%2$s limit used by 1 %1$s</string>
+    <string name="account_limit_derived">This card\'s limit: %1$s %2$s</string>
     <string name="account_statement_day">Statement day</string>
     <string name="account_statement_day_resplit">Past cycles will also be split by the new statement day</string>
     <string name="account_due_rule">Payment due rule</string>
@@ -90,7 +96,7 @@
     <string name="account_delete_child_scope">Delete this subaccount and its cash entries. Deposits and trades are kept without their cash links to this subaccount. No balance is transferred. Other balances stay unchanged. Past statistics are recalculated. This cannot be undone.</string>
     <string name="account_delete_counts">Subaccounts: %1$d · Cash entries: %2$d\nAffected deposits: %3$d · Trades: %4$d</string>
     <string name="account_delete_transfer">%1$s → Independent limit %2$s %3$s</string>
-    <string name="account_delete_transfer_notice">Each linked credit account inherits the full limit, so the combined limit may increase. Their debts stay unchanged.</string>
+    <string name="account_delete_transfer_notice">Each linked credit account gets its own limit: the full limit in the same currency, or converted by its ratio in another. The combined limit may increase. Their debts stay unchanged.</string>
     <string name="account_delete_code">Enter confirmation code: %1$s</string>
     <string name="account_delete_code_input">Confirmation code</string>
     <string name="account_delete_refresh">Refresh preview and code</string>

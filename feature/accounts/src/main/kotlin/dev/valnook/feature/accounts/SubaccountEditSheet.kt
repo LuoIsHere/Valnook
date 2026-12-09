@@ -67,15 +67,7 @@ internal fun SubaccountEditSheet(row: CashAccountRowDraft, state: AccountEditUiS
                             error = error("balance"), requestAttention = attention("balance"))
                     })
                     if (row.type == BalanceAccountType.CREDIT) {
-                        val sourceOptions = listOf("" to stringResource(R.string.account_independent_limit)) + state.creditSources
-                            .filter { it.id != row.cashAccountId && it.currency == row.currency }
-                            .map { it.id.toString() to it.label }
-                        FilledDropdownField(stringResource(R.string.account_limit_source), row.limitSourceAccountId?.toString().orEmpty(),
-                            sourceOptions, { selected -> vm.changeRow(row.key,
-                                limitSourceAccountId = selected.toLongOrNull(), clearLimitSource = selected.isEmpty()) }, enabled = editable)
-                        if (row.limitSourceAccountId == null) FilledField(stringResource(R.string.account_credit_limit),
-                            row.creditLimitInput, { vm.changeRow(row.key, creditLimit = it) }, numeric = true, enabled = editable,
-                            error = error("limit"), requestAttention = attention("limit"))
+                        LimitSourceFields(row, state, editable, vm, { error(it) }, { attention(it) })
                         SideBySide(stacked, 1.4f, {
                             FilledField(stringResource(R.string.account_statement_day), row.statementDayInput,
                                 { vm.changeRow(row.key, statementDay = it) }, numeric = true, enabled = editable,
@@ -113,6 +105,52 @@ internal fun SubaccountEditSheet(row: CashAccountRowDraft, state: AccountEditUiS
             else SecondaryButton({ vm.removeRow(row.key); onDismiss() }, Modifier.fillMaxWidth().testTag("subaccount-cancel"),
                 enabled = editable) { Text(stringResource(R.string.account_cancel_balance_account)) }
         }
+    }
+}
+
+/**
+ * The limit source, from any main account; sources in other currencies only once shown. A source in another currency
+ * asks for the ratio, typed as this card's limit or as the ratio, and shows what the other one comes to.
+ */
+@Composable
+private fun LimitSourceFields(row: CashAccountRowDraft, state: AccountEditUiState, editable: Boolean,
+    vm: AccountEditViewModel, error: (String) -> String?, attention: (String) -> Boolean) {
+    val candidates = state.creditSources.filter { it.id != row.cashAccountId }
+    val sourceOptions = listOf("" to stringResource(R.string.account_independent_limit)) + candidates
+        .filter { state.showOtherCurrencies || it.currency.code == row.currency.code || it.id == row.limitSourceAccountId }
+        .map { it.id.toString() to if (it.currency.code == row.currency.code) it.label else "${it.label} · ${it.currency.code}" }
+    FilledDropdownField(stringResource(R.string.account_limit_source), row.limitSourceAccountId?.toString().orEmpty(),
+        sourceOptions, { selected -> vm.changeRow(row.key,
+            limitSourceAccountId = selected.toLongOrNull(), clearLimitSource = selected.isEmpty()) },
+        Modifier.testTag("account-limit-source"), enabled = editable)
+    if (state.showOtherCurrencies || candidates.any { it.currency.code != row.currency.code })
+        SwitchRow(stringResource(R.string.account_limit_other_currencies), state.showOtherCurrencies, vm::showOtherCurrencies,
+            Modifier.testTag("account-limit-other-currencies"), enabled = editable, contentPadding = PaddingValues(vertical = 4.dp))
+    val source = state.creditSources.firstOrNull { it.id == row.limitSourceAccountId }
+    if (row.limitSourceAccountId == null) FilledField(stringResource(R.string.account_credit_limit),
+        row.creditLimitInput, { vm.changeRow(row.key, creditLimit = it) }, numeric = true, enabled = editable,
+        error = error("limit"), requestAttention = attention("limit"))
+    else if (source != null && source.currency.code != row.currency.code) {
+        CapsuleChoiceRow(listOf(RATIO_BY_LIMIT, RATIO_BY_RATIO), row.ratioMode, { vm.changeRow(row.key, ratioMode = it) },
+            Modifier.fillMaxWidth().testTag("account-ratio-mode"), enabled = editable) { mode ->
+            Text(stringResource(if (mode == RATIO_BY_RATIO) R.string.account_limit_ratio_by_ratio
+                else R.string.account_limit_ratio_by_limit), style = MaterialTheme.typography.labelLarge)
+        }
+        val hint = if (row.ratioMode == RATIO_BY_RATIO) {
+            FilledField(stringResource(R.string.account_limit_ratio_field, row.currency.code, source.currency.code),
+                row.ratioInput, { vm.changeRow(row.key, ratio = it) }, Modifier.testTag("account-ratio-input"),
+                numeric = true, enabled = editable, error = error("ratio"), requestAttention = attention("ratio"))
+            derivedLimitText(source, row.currency, row.limitRatioE8)?.let {
+                stringResource(R.string.account_limit_derived, it, row.currency.code)
+            }
+        } else {
+            FilledField(stringResource(R.string.account_limit_ratio_limit_field, row.currency.code), row.ratioLimitInput,
+                { vm.changeRow(row.key, ratioLimit = it) }, Modifier.testTag("account-ratio-limit"), numeric = true,
+                enabled = editable, error = error("ratio"), requestAttention = attention("ratio"))
+            row.limitRatioE8?.let { creditLimitRatioText(row.currency, it, source.currency) }
+        }
+        if (hint != null) Text(hint, Modifier.padding(horizontal = 4.dp).testTag("account-ratio-hint"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

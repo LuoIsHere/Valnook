@@ -229,6 +229,9 @@ import java.time.LocalDate
 /** Centred in its 48dp like the deposit and investment rows below, so the list keeps one rhythm. */
 @Composable private fun BalanceAccountNativeRow(account: CashAccount, allAccounts: List<CashAccount>, tag: String,
     onClick: () -> Unit) {
+    val summary = if (account.type != BalanceAccountType.CREDIT) null else remember(account.id, account.revision, allAccounts) {
+        runCatching { CreditLimitCalculator.calculate(account.id, allAccounts) }.getOrNull()
+    }
     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
         .testTag(tag).clickable(role = Role.Button, onClick = onClick).padding(vertical = Space.sm),
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
@@ -240,6 +243,10 @@ import java.time.LocalDate
                     Text(if (account.type == BalanceAccountType.CREDIT) stringResource(R.string.account_type_credit)
                         else stringResource(R.string.account_type_savings), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // A limit shared with other cards, in this main account or another.
+                    if (summary != null && summary.sharedWithCount > 0) Text(stringResource(
+                        dev.valnook.core.designsystem.R.string.credit_limit_shared_tag), Modifier.testTag("$tag-shared"),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
                 if (account.note.isNotBlank()) Text(account.note, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -251,9 +258,6 @@ import java.time.LocalDate
             RowChevron()
         }
         if (account.type == BalanceAccountType.CREDIT) {
-            val summary = remember(account.id, account.revision, allAccounts) {
-                runCatching { CreditLimitCalculator.calculate(account.id, allAccounts) }.getOrNull()
-            }
             val billing = account.creditProfile?.let { profile ->
                 remember(profile, LocalDate.now()) {
                     runCatching { CreditBillingCalendar.calculate(LocalDate.now(), profile.statementDay, profile.dueRule) }.getOrNull()
@@ -269,6 +273,8 @@ import java.time.LocalDate
                 if (summary.overLimitMinor.signum() > 0) Text(stringResource(R.string.account_credit_over_limit,
                     DecimalRules.format_display(summary.overLimitMinor.longValueExact(), scale), account.currency.code),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                creditLimitConversionNote(summary)?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             if (billing != null) Text(creditBillingText(billing.daysRemaining, billing.focus == CreditBillingFocus.DUE), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

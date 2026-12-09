@@ -215,8 +215,110 @@ class AccountsViewModelTest {
         runCurrent()
 
         assertEquals("未保存草稿", restored.state.value.name)
-        assertEquals(listOf(12L), restored.state.value.creditSources.map { it.id })
-        assertEquals("旧名称 · 共享额度主账户", restored.state.value.creditSources.single().label)
+        // Cards of every main account, this one's first.
+        assertEquals(listOf(12L, 13L), restored.state.value.creditSources.map { it.id })
+        assertEquals(listOf("旧名称 · 共享额度主账户", "其他主账户 · 其他主账户信用卡"),
+            restored.state.value.creditSources.map { it.label })
+        assertEquals(listOf(true, false), restored.state.value.creditSources.map { it.sameAccount })
+    }
+
+    /** Synthetic cards: a CNY card with its own limit in another main account, and a USD one sharing it. */
+    private val sharedSnapshot = snapshot.copy(
+        accounts = listOf(SavingsAccount(8, "Synthetic bank", "", 1)) + snapshot.accounts,
+        cash = listOf(
+            CashAccount(8, Currency.of("CNY"), -1_000, 1, id = 21, name = "Synthetic card",
+                creditProfile = CreditAccountProfile(1_000_000, 12, CreditDueRule.AfterStatementDays(20), null)),
+            CashAccount(8, Currency.of("USD"), -500, 1, id = 22, name = "Synthetic dollar card",
+                creditProfile = CreditAccountProfile(null, 12, CreditDueRule.AfterStatementDays(20), 21,
+                    limitRatioE8 = 700_000_000))) + snapshot.cash)
+    private val sharedRepository = object : OverviewRepository {
+        override fun observeSnapshot() = flowOf(sharedSnapshot)
+        override suspend fun snapshot() = sharedSnapshot
+    }
+
+    @Test fun a_new_account_lists_cards_of_other_main_accounts_and_shares_one_in_its_currency() = runTest(dispatcher) {
+        var request: SaveAccount? = null
+        val commands = object : FinancialCommands {
+            override suspend fun execute(command: FinancialCommand): OperationResult {
+                request = command as SaveAccount; return OperationResult("ACCOUNT", 9)
+            }
+        }
+        val vm = AccountEditViewModel(null, sharedRepository, commands, SavedStateHandle())
+        runCurrent()
+        assertEquals(listOf(21L), vm.state.value.creditSources.map { it.id })
+        assertEquals("Synthetic bank · Synthetic card", vm.state.value.creditSources.single().label)
+        vm.changeName("New bank"); vm.addRow()
+        val key = vm.state.value.rows.single().key
+        vm.changeRow(key, name = "Card", currency = Currency.of("CNY"), type = BalanceAccountType.CREDIT,
+            limitSourceAccountId = 21)
+        vm.submit(); runCurrent()
+        val credit = request!!.cashChanges.single().credit!!
+        assertEquals(21L, credit.limitSourceAccountId)
+        assertNull(credit.creditLimitMinor)
+        assertNull(credit.limitRatioE8)
+    }
+
+    @Test fun another_currency_needs_a_ratio_typed_as_this_cards_limit_or_as_the_ratio() = runTest(dispatcher) {
+        var request: SaveAccount? = null
+        val commands = object : FinancialCommands {
+            override suspend fun execute(command: FinancialCommand): OperationResult {
+                request = command as SaveAccount; return OperationResult("ACCOUNT", 7)
+            }
+        }
+        val saved = SavedStateHandle()
+        val vm = AccountEditViewModel(7, sharedRepository, commands, saved)
+        runCurrent(); vm.addRow()
+        val key = vm.state.value.rows.last().key
+        vm.changeRow(key, name = "Dollar", currency = Currency.of("USD"), type = BalanceAccountType.CREDIT)
+        // Off by default: a CNY source does not survive a change to USD.
+        vm.changeRow(key, limitSourceAccountId = 21)
+        vm.changeRow(key, currency = Currency.of("HKD"))
+        assertNull(vm.state.value.rows.last().limitSourceAccountId)
+        vm.showOtherCurrencies(true)
+        vm.changeRow(key, currency = Currency.of("USD"))
+        vm.changeRow(key, limitSourceAccountId = 21)
+        vm.submit(); runCurrent()
+        assertNull(request)
+        assertEquals(ErrorCode.FORMAT, vm.state.value.fieldErrors["$key:ratio"])
+
+        // 10,000.00 CNY over 2,000.00 USD: 1 USD uses 5 CNY.
+        vm.changeRow(key, ratioLimit = "2000")
+        assertEquals(500_000_000L, vm.state.value.rows.last().limitRatioE8)
+        assertEquals("5", vm.state.value.rows.last().ratioInput)
+        vm.changeRow(key, ratioMode = RATIO_BY_RATIO)
+        vm.changeRow(key, ratio = "8")
+        assertEquals("1250.00", vm.state.value.rows.last().ratioLimitInput)
+        val restored = AccountEditViewModel(7, sharedRepository, commands,
+            SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) }))
+        runCurrent()
+        assertTrue(restored.state.value.showOtherCurrencies)
+        assertEquals(800_000_000L, restored.state.value.rows.last().limitRatioE8)
+        assertEquals(RATIO_BY_RATIO, restored.state.value.rows.last().ratioMode)
+        restored.submit(); runCurrent()
+        val credit = request!!.cashChanges.last().credit!!
+        assertEquals(21L, credit.limitSourceAccountId)
+        assertEquals(800_000_000L, credit.limitRatioE8)
+
+        // Another source drops the ratio typed for the old one.
+        vm.changeRow(key, clearLimitSource = true)
+        assertNull(vm.state.value.rows.last().limitRatioE8)
+    }
+
+    @Test fun a_saved_card_in_another_currency_keeps_its_stored_ratio() = runTest(dispatcher) {
+        var request: SaveAccount? = null
+        val commands = object : FinancialCommands {
+            override suspend fun execute(command: FinancialCommand): OperationResult {
+                request = command as SaveAccount; return OperationResult("ACCOUNT", 8)
+            }
+        }
+        val vm = AccountEditViewModel(8, sharedRepository, commands, SavedStateHandle())
+        runCurrent()
+        val row = vm.state.value.rows.single { it.cashAccountId == 22L }
+        assertEquals("7", row.ratioInput)
+        assertEquals("1428.57", row.ratioLimitInput)
+        vm.submit(); runCurrent()
+        assertEquals(700_000_000L, request!!.cashChanges.single { it.cashAccountId == 22L }.credit!!.limitRatioE8)
+        assertNull(request!!.cashChanges.single { it.cashAccountId == 21L }.credit!!.limitRatioE8)
     }
 
     private val groups = listOf(AccountGroup(2, "日常", 0), AccountGroup(3, "储蓄", 1, collapsed = true),

@@ -264,6 +264,43 @@ class CashDetailUiTest {
         save("credit-shared-over-limit")
     }
 
+    /**
+     * A synthetic 700.00 CNY card in one main account, shared by a USD card in another at 1 USD = 7 CNY that owes
+     * 10.00 USD; returns the two main accounts.
+     */
+    private fun sharedAcrossCurrencies(): Pair<Long, Long> {
+        val root = create(CashBalanceChange("CNY", 0, null, name = "Visa card", type = BalanceAccountType.CREDIT,
+            credit = card.copy(creditLimitMinor = 70_000)))
+        val source = runBlocking { graph.cash.observe_cash(root).first().single() }
+        val dollar = runBlocking { graph.commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null,
+            "Dollar bank", "", listOf(CashBalanceChange("USD", -1_000, null, name = "Dollar card",
+                type = BalanceAccountType.CREDIT, credit = card.copy(creditLimitMinor = null,
+                    limitSourceAccountId = source.id, limitRatioE8 = 700_000_000))))).id }
+        return root to dollar
+    }
+
+    @Test fun a_card_sharing_a_limit_in_another_currency_shows_it_converted_with_the_ratio() {
+        show(sharedAcrossCurrencies().second, "Dollar card")
+        // 700.00 CNY is 100.00 USD; 10.00 USD of it is used.
+        listOf("10.00", "90.00", "100.00").forEach {
+            rule.onNode(hasText(it) and hasAnyAncestor(hasTestTag("cash-limit-card"))).assertExists()
+        }
+        rule.onNodeWithTag("cash-info-source").assertTextContains("Example bank · Visa card", substring = true)
+        rule.onNodeWithTag("cash-info-ratio").assertTextContains("1 USD 占用 7 CNY 额度", substring = true)
+        rule.onAllNodesWithTag("cash-info-shared").assertCountEquals(0)
+        rule.onAllNodesWithTag("cash-limit-conversion").assertCountEquals(0)
+    }
+
+    @Test fun a_limit_shared_in_another_currency_says_how_its_used_amount_is_converted() {
+        show(sharedAcrossCurrencies().first, "Visa card")
+        listOf("70.00", "630.00", "700.00").forEach {
+            rule.onNode(hasText(it) and hasAnyAncestor(hasTestTag("cash-limit-card"))).assertExists()
+        }
+        rule.onNodeWithTag("cash-info-shared").assertTextContains("与 1 张卡共享", substring = true)
+        rule.onNodeWithTag("cash-limit-conversion").assertTextEquals("已用含 USD 卡按 1:7 折算")
+        save("credit-shared-other-currency")
+    }
+
     @Test fun savings_shows_only_its_note_and_nothing_without_one() {
         show(create(savingsChange(note = "Daily spending")))
         rule.onAllNodesWithTag("cash-limit-card").assertCountEquals(0)

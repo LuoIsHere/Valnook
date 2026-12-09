@@ -19,6 +19,14 @@ internal fun validateAccountForm(state: AccountEditUiState): Map<String, ErrorCo
             if (row.limitSourceAccountId == null) parse("${row.key}:limit") {
                 DecimalRules.parse_minor(row.creditLimitInput, row.currency)
             }
+            // A source in another currency needs a ratio; the input says why it gives none.
+            val source = state.creditSources.firstOrNull { it.id == row.limitSourceAccountId }
+            if (source != null && source.currency.code != row.currency.code && row.limitRatioE8 == null) {
+                parse("${row.key}:ratio") {
+                    typedRatio(row, source)
+                    throw DomainException(ErrorCode.CREDIT_SOURCE_CURRENCY)
+                }
+            }
             if (row.statementDayInput.toIntOrNull() !in 1..31) put("${row.key}:statement", ErrorCode.INVALID_STATEMENT_DAY)
             val range = if (row.dueRuleType == "FIXED_DAY_OF_MONTH") 1..31 else 1..MAX_CREDIT_DUE_OFFSET_DAYS
             if (row.dueRuleValueInput.toIntOrNull() !in range) put("${row.key}:due", ErrorCode.INVALID_DUE_RULE)
