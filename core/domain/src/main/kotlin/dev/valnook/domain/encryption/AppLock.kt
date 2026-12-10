@@ -85,6 +85,16 @@ class AppLockRules(
         if (enabled() && screenLockSet()) state = state.copy(covered = true)
     }
 
+    /**
+     * The main screen is brought to the front only to go back at once, as for a shortcut that opens its page elsewhere
+     * while the screen would lock. It is covered, and not counted as leaving: the time it has been away runs on. A
+     * prompt its start asked for just before is withdrawn; the screen shows it only on its next frame, which comes
+     * after this. Its start and stop still to come, if any, are not reported.
+     */
+    fun passedOver() {
+        if (enabled() && screenLockSet()) state = state.copy(covered = true, prompting = false)
+    }
+
     /** The main screen comes into view: it locks when it has to, and then asks for the prompt. */
     fun started() {
         val lock = wouldLock()

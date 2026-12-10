@@ -57,6 +57,12 @@ class AppLock private constructor(context: Context) : AppLockSettings {
         publish()
     }
 
+    /** See [AppLockRules.passedOver]. */
+    fun passedOver() {
+        rules.passedOver()
+        publish()
+    }
+
     /** See [AppLockRules.started]. */
     fun started() {
         rules.started()

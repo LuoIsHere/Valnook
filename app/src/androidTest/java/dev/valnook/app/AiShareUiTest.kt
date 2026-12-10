@@ -22,13 +22,18 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.share.ShareActivity
-import dev.valnook.app.share.ShareRoot
+import dev.valnook.app.share.EntryRoot
+import dev.valnook.app.share.EntryStart
 import dev.valnook.app.share.SharedContent
 import dev.valnook.data.ai.AiHttpResponse
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.ai.*
 import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveAccount
+import dev.valnook.domain.repository.SaveBill
+import dev.valnook.domain.model.BillDraft
+import dev.valnook.domain.model.BillType
+import dev.valnook.feature.settings.QuickLaunchTarget
 import dev.valnook.feature.ai.AiChatViewModel
 import dev.valnook.feature.ai.AiDraftSaver
 import dev.valnook.feature.ai.AiNotices
@@ -56,7 +61,10 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.abs
 
-/** Sharing text and pictures into Valnook, with AI and without; synthetic data, a scripted service. */
+/**
+ * Sharing text and pictures into Valnook, with AI and without, and the same pages asked for while the app is locked;
+ * synthetic data, a scripted service.
+ */
 @HiltAndroidTest
 class AiShareUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
@@ -172,7 +180,17 @@ class AiShareUiTest {
      */
     private fun shareWhileLocked(text: String) {
         host = ActivityScenario.launch(ComponentActivity::class.java).onActivity {
-            it.setContent { ShareRoot(sessions, SharedContent(text, emptyList()), restricted = true) {} }
+            it.setContent { EntryRoot(sessions, EntryStart.Shared(SharedContent(text, emptyList())), restricted = true) {} }
+        }
+    }
+
+    /** How the page asked for last ended: true once saved, false on back; null while open. */
+    private var pageClosed: Boolean? = null
+
+    /** A page asked for while the main screen would be locked, as a launcher shortcut opens it then. */
+    private fun pageWhileLocked(target: QuickLaunchTarget) {
+        host = ActivityScenario.launch(ComponentActivity::class.java).onActivity {
+            it.setContent { EntryRoot(sessions, EntryStart.Page(target), restricted = true) { saved -> pageClosed = saved } }
         }
     }
 
@@ -262,6 +280,59 @@ class AiShareUiTest {
         assertEquals(3, ScriptedAiTransport.requests.size)
         assertFalse(offersQueries(followUp))
         assertFalse(followUp["messages"].toString().contains("合成早餐"))
+    }
+
+    @Test fun a_new_bill_asked_for_while_locked_shows_names_and_used_notes_but_no_balance() {
+        runBlocking {
+            val at = java.time.LocalDate.now().atTime(9, 0).atZone(graph.clock.zone).toInstant().toEpochMilli()
+            graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE, at, 1_200,
+                "CNY", 0, cashId, 1_200, categoryId = category("transport"), note = "合成停车费")))
+        }
+        pageWhileLocked(QuickLaunchTarget.MANUAL)
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-account").performClick()
+        assertEquals(emptyList<String>(), pickerAmounts())
+        rule.onNodeWithTag("bill-account-$cashId").assert(hasText("合成储蓄卡", substring = true))
+        rule.onNodeWithTag("bill-account-$cashId").performClick()
+        listOf("D1", "D5").forEach { rule.onNodeWithTag("bill-key-$it").performClick() }
+        rule.onNodeWithTag("bill-category-transport").performClick()
+        // The notes used before in that category are still offered.
+        waitTag("bill-recent-note")
+        rule.onNode(hasTestTag("bill-recent-note") and hasText("合成停车费")).performClick()
+        rule.onNodeWithTag("bill-confirm").performClick()
+        rule.waitUntil(8_000) { pageClosed == true }
+        val saved = runBlocking { graph.bills!!.observeSearch("合成停车费").first() }
+        assertEquals(listOf(1_200L, 1_500L), saved.map { it.amountMinor }.sorted())
+        assertTrue(ScriptedAiTransport.requests.isEmpty())
+    }
+
+    @Test fun the_ai_chat_asked_for_while_locked_starts_its_own_conversation_and_looks_nothing_up() {
+        enableAi(pictures = false)
+        runBlocking { graph.ai!!.saveQuery(true) }
+        earlierConversation()
+        pageWhileLocked(QuickLaunchTarget.AI)
+        waitTag("ai-chat-input")
+        // Nothing is sent until the user writes, and the earlier conversation is not shown.
+        assertEquals(1, ScriptedAiTransport.requests.size)
+        rule.onAllNodesWithText("合成早餐", substring = true).assertCountEquals(0)
+        answer("合成回答：这里不能查账。")
+        sendTyped("这个月花了多少")
+        rule.waitUntil(8_000) { rule.onAllNodesWithText("合成回答：这里不能查账。").fetchSemanticsNodes().isNotEmpty() }
+        val question = ScriptedAiTransport.requests.last()!!
+        assertFalse(offersQueries(question))
+        assertFalse(question["messages"].toString().contains("合成早餐"))
+        assertEquals(2, conversations().size)
+    }
+
+    @Test fun the_ai_chat_asked_for_while_it_cannot_be_used_opens_the_bill_page_saying_why() {
+        pageWhileLocked(QuickLaunchTarget.AI)
+        waitTag("ai-shortcut-notice")
+        rule.onNodeWithTag("ai-shortcut-notice-ok").performClick()
+        waitTag("bill-editor")
+        rule.onNodeWithTag("ai-shortcut-notice").assertDoesNotExist()
+        // Back ends the page without saving.
+        host!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(8_000) { pageClosed == false }
     }
 
     @Test fun a_share_while_unlocked_goes_on_with_the_recent_conversation_and_may_look_up() {

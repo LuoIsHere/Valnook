@@ -35,6 +35,7 @@ import dev.valnook.designsystem.BillImageCodec
 import dev.valnook.designsystem.LocalAccountImageLoader
 import dev.valnook.designsystem.LocalBillImages
 import dev.valnook.designsystem.LocalPageBottomSpace
+import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.ai.AiBillDraft
 import dev.valnook.domain.ai.AiFeatures
@@ -52,6 +53,7 @@ import dev.valnook.feature.bills.BillEditorScreen
 import dev.valnook.feature.bills.BillEditorViewModel
 import dev.valnook.feature.bills.BillPrefill
 import dev.valnook.feature.bills.BillTab
+import dev.valnook.feature.settings.QuickLaunchTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -106,7 +108,7 @@ class ShareActivity : ComponentActivity() {
         // This page sits in the sharing app's task, and its recents picture would keep what it showed; with the
         // lock on, none is kept.
         lifecycleScope.launch { lock.enabled.collect { setRecentsScreenshotEnabled(!it) } }
-        setContent { ShareRoot(sessions, shared, restricted) { saved -> close(saved) } }
+        setContent { EntryRoot(sessions, EntryStart.Shared(shared), restricted) { saved -> close(saved) } }
     }
 
     override fun onStart() {
@@ -184,10 +186,25 @@ internal data class SharedContent(val text: String, val pictures: List<Uri>) {
 private data class EditorRequest(val key: Int, val prefill: String?, val operation: String?, val closesShare: Boolean,
     val billId: Long? = null)
 
+/** What a page outside the main screen opens with. */
+internal sealed interface EntryStart {
+    /** What another app shared: the AI chat gets it as the user's message, or the bill page holds it. */
+    data class Shared(val content: SharedContent) : EntryStart
+    /** A page asked for by name, as by a launcher shortcut: the bill page, or the AI chat while it can be used. */
+    data class Page(val target: QuickLaunchTarget) : EntryStart
+}
+
+/**
+ * The bill page and the AI chat outside the main screen: for a share, or for a page asked for while the main screen
+ * would be locked. [restricted] keeps existing data out of view: no balance, no earlier conversation, no look-ups.
+ * [onClose] ends it; saved is true when the bill page it opened with saved a bill.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ShareRoot(sessions: AppSessionManager, shared: SharedContent, restricted: Boolean = false,
+internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricted: Boolean = false,
     onClose: (saved: Boolean) -> Unit) {
+    val shared = (start as? EntryStart.Shared)?.content ?: SharedContent("", emptyList())
+    val page = (start as? EntryStart.Page)?.target
     val active by sessions.session.collectAsStateWithLifecycle()
     val graph = active.graph
     val settings by graph.settings.observeSettings().collectAsStateWithLifecycle(null)
@@ -209,8 +226,14 @@ internal fun ShareRoot(sessions: AppSessionManager, shared: SharedContent, restr
         val ai = graph.ai
         val assistant = graph.assistant
         val context = LocalContext.current
-        val offered = rememberSaveable { ai != null && assistant != null &&
-            loaded.enabled && (shared.pictures.isEmpty() || loaded.shareImage) }
+        val offered = rememberSaveable { ai != null && assistant != null && when (page) {
+            null -> loaded.enabled && (shared.pictures.isEmpty() || loaded.shareImage)
+            // Restricted, the chat looks nothing up, so it is worth opening only while it writes bills.
+            QuickLaunchTarget.AI -> if (restricted) loaded.enabled && loaded.billChat else loaded.chatEntry
+            QuickLaunchTarget.MANUAL -> false
+        } }
+        // As in the app: the AI chat asked for but not usable opens the bill page, which says why.
+        var unavailable by rememberSaveable { mutableStateOf(page == QuickLaunchTarget.AI && !offered) }
         // The first pictures to go to the model ask first, as in the chat; declining puts them on a bill instead.
         var asking by rememberSaveable { mutableStateOf(offered && shared.pictures.isNotEmpty() && !AiNotices.picturesSeen(context)) }
         var declined by rememberSaveable { mutableStateOf(false) }
@@ -224,12 +247,18 @@ internal fun ShareRoot(sessions: AppSessionManager, shared: SharedContent, restr
                 AiChatViewModel(assistant, ai, bills, saver, graph.billImages, createSavedStateHandle(), restricted)
             } }) else null
         if (asking) PictureNotice({ asking = false; declined = true }) { AiNotices.markPicturesSeen(context); asking = false }
-        else if (chat != null) LaunchedEffect(chat) { chat.sendShared(shared.text, sources) }
+        else if (chat != null) { if (page == null) LaunchedEffect(chat) { chat.sendShared(shared.text, sources) } }
         else LaunchedEffect(Unit) {
-            // Without AI the share is a bill to write: its pictures are stored, the page opens with them.
-            if (editor == null) editor = EditorRequest(++nextKey, manualPrefill(shared.text, sources, graph.billImages, saver),
-                null, closesShare = true)
+            // Without AI the share is a bill to write: its pictures are stored, the page opens with them. A page asked
+            // for opens as a new bill does in the app.
+            if (editor == null) editor = EditorRequest(++nextKey,
+                if (page == null) manualPrefill(shared.text, sources, graph.billImages, saver) else null, null, closesShare = true)
         }
+        if (unavailable) ValnookDialog({ unavailable = false }, confirmButton = {
+            TextButton({ unavailable = false }, Modifier.testTag("ai-shortcut-notice-ok")) {
+                Text(stringResource(dev.valnook.app.R.string.shortcut_ai_unavailable_ok))
+            }
+        }, Modifier.testTag("ai-shortcut-notice"), text = { Text(stringResource(dev.valnook.app.R.string.shortcut_ai_unavailable)) })
 
         val request = editor
         val back: () -> Unit = {

@@ -47,10 +47,19 @@ class MainActivity:ComponentActivity() {
     private val launchRequests = dev.valnook.app.quick.LaunchRequests()
     private val lock by lazy(LazyThreadSafetyMode.NONE) { AppLock.of(this) }
     private val windows by lazy(LazyThreadSafetyMode.NONE) { ActivityWindows(this) }
+    /** Brought to the front by a shortcut only to go back at once: the lock is not told of its start, resume or stop. */
+    private var passing = false
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         dev.valnook.app.quick.QuickEntryPreferences.of(this).launchTarget(intent, savedInstanceState != null)?.let { target ->
             val shortcut = dev.valnook.app.quick.QuickShortcuts.target(intent) != null
+            // Started for a shortcut while this screen would be locked: its page opens restricted, and this screen
+            // ends before it shows anything.
+            if (shortcut && lock.restrictsShare()) {
+                openRestricted(target)
+                finish()
+                return
+            }
             launchRequests.request(target, shortcut)
             if (shortcut) dev.valnook.app.quick.QuickShortcuts.reportUsed(this, target)
         }
@@ -107,30 +116,50 @@ class MainActivity:ComponentActivity() {
             }
         }
     }
-    /** A shortcut used while the app runs: its page opens above the current one. */
+    /**
+     * A shortcut used while the app runs: its page opens above the current one. While this screen would be locked,
+     * the page opens restricted instead, and this screen, which the shortcut brought to the front, goes back unseen:
+     * judging it would ask for the user on a screen that is about to go.
+     */
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        dev.valnook.app.quick.QuickShortcuts.target(intent)?.let { target ->
-            launchRequests.request(target, shortcut = true)
-            dev.valnook.app.quick.QuickShortcuts.reportUsed(this, target)
+        val target = dev.valnook.app.quick.QuickShortcuts.target(intent) ?: return
+        if (lock.restrictsShare()) {
+            lock.passedOver()
+            followLock(lock.state.value)
+            passing = true
+            openRestricted(target)
+            moveTaskToBack(true)
+            return
         }
+        launchRequests.request(target, shortcut = true)
+        dev.valnook.app.quick.QuickShortcuts.reportUsed(this, target)
+    }
+    /**
+     * Opens a shortcut's page with nothing existing in view. Started from the application rather than from this
+     * activity: a page this activity starts counts as one it comes back from, which would let it open unlocked.
+     */
+    private fun openRestricted(target: dev.valnook.feature.settings.QuickLaunchTarget) {
+        applicationContext.startActivity(dev.valnook.app.quick.RestrictedEntryActivity.intent(this, target))
+        dev.valnook.app.quick.QuickShortcuts.reportUsed(this, target)
     }
     override fun onStart() {
         super.onStart()
         // Judged before the first frame is drawn; the windows above follow at once rather than on the next check.
-        lock.started()
+        if (!passing) lock.started()
         followLock(lock.state.value)
         lifecycleScope.launch { sessions.reconcileCloudSchedule() }
         sessions.requestFxSync()
     }
     override fun onResume() {
         super.onResume()
-        lock.resumed()
+        if (!passing) lock.resumed()
     }
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            lock.stopped()
+            if (!passing) lock.stopped()
+            passing = false
             followLock(lock.state.value)
         }
         if (!isChangingConfigurations && webAdmin.state.value.phase != WebAdminPhase.CLOSED) {

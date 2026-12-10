@@ -60,6 +60,14 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity-alias>
+        <!-- A shortcut's page while the app is locked: no existing data shown, in a task of its own left out of recents. -->
+        <activity
+            android:name=".quick.RestrictedEntryActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="${applicationId}.entry"
+            android:theme="@style/Theme.Valnook"
+            android:windowSoftInputMode="adjustResize" />
         <!-- Lets the system camera write a bill photo into the app's cache; nothing else is shared. -->
         <provider
             android:name="androidx.core.content.FileProvider"

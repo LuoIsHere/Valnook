@@ -1,5 +1,6 @@
 package dev.valnook.app
 
+import androidx.activity.ComponentActivity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.ParcelFileDescriptor
@@ -7,6 +8,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -14,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.lock.AppLock
+import dev.valnook.app.quick.RestrictedEntryActivity
 import dev.valnook.domain.encryption.AppLockState
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -211,6 +214,73 @@ class AppLockDeviceTest {
         waitForActivity("back from the settings page", Lifecycle.State.RESUMED)
         assertOpen(prompts)
     }
+
+    /** Uses the "New bill" shortcut as the launcher does; returns the restricted page it opens. */
+    private fun newBillShortcut(): ComponentActivity {
+        val monitor = instrumentation.addMonitor(RestrictedEntryActivity::class.java.name, null, false)
+        try {
+            shell("am start -a dev.valnook.app.action.NEW_BILL -f ${Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP} -n ${context.packageName}/${MainActivity::class.java.name}")
+            return monitor.waitForActivityWithTimeout(10_000) as ComponentActivity?
+                ?: throw AssertionError("the restricted page did not open: ${state()}")
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    private fun closePage(page: ComponentActivity) {
+        instrumentation.runOnMainSync { page.onBackPressedDispatcher.onBackPressed() }
+        val end = SystemClock.uptimeMillis() + 10_000
+        while (!page.isDestroyed) {
+            if (SystemClock.uptimeMillis() > end) fail("the restricted page did not close")
+            SystemClock.sleep(200)
+        }
+    }
+
+    /** No system prompt is open: frames are drawn first, as a prompt the screen asked for shows only then. */
+    private fun assertNoPrompt() {
+        settle()
+        SystemClock.sleep(1500)
+        settle()
+        assertTrue("a prompt is open: ${state()}", instrumentation.uiAutomation.rootInActiveWindow
+            ?.findAccessibilityNodeInfosByViewId(PIN_FIELD).isNullOrEmpty())
+    }
+
+    @Test fun a_shortcut_on_a_new_start_opens_its_page_restricted_without_asking() {
+        val page = newBillShortcut()
+        waitTag("bill-editor")
+        assertNoPrompt()
+        // The main screen ended before it showed: nothing asked, still locked for when it opens.
+        assertEquals(AppLockState(locked = true), state())
+        closePage(page)
+        launch()
+        answerWithPin()
+    }
+
+    @Test fun a_shortcut_while_the_app_waits_locked_opens_its_page_and_leaves_the_app_as_it_was() {
+        launch()
+        answerWithPin()
+        val prompts = state().prompt
+        home()
+        SystemClock.sleep(31_000)
+        val page = newBillShortcut()
+        waitTag("bill-editor")
+        assertNoPrompt()
+        // Brought forward and sent back unseen: covered all along. The system may start it before handing over the
+        // shortcut; the prompt that start asked for was withdrawn before it showed.
+        state().let { assertTrue("$it", it.covered && !it.prompting) }
+        assertEquals(Lifecycle.State.CREATED, scenario!!.state)
+        // Closing the page goes back to where the shortcut was used, not to the main screen.
+        closePage(page)
+        SystemClock.sleep(1500)
+        assertEquals(Lifecycle.State.CREATED, scenario!!.state)
+        // Opened again, it asks: the shortcut did not count as coming back.
+        comeBack()
+        answerWithPin()
+        assertTrue(state().prompt > prompts)
+    }
+
+    private fun waitTag(tag: String) = rule.waitUntil(10_000) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun turning_the_screen_or_changing_the_theme_keeps_it_open() {
         launch()

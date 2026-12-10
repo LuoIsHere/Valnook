@@ -264,6 +264,48 @@ class AppLockRulesTest {
         assertFalse("nothing to cover while off", lock.state.covered)
     }
 
+    @Test fun a_screen_passed_over_stays_covered_and_its_time_away_runs_on() {
+        val lock = rules()
+        lock.started()
+        lock.unlocked()
+        lock.stopped()
+        time += GRACE_MS + 1
+        // Brought to the front by a shortcut whose page opens elsewhere, and sent back: nothing asked, nothing drawn.
+        assertTrue(lock.wouldLock())
+        lock.passedOver()
+        assertEquals(AppLockState(prompt = 1, covered = true), lock.state)
+        // Its start and stop went unreported, so the next real start still counts the whole time away.
+        time += 1
+        lock.started()
+        assertEquals(AppLockState(locked = true, prompt = 2, prompting = true), lock.state)
+
+        // Started before it is passed over, as the system may do: the prompt asked for is withdrawn, it stays locked.
+        lock.unlocked()
+        lock.stopped()
+        time += GRACE_MS + 1
+        lock.started()
+        lock.passedOver()
+        assertEquals(AppLockState(locked = true, prompt = 3, covered = true), lock.state)
+        assertTrue(lock.wouldLock())
+        lock.started()
+        assertEquals(AppLockState(locked = true, prompt = 4, prompting = true), lock.state)
+
+        // Covered even when nothing covered it before: the screen lock was set while the app was away.
+        screenLock = false
+        lock.unlocked()
+        lock.stopped()
+        assertFalse(lock.state.covered)
+        screenLock = true
+        time += GRACE_MS + 1
+        lock.passedOver()
+        assertTrue(lock.state.covered)
+
+        on = false
+        lock.unlocked()
+        lock.passedOver()
+        assertFalse("nothing to cover while off", lock.state.covered)
+    }
+
     @Test fun turning_the_lock_on_counts_as_confirmed() {
         on = false
         val lock = rules()
