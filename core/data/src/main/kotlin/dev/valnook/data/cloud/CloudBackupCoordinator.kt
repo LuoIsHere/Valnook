@@ -139,7 +139,7 @@ class CloudBackupCoordinator internal constructor(
 
     /**
      * The connected OneDrive folder, for the backup key file and the backups in it. Only used while [exclusive] or a
-     * backup run holds the run lock.
+     * backup run holds the run lock, except to [read] the key file for a first look that decides nothing.
      */
     internal inner class KeyFolder(private val token: String, val folderId: String) {
         suspend fun read(): RemoteKeyFileBlob? = drive.readKeyFile(token, folderId)

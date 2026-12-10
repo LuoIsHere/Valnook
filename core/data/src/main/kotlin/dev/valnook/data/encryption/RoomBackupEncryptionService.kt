@@ -114,10 +114,18 @@ class RoomBackupEncryptionService internal constructor(
     override fun checkPassphrase(passphrase: CharArray): PassphraseIssue? =
         PassphrasePolicy.check(passphrase)?.let { PassphraseIssue.valueOf(it.name) }
 
-    override suspend fun setupMode(): EncryptionSetupMode = cloud.exclusive {
-        val folder = folder() ?: return@exclusive EncryptionSetupMode.NEW
-        val remote = network { read(folder) } ?: return@exclusive EncryptionSetupMode.NEW
-        when (remote.file?.status) {
+    /**
+     * A first look that only picks the setup's first page, so it does not wait for a backup run (pictures included)
+     * to end: turning on, again or by joining, reads the key file once more under the run lock and refuses what
+     * changed meanwhile.
+     */
+    override suspend fun setupMode(): EncryptionSetupMode {
+        // Offline, a connected folder may hold a turned-off or another device's key file: say so before the setup
+        // starts, not after the passphrase was typed. With no folder connected there is nothing to read.
+        val folder = folder() ?: if (cloud.folderConnected()) fail(EncryptionError.OFFLINE)
+            else return EncryptionSetupMode.NEW
+        val remote = network { read(folder) } ?: return EncryptionSetupMode.NEW
+        return when (remote.file?.status) {
             null -> fail(EncryptionError.KEY_FILE_INVALID)
             KeyFileStatus.DISABLED -> EncryptionSetupMode.REENABLE
             KeyFileStatus.ACTIVE -> EncryptionSetupMode.JOIN
@@ -138,7 +146,7 @@ class RoomBackupEncryptionService internal constructor(
                 val folder = folder()
                 // Offline, a connected folder's key file is unknown: it may be turned off, or another device's. Only
                 // with no folder connected is there nothing to read; the file then goes up when one is connected.
-                if (folder == null && cloud.folderConnected()) fail(EncryptionError.NETWORK)
+                if (folder == null && cloud.folderConnected()) fail(EncryptionError.OFFLINE)
                 val remote = folder?.let { network { read(it) } }
                 if (remote != null) {
                     val status = remote.file?.status ?: fail(EncryptionError.KEY_FILE_INVALID)

@@ -151,6 +151,8 @@ data class EncryptionUiState(
     val setup: SetupState? = null,
     val action: ActionState? = null,
     val busy: Boolean = false,
+    /** Turning on was tapped: the OneDrive folder's key file is read before the setup opens. */
+    val checkingFolder: Boolean = false,
     val error: EncryptionError? = null,
     val notice: EncryptionNotice? = null,
     /** A device connected to the same OneDrive still uploads backups that are not encrypted. */
@@ -507,10 +509,15 @@ class EncryptionViewModel(
     }
 
     fun startSetup() {
-        if (state.value.cardBackRecovery != null) return
+        if (state.value.cardBackRecovery != null || state.value.busy) return
+        mutable.update { it.copy(checkingFolder = true) }
         act {
-            val mode = service.setupMode()
-            mutable.update { it.copy(setup = SetupState(mode), notice = null) }
+            try {
+                val mode = service.setupMode()
+                mutable.update { it.copy(setup = SetupState(mode), notice = null) }
+            } finally {
+                mutable.update { it.copy(checkingFolder = false) }
+            }
         }
     }
 

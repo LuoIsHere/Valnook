@@ -28,6 +28,7 @@
     <string name="setup_passphrase_rules">至少 10 个字符，可用英文字母、数字、空格和英文符号，不要用常见密码。</string>
     <string name="setup_passphrase_mismatch">两次输入的口令不一致。</string>
     <string name="setup_turn_on">开启</string>
+    <string name="setup_checking">正在检查 OneDrive…</string>
     <string name="setup_working">正在生成密钥…</string>
     <string name="issue_unsupported_character">只能使用英文字母、数字、空格和英文符号。</string>
     <string name="issue_too_short">至少需要 10 个字符。</string>
@@ -68,6 +69,7 @@
     <string name="error_syncing">上一项更改还在同步到云端。</string>
     <string name="error_state_changed">加密设置已变化，请确认后重试。</string>
     <string name="error_network">无法连接 OneDrive。</string>
+    <string name="error_offline">需要联网检查 OneDrive 文件夹的加密状态。</string>
     <string name="error_key_file_invalid">OneDrive 中的密钥文件无效。</string>
     <string name="error_incompatible">由更新版本的 Valnook 创建，请先升级应用。</string>
     <string name="error_key_store_unavailable">暂时无法读取本机的密钥，请稍后再试。</string>

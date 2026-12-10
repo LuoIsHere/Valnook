@@ -8,6 +8,7 @@ import dev.valnook.domain.cloud.BackupPauseReason
 import dev.valnook.domain.cloud.CloudBackupError
 import dev.valnook.domain.cloud.CloudBackupException
 import dev.valnook.domain.encryption.EncryptionError
+import dev.valnook.domain.encryption.EncryptionSetupMode
 import java.security.ProviderException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -560,9 +561,12 @@ internal class EncryptionEdgeCaseTest : EncryptionTestBase() {
         device.service.disable(first.toCharArray())
         // The folder holds a turned-off key file this device cannot read now.
         network.connected = false
-        expect(EncryptionError.NETWORK) { device.service.enable(second.toCharArray(), replaceDisabled = true) }
+        // Told before the setup starts, and again if the network went while the passphrase was typed.
+        expect(EncryptionError.OFFLINE) { device.service.setupMode() }
+        expect(EncryptionError.OFFLINE) { device.service.enable(second.toCharArray(), replaceDisabled = true) }
         assertFalse(device.keys.enabled)
         network.connected = true
+        assertEquals(EncryptionSetupMode.REENABLE, device.service.setupMode())
         device.service.enable(second.toCharArray(), replaceDisabled = true)
         assertTrue(device.keys.cache()!!.parsed()!!.sameAs(remote()))
         device.backUp()

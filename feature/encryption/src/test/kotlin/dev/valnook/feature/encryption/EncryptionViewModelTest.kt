@@ -77,7 +77,13 @@ class EncryptionViewModelTest {
             else -> null
         }.also { passphrase.fill('\u0000') }
 
-        override suspend fun setupMode() = mode
+        var setupGate: CompletableDeferred<Unit>? = null
+        var setupError: EncryptionError? = null
+        override suspend fun setupMode(): EncryptionSetupMode {
+            setupGate?.await()
+            setupError?.let { throw EncryptionException(it) }
+            return mode
+        }
         override suspend fun enable(passphrase: CharArray, replaceDisabled: Boolean): NewRecoveryKey {
             val typed = String(passphrase)
             passphrase.fill('\u0000')
@@ -177,6 +183,27 @@ class EncryptionViewModelTest {
         assertFalse(EncryptionUiState(action = ActionState(ActionKind.ROTATE_KEY, ActionStep.SHOW_KEY)).backStaysOnPage)
         assertTrue(EncryptionUiState(action = ActionState(ActionKind.ROTATE_KEY, ActionStep.SHOW_KEY),
             busy = true).backStaysOnPage)
+    }
+
+    @Test fun turning_on_says_it_checks_onedrive_until_the_setup_opens_or_fails() {
+        val service = FakeService(EncryptionSetupMode.REENABLE)
+        val gate = CompletableDeferred<Unit>()
+        service.setupGate = gate
+        val vm = viewModel(service)
+        vm.startSetup()
+        assertTrue(vm.state.value.checkingFolder)
+        assertNull(vm.state.value.setup)
+        gate.complete(Unit)
+        assertFalse(vm.state.value.checkingFolder)
+        assertEquals(EncryptionSetupMode.REENABLE, vm.state.value.setup?.mode)
+
+        vm.back()
+        service.setupGate = null
+        service.setupError = EncryptionError.OFFLINE
+        vm.startSetup()
+        assertFalse(vm.state.value.checkingFolder)
+        assertNull(vm.state.value.setup)
+        assertEquals(EncryptionError.OFFLINE, vm.state.value.error)
     }
 
     @Test fun changing_the_passphrase_needs_the_current_one_and_two_matching_new_ones() {

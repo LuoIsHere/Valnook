@@ -123,8 +123,11 @@ private fun Status(state: EncryptionUiState, vm: EncryptionViewModel, authentica
         HintMessage(noticeText(it), Modifier.testTag("encryption-done"))
     }
     when (status) {
-        BackupEncryptionState.Off -> PrimaryButton(stringResource(R.string.encryption_turn_on), vm::startSetup,
-            Modifier.fillMaxWidth().testTag("encryption-turn-on"), enabled = !locked)
+        BackupEncryptionState.Off -> {
+            PrimaryButton(stringResource(R.string.encryption_turn_on), vm::startSetup,
+                Modifier.fillMaxWidth().testTag("encryption-turn-on"), enabled = !locked)
+            if (state.checkingFolder) Working(stringResource(R.string.setup_checking))
+        }
         is BackupEncryptionState.On -> OnActions(enabled = !locked, vm)
         BackupEncryptionState.Syncing -> state.syncFailure?.let { SyncFailure(it, locked, vm) }
         is BackupEncryptionState.NeedsAction -> ProblemSection(status.problem, state.busy, vm)
@@ -189,6 +192,7 @@ internal fun errorText(error: EncryptionError): String = stringResource(when (er
     EncryptionError.SYNCING -> R.string.error_syncing
     EncryptionError.STATE_CHANGED -> R.string.error_state_changed
     EncryptionError.NETWORK -> R.string.error_network
+    EncryptionError.OFFLINE -> R.string.error_offline
     EncryptionError.KEY_FILE_INVALID -> R.string.error_key_file_invalid
     EncryptionError.INCOMPATIBLE -> R.string.error_incompatible
     EncryptionError.KEY_STORE_UNAVAILABLE -> R.string.error_key_store_unavailable

@@ -28,6 +28,7 @@
     <string name="setup_passphrase_rules">At least 10 characters: English letters, digits, spaces and ASCII symbols. Avoid common passwords.</string>
     <string name="setup_passphrase_mismatch">The two passphrases differ.</string>
     <string name="setup_turn_on">Turn on</string>
+    <string name="setup_checking">Checking OneDrive…</string>
     <string name="setup_working">Creating the key…</string>
     <string name="issue_unsupported_character">Use only English letters, digits, spaces and ASCII symbols.</string>
     <string name="issue_too_short">Use at least 10 characters.</string>
@@ -69,6 +70,7 @@
     <string name="error_syncing">An earlier change is still on its way to OneDrive.</string>
     <string name="error_state_changed">Encryption settings changed. Check this page and try again.</string>
     <string name="error_network">Couldn\'t reach OneDrive.</string>
+    <string name="error_offline">Go online to check how the OneDrive folder is encrypted.</string>
     <string name="error_key_file_invalid">The key file in OneDrive is not valid.</string>
     <string name="error_incompatible">Made by a newer version of Valnook. Update the app first.</string>
     <string name="error_key_store_unavailable">The key on this device could not be read just now. Try again in a moment.</string>

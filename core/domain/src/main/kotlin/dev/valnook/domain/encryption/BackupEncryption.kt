@@ -98,6 +98,12 @@ enum class EncryptionError {
     /** OneDrive could not be reached or refused the request. */
     NETWORK,
 
+    /**
+     * Offline while a OneDrive folder is connected: its key file decides how encryption can be turned on (new, again,
+     * or joining another device), so nothing starts until it can be read.
+     */
+    OFFLINE,
+
     /** The key file in OneDrive is not valid; see [EncryptionProblem.KEY_TAMPERED]. */
     KEY_FILE_INVALID,
 
