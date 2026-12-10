@@ -181,6 +181,11 @@ data class CloudImageStatus(
     val uploading: Pair<Int, Int>? = null,
     /** Pictures fetched so far of those asked for, while they come back from OneDrive. */
     val fetching: Pair<Int, Int>? = null,
+    /**
+     * A backup run is past its data and works on the pictures in OneDrive: listing, uploading, moving, cleaning up.
+     * Set for all of it; [uploading] and [moving] add counts while those steps run.
+     */
+    val checking: Boolean = false,
     /** Pictures moved so far of those this backup moves, while it moves them the way [move] says. */
     val moving: Pair<Int, Int>? = null,
     /**

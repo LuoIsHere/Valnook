@@ -1479,7 +1479,12 @@ class CloudBackupCoordinator internal constructor(
             // The data is backed up; pictures follow, and whatever stops them leaves that backup as it is. The backup
             // has ended its cycle, which moved an automatic schedule on to the next one: from here the pictures are
             // checked as a manual run is, against the connection and restores only.
-            pictures?.let { syncImages(token, state.folder_id!!, it, actual, cycleId, automatic = false) }
+            // The backup shows as done by now, but this run goes on: the flag keeps "Back up now" waiting for it.
+            pictures?.let {
+                imageProgress.update { status -> status.copy(checking = true) }
+                try { syncImages(token, state.folder_id!!, it, actual, cycleId, automatic = false) }
+                finally { imageProgress.update { status -> status.copy(checking = false) } }
+            }
         } catch (cancelled: CancellationException) {
             // Leaving the backup page cancels a manual backup: the screen must not stay "in progress". The attempt
             // keeps its state, so the next cycle reconciles an upload that may have finished. Stopped before it wrote

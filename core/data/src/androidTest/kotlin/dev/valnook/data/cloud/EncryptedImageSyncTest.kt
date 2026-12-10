@@ -761,7 +761,10 @@ class EncryptedImageSyncTest {
             assertEquals(0 to 3, it.moving)
             assertEquals(3, it.toMove)
             assertEquals(CloudImageMove.ENCRYPT, it.move)
+            assertTrue(it.checking)
         }
+        // A stopped run no longer holds the backup button.
+        assertFalse(a.status().checking)
         seen.last().let {
             assertEquals(1 to 3, it.moving)
             assertEquals(2, it.toMove)

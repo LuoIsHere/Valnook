@@ -62,7 +62,7 @@ class MainActivity:ComponentActivity() {
             // the app has no background service, so turning the screen off would stop them.
             kotlinx.coroutines.flow.combine(webAdmin.state, sessions.observeCloudState(), sessions.observeCloudImages()) { web, cloud, images ->
                 web.phase == WebAdminPhase.ACTIVE ||
-                    images.uploading != null || images.fetching != null || images.moving != null ||
+                    images.checking || images.uploading != null || images.fetching != null || images.moving != null ||
                     cloud.attemptState in setOf(dev.valnook.domain.cloud.BackupAttemptState.CONNECTING,
                         dev.valnook.domain.cloud.BackupAttemptState.PREPARING,
                         dev.valnook.domain.cloud.BackupAttemptState.UPLOADING, dev.valnook.domain.cloud.BackupAttemptState.VERIFYING)

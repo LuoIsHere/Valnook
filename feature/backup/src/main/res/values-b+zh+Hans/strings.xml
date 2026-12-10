@@ -76,6 +76,7 @@
     <string name="cloud_status_auth">需要重新授权</string>
     <string name="cloud_status_uploading">正在上传</string>
     <string name="cloud_status_verifying">正在验证</string>
+    <string name="cloud_status_checking_pictures">正在检查 OneDrive 中的图片</string>
     <string name="cloud_status_success">成功</string>
     <string name="cloud_status_failed">失败</string>
     <string name="cloud_status_unknown">上传结果未知</string>

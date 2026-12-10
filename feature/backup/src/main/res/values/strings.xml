@@ -76,6 +76,7 @@
     <string name="cloud_status_auth">Authorization required</string>
     <string name="cloud_status_uploading">Uploading</string>
     <string name="cloud_status_verifying">Verifying</string>
+    <string name="cloud_status_checking_pictures">Checking pictures in OneDrive</string>
     <string name="cloud_status_success">Succeeded</string>
     <string name="cloud_status_failed">Failed</string>
     <string name="cloud_status_unknown">Upload result unknown</string>

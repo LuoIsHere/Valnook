@@ -116,6 +116,19 @@ class CloudImageSyncTest {
         assertEquals(CloudImageStatus(onDevice = 2), status())
     }
 
+    @Test fun a_run_says_it_still_checks_pictures_after_its_data_shows_as_backed_up() = runBlocking {
+        bill(stored(10))
+        val seen = mutableListOf<Pair<BackupAttemptState, CloudImageStatus>>()
+        drive.beforePictureUpload = { _, _ ->
+            seen += runBlocking { coordinator.observeState().first().attemptState to status() }
+        }
+        coordinator.manualBackup()
+        // The data already shows as backed up while its pictures go up; the run is not over until they are done.
+        assertEquals(BackupAttemptState.SUCCEEDED, seen.single().first)
+        assertTrue(seen.single().second.checking)
+        assertFalse(status().checking)
+    }
+
     @Test fun pictures_wait_until_the_onedrive_notice_is_read_while_the_data_backs_up() = runBlocking {
         context.getSharedPreferences("valnook_cloud_images", 0).edit().clear().commit()
         val unread = CloudBackupCoordinator(context, database, RoomPortabilityEngine(context, database, clock,

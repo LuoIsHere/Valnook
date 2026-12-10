@@ -261,8 +261,10 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                         contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.cloud_notice_open)) }
                 } }
                 // A tap while a backup runs, pictures included, would start nothing: that run goes on.
-                val backupRunning = state.cloud.attemptState in RUNNING_ATTEMPTS ||
+                val backupRunning = state.cloud.attemptState in RUNNING_ATTEMPTS || state.images.checking ||
                     state.images.uploading != null || state.images.moving != null
+                // Uploads and moves show their counts with the pictures below; the rest of the check shows here.
+                val checkingPictures = state.images.checking && state.images.uploading == null && state.images.moving == null
                 item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                     PrimaryButton(backupNow, enabled = !state.cloudBusy && !backupRunning,
                         modifier = Modifier.weight(1f).testTag("cloud-backup-now")) {
@@ -271,11 +273,12 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                     TextButton(vm::refreshCloudBackups, enabled = !state.cloudBusy,
                         modifier = Modifier.weight(1f)) { Text(stringResource(R.string.cloud_refresh)) }
                 } }
-                if (state.cloud.attemptState in RUNNING_ATTEMPTS) item(key = "cloud-backup-progress") {
+                if (state.cloud.attemptState in RUNNING_ATTEMPTS || checkingPictures) item(key = "cloud-backup-progress") {
                     Column(Modifier.fillMaxWidth().testTag("cloud-backup-progress"),
                         verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(statusLabel(state.cloud.attemptState), Modifier.testTag("cloud-backup-step"),
+                        Text(if (state.cloud.attemptState in RUNNING_ATTEMPTS) statusLabel(state.cloud.attemptState)
+                            else stringResource(R.string.cloud_status_checking_pictures), Modifier.testTag("cloud-backup-step"),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

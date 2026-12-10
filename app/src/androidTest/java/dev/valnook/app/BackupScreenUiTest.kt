@@ -243,9 +243,14 @@ class BackupScreenUiTest {
         rule.onNodeWithTag("cloud-backup-step")
             .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_status_uploading))
 
-        // The data is backed up; its pictures follow with their own progress, and the button still waits.
+        // The data is backed up; its pictures are checked next, and the button still waits.
         cloudState.value = cloudState.value.copy(attemptState = dev.valnook.domain.cloud.BackupAttemptState.SUCCEEDED)
-        images.value = dev.valnook.domain.cloud.CloudImageStatus(uploading = 1 to 4)
+        images.value = dev.valnook.domain.cloud.CloudImageStatus(checking = true)
+        rule.onNodeWithTag("cloud-backup-step")
+            .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_status_checking_pictures))
+        rule.onNodeWithTag("cloud-backup-now").assertIsNotEnabled()
+        // Pictures going up show their own count with the pictures instead.
+        images.value = dev.valnook.domain.cloud.CloudImageStatus(checking = true, uploading = 1 to 4)
         rule.onNodeWithTag("cloud-backup-progress").assertDoesNotExist()
         rule.scrollToTag("cloud-images-progress").assertIsDisplayed()
         rule.onNodeWithTag("cloud-backup-now").assertIsNotEnabled()
