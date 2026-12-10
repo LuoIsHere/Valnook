@@ -34,6 +34,10 @@ import dev.valnook.feature.accounts.AccountsContent
 import dev.valnook.app.di.DemoDataSeeder
 import dev.valnook.app.navigation.ValnookRoot
 import javax.inject.Inject
+import dev.valnook.domain.repository.CashBalanceChange
+import dev.valnook.domain.repository.SaveAccount
+import dev.valnook.domain.repository.SaveBill
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Before
@@ -47,6 +51,7 @@ class GlassUiTest {
     @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
     @Inject lateinit var sessions: AppSessionManager
     @Inject lateinit var webAdmin: AppWebAdminCoordinator
+    @Inject lateinit var db: dev.valnook.data.database.ValnookDatabase
     @Before fun prepare() { hilt.inject(); rule.useAppWindow() }
 
     /** A scrolled root page folds the bar to one tab; open it before choosing another page, as a person would. */
@@ -113,6 +118,47 @@ class GlassUiTest {
             rule.onNodeWithTag("nav-settings").performClick()
             save("root-$theme-settings", rule.onRoot().captureToImage().asAndroidBitmap())
         }
+    }
+
+    @Test fun the_bills_filter_bar_takes_the_title_bar_background_while_the_list_scrolls() {
+        val graph = sessions.session.value.graph
+        runBlocking {
+            // Enough bills today for the list to scroll.
+            val account = graph.commands.execute(SaveAccount(java.util.UUID.randomUUID().toString(), null, null,
+                "Synthetic Bank", "", listOf(CashBalanceChange("CNY", 1_000_000, null, name = "Synthetic card")))).id
+            val cash = db.cash().accountIds(account).single()
+            val food = graph.bills!!.observeCategories().first().single { it.builtinKey == "food" }.id
+            repeat(40) { index ->
+                graph.commands.execute(SaveBill(java.util.UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE,
+                    graph.clock.millis() - index * 60_000L, 1_000, "CNY", 0, cash, 1_000, categoryId = food)))
+            }
+            val settings = graph.settings.observeSettings().first()
+            graph.settingsWriter.applyChange(dev.valnook.domain.repository.SaveNavigationConfiguration(settings.revision,
+                NavigationConfiguration(NavigationItemId.entries, setOf(NavigationItemId.BILLS, NavigationItemId.ACCOUNTS,
+                    NavigationItemId.SETTINGS))))
+        }
+        scene { ValnookRoot(sessions, webAdmin) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("nav-bills").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("nav-bills").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("bills-filter-bar").fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(500)
+        // One pixel of the bar just above its edge, one in the gap between the bar and the filter chips: no text there.
+        fun pixels(): Pair<Int, Int> {
+            val bar = rule.onNodeWithTag("root-toolbar").fetchSemanticsNode().boundsInWindow
+            val filters = rule.onNodeWithTag("bills-filter-bar").fetchSemanticsNode().boundsInWindow
+            val image = rule.onRoot().captureToImage().asAndroidBitmap()
+            val x = image.width / 2
+            return image.getPixel(x, bar.bottom.toInt() - 2) to image.getPixel(x, ((bar.bottom + filters.top) / 2).toInt())
+        }
+        fun near(a: Int, b: Int) = listOf(16, 8, 0).all { shift -> kotlin.math.abs((a shr shift and 0xFF) - (b shr shift and 0xFF)) <= 2 }
+        val before = pixels().second
+        rule.onNodeWithTag("bills-list").performTouchInput { swipeUp(durationMillis = 450) }
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithTag("root-toolbar-background").assertExists()
+        val (bar, header) = pixels()
+        val hex = { color: Int -> Integer.toHexString(color) }
+        assertFalse("The header must take the bar's background: ${hex(before)} -> ${hex(header)}", near(before, header))
+        assertTrue("Bar ${hex(bar)} and header ${hex(header)} must read as one", near(bar, header))
     }
 
     @Test fun form_toolbar_background_follows_scroll_and_resets_when_reopened() {

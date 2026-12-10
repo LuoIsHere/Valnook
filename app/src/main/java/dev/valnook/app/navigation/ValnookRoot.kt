@@ -81,6 +81,7 @@ import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.designsystem.GlassSurface
 import dev.valnook.designsystem.rememberGlassBackdrop
+import dev.valnook.designsystem.rememberPageHeaderBackground
 import dev.valnook.designsystem.glassSource
 import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.LocalPageTitle
@@ -386,11 +387,14 @@ private fun SessionRoot(
     val toolbarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(toolbarScrollState)
     // Only whether content is under the bar reaches composition, not every pixel of a scroll.
     val scrolledUnder by remember(toolbarScrollState) { derivedStateOf { toolbarScrollState.contentOffset < -0.5f } }
-    val toolbarBackgroundAlpha by animateFloatAsState(
+    val toolbarBackground = animateFloatAsState(
         // The account and sub-account pages' balance moves up into the bar, so the bar stays clear there; nothing
         // scrolls under it.
         if (current !is AccountKey && current !is CashKey && current !is InstrumentKey && (if(walletCurrent)walletToolbar?.scrolled==true else scrolledUnder)) 1f else 0f,
         animationSpec = tween(120), label = "toolbar-background")
+    val toolbarBackgroundAlpha by toolbarBackground
+    // A page's fixed header right under the bar fades in with it, so the two never show as separate bands.
+    val pageHeaderBackground = rememberPageHeaderBackground(toolbarBackground)
     val density = LocalDensity.current
     // Whether the keyboard is open, not its height on each frame of its animation.
     val ime = WindowInsets.ime
@@ -511,6 +515,7 @@ private fun SessionRoot(
                 dev.valnook.feature.cash.LocalCreditCycles provides graph.cashPages,
                 LocalPageBottomSpace provides bottomSpace,
                 LocalPageTopSpace provides if (glassTop) padding.calculateTopPadding() else 0.dp,
+                dev.valnook.designsystem.LocalPageHeaderBackground provides pageHeaderBackground,
                 dev.valnook.designsystem.LocalPageTopBarHeight provides barHeight,
                 LocalPageTitle provides title,
                 LocalCurrencyPickerRates provides pickerRates) {

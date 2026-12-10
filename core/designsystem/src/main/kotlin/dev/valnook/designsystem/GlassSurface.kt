@@ -8,6 +8,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -70,8 +71,7 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
     val colors = MaterialTheme.colorScheme
     val dialogBlur = LocalGlassDialogBlur.current
     val alpha = when (dialogBlur) { true -> GlassMaterial.panelAlpha; false -> 1f; null -> tintAlpha }
-    val tint = (if (LocalGlassInset.current) colors.background
-        else lerp(colors.surfaceContainerLow, Color.White, 0.02f)).copy(alpha = alpha)
+    val tint = glassTint(colors, LocalGlassInset.current, alpha)
     val sample = if (backdrop != null) rememberGraphicsLayer() else null
     var origin by remember { mutableStateOf(Offset.Zero) }
     val radius = with(LocalDensity.current) { GlassMaterial.blurRadius.toPx() }
@@ -98,6 +98,32 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
             drawContent()
         }, content = content)
 }
+
+private fun glassTint(colors: ColorScheme, inset: Boolean, alpha: Float): Color =
+    (if (inset) colors.background else lerp(colors.surfaceContainerLow, Color.White, 0.02f)).copy(alpha = alpha)
+
+/** The title bar's background as [pageHeaderBackground] draws it: the bar's glass tint, faded in as far as [shown]. */
+@Stable
+class PageHeaderBackground internal constructor(internal val tint: Color, internal val shown: () -> Float)
+
+/** Provided by the app's root for its title bar; elsewhere a header draws nothing. */
+val LocalPageHeaderBackground = compositionLocalOf { PageHeaderBackground(Color.Transparent) { 0f } }
+
+/** The [PageHeaderBackground] for a title bar [GlassSurface] whose background shows as far as [shown], 0 to 1. */
+@Composable
+fun rememberPageHeaderBackground(shown: State<Float>): PageHeaderBackground {
+    val tint = glassTint(MaterialTheme.colorScheme, inset = false, alpha = GlassMaterial.cardAlpha)
+    return remember(tint, shown) { PageHeaderBackground(tint) { shown.value } }
+}
+
+/**
+ * For a header that stays right under the title bar while its page scrolls below it, such as a filter bar or a tab
+ * row: draws the bar's background behind it as the bar's own fades in, so the bar and the header read as one. Put it
+ * outside the header's [LocalPageTopSpace] padding, so the part under the bar takes it too and the bar's blur samples
+ * the same colour.
+ */
+fun Modifier.pageHeaderBackground(background: PageHeaderBackground): Modifier =
+    drawBehind { drawRect(background.tint, alpha = background.shown()) }
 
 /** A grouped surface, intentionally without a live blur layer per scrolling item. */
 @Composable

@@ -26,6 +26,8 @@ import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.CapsuleChoiceRow
 import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.designsystem.LocalPageTopSpace
+import dev.valnook.designsystem.LocalPageHeaderBackground
+import dev.valnook.designsystem.pageHeaderBackground
 import dev.valnook.designsystem.SwipeTabs
 import dev.valnook.domain.calculation.CurvePoint
 import dev.valnook.domain.calculation.MonotoneCurve
@@ -75,11 +77,13 @@ fun StatisticsScreen(vm: StatisticsViewModel, summary: @Composable () -> Unit = 
     val names = mapOf(StatisticsTab.ASSETS to stringResource(R.string.statistics_tab_assets),
         StatisticsTab.EXPENSE to stringResource(R.string.statistics_tab_expense),
         StatisticsTab.INCOME to stringResource(R.string.statistics_tab_income))
-    // The pages slide under the tab row, which already sits below the title bar: they start right away.
+    // The pages slide under the tab row, which already sits below the title bar: they start right away. The tab row
+    // takes the title bar's background from the very top, so the two read as one while a page scrolls.
     CompositionLocalProvider(LocalPageTopSpace provides 0.dp) {
         SwipeTabs(StatisticsTab.entries, tab, vm::setTab, label = { names.getValue(it) },
-            modifier = Modifier.fillMaxSize().padding(top = topSpace).testTag("statistics-pages"),
-            tabRowModifier = Modifier.testTag("statistics-tabs"),
+            modifier = Modifier.fillMaxSize().testTag("statistics-pages"),
+            tabRowModifier = Modifier.pageHeaderBackground(LocalPageHeaderBackground.current).padding(top = topSpace)
+                .testTag("statistics-tabs"),
             optionModifier = { Modifier.testTag("statistics-tab-${it.name.lowercase()}") }, key = { it.name }) { shown ->
             when (shown) {
                 StatisticsTab.ASSETS -> assets()

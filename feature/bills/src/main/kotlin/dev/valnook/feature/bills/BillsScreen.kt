@@ -71,8 +71,8 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
     val topSpace = LocalPageTopSpace.current
     // The filter bar stays above the list, under the title bar, while the list scrolls below it.
     Column(Modifier.fillMaxSize()) {
-        FilterBar(state, vm, { sheet = it }, Modifier.padding(top = topSpace)
-            .padding(start = 16.dp, end = 16.dp, top = Space.sm, bottom = Space.xs))
+        FilterBar(state, vm, { sheet = it }, Modifier.pageHeaderBackground(LocalPageHeaderBackground.current)
+            .padding(top = topSpace).padding(start = 16.dp, end = 16.dp, top = Space.sm, bottom = Space.xs))
         // The list starts below the bar, not under the title bar.
         CompositionLocalProvider(LocalPageTopSpace provides 0.dp) {
             LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("bills-list"), state = list, contentPadding = pageContentPadding(),
