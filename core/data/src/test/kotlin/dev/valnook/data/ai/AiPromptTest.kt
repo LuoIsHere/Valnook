@@ -76,7 +76,7 @@ class AiPromptTest {
 
     @Test fun accounts_are_matched_by_both_parts_of_their_names() {
         val rules = AiPrompt.fixedRules(AiSettings(), english = true)
-        assertTrue(rules.contains("Rules v11:"))
+        assertTrue(rules.contains("Rules v12:"))
         assertTrue(rules.contains("compare their words with both parts of each name"))
         assertTrue(rules.contains("several sub-accounts of one account, pick the one in the currency paid, then one marked frequent"))
         assertTrue(rules.contains("tell them apart by the account part, then prefer frequent"))
@@ -92,6 +92,9 @@ class AiPromptTest {
         val rules = AiPrompt.fixedRules(AiSettings(), english = false)
         assertTrue(rules.contains("In screenshots, receipts and shared text, set currency on every bill"))
         assertTrue(AiPrompt.SHARE_INTRO.contains("currency"))
+        // Plain yuan signs stay onshore; offshore yuan needs its own code or name.
+        assertTrue(rules.contains("¥, 元, RMB -> CNY"))
+        assertTrue(rules.contains("CNH only when it says CNH or offshore RMB (离岸人民币)"))
     }
 
     @Test fun chat_changes_only_how_much_is_said() {

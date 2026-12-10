@@ -2,6 +2,7 @@ package dev.valnook.data.portability
 
 import dev.valnook.data.database.STATISTICS_RULE_VERSION
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
+import dev.valnook.domain.model.Currency
 
 data class AppBuildInfo(
     val applicationFamily: String,
@@ -233,11 +234,26 @@ internal object BackupContract {
         "default_time_now" to 17, "limit_ratio_e8" to 17
     )
 
+    /**
+     * Data schema version that introduced each currency; currencies not listed exist since version 1. An archive lists
+     * exactly the currencies of its version, so one older than a currency restores without it and gains it then.
+     */
+    private val currencySince = mapOf(
+        "CNH" to 18
+    )
+
     /** The tables and columns an archive of [dataSchemaVersion] contains; empty for unknown versions. */
     fun tablesFor(dataSchemaVersion: Int): List<PortableTable> {
         if (dataSchemaVersion !in 1..DATA_SCHEMA_VERSION) return emptyList()
         return tables.filter { (tableSince[it.table] ?: 1) <= dataSchemaVersion }
             .map { table -> table.copy(columns = table.columns.filter { (columnSince[it.name] ?: 1) <= dataSchemaVersion }) }
+    }
+
+    /** The currency codes an archive of [dataSchemaVersion] lists; empty for unknown versions. */
+    fun currenciesFor(dataSchemaVersion: Int): Set<String> {
+        if (dataSchemaVersion !in 1..DATA_SCHEMA_VERSION) return emptySet()
+        return Currency.supported.filter { (currencySince[it.code] ?: 1) <= dataSchemaVersion }
+            .mapTo(linkedSetOf()) { it.code }
     }
 
     fun payloadPathsFor(dataSchemaVersion: Int): Set<String> =

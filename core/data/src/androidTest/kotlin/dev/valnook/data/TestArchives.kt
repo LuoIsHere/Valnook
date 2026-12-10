@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import org.json.JSONArray
 import org.json.JSONObject
 
 // For tests that alter a backup archive: unpack it, change rows or the manifest, and pack it again with the manifest's
@@ -34,6 +35,24 @@ internal fun zipArchive(files: Map<String, ByteArray>): ByteArray = ByteArrayOut
 /** SHA-256 as lowercase hex, the way manifests record it. */
 internal fun sha256Hex(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+/**
+ * Keeps only the currencies an archive of data [version] lists, and counts them in the manifest and the snapshot
+ * totals, for a test that turns a current archive into an older one.
+ */
+internal fun MutableMap<String, ByteArray>.keepCurrenciesOf(version: Int, manifest: JSONObject) {
+    val path = "data/currencies.json"
+    val kept = dev.valnook.data.portability.BackupContract.currenciesFor(version)
+    val all = JSONArray(getValue(path).toString(Charsets.UTF_8))
+    val list = JSONArray()
+    repeat(all.length()) { index -> all.getJSONObject(index).let { if (it.getString("code") in kept) list.put(it) } }
+    this[path] = list.toString().toByteArray()
+    val totals = JSONObject(getValue("verification/snapshot_totals.json").toString(Charsets.UTF_8))
+    totals.getJSONObject("recordCounts").put(path, list.length().toString())
+    this["verification/snapshot_totals.json"] = totals.toString().toByteArray()
+    val rows = manifest.getJSONArray("files")
+    repeat(rows.length()) { index -> rows.getJSONObject(index).let { if (it.getString("path") == path) it.put("recordCount", list.length()) } }
+}
 
 /** Replaces the JSON Lines file at [path] with [change] applied to each of its rows; blank lines are dropped. */
 internal fun MutableMap<String, ByteArray>.rewriteJsonl(path: String, change: (JSONObject) -> Unit) {

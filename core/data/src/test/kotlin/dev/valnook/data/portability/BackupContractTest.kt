@@ -93,7 +93,6 @@ class BackupContractTest {
     }
 
     @Test fun the_default_time_choice_and_the_limit_ratio_back_up_from_version_seventeen() {
-        assertEquals(17, BackupContract.DATA_SCHEMA_VERSION)
         assertTrue("default_time_now" !in columns(16, "ai_settings"))
         assertTrue("default_time_now" in columns(17, "ai_settings"))
         assertTrue("limit_ratio_e8" !in columns(16, "credit_account_profiles"))
@@ -104,6 +103,19 @@ class BackupContractTest {
         assertEquals(PortableKind.LONG, ratio.kind); assertTrue(ratio.nullable)
         val now = BackupContract.tablesFor(17).single { it.table == "ai_settings" }.columns.single { it.name == "default_time_now" }
         assertEquals(PortableKind.BOOLEAN, now.kind); assertFalse(now.nullable)
+    }
+
+    @Test fun offshore_yuan_is_listed_from_version_eighteen_with_no_new_tables_or_columns() {
+        assertEquals(18, BackupContract.DATA_SCHEMA_VERSION)
+        val all = dev.valnook.domain.model.Currency.supported.map { it.code }.toSet()
+        assertEquals(all, BackupContract.currenciesFor(18))
+        for (version in 1..17) assertEquals(all - "CNH", BackupContract.currenciesFor(version))
+        assertTrue(BackupContract.currenciesFor(0).isEmpty())
+        assertTrue(BackupContract.currenciesFor(19).isEmpty())
+        // Only the currency list changed: the files and columns are those of version 17.
+        assertEquals(BackupContract.payloadPathsFor(17), BackupContract.payloadPathsFor(18))
+        assertEquals(BackupContract.tablesFor(17), BackupContract.tablesFor(18))
+        assertEquals(BackupContract.payloadPaths, BackupContract.payloadPathsFor(18))
     }
 
     @Test fun encrypted_only_entries_are_never_payload_and_leave_the_data_version_alone() {

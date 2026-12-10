@@ -645,7 +645,7 @@ class MigrationTest {
                 query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
                 close()
             }
-            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32).build()
+            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33).build()
             try {
                 val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-10-08T04:00:00Z"), java.time.ZoneOffset.UTC)
                 val faces = dev.valnook.data.repository.RoomWallet(db, clock).observeFaces().first()
@@ -668,7 +668,7 @@ class MigrationTest {
                 execSQL("INSERT INTO cash_accounts(savings_account_id,currency_code,balance_minor,revision,updated_at_ms,id,name,note,currency_locked,created_at_ms) VALUES (1,'CNY',4500,1,1,1,'Cash','',1,1)")
                 close()
             }
-            helper.runMigrationsAndValidate(name, DATABASE_SCHEMA_VERSION, true, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32).close()
+            helper.runMigrationsAndValidate(name, DATABASE_SCHEMA_VERSION, true, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33).close()
             val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).build()
             try {
                 db.openHelper.readableDatabase.query("PRAGMA integrity_check").use {
@@ -885,7 +885,7 @@ class MigrationTest {
                 }
                 close()
             }
-            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32).build()
+            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33).build()
             try {
                 db.ai().clear()
                 assertNull(db.ai().settings())
@@ -937,7 +937,7 @@ class MigrationTest {
                 }
                 close()
             }
-            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_30_31, MIGRATION_31_32).build()
+            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33).build()
             try {
                 val card = dev.valnook.data.repository.RoomCash(db.cash()).observeCashAccount(5).first()
                 assertEquals(true, card?.creditProfile?.statementDayIncluded)
@@ -964,7 +964,7 @@ class MigrationTest {
                 }
                 close()
             }
-            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_31_32).build()
+            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_31_32, MIGRATION_32_33).build()
             try {
                 assertNull(db.bills().imageFile(key)!!.cloud_pool)
             } finally { db.close() }
@@ -1012,7 +1012,7 @@ class MigrationTest {
                 query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
                 close()
             }
-            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).build()
+            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).addMigrations(MIGRATION_32_33).build()
             try {
                 assertFalse(dev.valnook.data.ai.RoomAiService(db, dev.valnook.data.ai.MemoryAiKeyStore(),
                     dev.valnook.data.ai.MemoryAiCheckStore(), java.time.Clock.systemUTC(), { true }).observeSettings().first().defaultTimeNow)
@@ -1024,12 +1024,49 @@ class MigrationTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun v32_to_v33_adds_offshore_yuan_and_leaves_yuan_accounts_as_they_were(): Unit = runBlocking {
+        val name = "migration-cnh-${UUID.randomUUID()}.db"
+        val before = dev.valnook.domain.model.Currency.supported.filter { it.code != "CNH" }
+        try {
+            // The whole catalog a schema 32 install holds, and a synthetic yuan sub-account.
+            helper.createDatabase(name, 32).apply {
+                before.forEach { execSQL("INSERT INTO currencies VALUES (?,?)", arrayOf<Any>(it.code, it.fraction_digits)) }
+                execSQL("INSERT INTO savings_accounts(id,name,note,created_at_ms,updated_at_ms) VALUES (1,'Synthetic bank','',1,1)")
+                execSQL("""INSERT INTO cash_accounts(id,savings_account_id,currency_code,balance_minor,revision,updated_at_ms,name,note,
+                    currency_locked,created_at_ms) VALUES (5,1,'CNY',123456,1,0,'Synthetic yuan','',1,0)""")
+                close()
+            }
+            helper.runMigrationsAndValidate(name, 33, true, MIGRATION_32_33).apply {
+                query("SELECT code,fraction_digits FROM currencies WHERE code IN ('CNY','CNH') ORDER BY code").use {
+                    assertTrue(it.moveToFirst()); assertEquals("CNH", it.getString(0)); assertEquals(2, it.getInt(1))
+                    assertTrue(it.moveToNext()); assertEquals("CNY", it.getString(0)); assertEquals(2, it.getInt(1))
+                    assertFalse(it.moveToNext())
+                }
+                query("SELECT currency_code,balance_minor FROM cash_accounts").use {
+                    assertTrue(it.moveToFirst()); assertEquals("CNY", it.getString(0)); assertEquals(123456L, it.getLong(1))
+                    assertFalse(it.moveToNext())
+                }
+                query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+                close()
+            }
+            val db = Room.databaseBuilder(context, ValnookDatabase::class.java, name).build()
+            try {
+                // A migrated install offers the same currencies as a new one.
+                val codes = db.openHelper.readableDatabase.query("SELECT code FROM currencies").use { cursor ->
+                    buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+                assertEquals(dev.valnook.domain.model.Currency.supported.map { it.code }.toSet(), codes)
+                assertEquals(CurrencyEntity("CNH", 2), db.accounts().currency("CNH"))
+                assertEquals("CNY", dev.valnook.data.repository.RoomOverview(db).snapshot().cash.single().currency.code)
+            } finally { db.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
     /** v0.0.15 (schema 17) and v0.0.16 (schema 18) installs reach the current schema with their manual rates unchanged. */
     @Test fun released_installs_reach_the_current_schema_with_manual_rates_unchanged(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val chains = mapOf(
-            17 to arrayOf(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32),
-            18 to arrayOf(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32))
+            17 to arrayOf(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33),
+            18 to arrayOf(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33))
         chains.forEach { (version, migrations) ->
             val name = "migration-fx-v$version-${UUID.randomUUID()}.db"
             try {

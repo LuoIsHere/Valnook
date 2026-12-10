@@ -8,6 +8,7 @@ data class Currency(val code: String, val fraction_digits: Int, val name: String
     companion object {
         val supported = listOf(
             Currency("CNY", 2, "人民币", "Chinese Yuan"),
+            Currency("CNH", 2, "离岸人民币", "Chinese Yuan (Offshore)"),
             Currency("USD", 2, "美元", "US Dollar"),
             Currency("HKD", 2, "港币", "Hong Kong Dollar"),
             Currency("EUR", 2, "欧元", "Euro"),

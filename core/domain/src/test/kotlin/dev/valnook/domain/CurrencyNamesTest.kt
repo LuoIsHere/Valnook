@@ -12,7 +12,14 @@ class CurrencyNamesTest {
         }
         assertEquals(Currency.supported.size, Currency.supported.map { it.english_name }.toSet().size)
         // The list is part of backups and the currencies table; a change here needs a migration.
-        assertEquals(54, Currency.supported.size)
+        assertEquals(55, Currency.supported.size)
+    }
+
+    @Test fun offshore_yuan_is_its_own_currency_next_to_the_onshore_one() {
+        val codes = Currency.supported.map { it.code }
+        assertEquals(codes.indexOf("CNY") + 1, codes.indexOf("CNH"))
+        assertEquals(Currency("CNH", 2, "离岸人民币", "Chinese Yuan (Offshore)"), Currency.of("cnh"))
+        assertEquals("人民币", Currency.of("CNY").name)
     }
 
     @Test fun options_follow_the_interface_language() {

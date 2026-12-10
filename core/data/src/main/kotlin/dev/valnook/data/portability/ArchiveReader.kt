@@ -202,7 +202,7 @@ internal class ArchiveReader(
     private suspend fun loadCandidate(db: ValnookDatabase, root: File, dataSchemaVersion: Int): Map<String, Long> {
         val counts = linkedMapOf<String, Long>()
         db.withTransaction {
-            counts["data/currencies.json"] = loadCurrencies(db, root)
+            counts["data/currencies.json"] = loadCurrencies(db, root, dataSchemaVersion)
             BackupContract.tablesFor(dataSchemaVersion).sortedBy { BackupContract.importOrder.indexOf(it.table) }.forEach { table ->
                 counts[table.path] = loadTable(db, root, table)
             }
@@ -237,10 +237,16 @@ internal class ArchiveReader(
         return counts
     }
 
-    private fun loadCurrencies(db: ValnookDatabase, root: File): Long {
+    /**
+     * Loads the archive's currencies, which must be exactly those of its data version, then adds every currency that
+     * version could not hold, so the restored data offers the same currencies as a new install. Returns how many the
+     * archive listed, to match its declared record count.
+     */
+    private fun loadCurrencies(db: ValnookDatabase, root: File, dataSchemaVersion: Int): Long {
         val file = BackupSnapshotWriter.safeFile(root, "data/currencies.json")
         val list = PortableJson.parse(readTextBounded(file, limits.maxPayloadBytes), limits.maxJsonDepth) as? List<*>
             ?: invalid()
+        val expected = BackupContract.currenciesFor(dataSchemaVersion)
         val seen = mutableSetOf<String>()
         list.forEach { item ->
             val value = item as? Map<*, *> ?: invalid()
@@ -248,14 +254,19 @@ internal class ArchiveReader(
             val code = value["code"] as? String ?: invalid()
             val digitsRaw = value["fractionDigits"] as? String ?: invalid()
             val digits = digitsRaw.toIntOrNull() ?: invalid()
-            if (!seen.add(code) || code !in Currency.supported.map { it.code } ||
-                Currency.of(code).fraction_digits != digits) invalid()
+            if (!seen.add(code) || code !in expected || Currency.of(code).fraction_digits != digits) invalid()
             insert(db, "currencies", ContentValues().apply {
                 put("code", code)
                 put("fraction_digits", digits)
             })
         }
-        if (seen != Currency.supported.mapTo(mutableSetOf()) { it.code }) invalid()
+        if (seen != expected) invalid()
+        Currency.supported.filter { it.code !in seen }.forEach { currency ->
+            insert(db, "currencies", ContentValues().apply {
+                put("code", currency.code)
+                put("fraction_digits", currency.fraction_digits)
+            })
+        }
         return list.size.toLong()
     }
 

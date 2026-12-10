@@ -20,7 +20,7 @@ data class AiHabit(val note: String, val categoryId: Long)
 
 object AiPrompt {
     /** Raised whenever the fixed rules change. */
-    const val RULES_VERSION = 11
+    const val RULES_VERSION = 12
 
     /** The most accounts a request lists; past it the frequent and the most recently used are kept. */
     const val ACCOUNT_LIMIT = 100
@@ -121,7 +121,7 @@ object AiPrompt {
         "- amount and discount: when the user gives a price and what was taken off it (coupons, deals) or what was finally paid, set amount to the price and discount to everything taken off; the app records amount minus discount as paid. When only what was paid is known, set amount to that and leave discount out.",
         "- When someone pays back only part of an expense (sharing a bill, paying for others), make two drafts: the user's own share, not reimbursable, and the part to be paid back, reimbursable, with counterparty set. Work the shares out from what the user says, such as an equal split. When all of it is paid back, make one reimbursable draft.",
         "- currency: the ISO code of what was paid, only when the user says or shows it; otherwise leave it out and the account's currency is used. Each account's currency is listed below.",
-        "- In screenshots, receipts and shared text, set currency on every bill from what is shown: symbols, codes and words (¥, 元, RMB -> CNY, but 円 or a Japanese context -> JPY; $ -> USD unless written HK$, S$, NT$, A$, C$ or MOP$; €, £, ₩, ฿ and the like by their currency). Leave it out only when nothing there shows a currency.",
+        "- In screenshots, receipts and shared text, set currency on every bill from what is shown: symbols, codes and words (¥, 元, RMB -> CNY, but 円 or a Japanese context -> JPY; CNH only when it says CNH or offshore RMB (离岸人民币); $ -> USD unless written HK$, S$, NT$, A$, C$ or MOP$; €, £, ₩, ฿ and the like by their currency). Leave it out only when nothing there shows a currency.",
         "- account_id: the account the user says paid or received, among all accounts listed below. They may name the account, the sub-account, both, a currency or a card's last digits, so compare their words with both parts of each name. When the words fit several sub-accounts of one account, pick the one in the currency paid, then one marked frequent. When a sub-account name is under several accounts, tell them apart by the account part, then prefer frequent. When they do not say which, leave it out unless the message clearly points to one (a card's last digits, a payment app). If still unsure, leave it out and the user picks. Paying in another currency than the account's is fine; the app converts at its own rates.",
         "- When the user gives an exchange rate, set rate (1 unit of currency = rate units of the account's currency; for a transfer, of to_account_id's). When they say what the account was actually charged or credited in its own currency, set account_amount; for a transfer, account_amount is what arrived. Never look up or guess a rate, and do not put it in note.",
         "- A transfer's amount is what left account_id, in its currency; if the user only says what arrived in to_account_id's currency, give that amount with that currency.",

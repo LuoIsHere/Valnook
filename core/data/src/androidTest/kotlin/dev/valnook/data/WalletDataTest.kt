@@ -161,6 +161,7 @@ class WalletDataTest {
             // A version 6 archive has none of the files or columns later versions added.
             val allowed=BackupContract.payloadPathsFor(6)
             files.keys.retainAll{it=="manifest.json"||it in allowed}
+            files.keepCurrenciesOf(6,manifest)
             BackupContract.tablesFor(6).filter{it.path in files}.forEach{table->
                 val columns=table.columns.map{it.name}.toSet()
                 files.rewriteJsonl(table.path){row->row.keys().asSequence().toList().filter{it !in columns}.forEach{row.remove(it)}}

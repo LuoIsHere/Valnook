@@ -968,6 +968,51 @@ class BackupPortabilityTest {
         }
     }
 
+    @Test fun offshore_yuan_round_trips_and_a_v17_backup_restores_with_it_added() = runBlocking {
+        val source = database("cnh-source")
+        val commands = RoomFinancialCommands(source, clock)
+        val bank = commands.testAccount("Synthetic HK bank")
+        commands.execute(SetCashBalance(testOperationId(), bank, "CNY", 10_000, null))
+        val before = ByteArrayOutputStream()
+        engine(source).createBackup(testOperationId(), before) {}
+        commands.execute(SetCashBalance(testOperationId(), bank, "CNH", 25_050, null))
+        val output = ByteArrayOutputStream()
+        engine(source).createBackup(testOperationId(), output) {}
+        fun listed(bytes: ByteArray) = JSONArray(zipText(bytes, "data/currencies.json")).let { array ->
+            (0 until array.length()).map { array.getJSONObject(it).getString("code") }.toSet() }
+        val all = Currency.supported.map { it.code }.toSet()
+        assertEquals(all, listed(output.toByteArray()))
+        fun codes(db: ValnookDatabase) = db.openHelper.readableDatabase.query("SELECT code FROM currencies").use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        suspend fun balances(db: ValnookDatabase) =
+            RoomOverview(db).snapshot().cash.map { it.currency.code to it.balance_minor }.sortedBy { it.first }
+
+        val target = database("cnh-target")
+        restore(target, output.toByteArray())
+        assertEquals(listOf("CNH" to 25_050L, "CNY" to 10_000L), balances(target))
+        assertEquals(all, codes(target))
+
+        // A backup from before CNH existed lists every other currency; after the restore CNH is there to use.
+        val older = downgradeToLegacySchema(before.toByteArray(), 17)
+        assertEquals(all - "CNH", listed(older))
+        restore(target, older)
+        assertEquals(listOf("CNY" to 10_000L), balances(target))
+        assertEquals(all, codes(target))
+        assertEquals(dev.valnook.data.database.CurrencyEntity("CNH", 2), target.accounts().currency("CNH"))
+        RoomFinancialCommands(target, clock).execute(SetCashBalance(testOperationId(), bank, "CNH", 300, null))
+        assertEquals(listOf("CNH" to 300L, "CNY" to 10_000L), balances(target))
+
+        // Each version lists exactly its own currencies: CNH in a version 17 backup, or none in a version 18 one, is
+        // a damaged file.
+        val cnhIn17 = rewriteArchive(output.toByteArray()) { _, manifest -> manifest.put("dataSchemaVersion", 17) }
+        val noCnhIn18 = rewriteArchive(before.toByteArray()) { files, manifest -> files.keepCurrenciesOf(17, manifest) }
+        listOf(cnhIn17, noCnhIn18).forEach { bad ->
+            expect(PortabilityErrorCode.INVALID_DATA) {
+                runBlocking { engine(target).prepareRestore(ByteArrayInputStream(bad), "bad.val_backup") {} } }
+        }
+        assertEquals(listOf("CNH" to 300L, "CNY" to 10_000L), balances(target))
+    }
+
     @Test fun ai_settings_a_form_could_not_hold_are_rejected() = runBlocking {
         val source = database("ai-bad-source")
         dev.valnook.data.ai.RoomAiService(source, dev.valnook.data.ai.MemoryAiKeyStore(), dev.valnook.data.ai.MemoryAiCheckStore(),
@@ -1049,6 +1094,7 @@ class BackupPortabilityTest {
         }
 
     private fun downgradeToLegacySchema(bytes: ByteArray, version: Int = 1): ByteArray = rewriteArchive(bytes) { files, manifest ->
+        files.keepCurrenciesOf(version, manifest)
         if (version < 6) { files.remove("data/wallet_cards.jsonl"); files.remove("data/wallet_card_images.jsonl") }
         if (version < 8) files.remove("data/account_groups.jsonl")
         if (version < 10) files.remove("data/fx_rate_history.jsonl")
