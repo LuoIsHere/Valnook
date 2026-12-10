@@ -87,6 +87,7 @@
     <string name="bill_transfer_in_amount">Received</string>
     <string name="bill_transfer_out_amount">Sent</string>
     <string name="bill_transfer_to">To</string>
+    <string name="bill_transfer_swap">Swap accounts</string>
     <string name="bill_type">Type</string>
     <string name="bill_unavailable">This bill no longer exists.</string>
     <string name="bill_yes">Yes</string>

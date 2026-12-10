@@ -311,12 +311,21 @@ private const val CATEGORY_COLUMNS = 5
     val external = stringResource(R.string.bill_external_account)
     val from = if (f.fromExternal) null else f.cashAccountId?.let(accounts::get)
     val to = if (f.toExternal) null else f.toCashAccountId?.let(accounts::get)
-    AccountChip(stringResource(R.string.bill_transfer_from), if (f.fromExternal) external
-        else from?.label() ?: stringResource(R.string.bill_choose_account), from?.let { accountBalanceText(it, balances) },
-        { onPick(AccountPickTarget.FROM) }, "bill-transfer-from")
-    AccountChip(stringResource(R.string.bill_transfer_to), if (f.toExternal) external
-        else to?.label() ?: stringResource(R.string.bill_choose_account), to?.let { accountBalanceText(it, balances) },
-        { onPick(AccountPickTarget.TO) }, "bill-transfer-to")
+    // The two sides stand a little in from the right, where a button swaps them.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            AccountChip(stringResource(R.string.bill_transfer_from), if (f.fromExternal) external
+                else from?.label() ?: stringResource(R.string.bill_choose_account), from?.let { accountBalanceText(it, balances) },
+                { onPick(AccountPickTarget.FROM) }, "bill-transfer-from")
+            AccountChip(stringResource(R.string.bill_transfer_to), if (f.toExternal) external
+                else to?.label() ?: stringResource(R.string.bill_choose_account), to?.let { accountBalanceText(it, balances) },
+                { onPick(AccountPickTarget.TO) }, "bill-transfer-to")
+        }
+        IconButton(vm::swapTransferSides, Modifier.padding(start = 4.dp).testTag("bill-transfer-swap")) {
+            FaIcon(R.drawable.bill_swap_sides, stringResource(R.string.bill_transfer_swap), Modifier.size(18.dp),
+                MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     if (f.fromExternal || f.toExternal) GlassTextField(f.counterparty, vm::setCounterparty, stringResource(R.string.bill_counterparty),
         Modifier.fillMaxWidth().testTag("bill-counterparty"))
     val digits = p.accountCurrency?.fraction_digits ?: 2

@@ -258,6 +258,51 @@ class BillsUiTest {
         assertEquals("信用卡还款，提前", note())
     }
 
+    @Test fun the_two_sides_of_a_transfer_swap_with_what_left_and_what_arrived() {
+        val (change, dollars) = runBlocking {
+            graph.commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成钱包", "", listOf(
+                CashBalanceChange("CNY", 10_000, null, name = "合成零钱"), CashBalanceChange("USD", 10_000, null, name = "合成美元"))))
+            val cash = graph.overview.snapshot().cash
+            cash.single { it.name == "合成零钱" }.id to cash.single { it.name == "合成美元" }.id
+        }
+        fun pick(side: String, id: Long) {
+            rule.onNodeWithTag(side).performClick()
+            waitTag("bill-account-picker")
+            rule.onNodeWithTag("bill-account-$id").performScrollTo().performClick()
+            rule.waitForIdle()
+        }
+        fun bounds(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        rule.onNodeWithTag("add-bill").performClick()
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-tab-TRANSFER").performClick()
+        pick("bill-transfer-from", cashId)
+        pick("bill-transfer-to", change)
+        // The button sits right of the two sides, between them.
+        val swap = bounds("bill-transfer-swap")
+        assertTrue(swap.left >= bounds("bill-transfer-from").right && swap.left >= bounds("bill-transfer-to").right)
+        assertTrue(swap.center.y > bounds("bill-transfer-from").center.y && swap.center.y < bounds("bill-transfer-to").center.y)
+        rule.onNodeWithTag("bill-transfer-swap").performClick()
+        rule.onNodeWithTag("bill-transfer-from").assertTextContains("合成零钱", substring = true)
+        rule.onNodeWithTag("bill-transfer-to").assertTextContains("合成储蓄卡", substring = true)
+
+        // Across currencies what left and what arrived swap too, and the bill saves with them.
+        pick("bill-transfer-to", dollars)
+        rule.onNodeWithTag("bill-amount").performClick()
+        waitTag("bill-keypad")
+        keys("710")
+        rule.onNodeWithTag("bill-to-amount").performClick()
+        repeat(12) { rule.onNodeWithTag("bill-key-BACKSPACE").performClick() }
+        keys("100")
+        rule.onNodeWithTag("bill-transfer-swap").performClick()
+        rule.onNodeWithTag("bill-transfer-from").assertTextContains("合成美元", substring = true)
+        rule.onNodeWithTag("bill-amount").assertTextContains("100.00", substring = true)
+        rule.onNodeWithTag("bill-to-amount").assertTextContains("710.00", substring = true)
+        rule.onNodeWithTag("bill-confirm").performClick()
+        waitTag("bills-list")
+        rule.waitUntil(8_000) { runBlocking { db.cash().cashAccount(dollars)!!.balance_minor } == 0L }
+        assertEquals(10_000L + 71_000, runBlocking { db.cash().cashAccount(change)!!.balance_minor })
+    }
+
     @Test fun a_new_category_with_its_own_icon_appears_on_the_form() {
         rule.onNodeWithTag("bills-categories").performClick()
         waitTag("bill-categories")

@@ -87,6 +87,7 @@
     <string name="bill_transfer_in_amount">转入金额</string>
     <string name="bill_transfer_out_amount">转出金额</string>
     <string name="bill_transfer_to">转入</string>
+    <string name="bill_transfer_swap">对调账户</string>
     <string name="bill_type">类型</string>
     <string name="bill_unavailable">这笔账单不存在或已删除。</string>
     <string name="bill_yes">是</string>

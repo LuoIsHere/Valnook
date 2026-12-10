@@ -373,6 +373,26 @@ class BillEditorViewModel(
             fromExternal = if (cashAccountId == null) false else f.fromExternal).withRepaymentNote(accounts.value)
     }
 
+    /**
+     * Swaps the transfer's two sides. Between currencies what left and what arrived swap with them, and a rate given
+     * for the old direction is turned round.
+     */
+    fun swapTransferSides() = update { f ->
+        fun currency(id: Long?, outside: Boolean) = if (outside) null else accounts.value.firstOrNull { it.cashAccountId == id }?.currency
+        val fromCurrency = currency(f.cashAccountId, f.fromExternal)
+        val toCurrency = currency(f.toCashAccountId, f.toExternal)
+        val cross = fromCurrency != null && toCurrency != null && fromCurrency != toCurrency
+        f.copy(cashAccountId = f.toCashAccountId, toCashAccountId = f.cashAccountId, fromExternal = f.toExternal,
+            toExternal = f.fromExternal, accountChosen = true,
+            rate = if (cross) f.rate?.let(::invertedText)?.takeIf { it.isNotEmpty() } else null,
+            amount = if (cross) f.toAmount else f.amount, toAmount = if (cross) f.amount else f.toAmount,
+            transferEdits = if (cross) f.transferEdits.map { when (it) {
+                TransferFigure.OUT -> TransferFigure.IN; TransferFigure.IN -> TransferFigure.OUT; else -> it } } else f.transferEdits,
+            target = if (cross && f.target == BillField.AMOUNT) BillField.TO_AMOUNT
+                else if (cross && f.target == BillField.TO_AMOUNT) BillField.AMOUNT else f.target,
+        ).withRepaymentNote(accounts.value)
+    }
+
     fun chooseCurrency(code: String) = update { f ->
         val accountCurrency = accounts.value.firstOrNull { it.cashAccountId == f.cashAccountId }?.currency?.code
             ?: settingsState.value?.baseCurrency?.code

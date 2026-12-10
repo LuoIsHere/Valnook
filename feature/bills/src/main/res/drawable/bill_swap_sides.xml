@@ -1,0 +1,10 @@
+<!-- Font Awesome Free 7.3.1 by @fontawesome, https://fontawesome.com. License: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Copyright 2026 Fonticons, Inc. Modified: the arrow of arrow-down-wide-short beside the same arrow turned up, as an Android vector drawable. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="640"
+    android:viewportHeight="640">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M278.6 438.6L182.6 534.6C170.1 547.1 149.8 547.1 137.3 534.6L41.3 438.6C28.8 426.1 28.8 405.8 41.3 393.3C53.8 380.8 74.1 380.8 86.6 393.3L128 434.7L128 128C128 110.3 142.3 96 160 96C177.7 96 192 110.3 192 128L192 434.7L233.4 393.3C245.9 380.8 266.2 380.8 278.7 393.3C291.2 405.8 291.2 426.1 278.7 438.6zM598.6 201.4L502.6 105.4C490.1 92.9 469.8 92.9 457.3 105.4L361.3 201.4C348.8 213.9 348.8 234.2 361.3 246.7C373.8 259.2 394.1 259.2 406.6 246.7L448 205.3L448 512C448 529.7 462.3 544 480 544C497.7 544 512 529.7 512 512L512 205.3L553.4 246.7C565.9 259.2 586.2 259.2 598.7 246.7C611.2 234.2 611.2 213.9 598.7 201.4z"/>
+</vector>
