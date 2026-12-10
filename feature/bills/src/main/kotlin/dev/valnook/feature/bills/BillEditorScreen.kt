@@ -651,16 +651,12 @@ internal class PicturePicker {
 
 /** Where a picture comes from: the photo picker or the camera. */
 @Composable private fun PictureMenu(pictures: PicturePicker) {
-    DropdownMenu(pictures.menu, { pictures.menu = false }) {
-        // The menu is as wide as its widest line: the hint is capped at a menu item's own largest width (280dp in
-        // Material 3), so a long one wraps instead of widening the menu. Its 12dp side padding lines it up with the items.
-        Text(if (pictures.room <= 0) stringResource(R.string.bill_images_full, BillImageRules.MAX_PER_BILL)
-            else stringResource(R.string.bill_images_hint), Modifier.widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag("bill-images-note"), style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DropdownMenuItem({ Text(stringResource(R.string.bill_image_from_photos)) }, { pictures.menu = false; pictures.fromPhotos() },
+    ValnookMenu(pictures.menu, { pictures.menu = false }) {
+        ValnookMenuNote(if (pictures.room <= 0) stringResource(R.string.bill_images_full, BillImageRules.MAX_PER_BILL)
+            else stringResource(R.string.bill_images_hint), Modifier.testTag("bill-images-note"))
+        ValnookMenuItem(stringResource(R.string.bill_image_from_photos), { pictures.menu = false; pictures.fromPhotos() },
             Modifier.testTag("bill-image-from-photos"), enabled = pictures.room > 0)
-        DropdownMenuItem({ Text(stringResource(R.string.bill_image_take_photo)) }, { pictures.menu = false; pictures.takePhoto() },
+        ValnookMenuItem(stringResource(R.string.bill_image_take_photo), { pictures.menu = false; pictures.takePhoto() },
             Modifier.testTag("bill-image-take-photo"), enabled = pictures.room > 0)
     }
     if (pictures.noCamera) ValnookDialog({ pictures.noCamera = false },

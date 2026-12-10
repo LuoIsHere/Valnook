@@ -132,10 +132,11 @@ private fun GroupHeader(section: GroupedAccounts, enabled: Boolean,
         if (!group.isDefault) Box {
             IconButton({ menu = true }, Modifier.testTag("account-group-more-${group.id}").semantics { contentDescription = moreLabel },
                 enabled = enabled) { MoreIcon() }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text(stringResource(R.string.account_group_rename)) }, { menu = false; onRename() })
-                DropdownMenuItem({ Text(stringResource(R.string.account_group_delete), color = MaterialTheme.colorScheme.error) },
-                    { menu = false; onDelete() })
+            ValnookMenu(menu, { menu = false }) {
+                ValnookMenuItem(stringResource(R.string.account_group_rename), { menu = false; onRename() }, icon = FaIcons.pen)
+                ValnookMenuDivider()
+                ValnookMenuItem(stringResource(R.string.account_group_delete), { menu = false; onDelete() },
+                    icon = FaIcons.trash, destructive = true)
             }
         }
     }

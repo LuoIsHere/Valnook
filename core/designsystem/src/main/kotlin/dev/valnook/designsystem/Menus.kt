@@ -64,7 +64,8 @@ fun ValnookMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modif
     content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
-    val fade = colors.surfaceContainerHigh
+    // Raised above the page: lighter than it in both themes, which is white on a light page.
+    val fill = if (isDarkTheme()) colors.surfaceContainerHigh else colors.surfaceContainerLowest
     DropdownMenu(expanded, onDismissRequest,
         modifier.then(if (width != null && width > 0.dp) Modifier.width(width) else Modifier.widthIn(min = 200.dp, max = 280.dp))
             .heightIn(max = MenuMaxHeight)
@@ -72,12 +73,12 @@ fun ValnookMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modif
                 drawContent()
                 if (scroll.canScrollForward) {
                     val height = FadeHeight.toPx()
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, fade), size.height - height, size.height),
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, fill), size.height - height, size.height),
                         Offset(0f, size.height - height), Size(size.width, height))
                 }
             }
             .padding(horizontal = 6.dp),
-        offset = DpOffset(0.dp, 6.dp), scrollState = scroll, shape = MenuShape, containerColor = colors.surfaceContainerHigh,
+        offset = DpOffset(0.dp, 6.dp), scrollState = scroll, shape = MenuShape, containerColor = fill,
         tonalElevation = 0.dp, shadowElevation = 8.dp, border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .5f)),
         content = content)
 }
