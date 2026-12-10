@@ -99,14 +99,14 @@ import java.util.Locale
 /** A choice that opens a menu, a sheet or a picker: the filled look of every input. [glass] is kept for its callers. */
 @Composable fun SelectorField(label:String,value:String,on_select:()->Unit,enabled:Boolean=true,
     @Suppress("UNUSED_PARAMETER") glass:Boolean=false) = FilledSelector(label,value,on_select,enabled)
+/** A [SelectorField] whose options open in a menu below it, as wide as the field, the chosen one checked. */
 @Composable fun ChoiceField(label:String,selected:String,options:List<Pair<String,String>>,
     on_change:(String)->Unit,enabled:Boolean=true) {
     var expanded by remember {mutableStateOf(false)}
-    Box(Modifier.fillMaxWidth()) {
-        SelectorField(label,options.firstOrNull{it.first==selected}?.second.orEmpty(),{expanded=true},enabled)
-        DropdownMenu(expanded,onDismissRequest={expanded=false}) {
-            options.forEach{(key,name)->DropdownMenuItem(text={Text(name)},onClick={on_change(key);expanded=false})}
-        }
+    FieldMenuBox(expanded,{expanded=false},anchor={
+        FilledSelector(label,options.firstOrNull{it.first==selected}?.second.orEmpty(),{expanded=true},enabled,expanded)
+    }) {
+        options.forEach{(key,name)->ValnookMenuItem(name,{on_change(key);expanded=false},selected=key==selected)}
     }
 }
 @Composable fun CurrencyChoice(selected:String,on_change:(String)->Unit,enabled:Boolean=true,

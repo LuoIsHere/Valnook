@@ -126,10 +126,9 @@ private fun LimitSourceFields(row: CashAccountRowDraft, state: AccountEditUiStat
             limitSourceAccountId = selected.toLongOrNull(), clearLimitSource = selected.isEmpty()) },
         Modifier.testTag("account-limit-source"), enabled = editable, menuHeader = if (!otherCurrencies) null else {
             {
-                DropdownMenuItem(text = { Text(stringResource(R.string.account_limit_other_currencies)) },
-                    onClick = { vm.showOtherCurrencies(!state.showOtherCurrencies) },
-                    modifier = Modifier.testTag("account-limit-other-currencies"),
-                    leadingIcon = { Checkbox(state.showOtherCurrencies, onCheckedChange = null) })
+                ValnookMenuItem(stringResource(R.string.account_limit_other_currencies),
+                    { vm.showOtherCurrencies(!state.showOtherCurrencies) }, Modifier.testTag("account-limit-other-currencies"),
+                    leading = { Checkbox(state.showOtherCurrencies, onCheckedChange = null) })
             }
         })
     val source = state.creditSources.firstOrNull { it.id == row.limitSourceAccountId }

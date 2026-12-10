@@ -187,7 +187,7 @@ data class DepositToolbarState(val busy: Boolean, val enabled: Boolean, val labe
     }
     var expanded by remember { mutableStateOf(false) }
     val chosen = candidates.firstOrNull { it.id == selected }
-    Box(Modifier.fillMaxWidth()) {
+    FieldMenuBox(expanded, { expanded = false }, anchor = {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("input-$label")
             .clickable(enabled = enabled, role = Role.Button) { expanded = true }
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -196,11 +196,11 @@ data class DepositToolbarState(val busy: Boolean, val enabled: Boolean, val labe
             Text(chosen?.let { cashLabel(it) } ?: "—", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.End, maxLines = 2,
                 color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f))
-            FaIcon(FaIcons.chevronDown, null, Modifier.size(14.dp), colors.onSurfaceVariant)
+            ExpansionChevron(expanded)
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            candidates.forEach { account -> DropdownMenuItem(text = { Text(cashLabel(account)) },
-                onClick = { onSelect(account.id); expanded = false }) }
+    }) {
+        candidates.forEach { account ->
+            ValnookMenuItem(cashLabel(account), { onSelect(account.id); expanded = false }, selected = account.id == selected)
         }
     }
 }

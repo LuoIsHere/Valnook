@@ -270,15 +270,14 @@ private fun ModelField(ui: AiSettingsUi, vm: AiSettingsViewModel, enabled: Boole
     var open by remember { mutableStateOf(false) }
     val models = ui.models
     LaunchedEffect(models) { if (!models.isNullOrEmpty()) open = true }
-    Box {
+    FieldMenuBox(open && !models.isNullOrEmpty(), { open = false }, menuModifier = Modifier.testTag("ai-models"), anchor = {
         TextBox(stringResource(R.string.ai_model), ui.form.model, { text -> vm.editConnection { it.copy(model = text) } },
             "ai-model", enabled, placeholder = stringResource(R.string.ai_model_hint),
             error = if (ui.form.model.isBlank() && ui.form.baseUrl.isNotBlank()) stringResource(R.string.ai_model_required) else null)
-        DropdownMenu(open && !models.isNullOrEmpty(), { open = false }, Modifier.testTag("ai-models")) {
-            models.orEmpty().forEach { model ->
-                DropdownMenuItem({ Text(model) }, { vm.editConnection { it.copy(model = model) }; open = false },
-                    Modifier.testTag("ai-model-option-$model"))
-            }
+    }) {
+        models.orEmpty().forEach { model ->
+            ValnookMenuItem(model, { vm.editConnection { it.copy(model = model) }; open = false },
+                Modifier.testTag("ai-model-option-$model"), selected = model == ui.form.model)
         }
     }
     // Side by side: the model list, and deleting the saved key while there is one.

@@ -159,14 +159,21 @@ fun FormSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, 
 private fun filledMinimumHeight(label: Boolean) =
     ((if (label) 56f else 48f) + 24f * (LocalDensity.current.fontScale.coerceAtLeast(1f) - 1f)).dp
 
-/** The light fill every input shares: a small label over the content when there is one, no outline. */
+/**
+ * The light fill every input shares: a small label over the content when there is one, no outline. An [active] field,
+ * one whose menu is open, gets a quiet outline; an error's outline wins over it.
+ */
 @Composable
 private fun FilledFrame(label: String?, error: Boolean, enabled: Boolean, trailing: (@Composable () -> Unit)?,
-    shape: Shape = FieldShape, content: @Composable () -> Unit) {
+    shape: Shape = FieldShape, active: Boolean = false, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().heightIn(min = filledMinimumHeight(label != null)).clip(shape)
         .background(colors.surfaceContainer)
-        .then(if (error) Modifier.border(1.dp, colors.error, shape) else Modifier)
+        .then(when {
+            error -> Modifier.border(1.dp, colors.error, shape)
+            active -> Modifier.border(1.dp, colors.onSurfaceVariant, shape)
+            else -> Modifier
+        })
         .padding(start = 12.dp, end = if (trailing != null) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -258,10 +265,13 @@ fun FilledField(label: String, value: String, onChange: (String) -> Unit, modifi
     ValnookTextField(value, onChange, modifier, label, placeholder, enabled, error?.let { errorText(it) },
         numeric = numeric, signed = signed, requestAttention = requestAttention)
 
-/** Looks like [FilledField] but opens a choice. Reads as "label: value", as [SelectorField] does. */
+/**
+ * Looks like [FilledField] but opens a choice. Reads as "label: value", as [SelectorField] does. [expanded] is whether
+ * its menu is open: the field is outlined and its arrow points up.
+ */
 @Composable
 fun FilledChoiceField(label: String, value: String, onSelect: () -> Unit, modifier: Modifier = Modifier,
-    enabled: Boolean = true) {
+    enabled: Boolean = true, expanded: Boolean = false) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     Box(modifier.fillMaxWidth().testTag("input-$label").clip(FieldShape)
@@ -272,8 +282,8 @@ fun FilledChoiceField(label: String, value: String, onSelect: () -> Unit, modifi
             if (enabled) onClick { onSelect(); true } else disabled()
         }) {
         FilledFrame(label, false, enabled, if (enabled) ({
-            FaIcon(FaIcons.chevronDown, null, Modifier.padding(end = 8.dp).size(14.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-        }) else null) {
+            ExpansionChevron(expanded, Modifier.padding(end = 8.dp))
+        }) else null, active = expanded) {
             Text(value, style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
         }
@@ -286,13 +296,14 @@ fun FilledChoiceField(label: String, value: String, onSelect: () -> Unit, modifi
  * the pickers built on it use it.
  */
 @Composable
-internal fun FilledSelector(label: String, value: String, onSelect: () -> Unit, enabled: Boolean) {
+internal fun FilledSelector(label: String, value: String, onSelect: () -> Unit, enabled: Boolean,
+    expanded: Boolean = false) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     Box(Modifier.fillMaxWidth().testTag("input-$label")) {
         FilledFrame(label, false, enabled, {
-            FaIcon(FaIcons.chevronDown, null, Modifier.padding(end = 8.dp).size(14.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-        }) {
+            ExpansionChevron(expanded, Modifier.padding(end = 8.dp))
+        }, active = expanded) {
             Text(value, style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
         }
@@ -303,20 +314,22 @@ internal fun FilledSelector(label: String, value: String, onSelect: () -> Unit, 
 }
 
 /**
- * [FilledChoiceField] with its options in a menu below it. [menuHeader], when given, sits above the options with a
- * divider: for controls that change the list itself, such as a filter, which keep the menu open when used.
+ * [FilledChoiceField] with its options in a menu below it, as wide as the field, the chosen one checked.
+ * [menuHeader], when given, sits above the options with a divider: for controls that change the list itself, such as
+ * a filter, which keep the menu open when used.
  */
 @Composable
 fun FilledDropdownField(label: String, selected: String, options: List<Pair<String, String>>,
     onChange: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     menuHeader: (@Composable ColumnScope.() -> Unit)? = null) {
     var expanded by remember { mutableStateOf(false) }
-    Box(modifier.fillMaxWidth()) {
+    FieldMenuBox(expanded, { expanded = false }, modifier, anchor = {
         FilledChoiceField(label, options.firstOrNull { it.first == selected }?.second.orEmpty(), { expanded = true },
-            enabled = enabled)
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            menuHeader?.let { header -> header(); HorizontalDivider() }
-            options.forEach { (key, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { onChange(key); expanded = false }) }
+            enabled = enabled, expanded = expanded)
+    }) {
+        menuHeader?.let { header -> header(); ValnookMenuDivider() }
+        options.forEach { (key, name) ->
+            ValnookMenuItem(name, { onChange(key); expanded = false }, selected = key == selected)
         }
     }
 }

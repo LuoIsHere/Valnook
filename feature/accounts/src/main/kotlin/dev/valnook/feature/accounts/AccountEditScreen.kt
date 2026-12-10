@@ -122,7 +122,7 @@ private fun GroupRow(groups: List<AccountGroup>, selected: Long, enabled: Boolea
     val default = stringResource(R.string.account_group_default)
     fun name(group: AccountGroup?) = if (group == null || group.isDefault) default else group.name
     val value = name(groups.firstOrNull { it.id == selected })
-    Box(Modifier.fillMaxWidth()) {
+    FieldMenuBox(expanded, { expanded = false }, anchor = {
         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("account-group")
             .clickable(enabled = enabled, role = Role.Button) { expanded = true }
             .semantics(mergeDescendants = true) { contentDescription = "$label: $value" }
@@ -131,14 +131,12 @@ private fun GroupRow(groups: List<AccountGroup>, selected: Long, enabled: Boolea
             Text(label, Modifier.widthIn(min = 48.dp, max = 120.dp), style = style, color = colors.onSurfaceVariant)
             Text(value, Modifier.weight(1f), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = .38f))
-            if (enabled) FaIcon(FaIcons.chevronDown, null, Modifier.size(14.dp), colors.onSurfaceVariant)
+            if (enabled) ExpansionChevron(expanded)
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            groups.forEach { group ->
-                DropdownMenuItem(text = { Text(name(group)) }, modifier = Modifier.testTag("account-group-option-${group.id}"),
-                    trailingIcon = if (group.id == selected) ({ SelectedIcon() }) else null,
-                    onClick = { onChange(group.id); expanded = false })
-            }
+    }) {
+        groups.forEach { group ->
+            ValnookMenuItem(name(group), { onChange(group.id); expanded = false },
+                Modifier.testTag("account-group-option-${group.id}"), selected = group.id == selected)
         }
     }
 }
