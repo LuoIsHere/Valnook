@@ -10,7 +10,7 @@ const state = {
   csrf: null, sessionToken: null, socket: null, heartbeat: null, session: null, page: "accounts",
   connecting: null, reconnecting: null, allowReconnect: false,
   accounts: [], instruments: [], assetTypes: [], positions: [], investmentTab: "instruments", instrumentTypeFilter: "",
-  expandedInvestmentAccounts: new Set(), accountGroups: [], collapsedAccountGroups: new Map(),
+  expandedInvestmentAccounts: new Set(), accountGroups: [], creditSources: [], collapsedAccountGroups: new Map(),
   recordsCursor: null, recordsHistory: [], locale: navigator.language.toLowerCase().startsWith("zh") ? "zh-CN" : "en", generation: null,
   // The pages: filters and open sections kept while the session lasts.
   accountQuery: "", accountTab: "subs", collapsedGroups: new Map(), invCollapsed: new Set(), closedOpen: new Set(), insType: "",

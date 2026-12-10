@@ -17,7 +17,7 @@ export async function accountsPage(r) {
   const [data, summary, detail, ...history] = await Promise.all([api("/api/v1/accounts"), api("/api/v1/statistics/summary"),
     id ? api(`/api/v1/accounts/${id}`).catch(e => (e.code === "NOT_FOUND" ? null : Promise.reject(e))) : null,
     ...months.map(m => api(`/api/v1/statistics/history?granularity=DAILY&metric=TOTAL_ASSETS&year=${m.getFullYear()}&month=${m.getMonth() + 1}`))]);
-  state.accounts = data.items; state.accountGroups = data.groups;
+  state.accounts = data.items; state.accountGroups = data.groups; state.creditSources = data.creditSourceCandidates || [];
   const points = history.flatMap(h => h.items).filter(p => p.reliable && p.value != null && !p.future).map(p => Number(p.value));
   const head = pageHead(t("accounts"), [`${tn("accountCount", data.items.length)} · ${t("syncedAt").replace("{when}", relative(state.lastSync))}`],
     [btn(t("accountGroups"), () => groupsDialog(), "tonal", "layers"), btn(t("newAccount"), () => accountDialog(null), "primary", "plus")], "Accounts");
@@ -263,12 +263,10 @@ export function accountDialog(detail) {
     field(t("accountName"), name, { full: true }), el("div", { class: "full" }, picker.element),
     field(t("note"), note, { full: true }), field(t("accountGroup"), group, { full: true }),
     el("div", { class: "full" }, showDeposits, showInvest));
-  let first = null;
-  if (isNew) {
-    first = { name: input("subName", t("defaultSubName")), cur: input("cur", B() || "CNY", { maxlength: 3, class: "upper" }), bal: input("bal", "0", { inputmode: "decimal" }) };
-    form.append(el("p", { class: "form-sec", text: t("firstSubaccount") }), field(t("subaccountName"), first.name), field(t("currency"), first.cur, { hint: t("currencyHint") }),
-      field(t("openingBalance"), first.bal, { full: true }));
-  }
+  // The first subaccount takes the same fields as one added later, so a new account can start as a credit card.
+  const first = isNew ? subaccountFields(state.creditSources, null,
+    { name: t("defaultSubName"), nameLabel: t("subaccountName"), balanceLabel: t("openingBalance") }) : null;
+  if (first) form.append(el("p", { class: "form-sec", text: t("firstSubaccount") }), ...first.nodes);
   const ok = btn(isNew ? t("createAccount") : t("save"), () => save(), "primary");
   const d = dialog({ title: isNew ? t("newAccount") : t("editAccount"), sub: isNew ? t("newAccountSub") : a.name, width: 620, body: form,
     foot: [btn(t("cancel"), () => d.close(), "ghost"), ok] });
@@ -281,11 +279,9 @@ export function accountDialog(detail) {
     const groupId = Number(group.value);
     if (isNew || groupId !== savedGroup) body.groupId = groupId;
     if (first) {
-      const c = first.cur.value.trim().toUpperCase();
-      if (!first.name.value.trim()) return markInvalid(first.name, t("enterName"));
-      if (!currencyOk(c)) return markInvalid(first.cur, t("enterCurrency"));
-      if (!validDecimal(first.bal.value, { signed: true, scale: digitsOf(c) })) return markInvalid(first.bal, tn("enterAmountDigits", digitsOf(c)));
-      body.cashChanges.push({ cashAccountId: null, expectedRevision: null, currencyCode: c, balance: first.bal.value.trim(), name: first.name.value.trim(), note: "", type: "SAVINGS", credit: null });
+      const bad = first.invalid();
+      if (bad) return markInvalid(...bad);
+      body.cashChanges.push(first.value());
     }
     try { body.iconChange = await picker.value(); } catch (e) { d.fail(e.message); return; }
     // The page reloads after the save: unfold the group the account went to so it is in sight.
@@ -296,16 +292,46 @@ export function accountDialog(detail) {
 
 export function subDialog(detail, x) {
   const a = detail.account, isNew = !x;
+  const sub = subaccountFields(detail.creditSourceCandidates, x);
+  const form = el("form", { class: "form", onsubmit: e => e.preventDefault() }, ...sub.nodes);
+  const ok = btn(isNew ? t("add") : t("save"), () => save(), "primary");
+  const d = dialog({ title: isNew ? t("addSubaccount") : t("editSubaccount"), sub: isNew ? t("addTo").replace("{name}", a.name) : `${a.name} · ${x.name}`,
+    width: 560, body: form, foot: [btn(t("cancel"), () => d.close(), "ghost"), ok] });
+  async function save() {
+    const bad = sub.invalid();
+    if (bad) return markInvalid(...bad);
+    const edited = sub.value();
+    const cashChanges = detail.cash.map(v => (v.id === x?.id ? edited : unchanged(v)));
+    if (isNew) cashChanges.push(edited);
+    await submit(d, ok, `/api/v1/accounts/${a.id}`, "PUT", write({ expectedRevision: a.revision, name: a.name, note: a.note || "",
+      showDepositSummary: a.showDepositSummary, showInvestmentSummary: a.showInvestmentSummary, cashChanges }),
+      { message: isNew ? t("subaccountAdded") : t("saved") });
+    state.accountTab = "subs";
+  }
+}
+
+/**
+ * The fields of one subaccount, savings or credit card, for the subaccount dialog and a new account's first subaccount.
+ * `candidates` are the cards whose limit it may share; `x` is the subaccount being edited, or null for a new one.
+ * Returns the form nodes, `invalid()` giving [control, message] for the first field in error (or null), and `value()`
+ * giving the subaccount as the account save takes it.
+ */
+function subaccountFields(candidates, x, { name: defaultName = "", nameLabel = t("name"), balanceLabel = t("balance") } = {}) {
+  const isNew = !x;
   let type = x?.type || "SAVINGS";
-  const typeSeg = seg([{ value: "SAVINGS", label: t("savings") }, { value: "CREDIT", label: t("credit") }], type, v => { type = v; sync(); }, "lg");
-  const name = input("name", x?.name || "", { maxlength: 40 });
+  // The default name suits a savings subaccount only: while left as given, a card starts unnamed and savings gets it back.
+  const typeSeg = seg([{ value: "SAVINGS", label: t("savings") }, { value: "CREDIT", label: t("credit") }], type, v => {
+    if (defaultName && name.value.trim() === (type === "SAVINGS" ? defaultName : "")) name.value = v === "SAVINGS" ? defaultName : "";
+    type = v; sync();
+  }, "lg");
+  const name = input("name", x?.name || defaultName, { maxlength: 40 });
   const cur = input("cur", x?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !isNew && x.currencyLocked, class: "upper" });
   const bal = input("bal", x ? x.balance : "0", { inputmode: "decimal" });
   const note = textarea("note", x?.note || "", { rows: 2 });
   const visible = toggle(t("showOnAccounts"), "visible", x?.showOnAccountsPage ?? true, t("showOnAccountsHint"));
   const available = toggle(t("includeAvailable"), "available", x?.includeInAvailableCash ?? true, t("includeAvailableHint"));
   // Cards with their own limit in every main account; those in other currencies only once shown.
-  const all = (detail.creditSourceCandidates || []).filter(v => v.id !== x?.id);
+  const all = (candidates || []).filter(v => v.id !== x?.id);
   const code = () => cur.value.trim().toUpperCase();
   const savedSource = String(x?.credit?.limitSourceAccountId ?? "");
   const others = toggle(t("otherCurrencies"), "otherCurrencies", all.some(v => String(v.id) === savedSource && v.currencyCode !== x?.currencyCode));
@@ -337,21 +363,22 @@ export function subDialog(detail, x) {
   const dueField = field(t("dueDaysLabel"), dueValue);
   const included = toggle(t("statementDayIncluded"), "included", x?.credit?.statementDayIncluded ?? true, t("statementDayIncludedHint"));
   const dueSeg = seg([{ value: "AFTER_STATEMENT_DAYS", label: t("dueAfter") }, { value: "FIXED_DAY_OF_MONTH", label: t("dueFixed") }], dueType, v => { dueType = v; sync(); });
-  const balField = field(t("balance"), bal);
+  const balField = field(balanceLabel, bal);
   const savingsBox = el("div", { class: "full" }, visible, available);
+  const creditVisible = toggle(t("showOnAccounts"), "visible2", x?.showOnAccountsPage ?? true);
   const creditBox = el("div", { class: "form full" },
     el("p", { class: "form-sec", text: t("creditSettings") }), field(t("limitSource"), source), el("div", { class: "full" }, others),
     ratioBox, field(t("creditLimit"), limit),
     field(t("statementDay"), stmt), el("div", { class: "fld" }, el("span", { class: "lbl", text: t("dueRule") }), dueSeg), dueField,
     el("div", { class: "full" }, included),
-    el("div", { class: "full" }, toggle(t("showOnAccounts"), "visible2", x?.showOnAccountsPage ?? true)));
-  const form = el("form", { class: "form", onsubmit: e => e.preventDefault() },
+    el("div", { class: "full" }, creditVisible));
+  const nodes = [
     isNew ? el("div", { class: "fld full" }, el("span", { class: "lbl", text: t("type") }), typeSeg) : null,
-    field(t("name"), name), field(t("currency"), cur, { hint: isNew ? t("currencyHint") : x.currencyLocked ? t("currencyLockedHint") : "" }),
-    balField, field(t("note"), note, { full: true }), savingsBox, creditBox);
+    field(nameLabel, name), field(t("currency"), cur, { hint: isNew ? t("currencyHint") : x.currencyLocked ? t("currencyLockedHint") : "" }),
+    balField, field(t("note"), note, { full: true }), savingsBox, creditBox].filter(Boolean);
   function sync() {
     savingsBox.hidden = type !== "SAVINGS"; creditBox.hidden = type !== "CREDIT";
-    $("label", balField).textContent = type === "CREDIT" ? t("creditBalanceLabel") : t("balance");
+    $("label", balField).textContent = type === "CREDIT" ? t("creditBalanceLabel") : balanceLabel;
     limit.readOnly = !!source.value;
     $("label", dueField).textContent = dueType === "AFTER_STATEMENT_DAYS" ? t("dueDaysLabel") : t("dueDayLabel");
     const from = chosen(), c = code();
@@ -375,42 +402,33 @@ export function subDialog(detail, x) {
   cur.addEventListener("input", () => { fillSources(source.value); sync(); });
   [ownLimit, ratio].forEach(n => n.addEventListener("input", sync));
   sync();
-  const ok = btn(isNew ? t("add") : t("save"), () => save(), "primary");
-  const d = dialog({ title: isNew ? t("addSubaccount") : t("editSubaccount"), sub: isNew ? t("addTo").replace("{name}", a.name) : `${a.name} · ${x.name}`,
-    width: 560, body: form, foot: [btn(t("cancel"), () => d.close(), "ghost"), ok] });
-  async function save() {
-    const c = cur.value.trim().toUpperCase();
-    if (!name.value.trim()) return markInvalid(name, t("enterName"));
-    if (!currencyOk(c)) return markInvalid(cur, t("enterCurrency"));
-    if (!validDecimal(bal.value, { signed: true, scale: digitsOf(c) })) return markInvalid(bal, tn("enterAmountDigits", digitsOf(c)));
-    if (type === "CREDIT") {
-      if (!source.value && !validDecimal(limit.value, { scale: digitsOf(c), positive: true })) return markInvalid(limit, t("enterLimit"));
-      if (crossCurrency() && ratioMode === "LIMIT" && !validDecimal(ownLimit.value, { scale: digitsOf(c), positive: true }))
-        return markInvalid(ownLimit, t("enterLimit"));
-      if (crossCurrency() && ratioMode === "RATIO" && !validDecimal(ratio.value, { scale: 8, positive: true }))
-        return markInvalid(ratio, t("enterRatio"));
-      if (!/^(?:[1-9]|[12]\d|3[01])$/.test(stmt.value)) return markInvalid(stmt, t("statementRange"));
-      const max = dueType === "FIXED_DAY_OF_MONTH" ? 31 : 365, n = Number(dueValue.value);
-      if (!Number.isInteger(n) || n < 1 || n > max) return markInvalid(dueValue, t("rangeOf").replace("{max}", max));
-    }
-    const shown = $("input", type === "CREDIT" ? $$(".switch-row", creditBox).at(-1) : visible).checked;
-    const edited = { cashAccountId: x?.id ?? null, expectedRevision: x?.revision ?? null, currencyCode: c, balance: bal.value.trim(), name: name.value.trim(),
-      note: note.value.trim(), type, showOnAccountsPage: shown, includeInAvailableCash: type === "SAVINGS" ? $("input", available).checked : false,
+  function invalid() {
+    const c = code();
+    if (!name.value.trim()) return [name, t("enterName")];
+    if (!currencyOk(c)) return [cur, t("enterCurrency")];
+    if (!validDecimal(bal.value, { signed: true, scale: digitsOf(c) })) return [bal, tn("enterAmountDigits", digitsOf(c))];
+    if (type !== "CREDIT") return null;
+    if (!source.value && !validDecimal(limit.value, { scale: digitsOf(c), positive: true })) return [limit, t("enterLimit")];
+    if (crossCurrency() && ratioMode === "LIMIT" && !validDecimal(ownLimit.value, { scale: digitsOf(c), positive: true })) return [ownLimit, t("enterLimit")];
+    if (crossCurrency() && ratioMode === "RATIO" && !validDecimal(ratio.value, { scale: 8, positive: true })) return [ratio, t("enterRatio")];
+    if (!/^(?:[1-9]|[12]\d|3[01])$/.test(stmt.value)) return [stmt, t("statementRange")];
+    const max = dueType === "FIXED_DAY_OF_MONTH" ? 31 : 365, n = Number(dueValue.value);
+    if (!Number.isInteger(n) || n < 1 || n > max) return [dueValue, t("rangeOf").replace("{max}", max)];
+    return null;
+  }
+  function value() {
+    const kept = source.value === savedSource && ownLimit.value.trim() === ownLimit.defaultValue;
+    return { cashAccountId: x?.id ?? null, expectedRevision: x?.revision ?? null, currencyCode: code(), balance: bal.value.trim(), name: name.value.trim(),
+      note: note.value.trim(), type, showOnAccountsPage: $("input", type === "CREDIT" ? creditVisible : visible).checked,
+      includeInAvailableCash: type === "SAVINGS" ? $("input", available).checked : false,
       credit: type === "CREDIT" ? { limitSourceAccountId: source.value ? Number(source.value) : null, creditLimit: source.value ? "" : limit.value.trim(),
         // The phone works the ratio out from this card's limit; one left as loaded is sent back as it is.
-        limitRatio: !crossCurrency() ? null : ratioMode === "RATIO" ? ratio.value.trim()
-          : source.value === savedSource && ownLimit.value.trim() === ownLimit.defaultValue ? x?.credit?.limitRatio ?? null : null,
-        ratioLimit: crossCurrency() && ratioMode === "LIMIT" && !(source.value === savedSource && ownLimit.value.trim() === ownLimit.defaultValue)
-          ? ownLimit.value.trim() : null,
+        limitRatio: !crossCurrency() ? null : ratioMode === "RATIO" ? ratio.value.trim() : kept ? x?.credit?.limitRatio ?? null : null,
+        ratioLimit: crossCurrency() && ratioMode === "LIMIT" && !kept ? ownLimit.value.trim() : null,
         statementDay: Number(stmt.value), statementDayIncluded: $("input", included).checked,
         dueRule: { type: dueType, value: Number(dueValue.value) } } : null };
-    const cashChanges = detail.cash.map(v => (v.id === x?.id ? edited : unchanged(v)));
-    if (isNew) cashChanges.push(edited);
-    await submit(d, ok, `/api/v1/accounts/${a.id}`, "PUT", write({ expectedRevision: a.revision, name: a.name, note: a.note || "",
-      showDepositSummary: a.showDepositSummary, showInvestmentSummary: a.showInvestmentSummary, cashChanges }),
-      { message: isNew ? t("subaccountAdded") : t("saved") });
-    state.accountTab = "subs";
   }
+  return { nodes, invalid, value };
 }
 
 /** Deleting asks the phone for the scope and a confirmation code; closing without deleting gives the code back. */

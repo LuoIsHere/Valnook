@@ -97,7 +97,7 @@ function endedPage(key) {
 async function preload() {
   const [accounts, instruments, types, positions, categories] = await Promise.all([api("/api/v1/accounts"), api("/api/v1/instruments"),
     api("/api/v1/asset-types"), api("/api/v1/positions"), api("/api/v1/bill-categories")]);
-  state.accounts = accounts.items; state.accountGroups = accounts.groups; state.instruments = instruments.items; state.assetTypes = types.items; state.positions = positions.items;
+  state.accounts = accounts.items; state.accountGroups = accounts.groups; state.creditSources = accounts.creditSourceCandidates || []; state.instruments = instruments.items; state.assetTypes = types.items; state.positions = positions.items;
   state.billCategories = categories.items;
   state.lastSync = Date.now();
 }

@@ -139,7 +139,7 @@ export function expireSession(reason) {
   clearSessionCredentials();
   if (state.heartbeat) clearInterval(state.heartbeat);
   state.viewEpoch++;
-  state.socket?.close(); state.session = null; state.accounts = []; state.instruments = []; state.positions = []; state.assetTypes = [];
+  state.socket?.close(); state.session = null; state.accounts = []; state.creditSources = []; state.instruments = []; state.positions = []; state.assetTypes = [];
   clearAvatarCache();
   // When the phone ended the session its server stops too; otherwise the code on the phone can pair again.
   const key = ({ IDLE_TIMEOUT: "idleEnded", PHONE_BACKGROUND: "phoneBackground", PHONE_ENDED: "phoneEnded", BROWSER_ENDED: "browserEnded" })[reason] || "sessionLost";

@@ -862,6 +862,11 @@ class WebAdminEndToEndTest {
         assertEquals("5000.00", rootCandidate.getString("creditLimit"))
         // A card that shares a limit is never offered as a source.
         assertTrue(candidateList.none { it.getLong("id") == childCash.getLong("id") })
+        // The account list offers the same cards, for a new account's first subaccount.
+        val listed = JSONObject(http(endpoint, "GET", "/api/v1/accounts", cookie = cookie).body)
+            .getJSONArray("creditSourceCandidates").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).getLong("id") } }
+        assertTrue(rootCash.getLong("id") in listed)
+        assertTrue(childCash.getLong("id") !in listed)
         var travel = crossDetail.getJSONArray("cash").getJSONObject(0)
         var travelCredit = travel.getJSONObject("credit")
         assertEquals("6.25", travelCredit.getString("limitRatio"))

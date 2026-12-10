@@ -186,6 +186,8 @@ internal class WebAdminApiRouter(
                 put("accountIds", buildJsonArray { rows.forEach { add(it.account.id) } })
                 put("total", decimal(total.amount)); put("complete", total.complete)
             }) } })
+            // A new account's first subaccount may be a card sharing one of these limits.
+            put("creditSourceCandidates", creditSourceCandidates(snapshot, null))
         })
     }
 
@@ -226,22 +228,24 @@ internal class WebAdminApiRouter(
             put("cash", buildJsonArray {
                 snapshot.cash.filter { it.account_id == id }.forEach { add(cash(it, snapshot, cycles[it.id])) }
             })
-            // Cards with their own limit in every main account, this one's first, as the app lists them.
-            put("creditSourceCandidates", buildJsonArray {
-                val names = snapshot.accounts.associate { it.id to it.name }
-                snapshot.cash.filter { it.type == BalanceAccountType.CREDIT && it.creditProfile?.limitSourceAccountId == null }
-                    .sortedBy { if (it.account_id == id) 0 else 1 }
-                    .forEach { value -> add(buildJsonObject {
-                        put("id", value.id); put("name", value.name); put("currencyCode", value.currency.code)
-                        put("accountId", value.account_id); put("accountName", names[value.account_id].orEmpty())
-                        put("label", "${names[value.account_id].orEmpty()} · ${value.name}")
-                        put("creditLimit", value.creditProfile?.creditLimitMinor?.let {
-                            DecimalRules.format_units(it, value.currency.fraction_digits) })
-                    }) }
-            })
+            put("creditSourceCandidates", creditSourceCandidates(snapshot, id))
             put("deposits", buildJsonArray { deposits.forEach { add(deposit(it)) } })
             put("positions", buildJsonArray { snapshot.positions.filter { it.account_id == id }.forEach { add(position(it)) } })
         })
+    }
+
+    /** Cards with their own limit in every main account, [accountId]'s first, as the app lists them. */
+    private fun creditSourceCandidates(snapshot: AssetSnapshot, accountId: Long?) = buildJsonArray {
+        val names = snapshot.accounts.associate { it.id to it.name }
+        snapshot.cash.filter { it.type == BalanceAccountType.CREDIT && it.creditProfile?.limitSourceAccountId == null }
+            .sortedBy { if (it.account_id == accountId) 0 else 1 }
+            .forEach { value -> add(buildJsonObject {
+                put("id", value.id); put("name", value.name); put("currencyCode", value.currency.code)
+                put("accountId", value.account_id); put("accountName", names[value.account_id].orEmpty())
+                put("label", "${names[value.account_id].orEmpty()} · ${value.name}")
+                put("creditLimit", value.creditProfile?.creditLimitMinor?.let {
+                    DecimalRules.format_units(it, value.currency.fraction_digits) })
+            }) }
     }
 
     private suspend fun saveAccount(sessionId: String, id: Long?, request: WebHttpRequest): WebHttpResponse {
