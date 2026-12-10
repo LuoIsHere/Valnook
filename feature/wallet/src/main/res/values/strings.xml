@@ -8,6 +8,8 @@
     <string name="wallet_funds_activity">Funds activity</string>
     <string name="wallet_previous_month">Previous month</string>
     <string name="wallet_next_month">Next month</string>
+    <string name="wallet_previous_cycle">Previous cycle</string>
+    <string name="wallet_next_cycle">Next cycle</string>
     <string name="wallet_could_not_load_month_retry">Could not load this month. Tap to retry</string>
     <string name="wallet_retry_loading_more">Could not load more. Tap to retry</string>
     <string name="wallet_choose_month">Choose month</string>

@@ -8,6 +8,8 @@
     <string name="wallet_funds_activity">资金变动</string>
     <string name="wallet_previous_month">上个月</string>
     <string name="wallet_next_month">下个月</string>
+    <string name="wallet_previous_cycle">上一期</string>
+    <string name="wallet_next_cycle">下一期</string>
     <string name="wallet_could_not_load_month_retry">本月记录加载失败，点按重试</string>
     <string name="wallet_retry_loading_more">继续加载失败，点按重试</string>
     <string name="wallet_choose_month">选择月份</string>

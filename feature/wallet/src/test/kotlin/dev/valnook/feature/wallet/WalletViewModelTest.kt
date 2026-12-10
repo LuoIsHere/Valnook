@@ -63,6 +63,40 @@ class WalletViewModelTest {
         assertEquals(YearMonth.of(2026,10),vm.ledger.value.month)
         assertTrue(requests.all{it.second.startMs<it.second.endMs})
     }
+    @Test fun a_credit_card_reads_by_cycle_until_months_are_chosen()=runTest(dispatcher) {
+        val profile=CreditAccountProfile(null,5,CreditDueRule.AfterStatementDays(20),null)
+        val credit=snapshot.copy(cash=listOf(CashAccount(1,Currency.of("CNY"),0,1,10,"Card",creditProfile=profile)))
+        val creditOverview=object:OverviewRepository {
+            override fun observeSnapshot()=flowOf(credit)
+            override suspend fun snapshot()=credit
+        }
+        val periods=mutableListOf<LedgerPeriod>()
+        val creditPages=object:PagedCashRepository by pages {
+            override suspend fun cashAccountPeriodPage(cashAccountId:Long,period:LedgerPeriod,cursor:LedgerCursor?,size:Int):List<CashEntry> {
+                periods+=period;return emptyList()
+            }
+        }
+        val vm=WalletViewModel("test",repository,creditOverview,creditPages,clock,SavedStateHandle());runCurrent()
+        vm.select(1);advanceUntilIdle()
+        // Today, October 8, is in the cycle whose statement is on November 5.
+        val current=dev.valnook.domain.calculation.CreditBillingCalendar.cycle(YearMonth.of(2026,11),profile)
+        assertEquals(current,vm.ledger.value.cycle);assertEquals(current,vm.ledger.value.currentCycle)
+        assertEquals(current.period(vm.zone),periods.last());assertFalse(vm.ledger.value.loading)
+
+        vm.byCycle(false);advanceUntilIdle()
+        assertNull(vm.ledger.value.cycle);assertEquals(current,vm.ledger.value.currentCycle)
+        assertEquals(10L to YearMonth.of(2026,10),requests.last().let{it.first to it.second.month})
+
+        vm.cycle(YearMonth.of(2026,10));advanceUntilIdle()
+        assertEquals(YearMonth.of(2026,10),vm.ledger.value.cycle?.month)
+        assertEquals(vm.ledger.value.cycle?.period(vm.zone),periods.last())
+
+        // A savings card has only months; coming back to the credit card starts from this cycle again.
+        vm.select(2);advanceUntilIdle()
+        assertNull(vm.ledger.value.cycle);assertNull(vm.ledger.value.currentCycle)
+        vm.select(1);advanceUntilIdle()
+        assertEquals(current,vm.ledger.value.cycle)
+    }
     @Test fun removing_binding_clears_rows_and_pending_requests()=runTest(dispatcher) {
         val vm=WalletViewModel("test",repository,overview,pages,clock,SavedStateHandle());runCurrent()
         vm.select(1);runCurrent()

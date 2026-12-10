@@ -3,15 +3,22 @@ package dev.valnook.feature.wallet
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.valnook.domain.calculation.CreditBillingCalendar
+import dev.valnook.domain.calculation.CreditCycle
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.time.*
 
+/**
+ * The bound sub-account's changes for [month], or for [cycle] while a credit card's are read by billing cycle.
+ * [currentCycle] is the cycle today is in whenever the sub-account has a statement day, so it can be read by cycle.
+ */
 data class WalletLedger(val month: YearMonth, val rows: List<CashEntry> = emptyList(),
     val loading: Boolean = true, val more: Boolean = false, val appending: Boolean = false,
-    val failed: Boolean = false, val appendFailed: Boolean = false, val generation: Long = 0)
+    val failed: Boolean = false, val appendFailed: Boolean = false, val generation: Long = 0,
+    val cycle: CreditCycle? = null, val currentCycle: CreditCycle? = null)
 data class WalletDraft(val id: Long?, val revision: Long?, val name: String, val boundId: Long?,
     val imageKey: String?, val image: WalletImage? = null, val faceStyle: WalletFaceStyle? = null)
 
@@ -38,6 +45,7 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
     var zone: ZoneId = ZoneId.systemDefault(); private set
     private var boundId: Long?=null
     private var boundCard: Long?=null
+    private var boundProfile: CreditAccountProfile?=null
     private var generation=0L
     private var loadJob: Job?=null
     private var boundsJob: Job?=null
@@ -54,6 +62,12 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
             .flatMapLatest { (now,zone) -> cash.observeTrends(key.first,now,zone) }
             .map { it[key.second].orEmpty() }.catch { emit(emptyList()) }
     }.stateIn(viewModelScope,SharingStarted.WhileSubscribed(0),emptyList())
+    /** The shown cycle's spending, refunds and repayments, again whenever a bill on it changes; null for months. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val cycleTotals:StateFlow<CreditCycleTotals?> = ledger.map { shown -> boundId?.let { id -> shown.cycle?.let { id to it.period(zone) } } }
+        .distinctUntilChanged().flatMapLatest { key ->
+            if(key==null)flowOf(null) else pages.observeCycleTotals(key.first,key.second).map<CreditCycleTotals,CreditCycleTotals?>{it}.catch{emit(null)}
+        }.stateIn(viewModelScope,SharingStarted.WhileSubscribed(0),null)
     val currentCard get()=cards.value?.firstOrNull { it.id==selected.value }
     val currentAccount get()=snapshot.value?.cash?.firstOrNull { it.id==currentCard?.boundCashAccountId }
 
@@ -75,13 +89,18 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
     private fun updateBinding() {
         if(cards.value==null)return
         val id=currentCard?.boundCashAccountId
-        if(boundCard==selected.value && boundId==id)return
+        // The statement day can arrive or change after the card is bound: the snapshot comes on its own.
+        val profile=snapshot.value?.cash?.firstOrNull { it.id==id }?.creditProfile
+        if(boundCard==selected.value && boundId==id){if(profile!=boundProfile){boundProfile=profile;showPeriod()};return}
         val restoring=boundCard==null && selected.value!=null && saved.get<Long>("wallet-bound")==id
-        boundCard=selected.value;boundId=id; saved["wallet-bound"]=id
+        boundCard=selected.value;boundId=id;boundProfile=profile; saved["wallet-bound"]=id
+        // Another card starts from its own default, by cycle for a credit card, not the cycle picked on the last one.
+        if(!restoring){saved["wallet-view"]=null;saved["wallet-cycle"]=null}
         loadJob?.cancel();boundsJob?.cancel();revisionJob?.cancel();generation++
         bounds.value=LedgerBounds(null,null);observedRevision=null
         val month=if(restoring) ledger.value.month else YearMonth.now(clock.withZone(zone))
-        saved["wallet-month"]=month.toString();ledger.value=WalletLedger(month,generation=generation)
+        val (cycle,current)=cycles()
+        saved["wallet-month"]=month.toString();ledger.value=WalletLedger(month,generation=generation,cycle=cycle,currentCycle=current)
         if(id==null){ledger.value=ledger.value.copy(loading=false);return}
         boundsJob=viewModelScope.launch { pages.observeMonthBounds(id).collect { bounds.value=it } }
         revisionJob=viewModelScope.launch {
@@ -93,13 +112,40 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
     fun month(value: YearMonth) {
         if(value==ledger.value.month)return
         saved["wallet-month"]=value.toString()
-        ledger.value=WalletLedger(value,generation=++generation)
+        ledger.value=WalletLedger(value,generation=++generation,cycle=ledger.value.cycle,currentCycle=ledger.value.currentCycle)
         load(false)
+    }
+    /** Reads a credit card's changes by billing cycle or by month; a card without a statement day has only months. */
+    fun byCycle(value: Boolean) { saved["wallet-view"]=if(value) VIEW_CYCLE else VIEW_MONTH; showPeriod() }
+    /** Shows the cycle whose statement falls in [statementMonth], switching to cycles if months were shown. */
+    fun cycle(statementMonth: YearMonth) {
+        saved["wallet-view"]=VIEW_CYCLE;saved["wallet-cycle"]=statementMonth.toString();showPeriod()
+    }
+    /** The cycle to show (null for months) and the one today is in, from the bound card's statement day. */
+    private fun cycles(): Pair<CreditCycle?,CreditCycle?> {
+        val profile=boundProfile?:return null to null
+        val current=runCatching{CreditBillingCalendar.currentCycle(today.value,profile)}.getOrNull()?:return null to null
+        if(saved.get<String>("wallet-view")==VIEW_MONTH)return null to current
+        val chosen=saved.get<String>("wallet-cycle")?.let{runCatching{CreditBillingCalendar.cycle(YearMonth.parse(it),profile)}.getOrNull()}
+        return (chosen?:current) to current
+    }
+    /** Moves to the cycle or month now chosen; true when that changed what is shown and it is loading again. */
+    private fun showPeriod(): Boolean {
+        val (cycle,current)=cycles()
+        val shown=ledger.value
+        if(shown.cycle==cycle){if(shown.currentCycle!=current)ledger.value=shown.copy(currentCycle=current);return false}
+        ledger.value=WalletLedger(shown.month,generation=++generation,cycle=cycle,currentCycle=current)
+        if(boundId==null){ledger.value=ledger.value.copy(loading=false);return false}
+        load(false)
+        return true
     }
     fun refreshTime() {
         val current=ZoneId.systemDefault()
-        if(current!=zone){zone=current;load(false)}
+        val moved=current!=zone
+        zone=current
         today.value=LocalDate.now(clock.withZone(zone))
+        // A new day can begin the next cycle, shown at once when no other cycle was picked.
+        if(!showPeriod() && moved)load(false)
     }
     fun retry()=load(false)
     fun more() { if(ledger.value.more && !ledger.value.loading && !ledger.value.appending)load(true) }
@@ -109,15 +155,19 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
         loadJob?.cancel()
         val ticket=++generation
         val range=LedgerMonth(previous.month,zone)
+        val cycle=previous.cycle
         ledger.value=previous.copy(rows=if(append || keepRows) previous.rows else emptyList(),
             loading=!append,appending=append,failed=false,appendFailed=false,generation=ticket)
         loadJob=viewModelScope.launch {
             try {
                 val last=if(append)previous.rows.lastOrNull() else null
-                val loaded=pages.cashAccountMonthPage(id,range,last?.let{LedgerCursor(it.occurred_at_ms,it.id)},51)
+                val cursor=last?.let{LedgerCursor(it.occurred_at_ms,it.id)}
+                val loaded=if(cycle==null)pages.cashAccountMonthPage(id,range,cursor,51)
+                    else pages.cashAccountPeriodPage(id,cycle.period(range.zone),cursor,51)
                 if(ticket!=generation || boundId!=id || range.zone!=zone)return@launch
                 val rows=if(append)previous.rows+loaded.take(50) else loaded.take(50)
-                ledger.value=WalletLedger(range.month,rows.distinctBy{it.id},false,loaded.size>50,generation=ticket)
+                ledger.value=WalletLedger(range.month,rows.distinctBy{it.id},false,loaded.size>50,generation=ticket,
+                    cycle=cycle,currentCycle=previous.currentCycle)
             } catch(cancelled:CancellationException){throw cancelled}
             catch(_:Exception){if(ticket==generation)ledger.value=ledger.value.copy(loading=false,appending=false,failed=!append,appendFailed=append)}
         }
@@ -136,6 +186,7 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
     }
     fun delete(card: WalletCard)=mutate { repository.delete(card.id,card.revision);select(null) }
     fun reorder(expected: List<Long>, ids: List<Long>)=mutate { repository.reorder(expected,ids); mutableCards.value=repository.observeCards().first() }
+    private companion object { const val VIEW_CYCLE="cycle"; const val VIEW_MONTH="month" }
     private fun mutate(action:suspend ()->Unit) {
         if(busy.value)return
         busy.value=true;operationFailed.value=false;failure.value=null

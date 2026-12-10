@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
+import dev.valnook.domain.calculation.CreditBillingCalendar
 import dev.valnook.domain.model.*
 import java.time.*
 
@@ -46,6 +47,7 @@ import java.time.*
         val today by vm.today.collectAsStateWithLifecycle()
         val bounds by vm.bounds.collectAsStateWithLifecycle()
         val trend by vm.trend.collectAsStateWithLifecycle()
+        val cycleTotals by vm.cycleTotals.collectAsStateWithLifecycle()
         val account=snapshot?.cash?.firstOrNull{it.id==card.boundCashAccountId}
         val parent=snapshot?.accounts?.firstOrNull{it.id==account?.account_id}
         val names=remember(snapshot){snapshot?.cash.orEmpty().associate { cash->cash.id to listOf(snapshot?.accounts?.firstOrNull{it.id==cash.account_id}?.name,cash.name).filterNotNull().joinToString(" · ") }}
@@ -99,8 +101,10 @@ import java.time.*
                     return Offset(0f,(old-collapse)*headerPx)
                 }
             }}
-            var shownMonth by rememberSaveable { mutableStateOf(ledger.month.toString()) }
-            LaunchedEffect(ledger.month){if(shownMonth!=ledger.month.toString()){list.scrollToItem(0);shownMonth=ledger.month.toString()}}
+            // A cycle and a month are told apart, so switching between them is a new page of changes too.
+            val shownPeriod=ledger.cycle?.let{"cycle-${it.month}"}?:"month-${ledger.month}"
+            var shownMonth by rememberSaveable { mutableStateOf(shownPeriod) }
+            LaunchedEffect(shownPeriod){if(shownMonth!=shownPeriod){list.scrollToItem(0);shownMonth=shownPeriod}}
             Column(Modifier.fillMaxSize().nestedScroll(nested).padding(top=LocalPageTopSpace.current,bottom=LocalPageBottomSpace.current)) {
                 // At rest the card's glow spreads on every side. As the header collapses the glow fades out and the clip
                 // closes in, but always reaches past the opaque panel's rounded corners: the panel covers the card, not the clip.
@@ -154,9 +158,9 @@ import java.time.*
                                 val last=bounds.lastMs?.let{YearMonth.from(Instant.ofEpochMilli(it).atZone(vm.zone))}?:current
                                 val minimum=minOf(first,current);val maximum=maxOf(last,current)
                                 val locale=LocalConfiguration.current.locales[0]
-                                // As on the sub-account page: the title, with the month and its arrows at the end of its line.
-                                Row(Modifier.fillMaxWidth().padding(top=4.dp).testTag("wallet-changes-header"),verticalAlignment=Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.wallet_funds_activity),Modifier.weight(1f).semantics{heading()},style=MaterialTheme.typography.titleMedium)
+                                val profile=account.creditProfile
+                                val currentCycle=ledger.currentCycle?.takeIf{profile!=null}
+                                @Composable fun MonthControls() {
                                     IconButton({vm.month(maxOf(ledger.month.minusMonths(1),minimum))},Modifier.size(36.dp).testTag("wallet-month-previous"),
                                         enabled=ledger.month>minimum){ChevronIcon(false,stringResource(R.string.wallet_previous_month))}
                                     TextButton({chooseMonth=true},Modifier.testTag("wallet-month"),contentPadding=PaddingValues(horizontal=8.dp)) {
@@ -165,17 +169,50 @@ import java.time.*
                                     IconButton({vm.month(minOf(ledger.month.plusMonths(1),maximum))},Modifier.size(36.dp).testTag("wallet-month-next"),
                                         enabled=ledger.month<maximum){ChevronIcon(true,stringResource(R.string.wallet_next_month))}
                                 }
+                                if(profile==null || currentCycle==null) {
+                                    // As on the sub-account page: the title, with the month and its arrows at the end of its line.
+                                    Row(Modifier.fillMaxWidth().padding(top=4.dp).testTag("wallet-changes-header"),verticalAlignment=Alignment.CenterVertically) {
+                                        Text(stringResource(R.string.wallet_funds_activity),Modifier.weight(1f).semantics{heading()},style=MaterialTheme.typography.titleMedium)
+                                        MonthControls()
+                                    }
+                                } else Column(Modifier.fillMaxWidth().padding(top=4.dp)) {
+                                    // As a credit sub-account's page: the title with by cycle or by month, then the arrows below.
+                                    Row(Modifier.fillMaxWidth().testTag("wallet-changes-header"),verticalAlignment=Alignment.CenterVertically) {
+                                        Text(stringResource(R.string.wallet_funds_activity),Modifier.weight(1f).semantics{heading()},style=MaterialTheme.typography.titleMedium)
+                                        cashSlots.ledgerViewSwitch(ledger.cycle!=null,vm::byCycle)
+                                    }
+                                    Row(Modifier.fillMaxWidth().padding(top=4.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
+                                        val cycle=ledger.cycle
+                                        if(cycle==null)MonthControls()
+                                        else {
+                                            // From the cycle of the first change, or this one if later, to the cycle of the last change or this one.
+                                            fun cycleOf(ms:Long?)=ms?.let{CreditBillingCalendar.currentCycle(Instant.ofEpochMilli(it).atZone(vm.zone).toLocalDate(),profile).month}
+                                            val firstCycle=minOf(cycleOf(bounds.firstMs)?:currentCycle.month,currentCycle.month)
+                                            val lastCycle=maxOf(cycleOf(bounds.lastMs)?:currentCycle.month,currentCycle.month)
+                                            IconButton({vm.cycle(maxOf(cycle.month.minusMonths(1),firstCycle))},Modifier.size(36.dp).testTag("wallet-cycle-previous"),
+                                                enabled=cycle.month>firstCycle){ChevronIcon(false,stringResource(R.string.wallet_previous_cycle))}
+                                            Text(cashSlots.cycleLabel(cycle,cycle.month==currentCycle.month,today),
+                                                Modifier.padding(horizontal=8.dp).testTag("wallet-cycle"),style=MaterialTheme.typography.titleSmall)
+                                            IconButton({vm.cycle(minOf(cycle.month.plusMonths(1),lastCycle))},Modifier.size(36.dp).testTag("wallet-cycle-next"),
+                                                enabled=cycle.month<lastCycle){ChevronIcon(true,stringResource(R.string.wallet_next_cycle))}
+                                        }
+                                    }
+                                }
                             }
+                            val totals=cycleTotals
+                            if(ledger.cycle!=null && totals!=null)item("cycle-totals"){cashSlots.cycleTotals(totals,account,Modifier.padding(top=8.dp))}
                             if(ledger.loading && ledger.rows.isEmpty())item("loading"){Box(Modifier.fillMaxWidth().height(80.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(22.dp))}}
                             else if(ledger.failed)item("error"){TextButton(vm::retry){Text(stringResource(R.string.wallet_could_not_load_month_retry))}}
-                            else if(ledger.rows.isEmpty())item("empty"){cashSlots.emptyMonth(Modifier.padding(top=4.dp))}
+                            else if(ledger.rows.isEmpty())item("empty"){
+                                if(ledger.cycle!=null)cashSlots.emptyCycle(Modifier.padding(top=8.dp)) else cashSlots.emptyMonth(Modifier.padding(top=4.dp))
+                            }
                             // Newest first, so each day's changes stay together in their order.
                             days.forEach { (date,rows) ->
                                 item("day-$date"){cashSlots.dayGroup(date,rows){id->onEntry(account.account_id,account.id,id)}}
                             }
                             if(ledger.more)item("more") {
                                 if(ledger.appendFailed)TextButton(vm::more){Text(stringResource(R.string.wallet_retry_loading_more))}
-                                else {LaunchedEffect(ledger.rows.size,ledger.month){vm.more()};Box(Modifier.fillMaxWidth().height(40.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(18.dp))}}
+                                else {LaunchedEffect(ledger.rows.size,shownPeriod){vm.more()};Box(Modifier.fillMaxWidth().height(40.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(18.dp))}}
                             }
                         }
                     }

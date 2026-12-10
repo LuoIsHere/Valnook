@@ -191,3 +191,18 @@ private fun amount(minor: Long, account: CashAccount) = DecimalRules.format_disp
         }
     }
 }
+
+/** [LedgerViewSwitch] for pages outside this module, which choose by cycle with a flag. */
+@Composable fun CashLedgerViewSwitch(byCycle: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) =
+    LedgerViewSwitch(if (byCycle) CashLedgerView.CYCLE else CashLedgerView.MONTH,
+        { onChange(it == CashLedgerView.CYCLE) }, modifier)
+
+/** A billing cycle named by its dates, marked when it is the one [today] is in, as the sub-account page pages them. */
+@Composable fun cashCycleLabel(cycle: CreditCycle, current: Boolean, today: LocalDate): String {
+    val range = cycleRangeLabel(cycle, LocalConfiguration.current.locales[0], today)
+    return if (current) stringResource(R.string.cash_cycle_this_one, range) else range
+}
+
+/** [CycleTotalsRow] for pages outside this module. */
+@Composable fun CashCycleTotals(totals: CreditCycleTotals, account: CashAccount, modifier: Modifier = Modifier) =
+    CycleTotalsRow(totals, account, modifier)

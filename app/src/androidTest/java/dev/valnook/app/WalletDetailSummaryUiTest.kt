@@ -22,7 +22,9 @@ import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.domain.repository.SetCashBalance
 import dev.valnook.domain.money.DecimalRules
+import dev.valnook.designsystem.cycleRangeLabel
 import dev.valnook.designsystem.localMonthLabel
+import dev.valnook.domain.calculation.CreditBillingCalendar
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -147,6 +149,45 @@ class WalletDetailSummaryUiTest {
             luminance(inside) < luminance(around) - 3)
         image.recycle()
         save("credit-dark")
+    }
+
+    @Test fun credit_reads_its_changes_by_cycle_until_months_are_chosen() {
+        val cash = create(CashBalanceChange("CNY", -12_300, null, name = "Visa card", type = BalanceAccountType.CREDIT,
+            credit = CreditAccountInput(5_000_000, 7, CreditDueRule.AfterStatementDays(20), null)))
+        val vm = show(cash.id)
+        val today = vm.today.value
+        val current = CreditBillingCalendar.currentCycle(today, requireNotNull(cash.creditProfile))
+        rule.waitUntil(10_000) { vm.ledger.value.cycle == current && !vm.ledger.value.loading }
+        val locale = rule.activity.resources.configuration.locales[0]
+        rule.onNodeWithTag("wallet-ledger").performScrollToKey("month")
+        rule.onNodeWithTag("cash-view-cycle").assertIsSelected()
+        rule.onNodeWithTag("wallet-cycle").assertTextEquals(
+            string(CashR.string.cash_cycle_this_one, cycleRangeLabel(current, locale, today)))
+        // The switch shares the title's line; the cycle and its arrows sit under it.
+        val header = bounds("wallet-changes-header")
+        assertTrue(bounds("cash-ledger-view").center.y in header.top..header.bottom)
+        assertTrue(bounds("wallet-cycle").top >= header.bottom - 1)
+        // The opening balance is the card's only change, so there is no other cycle to page to.
+        rule.onNodeWithTag("wallet-cycle-previous").assertIsNotEnabled()
+        rule.onNodeWithTag("wallet-cycle-next").assertIsNotEnabled()
+        rule.onNodeWithTag("wallet-ledger").performScrollToKey("cycle-totals")
+        rule.onNodeWithTag("cash-cycle-totals").assertExists()
+        rule.onNodeWithTag("wallet-ledger").performScrollToKey("day-$today")
+        rule.onNodeWithTag("cash-day-$today").assertExists()
+
+        rule.runOnUiThread { vm.cycle(current.month.minusMonths(1)) }
+        rule.waitUntil(10_000) { vm.ledger.value.cycle?.month == current.month.minusMonths(1) && !vm.ledger.value.loading }
+        rule.onNodeWithTag("wallet-ledger").performScrollToKey("empty")
+        rule.onNodeWithText(string(CashR.string.cash_cycle_empty)).assertExists()
+        rule.onNodeWithTag("cash-day-$today").assertDoesNotExist()
+
+        rule.onNodeWithTag("wallet-ledger").performScrollToKey("month")
+        rule.onNodeWithTag("cash-view-month").performClick()
+        rule.waitUntil(10_000) { vm.ledger.value.cycle == null && !vm.ledger.value.loading }
+        rule.onNodeWithTag("cash-view-month").assertIsSelected()
+        rule.onNodeWithTag("wallet-month").assertTextEquals(localMonthLabel(vm.ledger.value.month, locale))
+        rule.onNodeWithTag("cash-cycle-totals").assertDoesNotExist()
+        save("credit-by-cycle")
     }
 
     @Test fun changes_sit_in_one_card_per_day_with_the_balance_after_each() {
