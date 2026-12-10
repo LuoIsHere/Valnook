@@ -37,6 +37,8 @@ internal class WebAdminApiRouter(
         withContext(Dispatchers.IO) { route(webSessionId, request) }
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (error: FieldError) {
+        failure(400, error.code.name, field = error.field)
     } catch (error: DomainException) {
         domainError(error.code)
     } catch (error: WebAdminException) {
@@ -255,23 +257,23 @@ internal class WebAdminApiRouter(
         val profiles = cashRows.mapValues { it.value.creditProfile }
         val changes = body["cashChanges"]?.jsonArray?.map { value ->
             val row = value.jsonObject
-            val currency = Currency.of(row.text("currencyCode"))
+            val currency = row.currency()
             val type = row.optionalText("type")?.let(BalanceAccountType::valueOf) ?: BalanceAccountType.SAVINGS
             val credit = if (type == BalanceAccountType.CREDIT) {
                 val value = row["credit"]?.jsonObject ?: throw IllegalArgumentException()
                 val source = value.optionalLong("limitSourceAccountId")
                 // A source in another currency takes the ratio as typed or as this card's limit; without either the
                 // card keeps the ratio it has while its source stays.
-                val ratio = value.optionalText("limitRatio")?.let { DecimalRules.parse_e8(it, positive = true) }
+                val ratio = value.optionalText("limitRatio")?.let { parsed("limitRatio") { DecimalRules.parse_e8(it, positive = true) } }
                     ?: value.optionalText("ratioLimit")?.let { text ->
                         val sourceRow = source?.let(cashRows::get) ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID)
                         CreditLimitRatio.fromLimits(sourceRow.creditProfile?.creditLimitMinor
                             ?: throw DomainException(ErrorCode.CREDIT_SOURCE_INVALID), sourceRow.currency,
-                            DecimalRules.parse_minor(text, currency, positive = true), currency)
+                            parsed("ratioLimit") { DecimalRules.parse_minor(text, currency, positive = true) }, currency)
                     }
                 val due = value["dueRule"]?.jsonObject ?: throw IllegalArgumentException()
                 CreditAccountInput(
-                    if (source == null) DecimalRules.parse_minor(value.text("creditLimit"), currency) else null,
+                    if (source == null) value.minor("creditLimit", currency) else null,
                     value.long("statementDay").toInt(),
                     when (due.text("type")) {
                         "AFTER_STATEMENT_DAYS" -> CreditDueRule.AfterStatementDays(due.long("value").toInt())
@@ -282,7 +284,7 @@ internal class WebAdminApiRouter(
                         ?: row.optionalLong("cashAccountId")?.let { profiles[it]?.statementDayIncluded } ?: true,
                     ratio)
             } else null
-            CashBalanceChange(currency.code, DecimalRules.parse_signed_minor(row.text("balance"), currency),
+            CashBalanceChange(currency.code, row.signedMinor("balance", currency),
                 row.optionalLong("expectedRevision"), row.optionalLong("cashAccountId"),
                 row.optionalText("name") ?: currency.code, row.optionalText("note").orEmpty(), type, credit,
                 includeInAvailableCash = row.optionalBoolean("includeInAvailableCash"), showOnAccountsPage = row.optionalBoolean("showOnAccountsPage"))
@@ -345,9 +347,9 @@ internal class WebAdminApiRouter(
 
     private suspend fun editCashEntry(sessionId: String, id: Long, request: WebHttpRequest): WebHttpResponse {
         val body = body(request)
-        val currency = Currency.of(body.text("currencyCode"))
+        val currency = body.currency()
         return save(sessionId, body, EditCashEntry(body.operationId(), id, body.long("expectedRevision"),
-            DecimalRules.parse_signed_minor(body.text("amount"), currency), body.long("occurredAtMs"),
+            body.signedMinor("amount", currency), body.long("occurredAtMs"),
             body.optionalText("note").orEmpty()))
     }
 
@@ -392,7 +394,7 @@ internal class WebAdminApiRouter(
         val body = body(request)
         val command = SaveInstrument(body.operationId(), id, body.optionalLong("expectedRevision"),
             body.text("name"), body.text("symbol"), body.long("typeId"), body.text("currencyCode"),
-            DecimalRules.parse_units(body.text("currentPrice"), 5), body.optionalBoolean("currencyPriceConfirmed") ?: false)
+            body.units("currentPrice", 5), body.optionalBoolean("currencyPriceConfirmed") ?: false)
         return save(sessionId, body, command)
     }
 
@@ -401,7 +403,7 @@ internal class WebAdminApiRouter(
         val changes = (body["changes"]?.jsonArray ?: throw IllegalArgumentException()).map {
             val row = it.jsonObject
             InstrumentPriceChange(row.long("instrumentId"), row.long("expectedRevision"),
-                DecimalRules.parse_units(row.text("price"), 5))
+                row.units("price", 5))
         }
         return save(sessionId, body, UpdateInstrumentPrices(body.operationId(), changes))
     }
@@ -451,24 +453,24 @@ internal class WebAdminApiRouter(
 
     private suspend fun recordTrade(sessionId: String, positionId: Long, request: WebHttpRequest): WebHttpResponse {
         val body = body(request)
-        val currency = Currency.of(body.text("currencyCode"))
+        val currency = body.currency()
         return save(sessionId, body, RecordInvestmentTrade(body.operationId(), positionId,
-            Direction.valueOf(body.text("direction").uppercase()), DecimalRules.parse_e8(body.text("quantity"), true),
-            DecimalRules.parse_e8(body.text("executionPrice"), true), body.long("occurredAtMs"),
+            Direction.valueOf(body.text("direction").uppercase()), body.units("quantity", 8, true),
+            body.units("executionPrice", 8, true), body.long("occurredAtMs"),
             body.optionalBoolean("cashLinked") ?: false, body.optionalLong("cashAccountId"),
-            DecimalRules.parse_minor(body.optionalText("fee") ?: "0", currency),
+            parsed("fee") { DecimalRules.parse_minor(body.optionalText("fee") ?: "0", currency) },
             body.optionalLong("accountId"), body.optionalLong("instrumentId"),
             setAsCurrentPrice = body.optionalBoolean("setAsCurrentPrice") ?: false))
     }
 
     private suspend fun editTrade(sessionId: String, id: Long, request: WebHttpRequest): WebHttpResponse {
         val body = body(request)
-        val currency = Currency.of(body.text("currencyCode"))
+        val currency = body.currency()
         return save(sessionId, body, EditInvestmentTrade(body.operationId(), id, body.long("expectedRevision"),
-            Direction.valueOf(body.text("direction").uppercase()), DecimalRules.parse_e8(body.text("quantity"), true),
-            DecimalRules.parse_e8(body.text("executionPrice"), true), body.long("occurredAtMs"),
+            Direction.valueOf(body.text("direction").uppercase()), body.units("quantity", 8, true),
+            body.units("executionPrice", 8, true), body.long("occurredAtMs"),
             body.optionalBoolean("cashLinked") ?: false, body.optionalLong("cashAccountId"),
-            DecimalRules.parse_minor(body.optionalText("fee") ?: "0", currency)))
+            parsed("fee") { DecimalRules.parse_minor(body.optionalText("fee") ?: "0", currency) }))
     }
 
     private suspend fun deleteTrade(sessionId: String, id: Long, request: WebHttpRequest): WebHttpResponse {
@@ -478,20 +480,20 @@ internal class WebAdminApiRouter(
 
     private suspend fun openDeposit(sessionId: String, request: WebHttpRequest): WebHttpResponse {
         val body = body(request)
-        val currency = Currency.of(body.text("currencyCode"))
+        val currency = body.currency()
         return save(sessionId, body, OpenTermDeposit(body.operationId(), body.long("accountId"), currency.code,
-            DecimalRules.parse_minor(body.text("principal"), currency, true),
-            DecimalRules.parse_units(body.text("annualRatePercent"), 8), body.long("startEpochDay"),
+            body.minor("principal", currency, true),
+            body.units("annualRatePercent", 8), body.long("startEpochDay"),
             body.long("endEpochDay"), body.optionalBoolean("cashLinked") ?: false,
             body.optionalLong("cashAccountId")))
     }
 
     private suspend fun editDeposit(sessionId: String, id: Long, request: WebHttpRequest): WebHttpResponse {
         val body = body(request)
-        val currency = Currency.of(body.text("currencyCode"))
+        val currency = body.currency()
         return save(sessionId, body, EditTermDeposit(body.operationId(), id, body.long("expectedRevision"),
-            DecimalRules.parse_minor(body.text("principal"), currency, true),
-            DecimalRules.parse_units(body.text("annualRatePercent"), 8), body.long("startEpochDay"),
+            body.minor("principal", currency, true),
+            body.units("annualRatePercent", 8), body.long("startEpochDay"),
             body.long("endEpochDay"), body.optionalBoolean("openCashLinked") ?: false,
             body.optionalBoolean("closeCashLinked"), body.optionalLong("openCashAccountId"),
             body.optionalLong("closeCashAccountId")))
@@ -713,26 +715,45 @@ internal class WebAdminApiRouter(
 
     private fun JsonObject.operationId(): String = text("operationId").also(UUID::fromString)
     private fun JsonObject.text(name: String): String = this[name]?.jsonPrimitive?.content
-        ?.takeIf { it.length <= 500 } ?: throw IllegalArgumentException()
+        ?.takeIf { it.length <= 500 } ?: throw FieldError(name)
     private fun JsonObject.optionalText(name: String): String? = this[name]?.let {
         if (it is JsonNull) null else it.jsonPrimitive.content.takeIf { value -> value.length <= if (name == "note") 2000 else 500 }
-            ?: throw IllegalArgumentException()
+            ?: throw FieldError(name)
     }
-    private fun JsonObject.long(name: String): Long = this[name]?.jsonPrimitive?.longOrNull ?: throw IllegalArgumentException()
+    private fun JsonObject.long(name: String): Long = this[name]?.jsonPrimitive?.longOrNull ?: throw FieldError(name)
     private fun JsonObject.optionalLong(name: String): Long? = this[name]?.let {
-        if (it is JsonNull) null else it.jsonPrimitive.longOrNull ?: throw IllegalArgumentException()
+        if (it is JsonNull) null else it.jsonPrimitive.longOrNull ?: throw FieldError(name)
     }
-    private fun JsonObject.longs(name: String): List<Long> = (this[name] as? JsonArray ?: throw IllegalArgumentException())
-        .map { it.jsonPrimitive.longOrNull ?: throw IllegalArgumentException() }
+    private fun JsonObject.longs(name: String): List<Long> = (this[name] as? JsonArray ?: throw FieldError(name))
+        .map { it.jsonPrimitive.longOrNull ?: throw FieldError(name) }
     private fun JsonObject.optionalBoolean(name: String): Boolean? = this[name]?.let {
-        if (it is JsonNull) null else it.jsonPrimitive.booleanOrNull ?: throw IllegalArgumentException()
+        if (it is JsonNull) null else it.jsonPrimitive.booleanOrNull ?: throw FieldError(name)
+    }
+    private fun JsonObject.currency(name: String = "currencyCode"): Currency = parsed(name) { Currency.of(text(name)) }
+    private fun JsonObject.minor(name: String, currency: Currency, positive: Boolean = false): Long =
+        parsed(name) { DecimalRules.parse_minor(text(name), currency, positive) }
+    private fun JsonObject.signedMinor(name: String, currency: Currency): Long =
+        parsed(name) { DecimalRules.parse_signed_minor(text(name), currency) }
+    private fun JsonObject.units(name: String, scale: Int, positive: Boolean = false): Long =
+        parsed(name) { DecimalRules.parse_units(text(name), scale, positive) }
+
+    /**
+     * Runs [parse] for the request field [name]: a value it refuses (format, decimal places, sign, range, currency)
+     * is answered with that field's JSON name, so the page can point at the input the user typed it in.
+     */
+    private inline fun <T> parsed(name: String, parse: () -> T): T = try {
+        parse()
+    } catch (error: DomainException) {
+        throw FieldError(name, error.code)
     }
 
     private fun success(value: JsonObject) = WebHttpResponse(200, "application/json; charset=utf-8", value.toString())
 
-    private fun failure(status: Int, code: String, refresh: Boolean = false) = WebHttpResponse(status,
+    /** [field]: the JSON name of the request field that was refused, when one was. */
+    private fun failure(status: Int, code: String, refresh: Boolean = false, field: String? = null) = WebHttpResponse(status,
         "application/json; charset=utf-8", buildJsonObject { put("error", buildJsonObject {
             put("code", code); put("messageKey", code.lowercase()); put("refreshRequired", refresh)
+            if (field != null) put("field", field)
         }) }.toString())
 
     private fun domainError(code: ErrorCode): WebHttpResponse = when (code) {
@@ -776,3 +797,6 @@ internal class WebAdminApiRouter(
         val OPERATION = Regex("/api/v1/operations/([0-9a-fA-F-]{36})")
     }
 }
+
+/** A request field the phone could not take, by its JSON name; answered as [code] with that name. */
+private class FieldError(val field: String, val code: ErrorCode = ErrorCode.FORMAT) : RuntimeException(field)

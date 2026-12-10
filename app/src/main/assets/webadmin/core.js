@@ -185,6 +185,7 @@ async function api(path, options = {}) {
     const error = new Error(payload?.error?.code || `HTTP_${response.status}`);
     error.code = payload?.error?.code;
     error.refreshRequired = payload?.error?.refreshRequired;
+    error.field = payload?.error?.field;
     const expectedUnauthenticated = path.startsWith("/api/v1/pair/") || path === "/api/v1/session/resume";
     if ((response.status === 401 || response.status === 410) && !expectedUnauthenticated) hooks.expire?.();
     throw error;
@@ -218,6 +219,11 @@ const domainMessages = {
   PRECISION: ["小数位过多：金额按币种精度，现价最多 5 位，成交价、份额与利率最多 8 位。", "Too many decimal places. Amounts follow currency precision; current prices allow up to 5, and trade prices, quantities, and rates up to 8."],
   OVERFLOW: ["数值超出支持范围。", "This value exceeds the supported range."],
   POSITIVE: ["请输入大于零的数值。", "Enter a value greater than zero."],
+  // The same refusals for one named field; {field} is that field's label.
+  fieldFORMAT: ["{field}格式不正确。", "{field}: check the format."],
+  fieldPRECISION: ["{field}的小数位数过多。", "{field}: too many decimal places."],
+  fieldOVERFLOW: ["{field}超出支持范围。", "{field}: the value is out of range."],
+  fieldPOSITIVE: ["{field}需要大于零。", "{field}: enter a value greater than zero."],
   DATE: ["请检查日期和时间范围。", "Check the date and time range."],
   INSUFFICIENT_CASH: ["所选子账户余额不足。", "The selected subaccount has insufficient funds."],
   NOT_MATURED: ["存单尚未到期，暂时不能结算。", "This deposit has not matured yet."],

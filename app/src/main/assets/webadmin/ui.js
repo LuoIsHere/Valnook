@@ -1,7 +1,7 @@
 // Building blocks shared by every page: icons, amounts, buttons, dialogs, menus, notes and form controls.
 // The server allows no inline style attributes: styles set here go through the CSSOM (style.setProperty).
 import { state, t, tn, hooks } from "./core.js";
-import { decimalText } from "./decimal.js";
+import { decimalText, plainDecimal } from "./decimal.js";
 import { symbols, uiSymbols, billSymbols } from "./symbols.js";
 
 export const $ = (s, r = document) => r.querySelector(s);
@@ -298,9 +298,9 @@ export function seg(options, value, onchange, cls = "") {
   box.value = value; paint(value);
   return box;
 }
-/** Decimal check with the currency's fraction digits, as the server validates. */
+/** Decimal check with the currency's fraction digits, as the server validates; separators are allowed, see plainDecimal. */
 export function validDecimal(value, { signed = false, scale = 2, positive = false } = {}) {
-  const v = String(value).trim().replaceAll(",", "");
+  const v = plainDecimal(value);
   if (!(signed ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/).test(v)) return false;
   if ((v.split(".")[1]?.replace(/0+$/, "").length || 0) > scale) return false;
   return !positive || /[1-9]/.test(v);

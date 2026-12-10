@@ -1,5 +1,5 @@
 import { api, state, t, tn } from "./core.js";
-import { decAdd, decNeg } from "./decimal.js";
+import { decAdd, decNeg, plainDecimal } from "./decimal.js";
 import { el, sym, money, fmt, gradient, btn, iconBtn, dialog, field, input, textarea, select, toggle, seg, menu, validDecimal, markInvalid,
   digitsOf, pct, $, $$, relative, toast, epochDay, localDay, confirmDialog } from "./ui.js";
 import { go } from "./router.js";
@@ -325,8 +325,8 @@ function subaccountFields(candidates, x, { name: defaultName = "", nameLabel = t
     type = v; sync();
   }, "lg");
   const name = input("name", x?.name || defaultName, { maxlength: 40 });
-  const cur = input("cur", x?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !isNew && x.currencyLocked, class: "upper" });
-  const bal = input("bal", x ? x.balance : "0", { inputmode: "decimal" });
+  const cur = input("cur", x?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !isNew && x.currencyLocked, class: "upper", "data-field": "currencyCode" });
+  const bal = input("bal", x ? x.balance : "0", { inputmode: "decimal", "data-field": "balance" });
   const note = textarea("note", x?.note || "", { rows: 2 });
   const visible = toggle(t("showOnAccounts"), "visible", x?.showOnAccountsPage ?? true, t("showOnAccountsHint"));
   const available = toggle(t("includeAvailable"), "available", x?.includeInAvailableCash ?? true, t("includeAvailableHint"));
@@ -350,14 +350,14 @@ function subaccountFields(candidates, x, { name: defaultName = "", nameLabel = t
   // The ratio to a source in another currency: typed as this card's limit (the default) or as the ratio.
   let ratioMode = "LIMIT";
   const ratioSeg = seg([{ value: "LIMIT", label: t("ratioByLimit") }, { value: "RATIO", label: t("ratioByRatio") }], ratioMode, v => { ratioMode = v; sync(); });
-  const ownLimit = input("ownLimit", x?.credit?.limitRatio && x.credit.totalLimit ? x.credit.totalLimit : "", { inputmode: "decimal" });
-  const ratio = input("ratio", x?.credit?.limitRatio ?? "", { inputmode: "decimal" });
+  const ownLimit = input("ownLimit", x?.credit?.limitRatio && x.credit.totalLimit ? x.credit.totalLimit : "", { inputmode: "decimal", "data-field": "ratioLimit" });
+  const ratio = input("ratio", x?.credit?.limitRatio ?? "", { inputmode: "decimal", "data-field": "limitRatio" });
   const ownLimitField = field(t("ratioByLimit"), ownLimit), ratioField = field(t("ratioByRatio"), ratio);
   const ratioHint = el("p", { class: "hint full" });
   const ratioBox = el("div", { class: "form full" }, el("div", { class: "fld full" }, el("span", { class: "lbl", text: t("ratioMode") }), ratioSeg),
     ownLimitField, ratioField, ratioHint);
-  const limit = input("limit", x?.credit?.creditLimit ?? "10000", { inputmode: "decimal" });
-  const stmt = input("stmt", String(x?.credit?.statementDay ?? 12), { inputmode: "numeric", maxlength: 2 });
+  const limit = input("limit", x?.credit?.creditLimit ?? "10000", { inputmode: "decimal", "data-field": "creditLimit" });
+  const stmt = input("stmt", String(x?.credit?.statementDay ?? 12), { inputmode: "numeric", maxlength: 2, "data-field": "statementDay" });
   let dueType = x?.credit?.dueRule?.type || "AFTER_STATEMENT_DAYS";
   const dueValue = input("due", String(x?.credit?.dueRule?.value ?? 20), { inputmode: "numeric", maxlength: 3 });
   const dueField = field(t("dueDaysLabel"), dueValue);
@@ -387,7 +387,7 @@ function subaccountFields(candidates, x, { name: defaultName = "", nameLabel = t
     if (from && crossCurrency()) {
       $("label", ownLimitField).textContent = t("ratioLimitField").replace("{cur}", c);
       $("label", ratioField).textContent = t("ratioField").replace("{cur}", c).replace("{src}", from.currencyCode);
-      const typed = ratioMode === "LIMIT" ? ratioFromLimit(from.creditLimit, from.currencyCode, ownLimit.value, c) : ratio.value.trim();
+      const typed = ratioMode === "LIMIT" ? ratioFromLimit(from.creditLimit, from.currencyCode, ownLimit.value, c) : plainDecimal(ratio.value);
       const derived = ratioMode === "RATIO" ? limitFromRatio(from.creditLimit, from.currencyCode, ratio.value, c) : null;
       ratioHint.textContent = ratioMode === "LIMIT" ? (typed ? ratioText(c, typed, from.currencyCode) : "")
         : derived ? t("derivedLimit").replace("{amount}", `${derived} ${c}`) : "";
@@ -418,13 +418,13 @@ function subaccountFields(candidates, x, { name: defaultName = "", nameLabel = t
   }
   function value() {
     const kept = source.value === savedSource && ownLimit.value.trim() === ownLimit.defaultValue;
-    return { cashAccountId: x?.id ?? null, expectedRevision: x?.revision ?? null, currencyCode: code(), balance: bal.value.trim(), name: name.value.trim(),
+    return { cashAccountId: x?.id ?? null, expectedRevision: x?.revision ?? null, currencyCode: code(), balance: plainDecimal(bal.value), name: name.value.trim(),
       note: note.value.trim(), type, showOnAccountsPage: $("input", type === "CREDIT" ? creditVisible : visible).checked,
       includeInAvailableCash: type === "SAVINGS" ? $("input", available).checked : false,
-      credit: type === "CREDIT" ? { limitSourceAccountId: source.value ? Number(source.value) : null, creditLimit: source.value ? "" : limit.value.trim(),
+      credit: type === "CREDIT" ? { limitSourceAccountId: source.value ? Number(source.value) : null, creditLimit: source.value ? "" : plainDecimal(limit.value),
         // The phone works the ratio out from this card's limit; one left as loaded is sent back as it is.
-        limitRatio: !crossCurrency() ? null : ratioMode === "RATIO" ? ratio.value.trim() : kept ? x?.credit?.limitRatio ?? null : null,
-        ratioLimit: crossCurrency() && ratioMode === "LIMIT" && !kept ? ownLimit.value.trim() : null,
+        limitRatio: !crossCurrency() ? null : ratioMode === "RATIO" ? plainDecimal(ratio.value) : kept ? x?.credit?.limitRatio ?? null : null,
+        ratioLimit: crossCurrency() && ratioMode === "LIMIT" && !kept ? plainDecimal(ownLimit.value) : null,
         statementDay: Number(stmt.value), statementDayIncluded: $("input", included).checked,
         dueRule: { type: dueType, value: Number(dueValue.value) } } : null };
   }
@@ -461,9 +461,9 @@ export async function deleteDialog(accountId, balanceAccountId) {
 export function depositDialog(detail, dep) {
   const a = detail.account;
   const savings = detail.cash.filter(v => v.type === "SAVINGS" && (!dep || v.currencyCode === dep.currencyCode));
-  const cur = input("cur", dep?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !!dep, class: "upper" });
-  const principal = input("principal", dep?.principal || "", { inputmode: "decimal", readOnly: dep?.closed });
-  const rate = input("rate", dep?.annualRatePercent || "", { inputmode: "decimal", readOnly: dep?.closed });
+  const cur = input("cur", dep?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !!dep, class: "upper", "data-field": "currencyCode" });
+  const principal = input("principal", dep?.principal || "", { inputmode: "decimal", readOnly: dep?.closed, "data-field": "principal" });
+  const rate = input("rate", dep?.annualRatePercent || "", { inputmode: "decimal", readOnly: dep?.closed, "data-field": "annualRatePercent" });
   const start = input("start", dep?.startDate || localDay(new Date()), { type: "date", readOnly: dep?.closed });
   const end = input("end", dep?.endDate || localDay(new Date(new Date().setFullYear(new Date().getFullYear() + 1))), { type: "date", readOnly: dep?.closed });
   const cashOptions = [{ value: "", label: t("noCashLink") }, ...savings.map(v => ({ value: v.id, label: `${v.name} · ${v.currencyCode}` }))];
@@ -488,7 +488,7 @@ export function depositDialog(detail, dep) {
   }
   async function save() {
     if (!valid()) return;
-    const base = { currencyCode: cur.value.trim().toUpperCase(), principal: principal.value.trim(), annualRatePercent: rate.value.trim(),
+    const base = { currencyCode: cur.value.trim().toUpperCase(), principal: plainDecimal(principal.value), annualRatePercent: plainDecimal(rate.value),
       startEpochDay: epochDay(start.value), endEpochDay: epochDay(end.value) };
     if (dep) await submit(d, ok, `/api/v1/deposits/${dep.id}`, "PUT", write({ ...base, expectedRevision: dep.revision, openCashLinked: !!openSub.value,
       openCashAccountId: openSub.value ? Number(openSub.value) : null, closeCashLinked: !!closeSub.value, closeCashAccountId: closeSub.value ? Number(closeSub.value) : null }));

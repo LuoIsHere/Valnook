@@ -1,5 +1,6 @@
 import { api, state, t } from "./core.js";
 import { el, sym, money, fmt, qtyText, paren, btn, dialog, field, input, select, validDecimal, markInvalid, digitsOf, $, when, dayLabel, localInput, keptTime, confirmDialog } from "./ui.js";
+import { plainDecimal } from "./decimal.js";
 import { go } from "./router.js";
 import { pageHead, detailPanel, split, emptyState, rowKeys, kv } from "./layout.js";
 import { submit, write } from "./forms.js";
@@ -186,14 +187,14 @@ function recordDetail(r) {
 }
 
 function cashDialog(r) {
-  const amount = input("amount", r.amount, { inputmode: "decimal" });
-  const time = input("time", localInput(r.businessAtMs), { type: "datetime-local" });
-  const note = input("note", r.note || "", { maxlength: 2000 });
+  const amount = input("amount", r.amount, { inputmode: "decimal", "data-field": "amount" });
+  const time = input("time", localInput(r.businessAtMs), { type: "datetime-local", "data-field": "occurredAtMs" });
+  const note = input("note", r.note || "", { maxlength: 2000, "data-field": "note" });
   const ok = btn(t("save"), async () => {
     if (!validDecimal(amount.value, { signed: true, scale: digitsOf(r.currencyCode) })) return markInvalid(amount, t("enterSignedAmount"));
     if (!time.value) return markInvalid(time, t("enterTime"));
     await submit(d, ok, `/api/v1/cash-entries/${r.id}`, "PUT", write({ expectedRevision: r.revision, currencyCode: r.currencyCode,
-      amount: amount.value.trim(), occurredAtMs: keptTime(time.value, r.businessAtMs), note: note.value.trim() }));
+      amount: plainDecimal(amount.value), occurredAtMs: keptTime(time.value, r.businessAtMs), note: note.value.trim() }));
   }, "primary");
   const d = dialog({ title: t("editCashRecord"), sub: `${r.accountName} · ${r.childName}`, width: 480,
     body: el("form", { class: "form", onsubmit: e => e.preventDefault() }, field(t("amount"), amount, { affix: r.currencyCode, hint: t("signedAmountHint") }),

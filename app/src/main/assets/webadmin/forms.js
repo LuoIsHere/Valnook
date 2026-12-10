@@ -2,9 +2,26 @@
 // is looked up by that id before anything else is sent; until its outcome is known the dialog stays frozen and the
 // same payload is the only thing that can be sent again. A new id is never made for a retry.
 import { api, state, t, hooks } from "./core.js";
-import { $$, toast, busy } from "./ui.js";
+import { $$, toast, busy, markInvalid } from "./ui.js";
 
 const controls = d => $$("input,select,textarea,button", d.root).filter(n => !n.closest(".dialog-head") && !n.closest(".dialog-foot"));
+
+/**
+ * Request fields the phone may refuse, by JSON name, with the copy key of the label the forms show for them. A
+ * control that holds one carries its name as data-field, so a refusal can be shown on that control.
+ */
+const fieldLabels = { amount: "amount", balance: "balance", fee: "fee", quantity: "quantity", executionPrice: "executionPrice",
+  price: "price", currentPrice: "currentPrice", principal: "principal", annualRatePercent: "annualRate", creditLimit: "creditLimit",
+  ratioLimit: "creditLimit", limitRatio: "ratioByRatio", currencyCode: "currency", statementDay: "statementDay", name: "name",
+  note: "note", symbol: "symbol", occurredAtMs: "time" };
+/** Refusals worded per field; any other code keeps its general message. */
+const fieldCodes = new Set(["FORMAT", "PRECISION", "POSITIVE", "OVERFLOW"]);
+
+/** Marks the visible control of the refused field, if this form has one. */
+function markRefused(d, error) {
+  const control = error.field && $$(`[data-field="${CSS.escape(error.field)}"]`, d.root).find(n => n.getClientRects().length && !n.disabled);
+  if (control) markInvalid(control, errorMessage(error));
+}
 
 /**
  * Sends [body] for dialog [d]; true once the phone has it. While an earlier send of this dialog is unresolved, that
@@ -17,7 +34,7 @@ export async function submit(d, button, path, method, body, { message = t("saved
   state.saving = true; d.saving = true; d.fail("");
   const frozen = controls(d).filter(n => !n.disabled);
   frozen.forEach(n => { n.disabled = true; });
-  let ok = false;
+  let ok = false, refused = null;
   try {
     await busy(button, async () => {
       let done = false;
@@ -37,13 +54,15 @@ export async function submit(d, button, path, method, body, { message = t("saved
     else if (!document.body.dataset.ended && (unknown || !error.code || String(error.code).startsWith("HTTP_5") || error.code === "INTERNAL" || error.code === "TIMEOUT")) {
       d.pending = [path, method, body]; d.fail(t("unknownResult"));
       button.querySelector(".lbl")?.replaceChildren(t("confirmResult"));
-    } else { d.pending = null; d.fail(errorMessage(error)); }
+    } else { d.pending = null; d.fail(errorMessage(error)); refused = error; }
   } finally {
     state.saving = false; d.saving = false;
     // An unresolved save keeps the inputs frozen: what is checked again must be what was sent.
     if (!d.pending) frozen.forEach(n => { n.disabled = false; });
     button.disabled = false;
   }
+  // Only once the inputs are enabled again, so the refused one can take the focus.
+  if (refused) markRefused(d, refused);
   if (!ok) return false;
   d.pending = null;
   if (!keepOpen) d.close(true);
@@ -53,6 +72,8 @@ export async function submit(d, button, path, method, body, { message = t("saved
 }
 
 export function errorMessage(error) {
+  const field = Object.hasOwn(fieldLabels, error.field ?? "") ? fieldLabels[error.field] : null;
+  if (field && fieldCodes.has(error.code)) return t(`field${error.code}`).replace("{field}", t(field));
   const labels = { STALE_RECORD: t("staleRecord"), STALE_BALANCE: t("staleBalance"), CURRENCY_LOCKED: t("currencyLocked"),
     SYMBOL_LOCKED: t("symbolLocked"), INSUFFICIENT_HOLDING: t("insufficientHolding"), FORMAT: t("invalidFormat") };
   return labels[error.code] || (error.code && t(error.code) !== error.code ? t(error.code) : null)

@@ -563,6 +563,11 @@ class WebAdminEndToEndTest {
             val invalid = send(payload("1.123456"))
             assertEquals(400, invalid.status)
             assertTrue(invalid.body.contains("PRECISION"))
+            // A refused value names its field, so the page can point at the input.
+            assertEquals("price", JSONObject(invalid.body).getJSONObject("error").getString("field"))
+            val separated = JSONObject(send(payload("1,000")).body).getJSONObject("error")
+            assertEquals("FORMAT", separated.getString("code"))
+            assertEquals("price", separated.getString("field"))
             assertEquals(409, send(payload("2", 99)).status)
             assertEquals(generation, database.audit().generation())
             val body = payload("0")

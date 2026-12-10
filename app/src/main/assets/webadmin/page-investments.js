@@ -1,5 +1,5 @@
 import { api, state, t, tn, typeLabel, hooks } from "./core.js";
-import { decAdd, decSub, priceUnits } from "./decimal.js";
+import { decAdd, decSub, priceUnits, plainDecimal } from "./decimal.js";
 import { el, sym, money, fmt, gradient, btn, iconBtn, dialog, field, input, select, toggle, seg, menu, toast, validDecimal, markInvalid, digitsOf,
   $, $$, when, relative, localInput, keptTime, confirmDialog, confirmDiscard, tone, pct, pctText, qtyText, paren } from "./ui.js";
 import { go, render } from "./router.js";
@@ -185,7 +185,7 @@ function savebar() {
     }
     if (!priceEdit.size) { priceEdit = null; render(); return; }
     // The batch is sent as one write; leaving edit mode waits until it went through, so an offline try keeps every price.
-    const changes = [...priceEdit].map(([id, v]) => ({ instrumentId: id, expectedRevision: state.instruments.find(i => i.id === id).revision, price: v.trim() }));
+    const changes = [...priceEdit].map(([id, v]) => ({ instrumentId: id, expectedRevision: state.instruments.find(i => i.id === id).revision, price: plainDecimal(v) }));
     const n = changes.length, payload = write({ dataGeneration: generation, changes });
     // The batch goes out from a small dialog of its own, so a lost answer is checked like any other save.
     const send = () => submit(host, retry, "/api/v1/instrument-prices", "PUT", payload, { message: tn("pricesSaved", n) })
@@ -329,10 +329,10 @@ export function tradeDialog(p, trade, preset = {}) {
     const cashOpts = detail.cash.filter(s => s.type === "SAVINGS" && s.currencyCode === c);
     let dir = trade?.action || "BUY";
     const dirSeg = seg([{ value: "BUY", label: t("buy") }, { value: "SELL", label: t("sell") }], dir, v => { dir = v; update(); }, "lg");
-    const q = input("qty", trade?.quantity || "", { inputmode: "decimal", placeholder: "0", autofocus: true });
-    const pr = input("price", trade?.unitPrice || ins?.currentPrice || "", { inputmode: "decimal" });
-    const fee = input("fee", trade?.fee || "0", { inputmode: "decimal" });
-    const time = input("time", localInput(trade?.businessAtMs ?? Date.now()), { type: "datetime-local" });
+    const q = input("qty", trade?.quantity || "", { inputmode: "decimal", placeholder: "0", autofocus: true, "data-field": "quantity" });
+    const pr = input("price", trade?.unitPrice || ins?.currentPrice || "", { inputmode: "decimal", "data-field": "executionPrice" });
+    const fee = input("fee", trade?.fee || "0", { inputmode: "decimal", "data-field": "fee" });
+    const time = input("time", localInput(trade?.businessAtMs ?? Date.now()), { type: "datetime-local", "data-field": "occurredAtMs" });
     const cash = select("cash", [{ value: "", label: t("noCashLink") }, ...cashOpts.map(s => ({ value: s.id, label: `${s.name}${paren(`${t("balance")} ${fmt(s.balance, c)}`)}` }))],
       trade ? (trade.cashLinked ? trade.linkedCashAccountId ?? "" : "") : cashOpts[0]?.id ?? "");
     const asPrice = toggle(t("setCurrentPrice"), "asPrice", false);
@@ -368,7 +368,7 @@ export function tradeDialog(p, trade, preset = {}) {
       if (!validDecimal(fee.value, { scale: digitsOf(c) })) return markInvalid(fee, t("enterFee"));
       if (!time.value) return markInvalid(time, t("enterTime"));
       const body = write({ expectedRevision: trade?.revision ?? null, accountId: pos.accountId, instrumentId: pos.instrumentId, direction: dir,
-        quantity: q.value.trim(), executionPrice: pr.value.trim(), fee: fee.value.trim() || "0", occurredAtMs: keptTime(time.value, trade?.businessAtMs),
+        quantity: plainDecimal(q.value), executionPrice: plainDecimal(pr.value), fee: plainDecimal(fee.value) || "0", occurredAtMs: keptTime(time.value, trade?.businessAtMs),
         currencyCode: c, cashLinked: !!cash.value, cashAccountId: cash.value ? Number(cash.value) : null, setAsCurrentPrice: !trade && $("input", asPrice).checked });
       const path = trade ? `/api/v1/trades/${trade.id}` : pos.id ? `/api/v1/positions/${pos.id}/trades` : "/api/v1/trades";
       await submit(d, ok, path, trade ? "PUT" : "POST", body, { message: trade ? t("saved") : t("tradeRecorded") });
@@ -377,11 +377,11 @@ export function tradeDialog(p, trade, preset = {}) {
 }
 
 export function instrumentDialog(i, presetName = "") {
-  const name = input("name", i?.name || presetName, { maxlength: 60 });
-  const symbol = input("symbol", i?.symbol || "", { maxlength: 20, readOnly: !!i?.symbolLocked });
+  const name = input("name", i?.name || presetName, { maxlength: 60, "data-field": "name" });
+  const symbol = input("symbol", i?.symbol || "", { maxlength: 20, readOnly: !!i?.symbolLocked, "data-field": "symbol" });
   const type = select("type", state.assetTypes.map(x => ({ value: x.id, label: typeLabel(x.name, x.isDefault) })), i?.typeId ?? state.assetTypes.find(x => x.isDefault)?.id);
-  const cur = input("cur", i?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !!i?.currencyLocked, class: "upper" });
-  const pr = input("price", i ? i.currentPrice : "", { inputmode: "decimal", placeholder: "0.00" });
+  const cur = input("cur", i?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !!i?.currencyLocked, class: "upper", "data-field": "currencyCode" });
+  const pr = input("price", i ? i.currentPrice : "", { inputmode: "decimal", placeholder: "0.00", "data-field": "currentPrice" });
   const confirmPrice = toggle(t("priceChecked"), "confirmPrice", false, t("priceCheckedHint"));
   const lockedNote = t("lockedByTrades");
   const form = el("form", { class: "form", onsubmit: e => e.preventDefault() },
@@ -400,7 +400,7 @@ export function instrumentDialog(i, presetName = "") {
     const changed = !!i && c !== i.currencyCode;
     if (changed && !$("input", confirmPrice).checked) { d.fail(t("PRICE_CONFIRMATION")); return; }
     await submit(d, ok, i ? `/api/v1/instruments/${i.id}` : "/api/v1/instruments", i ? "PUT" : "POST", write({ expectedRevision: i?.revision ?? null,
-      name: name.value.trim(), symbol: symbol.value.trim(), typeId: Number(type.value), currencyCode: c, currentPrice: pr.value.trim(),
+      name: name.value.trim(), symbol: symbol.value.trim(), typeId: Number(type.value), currencyCode: c, currentPrice: plainDecimal(pr.value),
       currencyPriceConfirmed: !!i?.currencyLocked || changed }), { message: i ? t("saved") : t("instrumentAdded") });
   }, "primary");
   const d = dialog({ title: i ? t("editInstrument") : t("newInstrument"), sub: i ? `${i.name} · ${i.symbol}` : t("instrumentShared"), width: 520, body: form,

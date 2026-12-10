@@ -13,8 +13,14 @@ export function decimalText(value, locale, digits = 2, trim = false) {
   return `${match[1] && units !== 0n ? "-" : ""}${integer}${decimals ? "." + decimals : ""}`;
 }
 
+/**
+ * A typed decimal as the phone reads it: trimmed, with thousands separators dropped ("1,234.5" is "1234.5"). The
+ * phone takes plain digits only, so every decimal a form accepts this way is sent through here.
+ */
+export const plainDecimal = value => String(value ?? "").trim().replaceAll(",", "");
+
 export function priceUnits(value) {
-  const text = String(value).trim();
+  const text = plainDecimal(value);
   if (text.length > 64 || !/^\d+(?:\.\d{1,5})?$/.test(text)) return null;
   const [whole, fraction = ""] = text.split(".");
   const units = BigInt(whole + fraction.padEnd(5, "0"));
