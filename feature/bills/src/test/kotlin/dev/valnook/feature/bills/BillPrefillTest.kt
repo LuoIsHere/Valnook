@@ -120,6 +120,29 @@ class BillPrefillTest {
         assertEquals(BillProblem.FEE, preview("−100.01"))
     }
 
+    @Test fun a_transfer_to_a_credit_card_notes_itself_a_repayment_until_it_is_not_one() {
+        val card = account(4, "CNY").copy(isCredit = true)
+        val all = accounts + card
+        val note = creditRepaymentNote()
+        // A draft (from an AI reply) to the card without a note gets one, and saves with it.
+        val form = BillPrefill.form(BillType.TRANSFER, 10_000, "CNY", time, all, "CNY", cashAccountId = 1, toCashAccountId = 4)
+        assertEquals(note to note, form.note to form.autoNote)
+        assertEquals(note, BillPrefill.draft(form, all, settings, FxContext(), emptyMap(), zone)!!.note)
+        assertEquals("Mine", BillPrefill.form(BillType.TRANSFER, 10_000, "CNY", time, all, "CNY", cashAccountId = 1,
+            toCashAccountId = 4, note = "Mine").note)
+        // Another receiving account, or another kind of bill, takes it out again; a note changed by hand stays.
+        assertEquals("" to null, form.copy(toCashAccountId = 2).withRepaymentNote(all).let { it.note to it.autoNote })
+        assertEquals("", form.copy(toCashAccountId = null, toExternal = true).withRepaymentNote(all).note)
+        val expense = form.copy(tab = BillTab.EXPENSE).withRepaymentNote(all)
+        assertEquals("", expense.note)
+        assertEquals(note, expense.copy(tab = BillTab.TRANSFER).withRepaymentNote(all).note)
+        assertEquals("Paid early" to null, form.copy(note = "Paid early", toCashAccountId = 2).withRepaymentNote(all)
+            .let { it.note to it.autoNote })
+        // A note the bill had when its edit began is never taken out.
+        val edited = form.copy(autoNote = null)
+        assertEquals(note, edited.copy(toCashAccountId = 2).withRepaymentNote(all).note)
+    }
+
     @Test fun rates_read_with_six_significant_digits() {
         assertEquals("0.848896", shortRate(BigDecimal("0.848896434635")))
         assertEquals("7.1", shortRate(BigDecimal("7.10000")))

@@ -222,6 +222,42 @@ class BillsUiTest {
         rule.onNodeWithTag("bill-fee").assertTextContains("−5.00", substring = true)
     }
 
+    @Test fun a_transfer_to_a_credit_card_is_noted_as_a_repayment_until_it_is_not_one() {
+        val card = runBlocking {
+            val account = graph.commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成信用卡", "",
+                listOf(CashBalanceChange("CNY", -50_000, null, name = "合成信用卡",
+                    type = dev.valnook.domain.model.BalanceAccountType.CREDIT,
+                    credit = dev.valnook.domain.model.CreditAccountInput(5_000_000, 7,
+                        dev.valnook.domain.model.CreditDueRule.AfterStatementDays(20), null))))).id
+            db.cash().accountIds(account).single()
+        }
+        fun note() = rule.onNodeWithTag("bill-note").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+        fun pickTarget(tag: String) {
+            rule.onNodeWithTag("bill-transfer-to").performClick()
+            waitTag("bill-account-picker")
+            rule.onNodeWithTag(tag).performClick()
+            rule.waitForIdle()
+        }
+        rule.onNodeWithTag("add-bill").performClick()
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-tab-TRANSFER").performClick()
+        rule.onNodeWithTag("bill-transfer-from").performClick()
+        waitTag("bill-account-picker")
+        rule.onNodeWithTag("bill-account-$cashId").performClick()
+        // In the app's language (Chinese here, while the device reads English).
+        pickTarget("bill-account-$card")
+        assertEquals("信用卡还款", note())
+        pickTarget("bill-external")
+        assertEquals("", note())
+        pickTarget("bill-account-$card")
+        assertEquals("信用卡还款", note())
+        // Changed by hand, it stays when the transfer goes elsewhere.
+        rule.onNodeWithTag("bill-note").performTextReplacement("信用卡还款，提前")
+        pickTarget("bill-external")
+        assertEquals("信用卡还款，提前", note())
+    }
+
     @Test fun a_new_category_with_its_own_icon_appears_on_the_form() {
         rule.onNodeWithTag("bills-categories").performClick()
         waitTag("bill-categories")

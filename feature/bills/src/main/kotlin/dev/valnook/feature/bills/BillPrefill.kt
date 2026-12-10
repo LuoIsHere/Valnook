@@ -91,7 +91,7 @@ object BillPrefill : BillPrefiller {
                 accountChosen = own != null, fromExternal = own == null && target != null, toCashAccountId = target?.cashAccountId,
                 toExternal = own != null && target == null,
                 counterparty = if (outside) BillRules.counterpartyOrTruncated(counterparty) else "",
-                occurredAt = time, countInStats = false, note = text, images = images)
+                occurredAt = time, countInStats = false, note = text, images = images).withRepaymentNote(accounts)
         }
         val following = own?.currency?.code ?: baseCurrency
         val currency = currencyCode?.takeIf { code -> code != following && Currency.supported.any { it.code == code } }

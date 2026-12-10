@@ -74,6 +74,8 @@ data class BillForm(
     val savedImages: List<String> = emptyList(),
     /** Whether it counted before it was marked to be paid back in this form, to go back to when unmarked; null otherwise. */
     val countedBeforeReimbursable: Boolean? = null,
+    /** The note this form wrote for a transfer to a credit card; see [withRepaymentNote]. Null when it wrote none. */
+    val autoNote: String? = null,
 ) {
     /** Pictures added in this form, not yet on the bill. */
     val addedImages: List<String> get() = images.map { it.key }.filter { it !in savedImages }
@@ -272,7 +274,7 @@ class BillEditorViewModel(
         if (meta.value.error != null) setMeta(meta.value.copy(error = null))
     }
 
-    fun selectTab(tab: BillTab) = update { it.copy(tab = tab, target = BillField.AMOUNT) }
+    fun selectTab(tab: BillTab) = update { it.copy(tab = tab, target = BillField.AMOUNT).withRepaymentNote(accounts.value) }
 
     fun focus(field: BillField) = update { it.copy(target = field) }
 
@@ -363,12 +365,12 @@ class BillEditorViewModel(
 
     fun chooseTransferSource(cashAccountId: Long?) = update { f ->
         f.copy(cashAccountId = cashAccountId, fromExternal = cashAccountId == null, accountChosen = true, rate = null,
-            toExternal = if (cashAccountId == null) false else f.toExternal)
+            toExternal = if (cashAccountId == null) false else f.toExternal).withRepaymentNote(accounts.value)
     }
 
     fun chooseTransferTarget(cashAccountId: Long?) = update { f ->
         f.copy(toCashAccountId = cashAccountId, toExternal = cashAccountId == null, rate = null,
-            fromExternal = if (cashAccountId == null) false else f.fromExternal)
+            fromExternal = if (cashAccountId == null) false else f.fromExternal).withRepaymentNote(accounts.value)
     }
 
     fun chooseCurrency(code: String) = update { f ->
@@ -504,7 +506,7 @@ class BillEditorViewModel(
                     operationId = newOperation()
                     setForm(current.form.copy(amount = BillExpression(), discount = BillExpression(), fee = BillExpression(),
                         toAmount = BillExpression(), accountAmount = null, note = "", target = BillField.AMOUNT,
-                        images = emptyList(), savedImages = emptyList()))
+                        images = emptyList(), savedImages = emptyList(), autoNote = null).withRepaymentNote(accounts.value))
                     setMeta(meta.value.copy(phase = BillSavePhase.IDLE, savedCount = meta.value.savedCount + 1))
                 } else setMeta(meta.value.copy(phase = BillSavePhase.SAVED))
                 setMeta(meta.value.copy(attempted = false))
@@ -665,7 +667,7 @@ class BillEditorViewModel(
             put("reimbursable", f.reimbursable); put("payer", f.payer)
             put("images", JSONArray(f.images.map { JSONObject().put("k", it.key).put("s", it.byteSize).put("w", it.width).put("h", it.height) }))
             put("savedImages", JSONArray(f.savedImages))
-            putOpt("countedBefore", f.countedBeforeReimbursable)
+            putOpt("countedBefore", f.countedBeforeReimbursable); putOpt("autoNote", f.autoNote)
         }.toString()
 
         internal fun decode(text: String): BillForm? = runCatching {
@@ -684,7 +686,7 @@ class BillEditorViewModel(
                 o.optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }
                     .map { BillImage(it.getString("k"), it.getLong("s"), it.getInt("w"), it.getInt("h")) } }.orEmpty(),
                 o.optJSONArray("savedImages")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
-                if (o.has("countedBefore")) o.getBoolean("countedBefore") else null)
+                if (o.has("countedBefore")) o.getBoolean("countedBefore") else null, string("autoNote"))
         }.getOrNull()
     }
 }
