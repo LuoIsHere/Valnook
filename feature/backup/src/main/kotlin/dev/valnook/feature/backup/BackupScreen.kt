@@ -260,14 +260,25 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                     TextButton({ notice = "read" }, Modifier.testTag("cloud-notice-open"),
                         contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.cloud_notice_open)) }
                 } }
+                // A tap while a backup runs, pictures included, would start nothing: that run goes on.
+                val backupRunning = state.cloud.attemptState in RUNNING_ATTEMPTS ||
+                    state.images.uploading != null || state.images.moving != null
                 item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    PrimaryButton(backupNow, enabled = !state.cloudBusy,
+                    PrimaryButton(backupNow, enabled = !state.cloudBusy && !backupRunning,
                         modifier = Modifier.weight(1f).testTag("cloud-backup-now")) {
                         Text(stringResource(R.string.cloud_backup_now))
                     }
                     TextButton(vm::refreshCloudBackups, enabled = !state.cloudBusy,
                         modifier = Modifier.weight(1f)) { Text(stringResource(R.string.cloud_refresh)) }
                 } }
+                if (state.cloud.attemptState in RUNNING_ATTEMPTS) item(key = "cloud-backup-progress") {
+                    Column(Modifier.fillMaxWidth().testTag("cloud-backup-progress"),
+                        verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(statusLabel(state.cloud.attemptState), Modifier.testTag("cloud-backup-step"),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 item { SwitchRow(stringResource(R.string.cloud_automatic), state.cloud.automaticEnabled, vm::setAutomatic,
                     enabled = !state.cloudBusy && state.cloud.pauseReason == BackupPauseReason.NONE,
                     contentPadding = PaddingValues(vertical = Space.xs)) {
@@ -480,6 +491,7 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
 
 @Composable private fun statusLabel(value: BackupAttemptState): String = when (value) {
     BackupAttemptState.IDLE -> stringResource(R.string.cloud_status_idle)
+    BackupAttemptState.CONNECTING -> stringResource(R.string.cloud_status_connecting)
     BackupAttemptState.PREPARING -> stringResource(R.string.cloud_status_preparing)
     BackupAttemptState.WAITING_NETWORK -> stringResource(R.string.cloud_status_waiting_network)
     BackupAttemptState.WAITING_NETWORK_TIME -> stringResource(R.string.cloud_status_waiting_time)
@@ -593,6 +605,10 @@ private val ENCRYPTION_ERRORS =
 
 private val FAILED_ATTEMPTS = setOf(BackupAttemptState.FAILED, BackupAttemptState.PREPARATION_FAILED,
     BackupAttemptState.UNKNOWN_RESULT)
+
+/** A backup run on its way, before its pictures; those show their own progress with the pictures. */
+private val RUNNING_ATTEMPTS = setOf(BackupAttemptState.CONNECTING, BackupAttemptState.PREPARING,
+    BackupAttemptState.UPLOADING, BackupAttemptState.VERIFYING)
 
 /** Reason for a finished backup attempt; the failure kinds the coordinator records get their own wording. */
 @Composable private fun cloudFailureReason(error: CloudBackupError): String = when (error) {

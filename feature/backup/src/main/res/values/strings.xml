@@ -69,6 +69,7 @@
     <string name="cloud_revoke">Manage Microsoft authorization</string>
     <string name="cloud_working">Working with OneDrive…</string>
     <string name="cloud_status_idle">Idle</string>
+    <string name="cloud_status_connecting">Connecting to OneDrive</string>
     <string name="cloud_status_preparing">Preparing backup</string>
     <string name="cloud_status_waiting_network">Waiting for network</string>
     <string name="cloud_status_waiting_time">Waiting for network time</string>

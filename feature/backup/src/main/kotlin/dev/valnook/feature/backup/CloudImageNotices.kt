@@ -103,10 +103,13 @@ internal const val FOREGROUND_REMINDER_ABOVE = 20
         @Composable fun line(text: String, tag: String, error: Boolean = false) =
             Text(text, Modifier.testTag(tag), style = MaterialTheme.typography.bodyMedium,
                 color = if (error) colors.error else colors.onSurfaceVariant)
+        @Composable fun progress(done: Int, total: Int) = LinearProgressIndicator(
+            progress = { if (total > 0) done.toFloat() / total else 0f },
+            modifier = Modifier.fillMaxWidth().testTag("cloud-images-progress"))
         status.uploading?.let { (done, total) -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { line(stringResource(R.string.cloud_images_uploading, done, total), "cloud-images-uploading") }
             TextButton(onStop, Modifier.testTag("cloud-images-stop")) { Text(stringResource(R.string.cloud_images_stop)) }
-        } }
+        }; progress(done, total) }
         status.moving?.let { (done, total) -> Row(verticalAlignment = Alignment.CenterVertically) {
             val moving = if (status.move == CloudImageMove.DECRYPT) R.string.cloud_images_decrypting
                 else R.string.cloud_images_encrypting
@@ -114,14 +117,14 @@ internal const val FOREGROUND_REMINDER_ABOVE = 20
             TextButton(onStop, Modifier.testTag("cloud-images-stop")) {
                 Text(stringResource(R.string.cloud_images_stop))
             }
-        } }
+        }; progress(done, total) }
         val toMove = status.toMoveFor(encryption)
         if (status.moving == null && toMove > 0) line(stringResource(if (status.move == CloudImageMove.DECRYPT)
             R.string.cloud_images_to_decrypt else R.string.cloud_images_to_encrypt, toMove), "cloud-images-to-move")
         status.fetching?.let { (done, total) -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { line(stringResource(R.string.cloud_images_fetching, done, total), "cloud-images-fetching") }
             TextButton(onStop, Modifier.testTag("cloud-images-stop")) { Text(stringResource(R.string.cloud_images_stop)) }
-        } }
+        }; progress(done, total) }
         if (status.noticeNeeded && status.onDevice > 0) Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { line(stringResource(R.string.cloud_images_notice_needed), "cloud-images-notice-needed") }
             TextButton(onNotice, Modifier.testTag("cloud-images-read-notice")) { Text(stringResource(R.string.cloud_images_read_notice)) }

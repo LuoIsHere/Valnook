@@ -215,6 +215,44 @@ class BackupScreenUiTest {
         rule.onNodeWithTag("cloud-latest-reason").assertDoesNotExist()
     }
 
+    @Test fun a_running_backup_shows_its_step_under_the_button_which_waits_for_it() {
+        val running = dev.valnook.domain.cloud.BackupAttemptState.CONNECTING
+        val cloudState = MutableStateFlow(CloudBackupRuntimeState(connected = true, accountDisplay = "Test account",
+            attemptState = dev.valnook.domain.cloud.BackupAttemptState.SUCCEEDED))
+        val images = MutableStateFlow(dev.valnook.domain.cloud.CloudImageStatus())
+        var backups = 0
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override val cloudAllowed = true
+            override fun observeState() = cloudState
+            override fun observeImages() = images
+            override suspend fun manualBackup() {
+                backups++
+                cloudState.value = cloudState.value.copy(attemptState = running)
+            }
+        }
+        val vm = BackupViewModel(UnavailableDataPortability, emptySettings, demo = false, cloudBackup = cloud)
+        rule.setContent { ValnookTheme { BackupScreen(vm, demoMode = false) } }
+        rule.onNodeWithTag("cloud-backup-progress").assertDoesNotExist()
+        rule.scrollToTag("cloud-backup-now").performClick()
+        rule.waitUntil(5_000) { backups == 1 }
+        // Shown as soon as the tap hands the backup over, and the button waits for it.
+        rule.onNodeWithTag("cloud-backup-step")
+            .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_status_connecting))
+        rule.onNodeWithTag("cloud-backup-now").assertIsNotEnabled()
+        cloudState.value = cloudState.value.copy(attemptState = dev.valnook.domain.cloud.BackupAttemptState.UPLOADING)
+        rule.onNodeWithTag("cloud-backup-step")
+            .assertTextEquals(text.getString(dev.valnook.feature.backup.R.string.cloud_status_uploading))
+
+        // The data is backed up; its pictures follow with their own progress, and the button still waits.
+        cloudState.value = cloudState.value.copy(attemptState = dev.valnook.domain.cloud.BackupAttemptState.SUCCEEDED)
+        images.value = dev.valnook.domain.cloud.CloudImageStatus(uploading = 1 to 4)
+        rule.onNodeWithTag("cloud-backup-progress").assertDoesNotExist()
+        rule.scrollToTag("cloud-images-progress").assertIsDisplayed()
+        rule.onNodeWithTag("cloud-backup-now").assertIsNotEnabled()
+        images.value = dev.valnook.domain.cloud.CloudImageStatus()
+        rule.onNodeWithTag("cloud-backup-now").assertIsEnabled()
+    }
+
     @Test fun pictures_on_the_backup_page_wait_for_the_notice_and_ask_before_moving_many() {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
             .getSharedPreferences("valnook_backup_prompts", 0).edit().clear().commit()

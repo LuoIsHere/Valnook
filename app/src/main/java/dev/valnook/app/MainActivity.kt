@@ -63,7 +63,8 @@ class MainActivity:ComponentActivity() {
             kotlinx.coroutines.flow.combine(webAdmin.state, sessions.observeCloudState(), sessions.observeCloudImages()) { web, cloud, images ->
                 web.phase == WebAdminPhase.ACTIVE ||
                     images.uploading != null || images.fetching != null || images.moving != null ||
-                    cloud.attemptState in setOf(dev.valnook.domain.cloud.BackupAttemptState.PREPARING,
+                    cloud.attemptState in setOf(dev.valnook.domain.cloud.BackupAttemptState.CONNECTING,
+                        dev.valnook.domain.cloud.BackupAttemptState.PREPARING,
                         dev.valnook.domain.cloud.BackupAttemptState.UPLOADING, dev.valnook.domain.cloud.BackupAttemptState.VERIFYING)
             }.distinctUntilChanged().collectLatest { keepOn ->
                 if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

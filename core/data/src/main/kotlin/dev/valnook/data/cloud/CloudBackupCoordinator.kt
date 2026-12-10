@@ -1072,9 +1072,15 @@ class CloudBackupCoordinator internal constructor(
     override suspend fun manualBackup() {
         requireConnection()
         val cycleId = UUID.randomUUID().toString()
-        if (!network.connected() || !scheduler.runNow(cycleId, replace = !cycleRunning.get())) {
+        if (!network.connected()) {
             executeCycle(cycleId, automatic = false, expected = null)
+            return
         }
+        val idle = !cycleRunning.get()
+        // Shown at once: the background work may take a moment to start, and its checks before PREPARING take
+        // several requests. A run already going on shows its own progress.
+        if (idle) showConnecting()
+        if (!scheduler.runNow(cycleId, replace = idle)) executeCycle(cycleId, automatic = false, expected = null)
     }
 
     /**
@@ -1313,6 +1319,9 @@ class CloudBackupCoordinator internal constructor(
             manualRunning = !automatic
             runCycle(cycleId, automatic, expected)
         } finally {
+            // A run that ended with no state of its own (nothing to do, or a failure its caller records next) leaves
+            // the last result showing, not CONNECTING.
+            withContext(NonCancellable) { endConnecting() }
             manualRunning = false
             // Before the lock goes: a run arriving now waits for it rather than ending as if this one still ran.
             cycleRunning.set(false)
@@ -1343,6 +1352,7 @@ class CloudBackupCoordinator internal constructor(
                 markWaiting(BackupAttemptState.WAITING_NETWORK, CloudBackupError.NO_NETWORK)
                 return
             }
+            showConnecting()
             val token = requireAccess(state.account_reference!!)
             val now = trustedNow(token)
             if (now == null) {
@@ -1472,8 +1482,9 @@ class CloudBackupCoordinator internal constructor(
             pictures?.let { syncImages(token, state.folder_id!!, it, actual, cycleId, automatic = false) }
         } catch (cancelled: CancellationException) {
             // Leaving the backup page cancels a manual backup: the screen must not stay "in progress". The attempt
-            // keeps its state, so the next cycle reconciles an upload that may have finished.
-            withContext(NonCancellable) { releaseProgress() }
+            // keeps its state, so the next cycle reconciles an upload that may have finished. Stopped before it wrote
+            // anything, it leaves the last result showing.
+            withContext(NonCancellable) { endConnecting(); releaseProgress() }
             throw cancelled
         } catch (error: CloudBackupException) {
             if (error.error != CloudBackupError.SESSION_EXPIRED) throw error
@@ -1484,6 +1495,7 @@ class CloudBackupCoordinator internal constructor(
                 store.saveAttempt(cancelled)
                 attempt = cancelled
             }
+            endConnecting()
             releaseProgress()
         } finally {
             // Never kept, even when the outcome is unknown: reconciling only checks the remote copy.
@@ -2005,6 +2017,31 @@ class CloudBackupCoordinator internal constructor(
             attempt_state = BackupAttemptState.CANCELLED.name, updated_at_ms = System.currentTimeMillis()) }
     }
 
+    /** The state [BackupAttemptState.CONNECTING] was shown over, put back by [endConnecting]. */
+    @Volatile private var connectingOver: String? = null
+
+    /**
+     * Shows that a run is on its way. Leaves a run's progress alone, and keeps the last error, which shows again with
+     * the result it belongs to when [endConnecting] puts that back.
+     */
+    private suspend fun showConnecting() {
+        val over = store.updateReturning { current ->
+            if (current.attempt_state in PROGRESS_STATES) current to null
+            else current.copy(attempt_state = BackupAttemptState.CONNECTING.name,
+                updated_at_ms = System.currentTimeMillis()) to current.attempt_state
+        }
+        if (over != null) connectingOver = over
+    }
+
+    /** Puts back what [showConnecting] covered, unless the run has shown anything since. */
+    private suspend fun endConnecting() {
+        val over = connectingOver ?: BackupAttemptState.IDLE.name
+        store.update { current ->
+            if (current.attempt_state != BackupAttemptState.CONNECTING.name) current
+            else current.copy(attempt_state = over, updated_at_ms = System.currentTimeMillis())
+        }
+    }
+
     private suspend fun markWaiting(status: BackupAttemptState, error: CloudBackupError) {
         store.update { current -> current.copy(attempt_state = status.name, latest_error = error.name,
             updated_at_ms = System.currentTimeMillis()) }
@@ -2152,8 +2189,8 @@ class CloudBackupCoordinator internal constructor(
         val KEY_PAUSES = BackupPauseReason.entries.filter { it.fromKey }.map { it.name }.toSet()
         val FAILURE_STATES = setOf(BackupAttemptState.FAILED, BackupAttemptState.UNKNOWN_RESULT,
             BackupAttemptState.PREPARATION_FAILED)
-        val PROGRESS_STATES = setOf(BackupAttemptState.PREPARING.name, BackupAttemptState.UPLOADING.name,
-            BackupAttemptState.VERIFYING.name)
+        val PROGRESS_STATES = setOf(BackupAttemptState.CONNECTING.name, BackupAttemptState.PREPARING.name,
+            BackupAttemptState.UPLOADING.name, BackupAttemptState.VERIFYING.name)
         val RECONCILED_STATES = setOf(BackupAttemptState.UNKNOWN_RESULT.name, BackupAttemptState.UPLOADING.name,
             BackupAttemptState.VERIFYING.name)
         val WAITING_STATES = setOf(BackupAttemptState.WAITING_NETWORK.name,

@@ -35,6 +35,11 @@ enum class BackupPauseReason(val fromKey: Boolean = false) {
 
 enum class BackupAttemptState {
     IDLE,
+    /**
+     * A run started (or was asked for) and is checking OneDrive before it writes the backup: access, time, the key
+     * file. Shown over the last result, which comes back when the run ends without one of its own.
+     */
+    CONNECTING,
     PREPARING,
     WAITING_NETWORK,
     WAITING_NETWORK_TIME,

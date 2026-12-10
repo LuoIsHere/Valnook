@@ -727,6 +727,23 @@ class CloudBackupCoordinatorTest {
         assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
     }
 
+    @Test fun a_manual_backup_shows_connecting_until_its_run_shows_more() = runBlocking {
+        connect()
+        scheduler.takesManual = true
+        coordinator.manualBackup()
+        // At once, before the background work starts.
+        assertEquals(BackupAttemptState.CONNECTING, coordinator.observeState().first().attemptState)
+        val first = scheduler.manual.single()
+        coordinator.runManual(first)
+        assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
+
+        coordinator.manualBackup()
+        assertEquals(BackupAttemptState.CONNECTING, coordinator.observeState().first().attemptState)
+        // A run with nothing left to do (its cycle already ended) puts the last result back.
+        coordinator.runManual(first)
+        assertEquals(BackupAttemptState.SUCCEEDED, coordinator.observeState().first().attemptState)
+    }
+
     @Test fun a_manual_backup_background_work_stopped_mid_upload_finishes_when_run_again() = runBlocking {
         connect()
         scheduler.takesManual = true

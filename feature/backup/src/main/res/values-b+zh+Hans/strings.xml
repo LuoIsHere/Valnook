@@ -69,6 +69,7 @@
     <string name="cloud_revoke">管理 Microsoft 授权</string>
     <string name="cloud_working">正在处理 OneDrive…</string>
     <string name="cloud_status_idle">空闲</string>
+    <string name="cloud_status_connecting">正在连接 OneDrive</string>
     <string name="cloud_status_preparing">正在准备备份</string>
     <string name="cloud_status_waiting_network">等待网络</string>
     <string name="cloud_status_waiting_time">等待网络时间</string>
