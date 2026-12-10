@@ -5,6 +5,15 @@ import androidx.room.Insert
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
+/** [CashEntryTradeColumns] as trade_* columns, from the trade `t` and the instrument [TRADE_INSTRUMENT] joins. */
+internal const val TRADE_COLUMNS = """t.direction AS trade_direction,t.quantity_e8 AS trade_quantity_e8,
+    t.execution_price_e8 AS trade_price_e8,t.amount_minor AS trade_amount_minor,t.fee_minor AS trade_fee_minor,
+    t.currency_code AS trade_currency_code,ins.name AS trade_instrument_name,ins.symbol AS trade_instrument_symbol"""
+
+/** The instrument `ins` behind the trade `t` of a ledger entry; nothing for other sources. */
+internal const val TRADE_INSTRUMENT = """LEFT JOIN investments iv ON iv.id=t.investment_id
+    LEFT JOIN instruments ins ON ins.id=iv.instrument_id"""
+
 @Dao
 interface CashDao {
     // One snapshot for all subaccounts; no per-row history query or audit movement double counting.
@@ -89,10 +98,11 @@ interface CashDao {
             bc.builtin_key AS bill_category_key,bc.custom_name AS bill_category_name,
             bs.builtin_key AS bill_sub_key,bs.custom_name AS bill_sub_name,
             fa.name AS bill_from_account,fc.name AS bill_from_cash,ta.name AS bill_to_account,tc.name AS bill_to_cash,
-            pb.note AS bill_parent_note
+            pb.note AS bill_parent_note,$TRADE_COLUMNS
         FROM cash_entries e
         JOIN cash_accounts c ON c.id=e.cash_account_id
         LEFT JOIN investment_trades t ON e.source_kind IN ('TRADE','DIVIDEND') AND t.id=e.source_id
+        $TRADE_INSTRUMENT
         LEFT JOIN bill_entries b ON e.source_kind IN ('BILL','BILL_TRANSFER_IN') AND b.id=e.source_id
         LEFT JOIN bill_entries pb ON pb.id=b.parent_id
         LEFT JOIN bill_categories bc ON bc.id=b.category_id
@@ -168,11 +178,12 @@ interface CashDao {
         ORDER BY e.occurred_at_ms DESC,e.id DESC LIMIT :limit""")
     fun cash_entries(accountId: Long, code: String, limit: Int): Flow<List<CashEntryWithSource>>
 
-    @Query("""SELECT e.*,t.investment_id,c.name AS cash_account_name FROM cash_entries e
+    @Query("""SELECT e.*,t.investment_id,c.name AS cash_account_name,$TRADE_COLUMNS FROM cash_entries e
         JOIN cash_accounts c ON c.id=e.cash_account_id
         LEFT JOIN investment_trades t ON e.source_kind IN ('TRADE','DIVIDEND') AND t.id=e.source_id
+        $TRADE_INSTRUMENT
         WHERE e.cash_account_id=:cashAccountId AND e.id=:entryId AND e.is_deleted=0""")
-    fun observeCashAccountEntry(cashAccountId: Long, entryId: Long): Flow<CashEntryWithSource?>
+    fun observeCashAccountEntry(cashAccountId: Long, entryId: Long): Flow<CashEntryWithTrade?>
 
     @Query("""SELECT e.*,t.investment_id,c.name AS cash_account_name FROM cash_entries e
         JOIN cash_accounts c ON c.id=e.cash_account_id

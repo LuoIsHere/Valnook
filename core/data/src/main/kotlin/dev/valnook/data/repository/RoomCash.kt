@@ -14,8 +14,15 @@ private fun CashEntryWithSource.to_model():CashEntry {
         CashSource.valueOf(e.source_kind),e.source_id,investment_id,e.note,e.revision,e.cash_account_id,cash_account_name)
 }
 
+private fun dev.valnook.data.database.CashEntryTradeColumns.to_model() = CashEntryTrade(Direction.valueOf(direction),
+    instrument_name,instrument_symbol,quantity_e8,price_e8,amount_minor,fee_minor,Currency.of(currency_code))
+
+private fun dev.valnook.data.database.CashEntryWithTrade.to_model():CashEntry =
+    CashEntryWithSource(entry,investment_id,cash_account_name).to_model().copy(trade=trade?.to_model())
+
 private fun dev.valnook.data.database.CashEntryWithBalance.to_model():CashEntry =
     CashEntryWithSource(entry,investment_id,cash_account_name).to_model().copy(balanceAfterMinor=balance_after_minor,
+        trade=trade?.to_model(),
         bill=bill_type?.let { type ->
             // As the bill picker labels a sub-account: the account alone when the sub-account carries its name.
             fun side(account:String?,cash:String?)=account?.let { if (cash.isNullOrBlank() || cash==account) it else "$it · $cash" }

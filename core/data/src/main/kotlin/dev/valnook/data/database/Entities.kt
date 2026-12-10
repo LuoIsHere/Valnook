@@ -138,6 +138,17 @@ data class CreditCycleTotalsRow(val spent: Long, val refunded: Long, val repaid:
 data class CashEntryWithSource(@Embedded val entry: CashEntryEntity, val investment_id: Long?,
     val cash_account_name: String)
 
+/**
+ * The trade or dividend behind a TRADE or DIVIDEND entry and its instrument, read as trade_* columns (see
+ * [CashDao.cashAccountMonthPage]); Room leaves it null when they are all null, as for every other source.
+ */
+data class CashEntryTradeColumns(val direction: String, val quantity_e8: Long, val price_e8: Long, val amount_minor: Long,
+    val fee_minor: Long, val currency_code: String, val instrument_name: String, val instrument_symbol: String)
+
+/** One entry with its trade, for the entry's own page. */
+data class CashEntryWithTrade(@Embedded val entry: CashEntryEntity, val investment_id: Long?,
+    val cash_account_name: String, @Embedded(prefix = "trade_") val trade: CashEntryTradeColumns?)
+
 /** A month page row with the sub-account's balance right after it (see [CashDao.cashAccountMonthPage]). */
 data class CashEntryWithBalance(@Embedded val entry: CashEntryEntity, val investment_id: Long?,
     val cash_account_name: String, val balance_after_minor: Long,
@@ -146,7 +157,8 @@ data class CashEntryWithBalance(@Embedded val entry: CashEntryEntity, val invest
     val bill_counterparty: String? = null, val bill_category_key: String? = null, val bill_category_name: String? = null,
     val bill_sub_key: String? = null, val bill_sub_name: String? = null, val bill_from_account: String? = null,
     val bill_from_cash: String? = null, val bill_to_account: String? = null, val bill_to_cash: String? = null,
-    val bill_parent_note: String? = null)
+    val bill_parent_note: String? = null,
+    @Embedded(prefix = "trade_") val trade: CashEntryTradeColumns? = null)
 
 @Entity(tableName = "cash_movements", foreignKeys = [ForeignKey(entity = OperationEntity::class, parentColumns = ["operation_id"], childColumns = ["operation_id"], onDelete = ForeignKey.RESTRICT),
     ForeignKey(entity = CashEntity::class, parentColumns = ["id"], childColumns = ["cash_account_id"], onDelete = ForeignKey.RESTRICT)],

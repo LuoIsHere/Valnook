@@ -9,14 +9,20 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.model.CashEntry
+import dev.valnook.domain.model.CashEntryTrade
 import dev.valnook.domain.model.CashSource
 import dev.valnook.domain.model.Currency
+import dev.valnook.domain.model.Direction
+import dev.valnook.feature.cash.CashDayGroup
 import dev.valnook.feature.cash.CashEntryDetailContent
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Cash a deleted instrument's trade moved reads as its buy or sale, with no trade left to open. */
+/**
+ * Cash a trade moved reads as the trade, "Buy <instrument>", with its details; once the instrument is deleted, as its
+ * buy or sale, with no trade left to open.
+ */
 @HiltAndroidTest
 class DeletedInstrumentCashUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
@@ -42,5 +48,32 @@ class DeletedInstrumentCashUiTest {
         // A live trade still opens its record.
         show(entry(-2000, CashSource.TRADE))
         rule.onNodeWithText("编辑来源交易").assertExists()
+    }
+
+    @Test fun a_trades_cash_reads_as_the_trade_in_the_list_and_on_its_page() {
+        val cny = Currency.of("CNY")
+        val bought = entry(-2135, CashSource.TRADE).copy(trade = CashEntryTrade(Direction.BUY, "合成基金", "SYN",
+            200_000_000, 1_050_000_000, 2100, 35, cny))
+        val paid = entry(1234, CashSource.DIVIDEND).copy(id = 2, trade = CashEntryTrade(Direction.DIVIDEND, "合成基金", "SYN",
+            0, 0, 1234, 0, cny))
+        fun text(id: Int, vararg args: Any) = rule.activity.getString(id, *args)
+        val buyTitle = text(dev.valnook.feature.cash.R.string.cash_trade_buy, "合成基金")
+        val dividendTitle = text(dev.valnook.feature.cash.R.string.cash_trade_dividend, "合成基金")
+        rule.runOnUiThread { rule.activity.setContent { ValnookTheme { Surface {
+            CashDayGroup(java.time.LocalDate.of(2026, 9, 30), listOf(bought, paid)) {}
+        } } } }
+        rule.onNodeWithText(buyTitle).assertExists()
+        rule.onNodeWithText(dividendTitle).assertExists()
+
+        show(bought)
+        rule.onNodeWithText(buyTitle).assertExists()
+        rule.onNodeWithText("合成基金 · SYN").assertExists()
+        rule.onNodeWithText(text(dev.valnook.core.designsystem.R.string.quantity)).assertExists()
+        rule.onNodeWithText("0.35 CNY").assertExists()
+        // A dividend names its instrument but has no units, price or fee.
+        show(paid)
+        rule.onNodeWithText(dividendTitle).assertExists()
+        rule.onNodeWithText("合成基金 · SYN").assertExists()
+        rule.onNodeWithText(text(dev.valnook.core.designsystem.R.string.quantity)).assertDoesNotExist()
     }
 }

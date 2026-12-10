@@ -6,7 +6,9 @@ import androidx.compose.ui.res.stringResource
 import dev.valnook.core.designsystem.R
 import dev.valnook.domain.model.CashEntry
 import dev.valnook.domain.model.CashEntryBill
+import dev.valnook.domain.model.CashEntryTrade
 import dev.valnook.domain.model.CashSource
+import dev.valnook.domain.model.Direction
 import dev.valnook.domain.money.DecimalRules
 
 internal fun cash_change_text(entry:CashEntry)=
@@ -46,5 +48,16 @@ internal fun cash_change_text(entry:CashEntry)=
     fun side(name: String?, outside: Boolean) = if (outside) bill.counterparty.ifBlank { external } else name ?: deleted
     return side(bill.from, bill.fromExternal) + " → " + side(bill.to, bill.toExternal)
 }
+
+/** A trade's entry as "Buy <instrument>", "Sell <instrument>" or "Dividend <instrument>"; by symbol without a name. */
+@Composable internal fun cash_trade_title(trade: CashEntryTrade): String = stringResource(when (trade.direction) {
+    Direction.BUY -> dev.valnook.feature.cash.R.string.cash_trade_buy
+    Direction.SELL -> dev.valnook.feature.cash.R.string.cash_trade_sell
+    Direction.DIVIDEND -> dev.valnook.feature.cash.R.string.cash_trade_dividend
+}, trade.instrumentName.trim().ifEmpty { trade.instrumentSymbol.trim() })
+
+/** The name and symbol joined by a middle dot, or whichever of the two there is. */
+internal fun cash_trade_instrument(trade: CashEntryTrade): String =
+    listOf(trade.instrumentName, trade.instrumentSymbol).filter { it.isNotBlank() }.joinToString(" · ")
 
 private val WHITESPACE_RUN = Regex("\\s+")

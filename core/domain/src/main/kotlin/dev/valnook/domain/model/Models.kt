@@ -153,8 +153,17 @@ data class CashEntry(val id: Long, val account_id: Long, val currency: Currency,
     val source_id: Long?, val investment_id: Long?, val note: String, val revision: Long,
     val cashAccountId: Long = 0, val cashAccountName: String = "", val balanceAfterMinor: Long? = null,
     /** The bill behind a BILL or BILL_TRANSFER_IN entry, where the ledger reads it; null elsewhere. */
-    val bill: CashEntryBill? = null) {
+    val bill: CashEntryBill? = null,
+    /** The trade or dividend behind a TRADE or DIVIDEND entry, where the ledger reads it; null elsewhere. */
+    val trade: CashEntryTrade? = null) {
     val editable: Boolean get() = source == CashSource.CASH_SET
 }
+
+/**
+ * What a ledger entry shows of its trade: the instrument by name and symbol, and the trade as recorded, in the trade's
+ * own currency. [amountMinor] is before the fee; a dividend has no units, price or fee.
+ */
+data class CashEntryTrade(val direction: Direction, val instrumentName: String, val instrumentSymbol: String,
+    val quantityE8: Long, val priceE8: Long, val amountMinor: Long, val feeMinor: Long, val currency: Currency)
 data class TradeCursor(val occurred_at_ms: Long, val id: Long)
 data class OperationResult(val kind: String, val id: Long)

@@ -12,6 +12,8 @@ import dev.valnook.core.designsystem.R
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.CashEntry
 import dev.valnook.domain.model.CashSource
+import dev.valnook.domain.model.Direction
+import dev.valnook.domain.money.DecimalRules
 import java.time.Instant
 import java.time.ZoneId
 import dev.valnook.feature.cash.R as CashR
@@ -39,16 +41,28 @@ import dev.valnook.feature.cash.R as CashR
     deleting:Boolean=false,error:String?=null,on_edit:(CashEntry)->Unit) {
     var confirming by remember { mutableStateOf(false) }
     val time=Instant.ofEpochMilli(entry.occurred_at_ms).atZone(ZoneId.systemDefault())
-    val rows=listOf(
-        stringResource(R.string.change_amount) to cash_change_text(entry),
-        stringResource(R.string.entry_source) to cash_source_label(entry),
-        stringResource(R.string.entry_account) to account_name,
-        stringResource(R.string.currency) to entry.currency.code,
-        stringResource(R.string.record_date) to time.toLocalDate().toString(),
-        stringResource(R.string.record_time) to time.format(rememberClockFormatter()),
-        stringResource(R.string.note) to entry.note.ifBlank{stringResource(R.string.no_note)})
-    // The top bar names the page; it is not repeated here.
-    RecordDetailLayout(null,rows) {
+    val trade=entry.trade
+    val rows=buildList {
+        add(stringResource(R.string.change_amount) to cash_change_text(entry))
+        add(stringResource(R.string.entry_source) to cash_source_label(entry))
+        // What was traded, as the trade's own page shows it; a dividend has no units, price or fee.
+        if(trade!=null) {
+            add(stringResource(R.string.record_investment) to cash_trade_instrument(trade))
+            if(trade.direction!=Direction.DIVIDEND) {
+                val code=" "+trade.currency.code
+                add(stringResource(R.string.quantity) to DecimalRules.format_e8(trade.quantityE8))
+                add(stringResource(R.string.execution_price) to DecimalRules.format_e8(trade.priceE8)+code)
+                add(stringResource(R.string.trade_fee) to DecimalRules.format_display(trade.feeMinor,trade.currency.fraction_digits)+code)
+            }
+        }
+        add(stringResource(R.string.entry_account) to account_name)
+        add(stringResource(R.string.currency) to entry.currency.code)
+        add(stringResource(R.string.record_date) to time.toLocalDate().toString())
+        add(stringResource(R.string.record_time) to time.format(rememberClockFormatter()))
+        add(stringResource(R.string.note) to entry.note.ifBlank{stringResource(R.string.no_note)})
+    }
+    // The top bar names the page; a trade's entry is also titled as its trade, as the ledger lists it.
+    RecordDetailLayout(trade?.let{cash_trade_title(it)},rows) {
         // A deleted instrument's trade, or a bill deleted with its category, has nothing left to open.
         if(entry.source!in REMOVED_SOURCES) SecondaryButton(onClick={on_edit(entry)},modifier=Modifier.fillMaxWidth()) {
             Text(stringResource(when(entry.source) {

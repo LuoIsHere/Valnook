@@ -6,6 +6,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.repository.*
 import dev.valnook.data.transaction.RoomFinancialCommands
+import dev.valnook.domain.model.CashEntryTrade
+import dev.valnook.domain.model.CashSource
+import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.Direction
 import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.model.TradeCursor
@@ -66,6 +69,25 @@ class CashEntryReadTest {
         assertNotNull(cash.observe_entry(account,entry).first())
         commands.execute(DeleteInvestmentTrade(id(),trade,4))
         assertNull(cash.observe_entry(account,entry).first())
+    }
+
+    @Test fun a_trade_entry_reads_as_its_trade_on_the_month_page_and_on_its_own()=runBlocking {
+        val parent=commands.execute(SaveAccount(id(),null,null,"Bank","",listOf(CashBalanceChange("CNY",1000000,null,name="A")))).id
+        val a=RoomOverview(db).snapshot().cash.single{it.account_id==parent}
+        val type=commands.execute(SaveAssetType(id(),null,"Fund")).id
+        val instrument=commands.execute(SaveInstrument(id(),null,null,"Synthetic Fund","SYN",type,"CNY",1000000)).id
+        val buy=commands.execute(RecordInvestmentTrade(id(),0,Direction.BUY,R.parse_e8("2"),R.parse_e8("10.5"),clock.millis(),
+            true,a.id,35,parent,instrument)).id
+        commands.execute(RecordDividend(id(),db.trades().trade(buy)!!.investment_id,1234,clock.millis(),true,a.id))
+        val page=cash.cashAccountMonthPage(a.id,LedgerMonth(YearMonth.of(2026,9),clock.zone),null,50)
+        val bought=page.single{it.source==CashSource.TRADE}
+        assertEquals(CashEntryTrade(Direction.BUY,"Synthetic Fund","SYN",R.parse_e8("2"),R.parse_e8("10.5"),2100,35,
+            Currency.of("CNY")),bought.trade)
+        val dividend=page.single{it.source==CashSource.DIVIDEND}.trade!!
+        assertEquals(Direction.DIVIDEND to 1234L,dividend.direction to dividend.amountMinor)
+        // The entry's own page reads the same trade; the opening balance has none.
+        assertEquals(bought.trade,cash.observeCashEntry(a.id,bought.id).first()!!.trade)
+        assertNull(page.single{it.source==CashSource.CASH_SET}.trade)
     }
 
     @Test fun deleting_a_hand_made_change_moves_the_balance_back_and_hides_it()=runBlocking {
