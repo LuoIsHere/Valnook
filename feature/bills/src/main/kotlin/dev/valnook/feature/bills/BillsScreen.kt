@@ -149,10 +149,10 @@ private enum class FilterSheet { CATEGORY, ACCOUNT }
             FilterChip(scope is BillSearchScope.Month, { menu = "month" }, {
                 Text((scope as? BillSearchScope.Month)?.let { localMonthLabel(it.month, locale) } ?: stringResource(R.string.bills_scope_month))
             }, Modifier.testTag("bills-scope-month"), trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
-            DropdownMenu(menu == "month", { menu = null }) {
+            ValnookMenu(menu == "month", { menu = null }) {
                 state.months.forEach { month ->
-                    DropdownMenuItem({ Text(localMonthLabel(month, locale)) }, { vm.setScope(BillSearchScope.Month(month)); menu = null },
-                        Modifier.testTag("bills-scope-month-$month"))
+                    ValnookMenuItem(localMonthLabel(month, locale), { vm.setScope(BillSearchScope.Month(month)); menu = null },
+                        Modifier.testTag("bills-scope-month-$month"), selected = (scope as? BillSearchScope.Month)?.month == month)
                 }
             }
         }
@@ -161,10 +161,11 @@ private enum class FilterSheet { CATEGORY, ACCOUNT }
                 Text((scope as? BillSearchScope.Year)?.let { stringResource(R.string.bills_scope_year_value, it.year) }
                     ?: stringResource(R.string.bills_scope_year))
             }, Modifier.testTag("bills-scope-year"), trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
-            DropdownMenu(menu == "year", { menu = null }) {
+            ValnookMenu(menu == "year", { menu = null }) {
                 state.months.map { it.year }.distinct().forEach { year ->
-                    DropdownMenuItem({ Text(stringResource(R.string.bills_scope_year_value, year)) },
-                        { vm.setScope(BillSearchScope.Year(year)); menu = null }, Modifier.testTag("bills-scope-year-$year"))
+                    ValnookMenuItem(stringResource(R.string.bills_scope_year_value, year),
+                        { vm.setScope(BillSearchScope.Year(year)); menu = null }, Modifier.testTag("bills-scope-year-$year"),
+                        selected = (scope as? BillSearchScope.Year)?.year == year)
                 }
             }
         }
@@ -410,12 +411,12 @@ private enum class TypeChoice(val type: BillType?) { ALL(null), EXPENSE(BillType
             if (state.cycleProfile != null) {
                 val label = cycleLabel(state)
                 FilterMenu(stringResource(R.string.bills_filter_cycle), labels.cycle,
-                    listOf<CreditCycle?>(null) + state.cycles,
+                    listOf<CreditCycle?>(null) + state.cycles, state.cycle,
                     { cycle -> cycle?.let(label) ?: stringResource(R.string.bills_cycle_by_month) },
                     { vm.setCycle(it?.month) }, "bills-filter-cycle")
             }
             FilterMenu(stringResource(R.string.bills_filter_counted), labels.counted,
-                listOf(null, true, false), { value -> stringResource(when (value) {
+                listOf(null, true, false), filter.counted, { value -> stringResource(when (value) {
                     true -> R.string.bills_filter_counted_yes; false -> R.string.bills_filter_counted_no; else -> R.string.bills_filter_all }) },
                 vm::setCounted, "bills-filter-counted")
         }
@@ -452,17 +453,20 @@ internal fun typeLabel(type: BillType): Int = when (type) {
     BillType.REIMBURSEMENT -> R.string.bill_reimbursement
 }
 
-/** A filter chip with a short menu of [options]: its [label] until set, then what is chosen ([value]). */
-@Composable private fun <T> FilterMenu(label: String, value: String?, options: List<T>, optionLabel: @Composable (T) -> String,
-    onSelect: (T) -> Unit, tag: String) {
+/**
+ * A filter chip with a short menu of [options], [selected] checked: its [label] until set, then what is chosen
+ * ([value]).
+ */
+@Composable private fun <T> FilterMenu(label: String, value: String?, options: List<T>, selected: T,
+    optionLabel: @Composable (T) -> String, onSelect: (T) -> Unit, tag: String) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(value != null, { open = true }, { Text(value ?: label, maxLines = 1,
             overflow = TextOverflow.Ellipsis) }, Modifier.widthIn(max = 200.dp).testTag(tag),
             trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
-        DropdownMenu(open, { open = false }, Modifier.heightIn(max = 420.dp)) {
+        ValnookMenu(open, { open = false }) {
             options.forEach { option ->
-                DropdownMenuItem({ Text(optionLabel(option)) }, { onSelect(option); open = false })
+                ValnookMenuItem(optionLabel(option), { onSelect(option); open = false }, selected = option == selected)
             }
         }
     }

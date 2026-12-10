@@ -297,11 +297,12 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
             Spacer(Modifier.width(4.dp))
             ExpansionChevron(open)
         }
-        DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text(all) }, { open = false; onChoose(null) }, Modifier.testTag("instrument-trade-filter-all"))
+        ValnookMenu(open, { open = false }) {
+            ValnookMenuItem(all, { open = false; onChoose(null) }, Modifier.testTag("instrument-trade-filter-all"),
+                selected = filter == null)
             accounts.forEach { account ->
-                DropdownMenuItem({ Text(account.name) }, { open = false; onChoose(account.id) },
-                    Modifier.testTag("instrument-trade-filter-${account.id}"))
+                ValnookMenuItem(account.name, { open = false; onChoose(account.id) },
+                    Modifier.testTag("instrument-trade-filter-${account.id}"), selected = account.id == filter)
             }
         }
     }
