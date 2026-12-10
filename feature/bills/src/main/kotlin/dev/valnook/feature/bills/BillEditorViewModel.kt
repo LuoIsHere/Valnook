@@ -98,7 +98,8 @@ data class BillPreview(
     val problem: BillProblem?,
 )
 
-enum class BillProblem { AMOUNT, DISCOUNT, ACCOUNT, CATEGORY, RATE, SAME_ACCOUNT, BOTH_EXTERNAL, DIVIDE }
+/** [FEE]: a transfer's fee, which may be negative, takes the whole amount out of it or more. */
+enum class BillProblem { AMOUNT, DISCOUNT, ACCOUNT, CATEGORY, RATE, SAME_ACCOUNT, BOTH_EXTERNAL, DIVIDE, FEE }
 
 enum class BillSavePhase { IDLE, WORKING, UNKNOWN, SAVED }
 
@@ -233,7 +234,7 @@ class BillEditorViewModel(
             toCashAccountId = bill.toCashAccountId,
             toExternal = bill.transferKind == TransferKind.TO_EXTERNAL,
             counterparty = bill.counterparty,
-            fee = if (bill.feeMinor > 0) BillExpression.of(bill.feeMinor, bill.accountCurrency.fraction_digits) else BillExpression(),
+            fee = if (bill.feeMinor != 0L) BillExpression.of(bill.feeMinor, bill.accountCurrency.fraction_digits) else BillExpression(),
             toAmount = bill.toAmountMinor?.let { BillExpression.of(it, (bill.toCurrency ?: bill.accountCurrency).fraction_digits) } ?: BillExpression(),
             // An edit keeps the bill's own rate unless the user changes it.
             rate = if (cross || transferCross) bill.rate.stripTrailingZeros().toPlainString() else null,
@@ -282,7 +283,7 @@ class BillEditorViewModel(
             BillField.AMOUNT -> f.copy(amount = f.amount.press(key, (if (f.tab == BillTab.TRANSFER) preview.accountCurrency else preview.currency)?.fraction_digits ?: 2))
                 .let { if (it.tab == BillTab.TRANSFER) touched(it, TransferFigure.OUT) else it }
             BillField.DISCOUNT -> f.copy(discount = f.discount.press(key, preview.currency?.fraction_digits ?: 2))
-            BillField.FEE -> f.copy(fee = f.fee.press(key, preview.accountCurrency?.fraction_digits ?: 2))
+            BillField.FEE -> f.copy(fee = f.fee.press(key, preview.accountCurrency?.fraction_digits ?: 2, signed = true))
             BillField.TO_AMOUNT -> touched(f.copy(toAmount = f.toAmount.press(key, preview.toCurrency?.fraction_digits ?: 2)), TransferFigure.IN)
             BillField.ACCOUNT_AMOUNT -> f.copy(accountAmount = (f.accountAmount ?: BillExpression()).press(key, preview.accountCurrency?.fraction_digits ?: 2))
             BillField.RATE -> {
@@ -341,7 +342,7 @@ class BillEditorViewModel(
             update { current -> when (current.target) {
                 BillField.AMOUNT -> current.copy(amount = current.amount.settled(state.value.preview.currency?.fraction_digits ?: digits))
                 BillField.DISCOUNT -> current.copy(discount = current.discount.settled(state.value.preview.currency?.fraction_digits ?: digits))
-                BillField.FEE -> current.copy(fee = current.fee.settled(state.value.preview.accountCurrency?.fraction_digits ?: digits))
+                BillField.FEE -> current.copy(fee = current.fee.settled(state.value.preview.accountCurrency?.fraction_digits ?: digits, signed = true))
                 BillField.TO_AMOUNT -> current.copy(toAmount = current.toAmount.settled(state.value.preview.toCurrency?.fraction_digits ?: digits))
                 BillField.ACCOUNT_AMOUNT -> current.copy(accountAmount = current.accountAmount?.settled(state.value.preview.accountCurrency?.fraction_digits ?: digits))
                 BillField.RATE -> current
@@ -524,7 +525,7 @@ class BillEditorViewModel(
          */
         fun draftOf(f: BillForm, p: BillPreview, zone: java.time.ZoneId): BillDraft {
             p.problem?.let { throw DomainException(when (it) {
-                BillProblem.AMOUNT, BillProblem.DIVIDE -> ErrorCode.POSITIVE
+                BillProblem.AMOUNT, BillProblem.DIVIDE, BillProblem.FEE -> ErrorCode.POSITIVE
                 BillProblem.DISCOUNT -> ErrorCode.FORMAT
                 BillProblem.ACCOUNT, BillProblem.SAME_ACCOUNT, BillProblem.BOTH_EXTERNAL -> ErrorCode.WRONG_CASH_ACCOUNT
                 BillProblem.CATEGORY -> ErrorCode.FORMAT
@@ -636,12 +637,15 @@ class BillEditorViewModel(
                 }
             }
             val missingRate = cross && rate == null
+            // Money from outside has no fee; any other comes out of the source with the amount.
+            val fee = if (f.fromExternal) 0L else currency?.let { f.fee.minor(it.fraction_digits) } ?: 0L
             val problem = when {
                 f.amount.text.isNotEmpty() && currency != null && f.amount.value(currency.fraction_digits) == null -> BillProblem.DIVIDE
                 f.fromExternal && f.toExternal -> BillProblem.BOTH_EXTERNAL
                 (!f.fromExternal && from == null) || (!f.toExternal && to == null) -> BillProblem.ACCOUNT
                 from != null && to != null && from.cashAccountId == to.cashAccountId -> BillProblem.SAME_ACCOUNT
                 amount == null || amount <= 0 -> BillProblem.AMOUNT
+                fee <= -amount -> BillProblem.FEE
                 missingRate || received == null || received <= 0 -> BillProblem.RATE
                 else -> null
             }

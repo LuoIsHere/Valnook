@@ -64,6 +64,7 @@
     <string name="bill_problem_category">请选择分类。</string>
     <string name="bill_problem_discount">优惠金额必须小于金额。</string>
     <string name="bill_problem_divide">不能除以 0。</string>
+    <string name="bill_problem_fee">金额加手续费必须大于 0。</string>
     <string name="bill_problem_rate">请输入本次使用的汇率，或账户实际扣款金额。</string>
     <string name="bill_problem_same_account">转出和转入不能是同一个账户。</string>
     <string name="bill_rate">汇率</string>

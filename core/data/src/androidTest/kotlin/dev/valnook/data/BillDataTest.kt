@@ -139,6 +139,19 @@ class BillDataTest {
         expect(ErrorCode.FORMAT) { save(expense(a, 100).copy(type = BillType.REFUND)) }
     }
 
+    @Test fun a_transfer_fee_may_be_negative_but_never_takes_the_whole_amount() = runBlocking {
+        val (a, b, _) = accounts()
+        // A repayment with a 5.00 discount: A pays 95.00, the card receives 100.00.
+        val repaid = save(transfer(a, b, 10_000, TransferKind.INTERNAL, fee = -500))
+        assertEquals(setOf(Triple("BILL", a, -9_500L), Triple("BILL_TRANSFER_IN", b, 10_000L)), legs(repaid))
+        assertEquals(-500L, RoomBills(db).observeBill(repaid).first()!!.feeMinor)
+        val out = save(transfer(a, null, 1_000, TransferKind.TO_EXTERNAL, fee = -999, counterparty = "Synthetic shop"))
+        assertEquals(setOf(Triple("BILL", a, -1L)), legs(out))
+        expect(ErrorCode.POSITIVE) { save(transfer(a, b, 1_000, TransferKind.INTERNAL, fee = -1_000)) }
+        expect(ErrorCode.POSITIVE) { save(transfer(a, b, 1_000, TransferKind.INTERNAL, fee = -1_001)) }
+        assertEquals(1_000_000L - 9_500 - 1, balance(a))
+    }
+
     @Test fun edits_update_in_place_and_moving_a_side_replaces_its_entry() = runBlocking {
         val (a, b, _) = accounts()
         val lunch = save(expense(a, 2_000))
@@ -349,6 +362,7 @@ class BillDataTest {
         val pets = commands.execute(SaveBillCategory(id(), null, null, BillCategoryKind.EXPENSE, null, "Synthetic pets", "paw", "brown")).id
         save(expense(a, 1_234, discount = 34).copy(categoryId = pets, subCategoryId = null))
         save(transfer(a, b, 500, TransferKind.INTERNAL, fee = 5))
+        save(transfer(b, a, 300, TransferKind.INTERNAL, fee = -20))
         save(BillDraft(BillType.TRANSFER, now, 7_100, "CNY", 0, a, 7_100, BigDecimal("0.140845"), BillRateSource.MANUAL,
             TransferKind.INTERNAL, usd, 1_000))
         commands.execute(SaveBillFavorites(id(), listOf(usd)))

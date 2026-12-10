@@ -345,7 +345,8 @@ internal class BillCommandHandler(
             throw DomainException(ErrorCode.FORMAT)
         R.check_nonnegative(draft.amountMinor, positive = true)
         if (draft.accountAmountMinor != draft.amountMinor) throw DomainException(ErrorCode.FORMAT)
-        R.check_nonnegative(draft.feeMinor)
+        // A fee may be negative (a discount on the transfer) but never takes the whole amount out of it.
+        if (draft.feeMinor <= -draft.amountMinor) throw DomainException(ErrorCode.POSITIVE)
         val counterparty = BillRules.counterparty(draft.counterparty)
         val kind = draft.transferKind ?: throw DomainException(ErrorCode.FORMAT)
         val base = entity(draft, note).copy(transfer_kind = kind.name, count_in_stats = false)

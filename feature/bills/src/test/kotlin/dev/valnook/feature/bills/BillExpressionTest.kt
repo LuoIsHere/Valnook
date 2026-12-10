@@ -8,7 +8,7 @@ import org.junit.Test
 import java.math.BigDecimal
 
 class BillExpressionTest {
-    private fun type(keys: String, digits: Int = 2): BillExpression = keys.fold(BillExpression()) { e, c ->
+    private fun type(keys: String, digits: Int = 2, signed: Boolean = false): BillExpression = keys.fold(BillExpression()) { e, c ->
         e.press(when (c) {
             '+' -> BillKey.PLUS
             '-' -> BillKey.MINUS
@@ -19,7 +19,7 @@ class BillExpressionTest {
             'C' -> BillKey.CLEAR
             'Z' -> BillKey.D00
             else -> BillKey.valueOf("D$c")
-        }, digits)
+        }, digits, signed)
     }
 
     @Test fun multiplication_and_division_come_before_addition() {
@@ -56,5 +56,22 @@ class BillExpressionTest {
         assertEquals("18.3", type("12+3*2.1").settled(2).text)
         assertEquals(206L, type("206", 0).minor(0))
         assertEquals("35.5", BillExpression.of(3_550, 2).text)
+        assertEquals("0", type("5-10").settled(2).text)
+    }
+
+    @Test fun a_signed_field_may_start_with_minus() {
+        assertEquals("5", type("-5").text)
+        assertEquals("−5", type("-5", signed = true).text)
+        assertEquals(-500L, type("-5", signed = true).minor(2))
+        assertFalse(type("-5", signed = true).hasOperator)
+        assertEquals(BigDecimal("-10.00"), type("-5*2", signed = true).value(2))
+        assertEquals(BigDecimal("-2.00"), type("-5+3", signed = true).value(2))
+        // The sign alone has no value and takes no other operator.
+        assertNull(type("-", signed = true).value(2))
+        assertEquals("−", type("-+", signed = true).text)
+        assertEquals("−0.5", type("-.5", signed = true).text)
+        assertEquals("−5", type("5-10", signed = true).settled(2, signed = true).text)
+        assertEquals("−5", BillExpression.of(-500, 2).text)
+        assertEquals(-500L, BillExpression.of(-500, 2).minor(2))
     }
 }

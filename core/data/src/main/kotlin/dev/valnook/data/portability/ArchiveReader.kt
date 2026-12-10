@@ -542,14 +542,16 @@ internal class ArchiveReader(
                 if (type !in types || cursor.getLong(1) <= 0 || cursor.getLong(2) < 0 || cursor.getLong(2) >= cursor.getLong(1) ||
                     cursor.getLong(3) <= 0 || rate.length > 64 || !FX_RATE.matches(rate) || BigDecimal(rate).signum() <= 0 ||
                     cursor.getString(5) !in BillRateSource.entries.map { it.name } ||
-                    cursor.getString(13) !in ReimburseState.entries.map { it.name } || cursor.getLong(10) < 0 ||
+                    cursor.getString(13) !in ReimburseState.entries.map { it.name } ||
                     cursor.getString(14).length > 200 || cursor.getString(15).length > BillRules.MAX_NOTE_LENGTH ||
                     cursor.getLong(16) < 1) invalid()
                 if (type == BillType.TRANSFER.name) {
                     if (transfer !in TransferKind.entries.map { it.name } || !cursor.isNull(11) || !cursor.isNull(12) ||
                         // Only a transfer to an outside account has no receiving side of the user's.
                         (transfer != TransferKind.TO_EXTERNAL.name) != (!cursor.isNull(19) && !cursor.isNull(9)) ||
-                        cursor.getString(17) != cursor.getString(18)) invalid()
+                        cursor.getString(17) != cursor.getString(18) ||
+                        // A fee may be negative but never takes the whole amount out of the transfer.
+                        cursor.getLong(10) <= -cursor.getLong(1)) invalid()
                 } else {
                     // An expense or income names a top-level category of its own kind and, optionally, one of its subcategories.
                     if (transfer != null || !cursor.isNull(8) || !cursor.isNull(9) || !cursor.isNull(19) || cursor.getLong(10) != 0L) invalid()

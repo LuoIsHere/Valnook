@@ -161,8 +161,10 @@ private fun currentField(f: BillForm): BillExpression = when (f.target) {
     }
 }
 
+/** The worked-out figure, a negative one with the keypad's minus as typed; what cannot be worked out reads as typed. */
 internal fun amountText(e: BillExpression, digits: Int): String =
-    e.value(digits)?.let { DecimalRules.format_display(it, digits) } ?: if (e.isEmpty) "" else e.text
+    e.value(digits)?.let { if (it.signum() < 0) "−" + DecimalRules.format_display(it.negate(), digits)
+        else DecimalRules.format_display(it, digits) } ?: if (e.isEmpty) "" else e.text
 
 @Composable private fun SpendingFields(state: BillEditorState, vm: BillEditorViewModel, onManageCategories: () -> Unit) {
     val f = state.form
@@ -428,6 +430,7 @@ private const val CATEGORY_COLUMNS = 5
         BillProblem.BOTH_EXTERNAL -> R.string.bill_problem_both_external
         BillProblem.DIVIDE -> R.string.bill_problem_divide
         BillProblem.AMOUNT -> R.string.bill_problem_amount
+        BillProblem.FEE -> R.string.bill_problem_fee
     })
     if (text != null) Text(text, Modifier.testTag("bill-problem"), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error)

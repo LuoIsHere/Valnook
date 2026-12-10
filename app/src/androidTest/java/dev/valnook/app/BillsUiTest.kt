@@ -184,6 +184,44 @@ class BillsUiTest {
         assertEquals(100_000L - 20_000, balance())
     }
 
+    @Test fun a_transfer_fee_may_be_negative_while_the_amount_outweighs_it() {
+        rule.onNodeWithTag("add-bill").performClick()
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-tab-TRANSFER").performClick()
+        rule.onNodeWithTag("bill-transfer-from").performClick()
+        waitTag("bill-account-picker")
+        rule.onNodeWithTag("bill-account-$cashId").performClick()
+        rule.onNodeWithTag("bill-transfer-to").performClick()
+        waitTag("bill-account-picker")
+        rule.onNodeWithTag("bill-external").performClick()
+        input("bill-counterparty", "合成收款方")
+        rule.letKeyboardOpen()
+        rule.onNodeWithTag("bill-amount").performClick()
+        waitTag("bill-keypad")
+        keys("200")
+        // The fee starts with a minus; one that takes the whole amount cannot be saved.
+        rule.onNodeWithTag("bill-fee").performClick()
+        keys("-250")
+        rule.onNodeWithTag("bill-fee").assertTextContains("−250.00", substring = true)
+        // A leading minus is a sign, not a sum to work out: the key saves rather than reading "=".
+        rule.onNodeWithTag("bill-confirm").assertTextEquals(rule.activity.getString(dev.valnook.feature.bills.R.string.bill_confirm)).performClick()
+        rule.onNodeWithTag("bill-problem").assertTextEquals(rule.activity.getString(dev.valnook.feature.bills.R.string.bill_problem_fee))
+        repeat(3) { rule.onNodeWithTag("bill-key-BACKSPACE").performClick() }
+        keys("5")
+        rule.onNodeWithTag("bill-fee").assertTextContains("−5.00", substring = true)
+        rule.onNodeWithTag("bill-confirm").performClick()
+        waitTag("bills-list")
+        rule.waitUntil(8_000) { balance() == 100_000L - 19_500 }
+
+        // The detail reads the fee with a minus, and an edit starts from it.
+        rule.onNodeWithText("合成银行 · 合成储蓄卡 → 合成收款方").performClick()
+        waitTag("bill-edit")
+        rule.onNodeWithText("−5.00 CNY").assertExists()
+        rule.onNodeWithTag("bill-edit").performClick()
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-fee").assertTextContains("−5.00", substring = true)
+    }
+
     @Test fun a_new_category_with_its_own_icon_appears_on_the_form() {
         rule.onNodeWithTag("bills-categories").performClick()
         waitTag("bill-categories")

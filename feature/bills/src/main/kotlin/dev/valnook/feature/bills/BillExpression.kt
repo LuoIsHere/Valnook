@@ -13,21 +13,23 @@ enum class BillKey(val symbol: String) {
 
 /**
  * What the keypad has typed: non-negative numbers joined by + − × ÷, worked out with × and ÷ before + and −, the
- * way the line under the amount reads. Each number keeps to the currency's decimal places.
+ * way the line under the amount reads. Each number keeps to the currency's decimal places. A signed field (a
+ * transfer's fee, which a discount can make negative) may also start with the minus key.
  */
 data class BillExpression(val text: String = "") {
     val isEmpty: Boolean get() = text.isEmpty()
 
-    /** Whether there is still something to work out, so the confirm key reads "=". */
-    val hasOperator: Boolean get() = text.trimEnd { it in OPERATORS }.any { it in OPERATORS }
+    /** Whether there is still something to work out, so the confirm key reads "="; a leading sign is not one. */
+    val hasOperator: Boolean get() = text.removePrefix(SIGN).trimEnd { it in OPERATORS }.any { it in OPERATORS }
 
-    fun press(key: BillKey, fractionDigits: Int): BillExpression {
+    /** [signed] lets the minus key start the expression, as the sign of its first number. */
+    fun press(key: BillKey, fractionDigits: Int, signed: Boolean = false): BillExpression {
         val number = text.takeLastWhile { it !in OPERATORS }
         val next = when {
             key == BillKey.CLEAR -> ""
             key == BillKey.BACKSPACE -> text.dropLast(1)
             key.isOperator -> when {
-                text.isEmpty() -> text
+                text.isEmpty() || text == SIGN -> if (signed && key == BillKey.MINUS) SIGN else text
                 text.last() in OPERATORS || text.last() == '.' -> text.dropLast(1) + key.symbol
                 else -> text + key.symbol
             }
@@ -52,7 +54,8 @@ data class BillExpression(val text: String = "") {
 
     /** The value rounded half up to [fractionDigits]; a trailing operator is ignored. Null when empty or dividing by 0. */
     fun value(fractionDigits: Int): BigDecimal? {
-        val body = text.trimEnd { it in OPERATORS || it == '.' }
+        val negative = text.startsWith(SIGN)
+        val body = text.removePrefix(SIGN).trimEnd { it in OPERATORS || it == '.' }
         if (body.isEmpty()) return null
         val numbers = mutableListOf<BigDecimal>()
         val operators = mutableListOf<Char>()
@@ -65,6 +68,7 @@ data class BillExpression(val text: String = "") {
             }
         }
         numbers += parse(body.substring(start)) ?: return null
+        if (negative) numbers[0] = numbers[0].negate()
         // × and ÷ first, left to right, then + and −.
         val terms = mutableListOf(numbers.first())
         val signs = mutableListOf<Char>()
@@ -89,21 +93,23 @@ data class BillExpression(val text: String = "") {
         try { it.movePointRight(fractionDigits).longValueExact() } catch (_: ArithmeticException) { null }
     }
 
-    /** The worked-out value as the only number, for the confirm key's "=". */
-    fun settled(fractionDigits: Int): BillExpression =
-        value(fractionDigits)?.let { BillExpression(it.max(BigDecimal.ZERO).stripTrailingZeros().toPlainString()) } ?: this
+    /** The worked-out value as the only number, for the confirm key's "="; below 0 only when [signed]. */
+    fun settled(fractionDigits: Int, signed: Boolean = false): BillExpression =
+        value(fractionDigits)?.let { of(if (signed) it else it.max(BigDecimal.ZERO)) } ?: this
 
     private fun parse(value: String): BigDecimal? = if (value.isEmpty() || value == ".") null else value.toBigDecimalOrNull()
 
     companion object {
         private val OPERATORS = setOf('+', '−', '×', '÷')
+        /** The keypad's minus, which also signs a negative number. */
+        private const val SIGN = "−"
         private const val MAX_LENGTH = 40
 
         /** The expression holding [minor] as a plain number, as an edit starts. */
-        fun of(minor: Long, fractionDigits: Int): BillExpression =
-            BillExpression(BigDecimal.valueOf(minor, fractionDigits).stripTrailingZeros().toPlainString())
+        fun of(minor: Long, fractionDigits: Int): BillExpression = of(BigDecimal.valueOf(minor, fractionDigits))
 
-        /** The expression holding [value] as a plain number. */
-        fun of(value: BigDecimal): BillExpression = BillExpression(value.stripTrailingZeros().toPlainString())
+        /** The expression holding [value] as a plain number, a negative one led by the keypad's minus. */
+        fun of(value: BigDecimal): BillExpression =
+            BillExpression(value.stripTrailingZeros().toPlainString().replace("-", SIGN))
     }
 }

@@ -223,7 +223,9 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
             val receivedCurrency = bill.toCurrency
             if (bill.transferKind == TransferKind.INTERNAL && receivedCurrency != null && received != null)
                 rows += stringResource(R.string.bill_transfer_in_amount) to money(received, receivedCurrency)
-            if (bill.feeMinor > 0) rows += stringResource(R.string.bill_fee) to money(bill.feeMinor, bill.accountCurrency)
+            // A negative fee (a discount on the transfer) reads with the keypad's minus.
+            if (bill.feeMinor != 0L) rows += stringResource(R.string.bill_fee) to
+                ((if (bill.feeMinor < 0) "−" else "") + money(kotlin.math.abs(bill.feeMinor), bill.accountCurrency))
         }
     } else {
         rows += stringResource(R.string.bill_amount) to money(bill.amountMinor, bill.currency)

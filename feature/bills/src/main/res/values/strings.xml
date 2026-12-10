@@ -64,6 +64,7 @@
     <string name="bill_problem_category">Choose a category.</string>
     <string name="bill_problem_discount">The discount must be less than the amount.</string>
     <string name="bill_problem_divide">Cannot divide by 0.</string>
+    <string name="bill_problem_fee">The amount plus the fee must be above 0.</string>
     <string name="bill_problem_rate">Enter the rate for this bill or the account amount.</string>
     <string name="bill_problem_same_account">Choose two different accounts.</string>
     <string name="bill_rate">Rate</string>

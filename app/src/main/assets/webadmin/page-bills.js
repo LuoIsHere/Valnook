@@ -259,7 +259,7 @@ function billDetail(data, accounts) {
     rows.push([t("transferIn"), b.transferKind === "TO_EXTERNAL" ? `${t("externalAccount")} · ${b.counterparty || t("notFilled")}` : link(b.toCashAccountId, false)]);
     if (b.transferKind === "INTERNAL" && b.toCurrencyCode && b.toCurrencyCode !== b.accountCurrencyCode)
       rows.push([t("amountOut"), money(b.accountAmount, b.accountCurrencyCode)], [t("amountIn"), money(b.toAmount, b.toCurrencyCode)]);
-    if (Number(b.fee) > 0) rows.push([t("fee"), money(b.fee, b.accountCurrencyCode)]);
+    if (Number(b.fee)) rows.push([t("fee"), money(b.fee, b.accountCurrencyCode)]);
   } else {
     rows.push([isSettlement(b) ? t("receivedIn") : t("account"), b.cashAccountId || b.accountDeleted ? link(b.cashAccountId, b.accountDeleted) : t("noAccount")]);
     rows.push([t("category"), catTitle(b) || t("uncategorized")]);

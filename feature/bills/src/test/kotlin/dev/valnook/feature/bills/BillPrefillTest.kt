@@ -110,6 +110,16 @@ class BillPrefillTest {
         assertEquals(BillProblem.AMOUNT, same.problem)
     }
 
+    @Test fun a_negative_fee_saves_while_the_amount_still_outweighs_it() {
+        val form = BillPrefill.form(BillType.TRANSFER, 10_000, "CNY", time, accounts, "CNY", cashAccountId = 1, toCashAccountId = 2)
+        assertEquals(-500L, draft(form.copy(fee = BillExpression("−5")))!!.feeMinor)
+        val preview = { fee: String -> BillEditorViewModel.preview(form.copy(fee = BillExpression(fee)), accounts, settings,
+            FxContext(), emptyMap()).problem }
+        assertNull(preview("−99.99"))
+        assertEquals(BillProblem.FEE, preview("−100"))
+        assertEquals(BillProblem.FEE, preview("−100.01"))
+    }
+
     @Test fun rates_read_with_six_significant_digits() {
         assertEquals("0.848896", shortRate(BigDecimal("0.848896434635")))
         assertEquals("7.1", shortRate(BigDecimal("7.10000")))
