@@ -79,8 +79,8 @@ class OnboardingViewModel(
     fun base(value: Currency) = action { save(state.value.draft.copy(base = value, rates = emptyList())) }
     fun addRate() = action {
         val draft = state.value.draft
-        if (draft.base == null) return@action
-        val next = Currency.supported.firstOrNull { it != draft.base && draft.rates.none { row -> row.sourceCurrency == it } }
+        val base = draft.base ?: return@action
+        val next = Currency.rateSources(base).firstOrNull { draft.rates.none { row -> row.sourceCurrency == it } }
             ?: return@action
         save(draft.copy(rates = draft.rates + FxRateDraft(next, "1")))
     }

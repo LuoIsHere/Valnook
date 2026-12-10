@@ -67,6 +67,16 @@ data class Currency(val code: String, val fraction_digits: Int, val name: String
         fun options(language: String): List<Pair<String, String>> = supported.map { it.code to it.display_name(language) }
         fun of(code: String): Currency = supported.firstOrNull { it.code == code.trim().uppercase() }
             ?: throw DomainException(ErrorCode.CURRENCY)
+
+        /**
+         * The currencies a new exchange rate into [base] may come from, in the order to suggest them: the supported
+         * order, except that the onshore or offshore form of the same yuan (CNY with CNH) comes last, as it is seldom
+         * the first rate a user of the other one needs.
+         */
+        fun rateSources(base: Currency): List<Currency> =
+            supported.filter { it != base }.sortedBy { it.code == yuanTwins[base.code] }
+
+        private val yuanTwins = mapOf("CNY" to "CNH", "CNH" to "CNY")
     }
 }
 enum class ErrorCode { CURRENCY, FORMAT, PRECISION, OVERFLOW, POSITIVE, DATE, INSUFFICIENT_CASH,

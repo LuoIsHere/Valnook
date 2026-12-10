@@ -147,9 +147,10 @@ class SettingsViewModel(
 
     fun addRate() {
         val current = state.value
-        if (current.busy || current.settings.baseCurrency == null) return
-        val source = Currency.supported.firstOrNull { currency ->
-            currency != current.settings.baseCurrency && current.rows.none { it.sourceCurrency == currency }
+        val base = current.settings.baseCurrency
+        if (current.busy || base == null) return
+        val source = Currency.rateSources(base).firstOrNull { currency ->
+            current.rows.none { it.sourceCurrency == currency }
         } ?: return
         change(current.copy(rows = current.rows + FxRateDraft(source, "1")))
     }
