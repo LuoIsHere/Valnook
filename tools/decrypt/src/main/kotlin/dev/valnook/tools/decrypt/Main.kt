@@ -29,8 +29,8 @@ internal class Cli(
     } catch (stop: Stop) {
         fail(stop.exit, stop.message.orEmpty())
     } catch (_: WrongSecretException) {
-        fail(Exit.WRONG_SECRET, "The passphrase or recovery key is wrong. A backup opens with the passphrase that " +
-            "was in effect when it was made, or with the recovery key.")
+        fail(Exit.WRONG_SECRET, "The passphrase or recovery key is wrong. A backup needs the one in effect when " +
+            "it was made; pictures need the folder's current one.")
     } catch (_: KdfMemoryException) {
         fail(Exit.IO, "Not enough memory to check the passphrase. Set VALNOOK_DECRYPT_OPTS=-Xmx1g and try again.")
     } catch (_: CorruptedDataException) {

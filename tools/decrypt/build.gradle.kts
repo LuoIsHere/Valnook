@@ -2,6 +2,7 @@ import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Properties
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // valnook-decrypt: opens encrypted backups and pictures with the passphrase or recovery key, without the app.
@@ -73,3 +74,27 @@ tasks.jar {
 
 // One archive is enough; the zip opens everywhere.
 tasks.distTar { enabled = false }
+
+// src/main/dist (README.md, README_CN.md, THIRD_PARTY_NOTICES) goes in as it is; the license is the project's.
+distributions { main { contents { from(rootProject.file("LICENSE")) } } }
+
+// THIRD_PARTY_NOTICES lists every library in lib/ by group, name and version. Fail the build when one is missing, so
+// a dependency update cannot ship with notices for another version.
+val checkNotices = tasks.register("checkNotices") {
+    val notices = layout.projectDirectory.file("src/main/dist/THIRD_PARTY_NOTICES")
+    val modules = configurations.runtimeClasspath.get().incoming.artifacts.resolvedArtifacts.map { artifacts ->
+        artifacts.mapNotNull { (it.id.componentIdentifier as? ModuleComponentIdentifier)?.displayName }.sorted()
+    }
+    inputs.file(notices)
+    inputs.property("modules", modules)
+    val stamp = layout.buildDirectory.file("checkNotices/ok")
+    outputs.file(stamp)
+    doLast {
+        val text = notices.asFile.readText()
+        val missing = modules.get().filter { "  $it\n" !in text }
+        check(missing.isEmpty()) { "THIRD_PARTY_NOTICES does not list: ${missing.joinToString()}" }
+        stamp.get().asFile.writeText("ok\n")
+    }
+}
+tasks.distZip { dependsOn(checkNotices) }
+tasks.installDist { dependsOn(checkNotices) }

@@ -160,6 +160,10 @@ internal class ImagesCommand(private val out: PrintStream, private val secrets: 
 
     private fun report(tally: Tally, keyFile: KeyFile, plain: File?) {
         out.println("Decrypted ${tally.written.size} picture(s) to ${tally.target}")
+        if (tally.lists == 0) {
+            out.println("No picture list was found. Pictures are found through the lists in the refs folders: " +
+                "download the whole ${Inputs.BACKUP_FOLDER} folder.")
+        }
         if (tally.missing > 0) {
             out.println("${tally.missing} picture(s) named in a picture list are not in the folder.")
         }
