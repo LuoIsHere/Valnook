@@ -29,6 +29,7 @@ dependencyResolutionManagement {
 rootProject.name = "Valnook"
 include(":app")
 include(":core:domain", ":core:crypto", ":core:data", ":core:designsystem")
+include(":tools:decrypt")
 include(":feature:accounts", ":feature:cash", ":feature:deposits", ":feature:investments")
 include(":feature:settings")
 include(":feature:statistics")
