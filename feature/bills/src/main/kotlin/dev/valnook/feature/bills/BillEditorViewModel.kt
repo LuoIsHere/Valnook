@@ -536,7 +536,17 @@ class BillEditorViewModel(
         }
     }
 
-    fun consumeSaved(): Boolean = meta.value.phase == BillSavePhase.SAVED
+    /**
+     * True once for a finished save, then false, also for this page put back after the app was ended. The page closes
+     * on it, from an effect keyed on the phase it last drew: one drawn before the save finished can find the save done,
+     * and the effect for the saved phase asks again. A second true would close the page underneath as well, and on a
+     * first page close the app.
+     */
+    fun consumeSaved(): Boolean {
+        if (meta.value.phase != BillSavePhase.SAVED || saved.get<Boolean>("consumed") == true) return false
+        saved["consumed"] = true
+        return true
+    }
 
     private fun draft(f: BillForm, p: BillPreview): BillDraft = draftOf(f, p, clock.zone)
 

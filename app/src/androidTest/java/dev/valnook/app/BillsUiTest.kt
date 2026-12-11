@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -21,9 +22,13 @@ import dev.valnook.domain.repository.SaveBill
 import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.domain.repository.SaveNavigationConfiguration
 import dev.valnook.domain.repository.SettleBill
+import dev.valnook.feature.bills.BillEditorViewModel
+import dev.valnook.feature.bills.BillSavePhase
+import dev.valnook.feature.bills.BillTab
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -866,5 +871,26 @@ class BillsUiTest {
         rule.waitUntil(8_000) { shown("合成午餐") && shown("合成打车") && shown("合成工资") }
         rule.onNodeWithTag("bills-type-ALL").assertIsSelected()
         expense("50.00 CNY")
+    }
+
+    /**
+     * The editor tells its page once that the bill is saved. The page asks from an effect keyed on the phase it last
+     * drew, so it may ask again after the save; a second yes would close the page underneath too, or the app.
+     */
+    @Test fun a_finished_save_is_reported_once() {
+        val id = recordLunch(10_000)
+        val saved = SavedStateHandle()
+        fun editor() = rule.runOnUiThread {
+            BillEditorViewModel(id, null, BillTab.EXPENSE, graph.bills!!, graph.commands, graph.settings.observeSettings(),
+                graph.overview.observeFxContext(), graph.clock, saved)
+        }
+        val vm = editor()
+        rule.waitUntil(8_000) { vm.state.value.loaded }
+        rule.runOnUiThread { vm.save() }
+        rule.waitUntil(8_000) { vm.state.value.phase == BillSavePhase.SAVED }
+        assertTrue(vm.consumeSaved())
+        assertFalse(vm.consumeSaved())
+        // Put back after the app was ended, the page has nothing left to report.
+        assertFalse(editor().consumeSaved())
     }
 }
