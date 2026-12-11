@@ -21,7 +21,8 @@ internal object ConsoleSecrets : SecretSource {
         System.console()?.let { return it.readPassword("%s", prompt) }
         System.err.print(prompt)
         System.err.flush()
-        return readLine(System.`in`)
+        // Piped input is not echoed, so end the prompt line here.
+        return readLine(System.`in`).also { System.err.println() }
     }
 
     /** One line into a char array, so the secret never becomes a String that cannot be cleared. */

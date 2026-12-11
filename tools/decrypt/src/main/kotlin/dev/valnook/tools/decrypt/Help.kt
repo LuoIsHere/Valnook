@@ -20,11 +20,19 @@ internal object Help {
         It works offline and never changes the files it reads.
 
         Usage:
+          valnook-decrypt backup <file.val_backup> [--out <file>] [--recovery-key] [--force]
           valnook-decrypt info <file>
           valnook-decrypt help | --version
 
         Commands:
+          backup    Decrypt a backup into an unencrypted one that Valnook can restore.
+                    Writes <name>-decrypted.val_backup next to it unless --out names another file.
           info      Show what a backup or key file is and which key it uses. Needs no passphrase.
+
+        Options:
+          --out <file>      Where to write the result.
+          --recovery-key    Ask for the recovery key instead of the passphrase.
+          --force           Replace an existing output.
 
         The passphrase and the recovery key are only read from the keyboard, never from the command line.
 

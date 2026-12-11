@@ -29,7 +29,8 @@ internal class Cli(
     } catch (stop: Stop) {
         fail(stop.exit, stop.message.orEmpty())
     } catch (_: WrongSecretException) {
-        fail(Exit.WRONG_SECRET, "The passphrase or recovery key is wrong.")
+        fail(Exit.WRONG_SECRET, "The passphrase or recovery key is wrong. A backup opens with the passphrase that " +
+            "was in effect when it was made, or with the recovery key.")
     } catch (_: KdfMemoryException) {
         fail(Exit.IO, "Not enough memory to check the passphrase. Set VALNOOK_DECRYPT_OPTS=-Xmx1g and try again.")
     } catch (_: CorruptedDataException) {
@@ -57,6 +58,8 @@ internal class Cli(
                 Exit.OK
             }
             "info" -> InfoCommand(out).run(Args.parse(rest))
+            "backup" -> BackupCommand(out, secrets)
+                .run(Args.parse(rest, BackupCommand.VALUE_OPTIONS, BackupCommand.FLAG_OPTIONS))
             else -> throw Stop(Exit.USAGE, "Unknown command \"$command\". ${Args.SEE_HELP}")
         }
     }
