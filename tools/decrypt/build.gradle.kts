@@ -32,6 +32,7 @@ dependencies {
     // core:crypto leaves the Tink artifact to its user: the JVM one here, as in its own tests.
     implementation(libs.tink)
     implementation(libs.bouncycastle)
+    implementation(libs.serialization.json)
     testImplementation(libs.junit)
 }
 

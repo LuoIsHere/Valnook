@@ -20,7 +20,7 @@ internal object Help {
         It works offline and never changes the files it reads.
 
         Usage:
-          valnook-decrypt backup <file.val_backup> [--out <file>] [--recovery-key] [--force]
+          valnook-decrypt backup <file.val_backup> [--out <file>] [--secure <folder>] [--recovery-key] [--force]
           valnook-decrypt info <file>
           valnook-decrypt help | --version
 
@@ -30,9 +30,11 @@ internal object Help {
           info      Show what a backup or key file is and which key it uses. Needs no passphrase.
 
         Options:
-          --out <file>      Where to write the result.
-          --recovery-key    Ask for the recovery key instead of the passphrase.
-          --force           Replace an existing output.
+          --out <file>        Where to write the result.
+          --secure <folder>   Also save the card details and the AI service key the backup holds, as plain
+                              text, in this new or empty folder.
+          --recovery-key      Ask for the recovery key instead of the passphrase.
+          --force             Replace an existing output.
 
         The passphrase and the recovery key are only read from the keyboard, never from the command line.
 

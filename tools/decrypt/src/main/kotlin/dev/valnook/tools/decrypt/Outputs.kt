@@ -21,9 +21,21 @@ internal object Outputs {
         return target
     }
 
-    /** A new empty file in [folder] for a result in progress; removed at exit too, if the caller never gets to. */
+    /** [path] as a folder for new files: it must not exist yet or be empty, so nothing in it is replaced or mixed in. */
+    fun newFolder(path: File): File {
+        val folder = path.absoluteFile
+        if (folder.exists() && (!folder.isDirectory || !folder.list().isNullOrEmpty())) {
+            throw Stop(Exit.USAGE, "$folder is not an empty folder. Name a new or empty one.")
+        }
+        return folder
+    }
+
+    /**
+     * A new empty file in [folder] for a result in progress; removed at exit too, if the caller never gets to. Where
+     * the file system has owner permissions, only the owner can read it, and the finished file keeps that.
+     */
     fun temporary(folder: File): File =
-        File.createTempFile("valnook-decrypt-", ".part", folder).apply { deleteOnExit() }
+        Files.createTempFile(folder.toPath(), "valnook-decrypt-", ".part").toFile().apply { deleteOnExit() }
 
     /** Renames the finished [temporary] file to [target]; without [force] an existing target is an error. */
     fun finish(temporary: File, target: File, force: Boolean) {

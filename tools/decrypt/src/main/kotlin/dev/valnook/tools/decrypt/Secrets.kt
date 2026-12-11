@@ -62,7 +62,8 @@ internal class SecretPrompt(private val source: SecretSource, val recovery: Bool
         val chars = source.read("Passphrase: ") ?: throw Stop(Exit.USAGE, "No passphrase was entered.")
         val problem = when {
             chars.isEmpty() -> "No passphrase was entered."
-            chars.size > PassphrasePolicy.MAX_LENGTH -> "A Valnook passphrase has at most ${PassphrasePolicy.MAX_LENGTH} characters."
+            chars.size > PassphrasePolicy.MAX_LENGTH ->
+                "A Valnook passphrase has at most ${PassphrasePolicy.MAX_LENGTH} characters."
             chars.any { it !in ' '..'~' } -> "A Valnook passphrase uses only English letters, digits, spaces and ASCII " +
                 "symbols, and this one has another character. Check the keyboard layout and the input method."
             else -> null

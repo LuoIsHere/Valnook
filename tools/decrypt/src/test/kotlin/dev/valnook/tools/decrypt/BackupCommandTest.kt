@@ -1,6 +1,5 @@
 package dev.valnook.tools.decrypt
 
-import dev.valnook.crypto.BackupContainer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,10 +11,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
 import java.security.MessageDigest
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 class BackupCommandTest {
     @get:Rule val temp = TemporaryFolder()
@@ -30,11 +25,7 @@ class BackupCommandTest {
     private val output get() = out.toString("UTF-8")
     private val errors get() = err.toString("UTF-8")
 
-    private fun fixture(path: String): File {
-        val target = File(temp.root, path.substringAfterLast('/'))
-        javaClass.getResourceAsStream("/fixtures/$path")!!.use { input -> target.outputStream().use(input::copyTo) }
-        return target
-    }
+    private fun fixture(path: String) = TestBackups.copy(path, temp.root)
 
     private fun sha256(file: File) =
         MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
@@ -116,42 +107,16 @@ class BackupCommandTest {
 
     @Test
     fun secure_entries_are_left_out_and_everything_else_is_kept() {
-        val plain = fixture("v1/plain.zip")
-        val original = entries(plain)
-        val withSecure = temp.newFile("secure.zip")
-        ZipOutputStream(withSecure.outputStream()).use { zip ->
-            original.forEach { (name, bytes) -> zip.putNextEntry(ZipEntry(name)); zip.write(bytes) }
-            zip.putNextEntry(ZipEntry(Archive.AI_KEY))
-            zip.write(ByteArray(64) { 7 })
-        }
-        val backup = encryptLikeFixture(withSecure)
-        assertEquals(0, run(PASSPHRASE, "backup", backup.path, "--out", File(temp.root, "out.val_backup").path))
-        val result = entries(File(temp.root, "out.val_backup"))
+        val original = TestBackups.entries(TestBackups.resource("v1/plain.zip"))
+        val withSecure = TestBackups.zip(original + (Archive.AI_KEY to ByteArray(64) { 7 }))
+        val backup = File(temp.root, "made.val_backup").apply { writeBytes(TestBackups.encrypted(withSecure)) }
+        assertEquals(0, run(TestBackups.KEY_PASSPHRASE, "backup", backup.path))
+        val result = TestBackups.entries(File(temp.root, "made-decrypted.val_backup").readBytes())
         assertEquals(original.keys.toList(), result.keys.toList())
         original.forEach { (name, bytes) -> assertArrayEquals(name, bytes, result.getValue(name)) }
         assertTrue(output.contains("left out"))
-        ZipFile(File(temp.root, "out.val_backup")).use { assertEquals(original.size, it.size()) }
-    }
-
-    /** [plain] in a container under the v1 fixture's header and root key, as Valnook would write it. */
-    private fun encryptLikeFixture(plain: File): File {
-        val fixture = fixture("v1/backup.val_backup")
-        val header = fixture.inputStream().use(BackupContainer::readHeader)
-        val target = File(temp.root, "made.val_backup")
-        BackupContainer.unlockWithPassphrase(header, PASSPHRASE.toCharArray()).use { root ->
-            plain.inputStream().use { input ->
-                target.outputStream().use { output -> BackupContainer.encrypt(input, output, header, root) }
-            }
-        }
-        return target
-    }
-
-    private fun entries(zip: File): Map<String, ByteArray> {
-        val entries = linkedMapOf<String, ByteArray>()
-        ZipInputStream(zip.inputStream()).use { input ->
-            while (true) entries[(input.nextEntry ?: break).name] = input.readBytes()
-        }
-        return entries
+        assertTrue(output.contains("--secure"))
+        assertFolderHolds("made.val_backup", "made-decrypted.val_backup")
     }
 
     private companion object {

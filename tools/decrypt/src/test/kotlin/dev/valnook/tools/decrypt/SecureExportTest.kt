@@ -1,0 +1,129 @@
+package dev.valnook.tools.decrypt
+
+import dev.valnook.crypto.AiKeyBlock
+import dev.valnook.crypto.KeyId
+import dev.valnook.crypto.WalletCopy
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.PrintStream
+
+class SecureExportTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val out = ByteArrayOutputStream()
+    private val err = ByteArrayOutputStream()
+
+    private fun run(secret: String?, vararg args: String): Int =
+        Cli(PrintStream(out, true, "UTF-8"), PrintStream(err, true, "UTF-8"), { secret?.toCharArray() },
+            BuildInfo("1.2.3", "unknown")).run(args.toList())
+
+    private val output get() = out.toString("UTF-8")
+
+    /** The plain fixture archive with a wallet table naming card 42 only. */
+    private val plainEntries: Map<String, ByteArray> by lazy {
+        TestBackups.entries(TestBackups.resource("v1/plain.zip")) +
+            (Archive.WALLET_CARDS to "{\"id\":\"42\",\"name\":\"Test card\"}\n".toByteArray())
+    }
+
+    /** An encrypted backup with two card copies, one without CVVs, and an AI key, all synthetic. */
+    private fun backupWithSecrets(copyKeyId: KeyId? = null): File {
+        val keyFile = TestBackups.keyFile()
+        val copies = listOf(
+            WalletCopy.seal(keyFile.walletPublicKey, copyKeyId ?: keyFile.keyId, 42, 5, DETAILS.toByteArray(),
+                "{\"cvv1\":\"123\",\"cvv2\":\"\"}".toByteArray()),
+            WalletCopy.seal(keyFile.walletPublicKey, keyFile.keyId, 43, 1, DETAILS.toByteArray(), null),
+        )
+        val aiKey = TestBackups.root().use { AiKeyBlock.seal(it, keyFile.keyId, AI_KEY.toByteArray()) }
+        val entries = plainEntries + mapOf(
+            Archive.WALLET_COPIES to WalletCopy.encodeList(copies),
+            Archive.AI_KEY to aiKey.encode(),
+            Archive.WALLET_KEY_FILE to keyFile.encode(),
+        )
+        return File(temp.root, "secrets.val_backup").apply { writeBytes(TestBackups.encrypted(TestBackups.zip(entries))) }
+    }
+
+    @Test
+    fun secure_saves_the_cards_and_the_ai_key_and_the_backup_leaves_them_out() {
+        val backup = backupWithSecrets()
+        val folder = File(temp.root, "secure")
+        assertEquals(0, run(TestBackups.KEY_PASSPHRASE, "backup", backup.path, "--secure", folder.path))
+
+        val cards = Json.parseToJsonElement(File(folder, SecureExport.CARDS_FILE).readText()).jsonArray
+        assertEquals(2, cards.size)
+        val first = cards[0].jsonObject
+        assertEquals(JsonPrimitive(42), first["cardId"])
+        assertEquals(JsonPrimitive("Test card"), first["name"])
+        assertEquals(JsonPrimitive("1234 5678 9012 3456"), first["number"])
+        assertEquals(JsonPrimitive("123"), first["cvv1"])
+        assertEquals(JsonPrimitive(""), first["cvv2"])
+        assertEquals(JsonPrimitive(4278190080), first["backColor"])
+        assertEquals(JsonPrimitive(5), first["revision"])
+        val second = cards[1].jsonObject
+        assertEquals(JsonNull, second["name"])
+        assertEquals(JsonNull, second["cvv1"])
+        assertEquals(AI_KEY, File(folder, SecureExport.AI_KEY_FILE).readText())
+
+        val restored = TestBackups.entries(File(temp.root, "secrets-decrypted.val_backup").readBytes())
+        assertEquals(plainEntries.keys.toList(), restored.keys.toList())
+        plainEntries.forEach { (name, bytes) -> assertArrayEquals(name, bytes, restored.getValue(name)) }
+        assertTrue(output.contains("2 card(s)"))
+        assertTrue(output.contains("not encrypted"))
+    }
+
+    @Test
+    fun the_recovery_key_saves_the_same() {
+        val backup = backupWithSecrets()
+        assertEquals(0, run(TestBackups.KEY_PASSPHRASE, "backup", backup.path, "--secure", "${temp.root}/a",
+            "--out", "${temp.root}/a.val_backup"))
+        assertEquals(0, run(TestBackups.KEY_RECOVERY, "backup", backup.path, "--recovery-key", "--secure", "${temp.root}/b",
+            "--out", "${temp.root}/b.val_backup"))
+        for (name in listOf(SecureExport.CARDS_FILE, SecureExport.AI_KEY_FILE)) {
+            assertEquals(File("${temp.root}/a", name).readText(), File("${temp.root}/b", name).readText())
+        }
+    }
+
+    @Test
+    fun secure_needs_a_new_or_empty_folder() {
+        val backup = backupWithSecrets()
+        val folder = temp.newFolder("used").apply { File(this, "keep.txt").writeText("keep") }
+        assertEquals(2, run(TestBackups.KEY_PASSPHRASE, "backup", backup.path, "--secure", folder.path))
+        assertEquals(listOf("keep.txt"), folder.list()!!.toList())
+        assertFalse(File(temp.root, "secrets-decrypted.val_backup").exists())
+    }
+
+    @Test
+    fun a_backup_without_secrets_writes_no_secure_folder() {
+        val backup = TestBackups.copy("v1/backup.val_backup", temp.root)
+        val folder = File(temp.root, "secure")
+        assertEquals(0, run(" Fixture pass, v1! ", "backup", backup.path, "--secure", folder.path))
+        assertTrue(output.contains("holds no card details"))
+        assertFalse(folder.exists())
+    }
+
+    @Test
+    fun a_copy_of_another_key_is_damage_and_nothing_is_written() {
+        val backup = backupWithSecrets(copyKeyId = KeyId.generate())
+        val folder = File(temp.root, "secure")
+        assertEquals(4, run(TestBackups.KEY_PASSPHRASE, "backup", backup.path, "--secure", folder.path))
+        assertFalse(folder.exists())
+        assertEquals(listOf("secrets.val_backup"), temp.root.list()!!.toList())
+    }
+
+    private companion object {
+        const val DETAILS = "{\"number\":\"1234 5678 9012 3456\",\"expiry\":\"12/30\",\"holder\":\"TEST HOLDER\"," +
+            "\"backColor\":4278190080,\"edgeColor\":4294967295,\"showNumberSpacing\":true}"
+        const val AI_KEY = "TEST-ONLY sk-tool-secure-export"
+    }
+}
