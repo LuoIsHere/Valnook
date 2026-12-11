@@ -79,7 +79,11 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
     var workbookRequest by rememberSaveable(stateSaver = outputRequestSaver) { mutableStateOf<OutputRequest?>(null) }
     var cloudDownload by rememberSaveable(stateSaver = cloudDownloadSaver) { mutableStateOf<CloudDownloadRequest?>(null) }
     val activity = LocalContext.current.findActivity()
-    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+    // Not application/zip: an encrypted backup is not a ZIP, and with a ZIP type document providers append ".zip"
+    // to the .val_backup name. The generic type keeps the name as offered.
+    val backupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
         val request = backupRequest
         if (request == null) discardCreated(context, uri)
         else if (uri != null) vm.createBackup(request,
