@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,52 +36,63 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 
 private val MenuShape = RoundedCornerShape(16.dp)
 private val ItemShape = RoundedCornerShape(10.dp)
 private val MenuMaxHeight = 336.dp
+private val MenuGap = 6.dp
 private val FadeHeight = 24.dp
 
 /**
- * The app's popup menu: a rounded card that opens 6dp below its anchor (or above it when there is no room below).
- * With [width] it is that wide, which form fields use to match their input; without it, it sizes to its widest item
- * between 200dp and 280dp, for chips, text buttons and overflow buttons. Taller than about seven rows it scrolls, with
- * the bottom edge fading while more is below.
+ * The app's popup menu: a rounded card that opens [MenuGap] below its anchor, or the same distance above it when there
+ * is no room below. It goes in the [Box] around its anchor, which it takes the place and size of. With [width] it is
+ * that wide, which form fields use to match their input; without it, it sizes to its widest item between 200dp and
+ * 280dp, for chips, text buttons and overflow buttons. Taller than about seven rows it scrolls, with the bottom edge
+ * fading while more is below.
  *
  * Built on the Material [DropdownMenu] so its popup window, placement, back handling and accessibility stay the
  * platform's own; the lock screen hides popup windows the same way it always has.
  */
 @Composable
-fun ValnookMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier, width: Dp? = null,
-    content: @Composable ColumnScope.() -> Unit) {
+fun BoxScope.ValnookMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier,
+    width: Dp? = null, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
     // Raised above the page: lighter than it in both themes, which is white on a light page.
     val fill = if (isDarkTheme()) colors.surfaceContainerHigh else colors.surfaceContainerLowest
-    DropdownMenu(expanded, onDismissRequest,
-        modifier.then(if (width != null && width > 0.dp) Modifier.width(width) else Modifier.widthIn(min = 200.dp, max = 280.dp))
-            .heightIn(max = MenuMaxHeight)
-            .drawWithContent {
-                drawContent()
-                if (scroll.canScrollForward) {
-                    val height = FadeHeight.toPx()
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, fill), size.height - height, size.height),
-                        Offset(0f, size.height - height), Size(size.width, height))
+    // Material puts the menu flush against its anchor and adds the same y offset on whichever side it opens, so an
+    // offset that leaves a gap below would push a menu that opens upward into the anchor. The popup anchors to the
+    // layout it is placed in instead: this box, which reaches MenuGap past the real anchor above and below.
+    Box(Modifier.matchParentSize().layout { measurable, constraints ->
+        val gap = MenuGap.roundToPx()
+        val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight + 2 * gap))
+        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, -gap) }
+    }) {
+        DropdownMenu(expanded, onDismissRequest,
+            modifier.then(if (width != null && width > 0.dp) Modifier.width(width) else Modifier.widthIn(min = 200.dp, max = 280.dp))
+                .heightIn(max = MenuMaxHeight)
+                .drawWithContent {
+                    drawContent()
+                    if (scroll.canScrollForward) {
+                        val height = FadeHeight.toPx()
+                        drawRect(Brush.verticalGradient(listOf(Color.Transparent, fill), size.height - height, size.height),
+                            Offset(0f, size.height - height), Size(size.width, height))
+                    }
                 }
-            }
-            .padding(horizontal = 6.dp),
-        offset = DpOffset(0.dp, 6.dp), scrollState = scroll, shape = MenuShape, containerColor = fill,
-        tonalElevation = 0.dp, shadowElevation = 8.dp, border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .5f)),
-        content = content)
+                .padding(horizontal = 6.dp),
+            scrollState = scroll, shape = MenuShape, containerColor = fill, tonalElevation = 0.dp, shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .5f)), content = content)
+    }
 }
 
 /**

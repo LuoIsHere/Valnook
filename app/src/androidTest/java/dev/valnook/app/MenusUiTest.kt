@@ -3,6 +3,9 @@ package dev.valnook.app
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
@@ -44,6 +47,34 @@ class MenusUiTest {
         item("Current time").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)).performClick()
         assertEquals("now", selected)
         rule.onNodeWithText("Current time").assertDoesNotExist()
+    }
+
+    @Test fun a_menu_without_room_below_opens_above_its_field_as_far_from_it() {
+        val options = listOf("a" to "Alpha", "b" to "Beta")
+        rule.setContent {
+            ValnookTheme {
+                Column(Modifier.width(360.dp).fillMaxHeight()) {
+                    FilledDropdownField("Upper", "a", options, {})
+                    Spacer(Modifier.weight(1f))
+                    FilledDropdownField("Lower", "b", options, {})
+                    // Material keeps a menu 48dp clear of the window's edges, else it pins it there instead.
+                    Spacer(Modifier.height(96.dp))
+                }
+            }
+        }
+        // The menu is a window of its own, so both are measured on the screen.
+        fun top(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().positionOnScreen.y
+        fun bottom(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().let { it.positionOnScreen.y + it.size.height }
+        rule.onNodeWithContentDescription("Upper: Alpha").performClick()
+        val below = top(rule.onNode(hasText("Alpha") and isSelected())) - bottom(rule.onNodeWithTag("input-Upper"))
+        item("Alpha").performClick()
+        rule.onNodeWithContentDescription("Lower: Beta").performClick()
+        val above = top(rule.onNodeWithTag("input-Lower")) - bottom(rule.onNode(hasText("Beta") and isSelected()))
+        // Either way the chosen line is 6dp of gap plus the menu's 8dp inner padding away from the field.
+        with(rule.density) {
+            assertEquals(14f, below.toDp().value, 1f)
+            assertEquals(14f, above.toDp().value, 1f)
+        }
     }
 
     @Test fun a_long_list_opens_with_the_chosen_option_in_view() {

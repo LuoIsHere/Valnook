@@ -650,7 +650,7 @@ internal class PicturePicker {
 }
 
 /** Where a picture comes from: the photo picker or the camera. */
-@Composable private fun PictureMenu(pictures: PicturePicker) {
+@Composable private fun BoxScope.PictureMenu(pictures: PicturePicker) {
     ValnookMenu(pictures.menu, { pictures.menu = false }) {
         ValnookMenuNote(if (pictures.room <= 0) stringResource(R.string.bill_images_full, BillImageRules.MAX_PER_BILL)
             else stringResource(R.string.bill_images_hint), Modifier.testTag("bill-images-note"))
