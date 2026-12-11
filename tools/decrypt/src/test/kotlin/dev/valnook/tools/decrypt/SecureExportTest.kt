@@ -1,8 +1,12 @@
 package dev.valnook.tools.decrypt
 
 import dev.valnook.crypto.AiKeyBlock
+import dev.valnook.crypto.KdfParams
+import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.KeyId
+import dev.valnook.crypto.Passphrase
 import dev.valnook.crypto.WalletCopy
+import dev.valnook.crypto.WalletKeyPair
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -52,6 +56,43 @@ class SecureExportTest {
             Archive.WALLET_KEY_FILE to keyFile.encode(),
         )
         return File(temp.root, "secrets.val_backup").apply { writeBytes(TestBackups.encrypted(TestBackups.zip(entries))) }
+    }
+
+    /**
+     * The key file fixture after its passphrase was changed to [NEW_PASSPHRASE], as OneDrive's download unpacks it.
+     * Returns the folder that holds Valnook_backup.
+     */
+    private fun changedKeyDownload(): File {
+        val base = TestBackups.keyFile()
+        val kdf = KdfParams(KdfParams.MIN_MEMORY_KIB, 1, 1, ByteArray(KdfParams.SALT_SIZE) { 0x22 })
+        val changed = TestBackups.root().use { root ->
+            Passphrase.derive(TestBackups.KEY_PASSPHRASE.toCharArray(), base.kdf).use { old ->
+                WalletKeyPair.open(base, old).use { wallet ->
+                    Passphrase.derive(NEW_PASSPHRASE.toCharArray(), kdf).use { base.withPassphrase(it, kdf, root, wallet) }
+                }
+            }
+        }
+        val folder = File(temp.root, "OneDrive/${Inputs.BACKUP_FOLDER}").apply { mkdirs() }
+        File(folder, KeyFile.FILE_NAME).writeBytes(changed.encode())
+        return folder.parentFile
+    }
+
+    @Test
+    fun a_key_file_lets_the_new_passphrase_open_an_older_backup_and_its_cards() {
+        val backup = backupWithSecrets()
+        val download = changedKeyDownload()
+        assertEquals(3, run(NEW_PASSPHRASE, "backup", backup.path))
+        assertEquals(3, run(TestBackups.KEY_PASSPHRASE, "backup", backup.path, "--key-file", download.path))
+
+        val folder = File(temp.root, "secure")
+        assertEquals(0, run(NEW_PASSPHRASE, "backup", backup.path, "--key-file", download.path, "--secure", folder.path))
+        val cards = Json.parseToJsonElement(File(folder, SecureExport.CARDS_FILE).readText()).jsonArray
+        assertEquals(2, cards.size)
+        assertEquals(JsonPrimitive("1234 5678 9012 3456"), cards[0].jsonObject["number"])
+        assertEquals(JsonPrimitive("123"), cards[0].jsonObject["cvv1"])
+        assertEquals(AI_KEY, File(folder, SecureExport.AI_KEY_FILE).readText())
+        val restored = TestBackups.entries(File(temp.root, "secrets-decrypted.val_backup").readBytes())
+        assertEquals(plainEntries.keys.toList(), restored.keys.toList())
     }
 
     @Test
@@ -125,5 +166,6 @@ class SecureExportTest {
         const val DETAILS = "{\"number\":\"1234 5678 9012 3456\",\"expiry\":\"12/30\",\"holder\":\"TEST HOLDER\"," +
             "\"backColor\":4278190080,\"edgeColor\":4294967295,\"showNumberSpacing\":true}"
         const val AI_KEY = "TEST-ONLY sk-tool-secure-export"
+        const val NEW_PASSPHRASE = "Changed synthetic pass"
     }
 }

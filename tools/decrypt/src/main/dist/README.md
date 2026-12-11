@@ -20,7 +20,7 @@ The examples below write `valnook-decrypt` for either. On Windows, use PowerShel
 
 ## Which secret opens what
 
-- A **backup** opens with the passphrase that was in effect when it was made, or with the recovery key of that time. After a passphrase change, older backups still need the old passphrase. `info` shows when a backup was made.
+- A **backup** opens with the passphrase that was in effect when it was made, or with the recovery key of that time. After a passphrase change, older backups still need the old passphrase, unless you add `--key-file` (see [backup](#backup-decrypt-a-backup)). `info` shows when a backup was made.
 - The **pictures** in a OneDrive folder open with the folder's current passphrase or recovery key.
 - Add `--recovery-key` to type the recovery key instead of the passphrase. Case, spaces and dashes in the recovery key do not matter.
 
@@ -60,6 +60,12 @@ valnook-decrypt backup snapshot.val_backup --secure secrets
 
 - `cards.json`: one entry per card with a back saved, with its ID and name, number, expiry, holder, CVVs (`cvv1`, `cvv2`; null when the card has none saved) and display settings.
 - `ai-key.txt`: the AI service key.
+
+If you no longer know the passphrase a backup was made with, add `--key-file` and the current key file: `valnook-key.json` from the `Valnook_backup` folder in OneDrive, or the downloaded folder itself. The backup then opens with today's passphrase or recovery key. This works for backups made with the same key; a backup made before the key was replaced still needs the passphrase or recovery key of its time.
+
+```
+valnook-decrypt backup snapshot.val_backup --key-file Valnook_backup
+```
 
 ### images: decrypt bill pictures
 

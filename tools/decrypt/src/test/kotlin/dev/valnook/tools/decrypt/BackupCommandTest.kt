@@ -106,6 +106,20 @@ class BackupCommandTest {
     }
 
     @Test
+    fun a_key_file_of_another_key_or_one_that_was_changed_is_refused() {
+        val backup = fixture("v1/backup.val_backup")
+        val keyFile = fixture("keyfile-v1/valnook-key.json")
+        assertEquals(2, run(PASSPHRASE, "backup", backup.path, "--key-file", keyFile.path))
+        assertTrue(errors.contains("another key"))
+
+        val made = File(temp.root, "made.val_backup")
+            .apply { writeBytes(TestBackups.encrypted(TestBackups.resource("v1/plain.zip"))) }
+        keyFile.writeText(keyFile.readText().replace("\"status\":\"active\"", "\"status\":\"disabled\""))
+        assertEquals(4, run(TestBackups.KEY_PASSPHRASE, "backup", made.path, "--key-file", keyFile.path))
+        assertFolderHolds("backup.val_backup", "valnook-key.json", "made.val_backup")
+    }
+
+    @Test
     fun secure_entries_are_left_out_and_everything_else_is_kept() {
         val original = TestBackups.entries(TestBackups.resource("v1/plain.zip"))
         val withSecure = TestBackups.zip(original + (Archive.AI_KEY to ByteArray(64) { 7 }))

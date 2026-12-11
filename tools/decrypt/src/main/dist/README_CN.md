@@ -20,7 +20,7 @@
 
 ## 用哪个口令
 
-- **备份**用制作它时有效的口令打开，或者用当时的恢复密钥。修改口令后，之前的备份仍然要用旧口令。`info` 可以查看备份的制作时间。
+- **备份**用制作它时有效的口令打开，或者用当时的恢复密钥。修改口令后，之前的备份仍然要用旧口令，除非加上 `--key-file`（见 [backup](#backup解密备份)）。`info` 可以查看备份的制作时间。
 - OneDrive 文件夹中的**图片**用这个文件夹当前的口令或恢复密钥打开。
 - 加上 `--recovery-key` 可以改为输入恢复密钥。恢复密钥不区分大小写，空格和短横线会被忽略。
 
@@ -60,6 +60,12 @@ valnook-decrypt backup snapshot.val_backup --secure secrets
 
 - `cards.json`：每张保存了卡背信息的卡片一项，包括编号和名称、卡号、有效期、持卡人、CVV（`cvv1`、`cvv2`，没有保存时为 null）和显示设置。
 - `ai-key.txt`：AI 服务密钥。
+
+如果忘了制作备份时的口令，可以加上 `--key-file` 和当前的密钥文件：OneDrive 中 `Valnook_backup` 文件夹里的 `valnook-key.json`，或者直接给出下载的文件夹。这样就能用现在的口令或恢复密钥打开这份备份。这只适用于用同一把密钥制作的备份；更换主密钥之前的备份，仍然要用当时的口令或恢复密钥。
+
+```
+valnook-decrypt backup snapshot.val_backup --key-file Valnook_backup
+```
 
 ### images：解密账单图片
 

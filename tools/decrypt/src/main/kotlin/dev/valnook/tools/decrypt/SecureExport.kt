@@ -72,9 +72,12 @@ internal class SecureExport private constructor(
          * Like Valnook on restore, every part must belong to that key, and the key file the cards are sealed to must
          * be signed by it.
          *
+         * The card key pair is opened from [current] instead when it is given and carries the same public key: it is
+         * the key file [unlocked] was opened through, whose locks may be newer than those in the backup.
+         *
          * @throws CorruptedDataException when a part is malformed, belongs to another key or does not open.
          */
-        fun read(zip: ZipFile, keyId: KeyId, unlocked: Unlocked): SecureExport {
+        fun read(zip: ZipFile, keyId: KeyId, unlocked: Unlocked, current: KeyFile? = null): SecureExport {
             val copies = zip.bytes(Archive.WALLET_COPIES, WalletCopy.MAX_LIST_BYTES)?.let(WalletCopy::parseList).orEmpty()
             val aiBlock = zip.bytes(Archive.AI_KEY, AiKeyBlock.MAX_SIZE)?.let(AiKeyBlock::parse)
             val keyFile = zip.bytes(Archive.WALLET_KEY_FILE, KeyFile.MAX_SIZE)?.let(KeyFile::parse)
@@ -89,7 +92,8 @@ internal class SecureExport private constructor(
                 val file = keyFile ?: throw CorruptedDataException()
                 if (!file.verify(unlocked.root)) throw CorruptedDataException()
                 val names = cardNames(zip)
-                unlocked.walletPair(file).use { pair -> copies.map { card(it, pair, names[it.cardId]) } }
+                val locks = current?.takeIf { it.walletPublicKey.contentEquals(file.walletPublicKey) } ?: file
+                unlocked.walletPair(locks).use { pair -> copies.map { card(it, pair, names[it.cardId]) } }
             }
             val aiKey = aiBlock?.open(unlocked.root)
             return SecureExport(cards?.let { pretty.encodeToString(JsonElement.serializer(), JsonArray(it)) + "\n" },
