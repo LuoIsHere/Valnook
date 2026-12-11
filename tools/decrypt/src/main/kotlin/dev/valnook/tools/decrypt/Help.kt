@@ -16,25 +16,32 @@ internal object Help {
     """.trimIndent()
 
     private val USAGE = """
-        Opens Valnook's encrypted backups with the passphrase or the recovery key.
+        Opens Valnook's encrypted backups and bill pictures with the passphrase or the recovery key.
         It works offline and never changes the files it reads.
 
         Usage:
-          valnook-decrypt backup <file.val_backup> [--out <file>] [--secure <folder>] [--recovery-key] [--force]
+          valnook-decrypt backup <file.val_backup> [--out <file>] [--secure <folder>]
+                                 [--recovery-key] [--force]
+          valnook-decrypt images <Valnook_backup folder> --out <folder> [--backup <id>]
+                                 [--recovery-key] [--force]
           valnook-decrypt info <file>
           valnook-decrypt help | --version
 
         Commands:
           backup    Decrypt a backup into an unencrypted one that Valnook can restore.
                     Writes <name>-decrypted.val_backup next to it unless --out names another file.
+                    Use the passphrase that was in effect when the backup was made.
+          images    Decrypt the bill pictures in a downloaded Valnook_backup folder, as <SHA-256>.webp.
+                    Use the folder's current passphrase.
           info      Show what a backup or key file is and which key it uses. Needs no passphrase.
 
         Options:
-          --out <file>        Where to write the result.
-          --secure <folder>   Also save the card details and the AI service key the backup holds, as plain
-                              text, in this new or empty folder.
-          --recovery-key      Ask for the recovery key instead of the passphrase.
-          --force             Replace an existing output.
+          --out <file|folder>  Where to write the result. For images, a new or empty folder.
+          --secure <folder>    backup: also save the card details and the AI service key the backup holds,
+                               as plain text, in this new or empty folder.
+          --backup <id>        images: only the pictures of this backup (the name of its folder).
+          --recovery-key       Ask for the recovery key instead of the passphrase.
+          --force              Replace an existing output, or write into a folder that has files.
 
         The passphrase and the recovery key are only read from the keyboard, never from the command line.
 

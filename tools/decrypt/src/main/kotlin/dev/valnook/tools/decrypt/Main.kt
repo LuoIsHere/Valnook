@@ -60,6 +60,8 @@ internal class Cli(
             "info" -> InfoCommand(out).run(Args.parse(rest))
             "backup" -> BackupCommand(out, secrets)
                 .run(Args.parse(rest, BackupCommand.VALUE_OPTIONS, BackupCommand.FLAG_OPTIONS))
+            "images" -> ImagesCommand(out, secrets)
+                .run(Args.parse(rest, ImagesCommand.VALUE_OPTIONS, ImagesCommand.FLAG_OPTIONS))
             else -> throw Stop(Exit.USAGE, "Unknown command \"$command\". ${Args.SEE_HELP}")
         }
     }

@@ -30,6 +30,13 @@ internal object Outputs {
         return folder
     }
 
+    /** [path] as a folder to write into, new or existing; files in it with the names written are replaced. */
+    fun folder(path: File): File {
+        val folder = path.absoluteFile
+        if (folder.exists() && !folder.isDirectory) throw Stop(Exit.USAGE, "$folder is a file. --out takes a folder here.")
+        return folder
+    }
+
     /**
      * A new empty file in [folder] for a result in progress; removed at exit too, if the caller never gets to. Where
      * the file system has owner permissions, only the owner can read it, and the finished file keeps that.
