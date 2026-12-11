@@ -91,8 +91,9 @@ android {
         release {
             buildConfigField("String", "MICROSOFT_SIGNATURE_HASH", "\"${microsoftReleaseHash.get()}\"")
             manifestPlaceholders["msalSignaturePath"] = "/${microsoftReleaseHash.get().ifBlank { "not-configured" }}"
+            // R8 shrinks code but keeps names (src/main/keepRules), so crash reports stay readable without a mapping.
             optimization {
-                enable = false
+                enable = true
             }
         }
     }

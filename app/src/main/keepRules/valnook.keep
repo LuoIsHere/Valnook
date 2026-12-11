@@ -1,0 +1,12 @@
+# Release builds shrink code with R8 but do not rename it: stack traces from users stay readable without keeping a
+# mapping file for each release. The libraries bring their own keep rules; only what they miss is added here.
+-dontobfuscate
+
+# Classes that libraries reference on paths Android never takes. They are just as absent without R8; these lines only
+# stop R8 from failing the build over them.
+# Ktor's debugger check uses java.lang.management, which Android does not have.
+-dontwarn java.lang.management.**
+# Nimbus JOSE (pulled in by MSAL) parses PEM keys and X.509 holders with Bouncy Castle's PKIX classes; MSAL does not use
+# that path, and the app ships only bcprov.
+-dontwarn org.bouncycastle.cert.**
+-dontwarn org.bouncycastle.openssl.**
