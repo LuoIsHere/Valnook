@@ -1,29 +1,31 @@
 # Valnook Database Structure
 
-This document describes how Valnook stores data on the device. It covers database schema 30, used by Valnook 0.0.19.
+This document describes how Valnook stores data on the device. It covers database schema 33, used by Valnook 0.0.20.
 
-The database is the app's internal storage, not a stable interface. Tables and columns can change in any version, and the app migrates existing data automatically when it is updated. The exported Room schema, [`30.json`](../core/data/schemas/dev.valnook.data.database.ValnookDatabase/30.json), is the authoritative definition; this document explains what the tables mean.
+The database is the app's internal storage, not a stable interface. Tables and columns can change in any version, and the app migrates existing data automatically when it is updated. The exported Room schema, [`33.json`](../core/data/schemas/dev.valnook.data.database.ValnookDatabase/33.json), is the authoritative definition; this document explains what the tables mean.
 
 ## Storage overview
 
 - **Main database:** `valnook.db` in the app's private storage, an SQLite database managed by Room in write-ahead logging mode.
-- **Demo data:** demo mode copies a bundled database into a separate temporary file and never touches `valnook.db`. The copy, and the demo bill pictures beside it, are removed when demo mode ends.
-- **AI conversations:** `valnook_ai_chat.db`, a separate Room database (version 3) holding conversations, messages, draft cards, small copies of pictures sent, bill lookups the AI ran, and token usage. It belongs to the device: it is never included in backups, conversations are deleted 30 days after their last message, and usage records after about 13 months. Losing it loses nothing that was saved as a bill. Demo mode and tests use a temporary one.
+- **Demo data:** demo mode copies a bundled database into a separate temporary file and never touches `valnook.db`. The copy, and the demo bill pictures beside it, are removed when demo mode ends, or the next time it starts if the app was closed in it.
+- **AI conversations:** `valnook_ai_chat.db`, a separate Room database (version 3) holding conversations, messages, draft cards, small copies of pictures sent, lookups the AI ran, and token usage. It belongs to the device: it is never included in backups, conversations are deleted 30 days after their last message, and usage records after about 13 months. Losing it loses nothing that was saved as a bill. Demo mode and tests use a temporary one.
 - **Outside the database:**
-  - Private card-back details (card number, cardholder name, expiry date, CVVs, and back and edge colors) are encrypted with AES-GCM using a key held in Android Keystore, and stored in the app's no-backup directory. The database only keeps a random link to each file in `local_wallet_identity`.
+  - Private card-back details (card number, cardholder name, expiry date, CVVs, and back and edge colors) are encrypted with AES-GCM using a key held in Android Keystore, and stored in the app's no-backup directory. The key works only within 60 seconds after the user verifies with a fingerprint (or another strong biometric) or the screen lock, and can exist only while a screen lock is set. Card backs saved by 0.0.19 or earlier stay under the previous key, which needs no verification, until a card back with saved details is next opened or any card back is saved; then all of them move to this key. The database only keeps a random link to each file in `local_wallet_identity`. While backup encryption is on, opening or saving a card back also writes encrypted copies of all card backs to the no-backup directory; only the backup passphrase or recovery key opens them. Copies brought by a restore stay there until they are brought back or cleared.
   - Bill pictures are WebP files in `files/bill_images/`, each named by the SHA-256 of its bytes, so bills with the same picture share one file. `bill_attachments` records which bill holds which picture; `bill_image_files` records what this device knows about each file.
-  - The AI service's API key is encrypted in the same way as card-back details, under its own Keystore key, and stored in the no-backup directory.
-  - The theme and the first-launch setup state are kept in Android shared preferences, together with the automatic clean-up period for bill pictures.
+  - The AI service's API key is encrypted with AES-GCM under its own Keystore key, which needs no verification, and stored in the no-backup directory.
+  - While backup encryption is on, the backup key is kept in the no-backup directory, encrypted under a Keystore key that needs no verification, together with the key file as this device last read or wrote it. After encryption is turned off, the picture keys are kept the same way until the pictures in OneDrive are unencrypted again. See [Backup Encryption](ENCRYPTION.md#on-the-device).
+  - The theme, the first-launch setup state, the App lock switch and the backup encryption state (whether it is on, the key ID and the switches for sensitive data in backups) are kept in Android shared preferences, together with the automatic clean-up period for bill pictures, the Quick bookkeeping start page, the result of the last AI service check (with the address, model and parameters it was made for), the progress of moving pictures in OneDrive, and which notices were read.
+  - The chat avatars of the user and the AI are WebP files in `files/ai_avatars/`. They are never sent or backed up, and Clear data deletes them.
   - Microsoft sign-in tokens are kept by Microsoft's sign-in library (MSAL) in its own cache.
   - Web management sessions exist only in memory.
-- **Protection:** the database itself is not encrypted. It relies on Android's app isolation and device security, and Android system backup and device transfer are turned off for it. See the [Privacy Policy](PRIVACY_POLICY_EN.md).
+- **Protection:** the database itself is not encrypted. It relies on Android's app isolation and device security, and Android system backup and device transfer are turned off for it. Backup encryption covers backups, not the data on the device. See the [Privacy Policy](PRIVACY_POLICY_EN.md) and [Backup Encryption](ENCRYPTION.md).
 
 ## Conventions
 
 | Pattern | Meaning |
 | --- | --- |
 | `*_minor` | Money as a whole number of the currency's smallest unit. The number of decimals comes from `currencies.fraction_digits` (2 for `CNY`, 0 for `JPY`). |
-| `*_e8`, `*_e5` | Fixed-point numbers multiplied by 10^8 or 10^5: quantities and trade prices use `_e8`, current and historical prices use `_e5`, and deposit rates use `annual_rate_percent_e8`. |
+| `*_e8`, `*_e5` | Fixed-point numbers multiplied by 10^8 or 10^5: quantities and trade prices use `_e8`, current and historical prices use `_e5`, deposit rates use `annual_rate_percent_e8`, and the ratio of a shared credit limit uses `limit_ratio_e8`. |
 | Decimal strings | Some exact values are stored as text, such as exchange rates, remaining costs, and statistics values. |
 | `*_ms`, `*_utc_ms` | Milliseconds since the Unix epoch, in UTC. |
 | `*_epoch_day` | A local calendar date as days since 1970-01-01. |
@@ -31,11 +33,11 @@ The database is the app's internal storage, not a stable interface. Tables and c
 | `is_deleted` | Soft delete. The row stays so that history remains consistent. |
 | `operation_id` | The receipt of the write that created the row; see `operations`. |
 | Booleans | Stored as `INTEGER` 0 or 1. |
-| Single-row tables | `app_settings`, `statistics_state`, `audit_metadata`, `local_maintenance_state`, `cloud_backup_state`, and `fx_local_state` always have one row with `id` 1. |
+| Single-row tables | `app_settings`, `statistics_state`, `audit_metadata`, `local_maintenance_state`, `cloud_backup_state`, and `fx_local_state` have one row with `id` 1. `app_settings` has none until a setting is first saved, and `statistics_state` none after Clear data until statistics are next read. |
 
 ## Relationships
 
-The diagram shows the main links. Every money and instrument table also refers to `currencies`, and most rows that come from a write also refer to `operations`; these links are left out for readability.
+The diagram shows the main links. Every money and instrument table also holds a currency code, most as a foreign key to `currencies`, and most rows that come from a write also refer to `operations`; these links are left out for readability.
 
 ```mermaid
 erDiagram
@@ -133,7 +135,7 @@ Subaccounts: one balance in one currency inside a main account. Savings and cred
 | `currency_locked` | INTEGER |  | Boolean. The currency can no longer be changed. |
 | `created_at_ms` | INTEGER |  | When the row was created (UTC ms). |
 | `display_order` | INTEGER |  | Position inside the main account. |
-| `include_in_available_cash` | INTEGER |  | Boolean. Count this balance in available cash. Total assets always include it. |
+| `include_in_available_cash` | INTEGER |  | Boolean. Count this balance in available cash. Total assets always include it. Credit subaccounts are never counted in available cash. |
 | `show_on_accounts_page` | INTEGER |  | Boolean. Show the subaccount on the Accounts page. |
 | `is_favorite` | INTEGER |  | Boolean. Pinned at the top of the account picker in the bill form. |
 | `favorite_order` | INTEGER |  | Position among pinned subaccounts. |
@@ -153,6 +155,7 @@ Credit-card settings for credit subaccounts.
 | `due_rule_value` | INTEGER |  | The due day of the month, or the number of days after the statement. |
 | `limit_source_account_id` | INTEGER | yes | Subaccount whose limit this card shares, if any. |
 | `statement_day_included` | INTEGER |  | Boolean. Spending on the statement day itself goes on that day's statement; otherwise it goes on the next one. Changing it also regroups past cycles. |
+| `limit_ratio_e8` | INTEGER | yes | For a card sharing the limit of a card in another currency: how many units of the source card's currency one unit of this card's currency uses, times 10^8. Empty for a card with its own limit or sharing in the same currency. |
 
 Keys: `account_id` → `cash_accounts` (on delete: RESTRICT). `limit_source_account_id` → `cash_accounts` (on delete: RESTRICT).
 
@@ -217,10 +220,10 @@ Investment instruments and their current price.
 | `symbol` | TEXT |  | Ticker or code. |
 | `currency_code` | TEXT |  | Trading currency. |
 | `current_price_e5` | INTEGER |  | Current price times 10^5. |
-| `currency_locked` | INTEGER |  | Boolean. Set after the first trade; the currency can no longer change. |
+| `currency_locked` | INTEGER |  | Boolean. Set once the instrument is added to an account; the currency can no longer change. |
 | `revision` | INTEGER |  | Revision for optimistic concurrency; increases on every change. |
 | `symbol_locked` | INTEGER |  | Boolean. Set after the first trade; the symbol can no longer change. |
-| `price_updated_at_ms` | INTEGER |  | When the current price was last set (UTC ms). |
+| `price_updated_at_ms` | INTEGER |  | The time the current price applies from: when it was entered, or the time of the trade it came from (UTC ms). |
 | `created_at_ms` | INTEGER |  | When the row was created (UTC ms). |
 | `updated_at_ms` | INTEGER |  | When the row was last changed (UTC ms). |
 
@@ -340,7 +343,7 @@ The records shown in a subaccount's history, dated by when they happened. Each p
 | `currency_code` | TEXT |  | Currency. |
 | `cash_account_id` | INTEGER |  | Subaccount. |
 | `source_kind` | TEXT |  | `CASH_SET` (balance adjustment), `TRADE`, `DIVIDEND`, `TERM_OPEN`, `TERM_CLOSE`, `BILL` (a bill's own side) or `BILL_TRANSFER_IN` (the receiving side of a transfer). `TRADE_REMOVED` and `DIVIDEND_REMOVED` mark cash moved by an instrument that was later deleted, and `BILL_REMOVED` the cash of bills deleted together with their category, whose balances were kept. |
-| `source_id` | INTEGER | yes | ID of the trade, dividend or deposit behind the record. Empty for balance adjustments and for records of a deleted instrument. |
+| `source_id` | INTEGER | yes | ID of the trade, dividend, deposit or bill behind the record. Empty for balance adjustments, and once that record is gone: a deleted instrument or deposit, or bills deleted with their category. |
 | `delta_minor` | INTEGER |  | Change in minor units. |
 | `occurred_at_ms` | INTEGER |  | When it happened (UTC ms). |
 | `note` | TEXT |  | Note. |
@@ -385,20 +388,20 @@ Bills: expenses, income, transfers, and refunds and reimbursements of expenses. 
 | `operation_id` | TEXT |  | Receipt of the write that created the bill. |
 | `type` | TEXT |  | `EXPENSE`, `INCOME`, `TRANSFER`, `REFUND` or `REIMBURSEMENT`. |
 | `occurred_at_ms` | INTEGER |  | When the bill happened (UTC ms). |
-| `amount_minor` | INTEGER |  | Amount in `currency_code`, before any discount. For a transfer, the amount leaving the source subaccount. |
+| `amount_minor` | INTEGER |  | Amount in `currency_code`, before any discount. For a transfer, the amount sent, without the fee, or the amount received for a transfer from outside. |
 | `currency_code` | TEXT |  | Currency the bill was paid in. |
 | `discount_minor` | INTEGER |  | Discount in `currency_code`. The amount paid is `amount_minor` minus this. |
 | `cash_account_id` | INTEGER | yes | Subaccount the money moved in. Empty for an expense or income kept on no account, for a transfer from outside, and after the subaccount was deleted. |
 | `account_currency_code` | TEXT |  | Currency of that subaccount, or of the bill when there is none. |
-| `account_amount_minor` | INTEGER |  | How much the subaccount moved, in its own currency. |
+| `account_amount_minor` | INTEGER |  | How much the subaccount moved, in its own currency. For a transfer, the same as `amount_minor`, without the fee. For a bill on no account, the amount paid. |
 | `rate` | TEXT |  | Decimal text: units of the account currency per unit of the bill currency; for a transfer, units of the receiving currency per unit of the source currency. |
 | `rate_source` | TEXT |  | Where the rate came from: `SAME` (same currency), `AUTO` (the app's rate), `MANUAL` (the app's rate in manual mode), `ONE_TIME` (entered for this bill) or `DERIVED` (worked out from the amount the account moved). |
 | `transfer_kind` | TEXT | yes | For transfers: `INTERNAL`, `TO_EXTERNAL` or `FROM_EXTERNAL`. |
 | `to_cash_account_id` | INTEGER | yes | Receiving subaccount of a transfer. |
 | `to_currency_code` | TEXT | yes | Currency of the receiving subaccount. |
 | `to_amount_minor` | INTEGER | yes | Amount the receiving subaccount gained. |
-| `fee_minor` | INTEGER |  | Transfer fee taken from the source subaccount, in its currency. |
-| `counterparty` | TEXT |  | Who the bill was with, or who is to pay back a reimbursable expense. |
+| `fee_minor` | INTEGER |  | Transfer fee taken from the source subaccount, in its currency. It can be negative, such as a discount on a repayment, but the amount plus the fee stays above 0. Always 0 for other bills and for transfers from outside. |
+| `counterparty` | TEXT |  | The outside party of a transfer to or from outside (the account's name if that side was a deleted subaccount), or who is to pay back a reimbursable expense. Empty for other bills. |
 | `category_id` | INTEGER | yes | Category (`bill_categories.id`). Refunds and reimbursements carry their expense's category. |
 | `sub_category_id` | INTEGER | yes | Subcategory, if any. |
 | `count_in_stats` | INTEGER |  | Boolean. Counted in income and expense statistics. |
@@ -444,12 +447,13 @@ What this device knows about each picture file: whether it is on the device and 
 | `cloud_quick_xor` | TEXT | yes | OneDrive's QuickXorHash of that copy. |
 | `cloud_seen_at_ms` | INTEGER | yes | When that copy was last seen (UTC ms). |
 | `cloud_delete_requested_at_ms` | INTEGER | yes | When the user asked to delete the OneDrive copy as well (UTC ms); the next backup deletes it. |
+| `cloud_pool` | TEXT | yes | Which OneDrive picture folder holds that copy: empty for the unencrypted folder, otherwise the ID of the picture key whose encrypted folder holds it. |
 
 ### Wallet
 
 #### `wallet_cards`
 
-Wallet cards. Card backs are not stored here; see Data outside the database.
+Wallet cards. Card backs are not stored here; see Storage overview.
 
 | Column | Type | Null | Description |
 | --- | --- | --- | --- |
@@ -476,7 +480,7 @@ The card face library. A picture can be used by several cards and stays after no
 | `data` | BLOB |  | WebP image, re-encoded on the device. |
 | `width` | INTEGER |  | Width in pixels. |
 | `height` | INTEGER |  | Height in pixels. |
-| `tint` | INTEGER |  | Average color of the image (ARGB). |
+| `tint` | INTEGER |  | Muted average color of the image (ARGB). |
 | `label` | TEXT |  | Name shown in the library. |
 | `added_at_ms` | INTEGER |  | When the face was added (UTC ms). |
 
@@ -495,11 +499,11 @@ Keys: Unique: (`token`). `card_id` → `wallet_cards` (on delete: CASCADE).
 
 #### `currencies`
 
-Supported currencies, seeded when the database is created.
+Supported currencies, seeded when the database is created. Schema 33 adds offshore renminbi (`CNH`), beside `CNY`, to existing databases.
 
 | Column | Type | Null | Description |
 | --- | --- | --- | --- |
-| `code` (PK) | TEXT |  | ISO 4217 code, such as `CNY`. |
+| `code` (PK) | TEXT |  | The ISO 4217 code, such as `CNY`, or `CNH` for offshore renminbi, which has no ISO code. |
 | `fraction_digits` | INTEGER |  | Decimal places used for `*_minor` amounts in this currency. |
 
 #### `app_settings`
@@ -513,7 +517,7 @@ A single row (`id` 1) of app settings.
 | `revision` | INTEGER |  | Revision for optimistic concurrency; increases on every change. |
 | `language` | TEXT |  | `SYSTEM`, `ZH_HANS` or `ENGLISH`. |
 | `gain_loss_scheme` | TEXT |  | `GREEN_GAIN` or `RED_GAIN`. |
-| `navigation_order` | TEXT |  | Comma-separated order of `ACCOUNTS`, `WALLET`, `INVESTMENTS`, `STATISTICS`, `SETTINGS`. |
+| `navigation_order` | TEXT |  | Comma-separated order of `BILLS`, `ACCOUNTS`, `WALLET`, `INVESTMENTS`, `STATISTICS`, `SETTINGS`. |
 | `navigation_visible` | TEXT |  | Comma-separated destinations shown in the navigation bar. |
 
 Keys: `base_currency` → `currencies` (on delete: RESTRICT).
@@ -561,13 +565,13 @@ AI settings: a single row with `id` 1, or none while the defaults apply. The API
 | `thinking_on_params` | TEXT |  | JSON object added while deep thinking is on. |
 | `enabled` | INTEGER |  | Boolean. AI features are on. |
 | `bill_chat` | INTEGER |  | Boolean. Bookkeeping by chat. |
-| `share_text` | INTEGER |  | Boolean. Text shared from other apps is read by the AI. |
-| `share_image` | INTEGER |  | Boolean. Pictures shared from other apps are read by the AI. |
-| `query_enabled` | INTEGER |  | Boolean. The AI may look up bills to answer questions. |
+| `share_text` | INTEGER |  | Boolean. No longer used, kept for backups: while AI is on, shared text always goes to it. |
+| `share_image` | INTEGER |  | Boolean. No longer used, kept for backups: while AI is on, shared pictures go to it once the model has passed the picture check. |
+| `query_enabled` | INTEGER |  | Boolean. AI queries: the AI may look up bills, credit card billing cycles and how assets are spread (shares only) to answer questions. |
 | `thinking` | INTEGER |  | Boolean. Deep thinking for new conversations. |
 | `chat` | INTEGER |  | Boolean. Casual chat: fuller replies, not limited to bookkeeping. |
 | `send_habits` | INTEGER |  | Boolean. Each request includes the notes and categories of the last 20 bills. |
-| `default_time_minutes` | INTEGER |  | Time of day, in minutes after midnight, used when a bill names a date but no time. |
+| `default_time_minutes` | INTEGER |  | Time of day, in minutes after midnight, used when a bill names a date but no time and `default_time_now` is off. |
 | `default_cash_account_id` | INTEGER | yes | Subaccount used when the AI cannot tell. |
 | `default_expense_category_id` | INTEGER | yes | Expense category used when the AI cannot tell. |
 | `default_income_category_id` | INTEGER | yes | Income category used when the AI cannot tell. |
@@ -577,6 +581,7 @@ AI settings: a single row with `id` 1, or none while the defaults apply. The API
 | `revision` | INTEGER |  | Revision for optimistic concurrency; increases on every change. |
 | `updated_at_ms` | INTEGER |  | When the row was last changed (UTC ms). |
 | `default_keep_images` | INTEGER |  | Boolean. New draft cards keep their pictures on the bill by default. |
+| `default_time_now` | INTEGER |  | Boolean. A bill that names a date but no time takes the time the message was sent, instead of `default_time_minutes`. |
 
 ### Statistics cache
 
@@ -587,14 +592,14 @@ A single row describing the statistics cache.
 | Column | Type | Null | Description |
 | --- | --- | --- | --- |
 | `id` (PK) | INTEGER |  | Always `1`. |
-| `source_revision` | INTEGER |  | Increases when source data changes, so older cache rows can be recognized. |
+| `source_revision` | INTEGER |  | Increases when source data changes. A value computed at an older revision is not stored; rows already stored stay valid, and the affected days are deleted. |
 | `rule_version` | INTEGER |  | Version of the statistics rules the cache was built with. |
 | `baseline_at_ms` | INTEGER |  | Start of the statistics history (UTC ms). |
 | `earliest_invalidated_epoch_day` | INTEGER | yes | Earliest day whose cached values must be recomputed. Empty when the cache is current. |
 
 #### `statistics_baseline_items`
 
-Values recorded at the statistics start, used as the starting point for history.
+Values recorded when statistics started. They are kept and backed up but no longer read: history is computed from the records and `statistics_state.baseline_at_ms`.
 
 | Column | Type | Null | Description |
 | --- | --- | --- | --- |
@@ -617,7 +622,7 @@ Computed daily values for the statistics charts. Rebuilt from source data when i
 | `metric` (PK) | TEXT |  | `TOTAL_ASSETS`, `AVAILABLE_CASH` or `INVESTMENT_VALUE`. |
 | `epoch_day` (PK) | INTEGER |  | Local date as epoch day. |
 | `value_decimal` | TEXT | yes | Value in the base currency as a decimal string. Empty when it cannot be computed. |
-| `reliable` | INTEGER |  | Boolean. False for values charts should not draw as recorded data, such as days before history starts. |
+| `reliable` | INTEGER |  | Boolean. False when the value could not be computed (`value_decimal` is empty). Days before history starts are not stored. |
 | `source_revision` | INTEGER |  | `statistics_state.source_revision` the value was computed from. |
 | `rule_version` | INTEGER |  | Statistics rule version. |
 | `computed_at_ms` | INTEGER |  | When the value was computed (UTC ms). |
@@ -629,7 +634,7 @@ Keys: Primary key: (`metric`, `epoch_day`).
 
 #### `audit_events`
 
-Operation history: one event per change, with the record before and after.
+Operation history: one event per change, with the record before and after. Deleting a main account also deletes the earlier events that concern only that account, except those of bills; deleting an instrument deletes the earlier events of the instrument and its holdings, trades and prices.
 
 | Column | Type | Null | Description |
 | --- | --- | --- | --- |
@@ -643,11 +648,11 @@ Operation history: one event per change, with the record before and after.
 | `business_at_ms` | INTEGER | yes | Business time of the change, such as the trade time (UTC ms). |
 | `business_local_date` | TEXT | yes | Business date as `YYYY-MM-DD`. |
 | `recorded_at_ms` | INTEGER |  | When the event was recorded (UTC ms). |
-| `before_json` | TEXT | yes | The record before the change, as JSON. Empty for creations. |
-| `after_json` | TEXT | yes | The record after the change, as JSON. Empty for deletions. |
+| `before_json` | TEXT | yes | The record before the change, as JSON. Empty for creations, and where no single record stands for the state before, such as deleting a main account or an instrument. |
+| `after_json` | TEXT | yes | The record after the change, as JSON. When a record is removed for good or several rows change, a short description of the command instead. |
 | `changed_fields_json` | TEXT |  | JSON array of the fields that changed. |
 | `cash_effects_json` | TEXT |  | JSON array of the balance changes caused. |
-| `source` | TEXT |  | `USER` for the app, `WEB_ADMIN` for web management. |
+| `source` | TEXT |  | `USER` for the app, `WEB_ADMIN` for web management, or `SYSTEM` for rates written by automatic exchange rates. |
 
 Keys: Unique: (`operation_id`).
 
@@ -671,7 +676,7 @@ A single row describing how complete the operation history is.
 | `id` (PK) | INTEGER |  | Always `1`. |
 | `protocol_version` | INTEGER |  | Version of the history format. |
 | `tracking_start_ms` | INTEGER |  | When history recording started (UTC ms). |
-| `tracking_start_database_version` | INTEGER |  | Schema version at which recording started. |
+| `tracking_start_database_version` | INTEGER |  | Always `9`, the schema version that introduced the operation history. |
 | `complete_since_start` | INTEGER |  | Boolean. Every change since the start has an event. |
 | `legacy_history_before_start` | INTEGER |  | Boolean. Data from before recording started exists without events. |
 
@@ -684,12 +689,12 @@ A single row of device-local state for restores and data changes.
 | Column | Type | Null | Description |
 | --- | --- | --- | --- |
 | `id` (PK) | INTEGER |  | Always `1`. |
-| `dataset_generation` | INTEGER |  | Increases on every change to the data; used to tell whether a preview or a restore is out of date. |
-| `maintenance_in_progress` | INTEGER |  | Boolean. A restore or clear is running. |
+| `dataset_generation` | INTEGER |  | Increases when records, settings, current exchange rates, wallet cards or card faces change, and on Clear data and restores; used to tell whether a preview or a restore is out of date. Changes to AI settings and folding a group do not count. |
+| `maintenance_in_progress` | INTEGER |  | Boolean. A restore is running. Reset each time the database is opened. |
 | `last_restore_attempt_id` | TEXT | yes | ID of the last committed restore. |
 | `last_restore_backup_sha256` | TEXT | yes | Checksum of the backup that was restored. |
 | `last_restore_committed_at_ms` | INTEGER | yes | When the last restore was committed (UTC ms). |
-| `upload_pause_reason` | TEXT | yes | Why automatic upload is paused after a restore, if it is. |
+| `upload_pause_reason` | TEXT | yes | Set to `RESTORED_DATASET_REQUIRES_USER_UPLOAD` by a restore and not cleared later. Whether backups are paused now is in `cloud_backup_state.pause_reason`. |
 | `updated_at_ms` | INTEGER |  | When the row was last changed (UTC ms). |
 
 #### `cloud_backup_state`
@@ -705,7 +710,7 @@ A single row with the cloud backup connection and schedule.
 | `connection_generation` | INTEGER |  | Increases on every connect or disconnect, so work for an older connection stops. |
 | `automatic_enabled` | INTEGER |  | Boolean. Automatic backup is on. |
 | `interval_hours` | INTEGER |  | Automatic backup interval, 1 to 720 hours. |
-| `pause_reason` | TEXT |  | `NONE` or `AFTER_RESTORE`. |
+| `pause_reason` | TEXT |  | `NONE`, `AFTER_RESTORE`, or, while backup encryption holds backups back, `KEY_REQUIRED`, `KEY_DISABLED_ELSEWHERE`, `KEY_DISABLED_UNCONFIRMED`, `KEY_TAMPERED`, `KEY_MISSING` or `KEY_UNAVAILABLE`. |
 | `schedule_generation` | INTEGER |  | Increases on every schedule change, so work for an older schedule stops. |
 | `next_due_at_utc_ms` | INTEGER | yes | When the next automatic backup is due (UTC ms). |
 | `scheduled_cycle_id` | TEXT | yes | ID of the scheduled cycle. |
@@ -718,7 +723,7 @@ A single row with the cloud backup connection and schedule.
 | `pending_banner_error` | TEXT | yes | Error that banner reports. |
 | `observed_restore_attempt_id` | TEXT | yes | Last restore already taken into account by the scheduler. |
 | `updated_at_ms` | INTEGER |  | When the row was last changed (UTC ms). |
-| `provider` | TEXT |  | Cloud provider. Rows from builds that still had Google Drive may hold `GOOGLE_DRIVE`; current builds write `ONEDRIVE`. |
+| `provider` | TEXT |  | Cloud provider: `ONEDRIVE` once OneDrive has been connected. Until then it holds the column default `GOOGLE_DRIVE`, on new databases as well, and the row counts as not connected. |
 | `backups_refreshed_at_utc_ms` | INTEGER | yes | When the cloud backup list in `cloud_backup_index` was last fetched (UTC ms). Empty until it is fetched. |
 
 #### `cloud_backup_attempts`
@@ -781,7 +786,7 @@ The cloud backup list as last fetched from OneDrive, kept so it is available off
 | `app_version` | TEXT |  | Version of the app that made the backup. |
 | `internal_build_revision` | TEXT |  | Internal build of the app that made the backup. |
 | `database_schema_version` | INTEGER |  | Database schema of the app that made the backup. |
-| `format_version` | INTEGER |  | Backup format version. |
+| `format_version` | INTEGER |  | Backup format version: `1` for an unencrypted backup, `2` for an encrypted one, whose archive inside is format 1. |
 | `data_schema_version` | INTEGER |  | Backup data version. |
 | `verification_state` | TEXT |  | Whether the upload was read back and checked, as recorded with the file. |
 
@@ -793,9 +798,9 @@ Chinese and English text of the bundled demo data. Changing the language swaps d
 
 | Column | Type | Null | Description |
 | --- | --- | --- | --- |
-| `entity_kind` (PK) | TEXT |  | `ACCOUNT`, `CASH`, `ENTRY`, `GROUP`, `CARD`, `FACE`, `TYPE` or `INSTRUMENT`. |
+| `entity_kind` (PK) | TEXT |  | `ACCOUNT`, `CASH`, `ENTRY`, `BILL`, `GROUP`, `CARD`, `FACE`, `TYPE` or `INSTRUMENT`. |
 | `entity_id` (PK) | INTEGER |  | ID of the row (the SQLite `rowid` for card faces). |
-| `field_name` (PK) | TEXT |  | `NAME`, `NOTE` or `LABEL`. |
+| `field_name` (PK) | TEXT |  | `NAME`, `NOTE`, `LABEL` or `COUNTERPARTY`. |
 | `zh_hans` | TEXT |  | Simplified Chinese text. |
 | `english` | TEXT |  | English text. |
 
@@ -804,13 +809,13 @@ Keys: Primary key: (`entity_kind`, `entity_id`, `field_name`).
 ## Source data, derived data, and device-local state
 
 - **Source data** is what you entered, or what automatic exchange rates retrieved: accounts, groups, subaccounts, credit settings, deposits, asset types, instruments, holdings, trades and dividends, balance records, bills, bill categories and the pictures on bills, prices, settings including AI settings, exchange rates and their history, wallet cards and faces, operation receipts, and operation history.
-- **Derived data** can be rebuilt from source data at any time: `statistics_cache`, from the starting point kept in `statistics_state` and `statistics_baseline_items`. The holding fields `holding_quantity_e8`, `remaining_cost`, `realized_profit`, and `position_state` are also recomputed from the trades whenever they change.
-- **Device-local state** belongs to this installation and never leaves it: `local_maintenance_state`, `cloud_backup_state`, `cloud_backup_attempts`, `cloud_backup_index`, `fx_local_state`, `bill_image_files`, and `local_wallet_identity`, as well as the AI conversation database and the API key.
+- **Derived data** can be rebuilt from source data at any time: `statistics_cache`, from the records and the start time kept in `statistics_state`. The holding fields `holding_quantity_e8`, `remaining_cost`, `realized_profit`, and `position_state` are also recomputed from the trades whenever they change.
+- **Device-local state** belongs to this installation and never leaves it: `local_maintenance_state`, `cloud_backup_state`, `cloud_backup_attempts`, `cloud_backup_index`, `fx_local_state`, `bill_image_files`, and `local_wallet_identity`, as well as the AI conversation database. The API key and card-back details stay on the device too, except inside encrypted backups made with **Include the AI key** or **Include card details** on.
 - **Demo text** lives in `demo_labels`, which is only filled in the bundled demo database.
 
 ## Backups
 
-A full backup (`.val_backup`) is a ZIP archive with a manifest and one file per kind of data. Rows are written as JSON lines.
+A full backup (`.val_backup`) is a ZIP archive with a manifest and one file per kind of data. Rows are written as JSON lines. While backup encryption is on, the whole archive is encrypted on the device; the file keeps the `.val_backup` name, and decrypting it gives the same ZIP archive. The encrypted file is described in [Backup Encryption](ENCRYPTION.md#encrypted-backup-file).
 
 | Table | In full backups |
 | --- | --- |
@@ -834,12 +839,12 @@ A full backup (`.val_backup`) is a ZIP archive with a manifest and one file per 
 | `bill_image_files` | Not included. Device-local. |
 | `wallet_cards` | `data/wallet_cards.jsonl` |
 | `wallet_card_images` | `data/wallet_card_images.jsonl` |
-| `local_wallet_identity` | Not included. Device-local; restored cards start with empty backs. |
-| `currencies` | `data/currencies.json` |
+| `local_wallet_identity` | Not included. Device-local; restored cards start with empty backs, which can be brought back from an encrypted backup that includes card details. |
+| `currencies` | `data/currencies.json`, listing exactly the currencies of the backup data version (`CNH` from version 18) |
 | `app_settings` | `preferences/financial.json` and `preferences/appearance.json` |
 | `fx_rates` | `preferences/financial.json` |
 | `fx_rate_history` | `data/fx_rate_history.jsonl`, from backup data version 10 (0.0.18) |
-| `ai_settings` | `data/ai_settings.jsonl`, from backup data version 14 (0.0.19). The API key is not included. |
+| `ai_settings` | `data/ai_settings.jsonl`, from backup data version 14 (0.0.19). The API key is not in this file; an encrypted backup can carry it in `secure/ai-key.bin`. |
 | `statistics_state` | `data/valuation_baselines.jsonl` |
 | `statistics_baseline_items` | `data/valuation_baselines.jsonl` |
 | `statistics_cache` | Not included. Rebuilt after a restore. |
@@ -855,9 +860,11 @@ A full backup (`.val_backup`) is a ZIP archive with a manifest and one file per 
 
 The archive also contains `verification/snapshot_totals.json`, which lets a restore confirm that totals match. Restoring replaces the local data in one transaction, rebuilds the statistics cache, and leaves card backs empty.
 
-Bill picture files are not in the archive, only the list of which bill holds which picture. The restore preview says so. After a restore, pictures on the device are used at once, pictures in OneDrive's picture folder are fetched when a bill is opened or all at once from the backup page, and the rest are shown as missing. See [How OneDrive Backup Works](ONEDRIVE_BACKUP.md).
+An encrypted archive can also contain `secure/wallet-copies.bin` (card details, with **Include card details** on), `secure/wallet-key-file.json` (the key file that opens those copies) and `secure/ai-key.bin` (the API key, with **Include the AI key** on). Each secret in them is encrypted again on its own. They are not listed in the manifest and do not change the backup data version, and an unencrypted archive that contains them is rejected. After a restore, the card details can be brought back in Settings › Encryption › Device verification with that backup's passphrase or recovery key, and an API key in the backup replaces the one on the device. See [Backup Encryption](ENCRYPTION.md#restoring-an-encrypted-backup).
 
-Backups from earlier versions can be restored. A backup without exchange rate history restores with an empty history, and one without bills restores with the preset bill categories, no bills and default AI settings. Backups from 0.0.19 use backup data version 16 and cannot be restored by earlier versions.
+Bill picture files are not in the archive, only the list of which bill holds which picture. The restore preview says so. After a restore, pictures on the device are used at once, pictures in OneDrive's picture folder are fetched when a bill is opened or all at once from the backup page, and the rest are shown as missing. While backup encryption is on, the pictures in OneDrive are encrypted too. See [How OneDrive Backup Works](ONEDRIVE_BACKUP.md).
+
+Backups from earlier versions can be restored. A backup without exchange rate history restores with an empty history, and one without bills restores with the preset bill categories, no bills and default AI settings. A backup from before data version 17 restores with the fixed AI default time, and one from before version 18 gains `CNH` when restored. Backups from 0.0.20 use backup data version 18 and cannot be restored by earlier versions.
 
 | Backup data version | Version | Adds |
 | --- | --- | --- |
@@ -868,17 +875,19 @@ Backups from earlier versions can be restored. A backup without exchange rate hi
 | 14 | 0.0.19 | AI settings, without the API key. |
 | 15 | 0.0.19 | Whether new AI draft cards keep their pictures. |
 | 16 | 0.0.19 | Whether a credit card's statement day belongs to that day's statement. |
+| 17 | 0.0.20 | Whether the AI default time is the current time, and the ratio of a credit limit shared across currencies. |
+| 18 | 0.0.20 | Offshore renminbi (`CNH`) in the currency list. |
 
 ## How the app writes data
 
 - Changes to financial records and settings go through the app's commands, each inside a single database transaction. Web management uses the same commands.
-- Each command carries an operation ID. Its receipt in `operations` makes retries safe: the same request returns the first result, and a different request with the same ID is rejected.
-- Each command records an event in `audit_events` with the record before and after. Wallet changes are written in their own transactions without receipts or history events.
-- Every change, including wallet changes, advances `local_maintenance_state.dataset_generation`.
+- Each command on financial records carries an operation ID. Its receipt in `operations` makes retries safe: the same request returns the first result, and a different request with the same ID is rejected. Settings changes have no operation ID and are guarded by `revision`.
+- Each command and each settings change records an event in `audit_events`, and so do current rates written by automatic exchange rates. Wallet changes are written in their own transactions without receipts or history events. Changes to AI settings, folding a group, the automatic-rate switch and retrieved rate history are not recorded either.
+- Changes that record an event, changes to wallet cards and card faces, Clear data and restores advance `local_maintenance_state.dataset_generation`.
 - Balance changes are written twice: as an applied change with the balance before and after (`cash_movements`), and as a dated record in the subaccount's history (`cash_entries`).
 - Changes mark the affected days of the statistics cache as invalid; they are recomputed the next time statistics are read.
 - Bills change balances through `cash_entries` like other records. Deleting a bill moves its balances back; deleting a category together with its bills keeps the balances and marks their entries `BILL_REMOVED`.
-- Clear data deletes all source data and history, including bills, exchange rates and their history, bill pictures on the device, AI settings, the API key and AI conversations. It keeps display settings and the cloud connection, recreates the default account group, the Uncategorized asset type and the preset bill categories, and turns automatic exchange rates off. Pictures already in OneDrive are not deleted by it.
+- Clear data deletes all source data and history, including bills, exchange rates and their history, bill pictures on the device, AI settings, the API key, AI conversations, and card backs with their encrypted copies. It keeps display settings, the cloud connection, and the settings and key on the Encryption page, recreates the default account group, the Uncategorized asset type and the preset bill categories, and turns automatic exchange rates off. Pictures already in OneDrive are not deleted by it.
 
 ## Schema history
 
@@ -887,7 +896,7 @@ Backups from earlier versions can be restored. A backup without exchange rate hi
 | 1 → 2 | Revisions and soft delete for trades and deposits; subaccount balance history. |
 | 2 → 3 | Holding states and last activity time. |
 | 3 → 4 | Instruments, trades, settings, and exchange rates restructured. |
-| 4 → 5 | Subaccounts, applied balance changes, and operation receipts; tables rebuilt. |
+| 4 → 5 | Subaccounts, applied balance changes, and operation receipts. Tables were rebuilt empty: existing data was not kept. |
 | 5 → 6 | Trade fees. |
 | 6 → 7 | Price history, statistics cache, demo labels, and navigation settings. |
 | 7 → 8 | Opening balances converted into ordinary trades. |
@@ -913,3 +922,6 @@ Backups from earlier versions can be restored. A backup without exchange rate hi
 | 27 → 28 | AI settings. |
 | 28 → 29 | Whether new AI draft cards keep their pictures. |
 | 29 → 30 | Whether a credit card's statement day belongs to that day's statement. |
+| 30 → 31 | Which OneDrive picture folder, unencrypted or encrypted, holds each picture. |
+| 31 → 32 | Whether the AI default time is the current time, and the ratio of a credit limit shared across currencies. |
+| 32 → 33 | Offshore renminbi (`CNH`) added to the currencies; no table changes. |

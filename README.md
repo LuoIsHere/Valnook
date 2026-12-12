@@ -15,7 +15,7 @@
 
 <p align="center">English · <a href="docs/README_CN.md">简体中文</a></p>
 
-Valnook keeps track of what you own, what you owe and where your money goes: bank accounts, credit cards, term deposits, investments and everyday spending, in as many currencies as you need. There's no sign-up, and the developer runs no server. Everything stays on your phone, and the app only goes online for the features you switch on: OneDrive backup, automatic exchange rates and AI bookkeeping.
+Valnook keeps track of what you own, what you owe and where your money goes: bank accounts, credit cards, term deposits, investments and everyday spending, in any of 55 currencies. There's no sign-up, and the developer runs no server. Everything stays on your phone, and the app only goes online for the features you switch on: OneDrive backup, automatic exchange rates and AI bookkeeping.
 
 ## Features
 
@@ -24,7 +24,7 @@ Valnook keeps track of what you own, what you owe and where your money goes: ban
   <tr>
     <td><img src="docs/images/ai-en.gif" width="240" alt="Sending a sentence in the AI chat, then confirming the bill draft it returns"></td>
     <td><img src="docs/images/investments-en.gif" width="240" alt="Opening an instrument with its current price, holdings by account, and trades"></td>
-    <td><img src="docs/images/wallet-en.gif" width="240" alt="Opening a wallet card and returning to the stack"></td>
+    <td><img src="docs/images/wallet-en.gif" width="240" alt="Opening a credit card in the wallet and going through its funds activity by billing cycle"></td>
   </tr>
 </table>
 
@@ -38,13 +38,14 @@ Valnook keeps track of what you own, what you owe and where your money goes: ban
 **AI bookkeeping** (optional, off by default)
 - Bring your own AI: connect any OpenAI-compatible service with your own API key. Valnook doesn't provide or relay an AI service. The built-in quick start walks you through the settings, using DeepSeek as an example.
 - Type something like "taxi 32 yesterday", share a message, or send a screenshot, and the AI drafts the bill for you. Nothing is saved until you confirm, and you can still edit or undo a bill afterwards.
-- Ask about your spending, such as how much you spent on dining last month. The AI looks up the numbers on your phone and shows you which lookups it ran.
+- Ask about your spending and your credit card billing cycles, such as how much you spent on dining last month. The AI looks up the numbers on your phone and shows you which lookups it ran.
 - Requests go straight from your phone to the service you chose. Your API key is encrypted on the device, and balances and account numbers are never sent. The [privacy policy](docs/PRIVACY_POLICY_EN.md#5-ai-features) lists exactly what is sent.
 
 **Accounts and cash**
 - Each main account, such as a bank or a broker, holds savings and credit sub-accounts in one or more currencies. Main accounts can be sorted into groups, and groups fold away when you don't need them.
 - Account pages show a three-month net assets trend, with balance changes grouped by day and the balance after each one.
-- Credit cards keep their limit, statement day and due day. View them by billing cycle to see this cycle's spending, what the last statement came to and how much is left to pay.
+- Credit cards keep their limit, statement day and due day. A card can share the limit of another card, even one in another main account, or in another currency at a ratio you set.
+- View credit cards by billing cycle to see this cycle's spending, what the last statement came to and how much is left to pay. The Bills page can filter a card's bills by cycle too.
 
 **Investments**
 - Record buys, sells (with fees) and dividends. Valnook works out the average cost, realized and unrealized profit, and the value of each holding.
@@ -64,8 +65,8 @@ Valnook keeps track of what you own, what you owe and where your money goes: ban
 
 **Wallet**
 - Stack your cards with built-in designs or your own images, saved in a card face library.
-- Link a card to a sub-account to see its balance and activity.
-- Card-back details, such as the card number and CVV, are encrypted on the device.
+- Link a card to a sub-account to see its balance and activity, by billing cycle for credit cards.
+- Card-back details, such as the card number and CVV, are encrypted on the device and open only after you verify with a fingerprint or the screen lock.
 
 **Web management**
 - Pair a browser on your local network by QR code or six-digit code, then manage accounts, records and investments from your computer, and browse bills and spending statistics.
@@ -73,6 +74,11 @@ Valnook keeps track of what you own, what you owe and where your money goes: ban
 **Backup and export**
 - Save local backup files, back up to OneDrive by hand or on a schedule, and export to Excel. Wherever the storage allows, each backup is read back and checked after it is written.
 - Bill pictures are backed up to OneDrive and downloaded again when needed. Once they're in OneDrive, you can clear them from your phone by hand or automatically.
+- Optional backup encryption (**Settings > Encryption**, off by default): OneDrive backups, saved backup files and the bill pictures in OneDrive are encrypted on the device, and open only with your passphrase or recovery key. Encrypted backups can also carry card details and the AI key, if you choose. See [Backup encryption](docs/ENCRYPTION.md).
+- valnook-decrypt, a command-line tool attached to each release, opens encrypted backups and bill pictures on a computer with Java 11 or later. See [Opening backups without Valnook](docs/ENCRYPTION.md#opening-backups-without-valnook).
+
+**App lock** (optional, off by default)
+- Opening Valnook, or coming back after more than 30 seconds away, asks for a fingerprint, face or the screen lock. While it is locked, sharing into Valnook and the shortcuts on its icon can still record bills, without showing balances, remaining credit or earlier conversations.
 
 **Interface**
 - English and Simplified Chinese, light and dark themes that follow the system by default, and a demo mode with sample data for trying things out.
@@ -81,8 +87,8 @@ Valnook keeps track of what you own, what you owe and where your money goes: ban
 
 - **Local first.** Your records live on your phone. There's no Valnook account and no Valnook server.
 - **Online only when you choose.** Only OneDrive backup, automatic exchange rates and AI bookkeeping use the internet, and all three stay off until you turn them on. Web management stays on your local network.
-- **Card details stay on your phone.** Card-back details are encrypted with a key held by Android Keystore, and never go into backups, exports or web management.
-- **Your data is yours to take.** Full backups are self-contained files in a [documented format](docs/DATABASE.md), and everything can be exported to Excel.
+- **Card details stay protected.** Card-back details are encrypted with a key held by Android Keystore that works only after you verify it's you. They never go into exports or web management, and go into backups only if you include them in encrypted ones.
+- **Your data is yours to take.** The backup format is documented ([data](docs/DATABASE.md), [encryption](docs/ENCRYPTION.md)), and your accounts, deposits, investments and bills can be exported to Excel.
 - **No ads, no tracking.** Valnook includes no advertising or analytics libraries, and your records are never used for ads.
 
 ## Requirements
@@ -110,8 +116,10 @@ Valnook keeps track of what you own, what you owe and where your money goes: ban
 - Investment prices are entered by hand. So are exchange rates, unless you turn on automatic rates, which come from a third party and are for reference only. See the [privacy policy](docs/PRIVACY_POLICY_EN.md#4-automatic-exchange-rates) for what is sent.
 - AI drafts can be wrong, so check each one before you confirm it. When you use AI features, what you type or share goes to the service you chose, under its own terms and pricing.
 - OneDrive is the only supported cloud backup. Google Drive backup [has been disabled](docs/GOOGLE_DRIVE_BACKUP.md).
-- Backup files and Excel exports aren't encrypted, so keep them somewhere safe. Local backups don't include bill pictures; only OneDrive backups do.
-- Card-back details are never backed up. A restore clears them, and they can't be recovered after you uninstall the app or switch phones.
+- Backup files are encrypted only while backup encryption is on, and Excel exports never are, so keep them somewhere safe. Local backups don't include bill pictures; only OneDrive backups do.
+- Encrypted backups open only with your passphrase or recovery key. Valnook stores neither and can't reset them: if both are lost, those backups can't be opened. Update Valnook on every device connected to the same OneDrive before turning encryption on, because earlier versions can't open encrypted backups and may delete them.
+- Card-back details go into backups only with **Include card details** on, and only into encrypted backups. A restore clears them, and after a restore, uninstalling the app or switching phones they come back only from such a backup. Removing the screen lock makes them unreadable on the phone; while backup encryption is on, they can be brought back from an encrypted copy.
+- App lock controls access to the app's screens; it doesn't encrypt your data.
 - Web management uses an unencrypted connection, so only use it on networks and devices you trust.
 - Valnook helps you record and calculate; it doesn't give investment advice. Double-check the figures that matter.
 
@@ -127,7 +135,7 @@ You'll need Android Studio with JDK 17 or later and Android SDK Platform 37. The
 ./gradlew quickCheck
 ```
 
-`quickCheck` builds every module, runs all unit tests, compiles the device tests and checks the web management scripts. CI runs the same command on every push.
+`quickCheck` builds every module, runs all unit tests and Android lint, compiles the device tests and checks the web management scripts (if Node.js is installed). CI runs the same command on pushes and pull requests to `main`.
 
 The app is written in Kotlin with Jetpack Compose and Material 3. Room stores the data, Hilt handles dependency injection and Navigation 3 handles navigation. Web management is plain HTML, CSS and JavaScript, served by a Ktor server inside the app. OneDrive sign-in is tied to the project's signing keys, so it doesn't work in builds signed with other keys.
 
@@ -138,9 +146,11 @@ The app is written in Kotlin with Jetpack Compose and Material 3. Room stores th
 | --- | --- |
 | `app` | Startup, navigation, dependency wiring and data sessions. |
 | `core:domain` | Data models, financial rules and repository interfaces. |
+| `core:crypto` | Backup encryption: keys, the passphrase rules, and the formats of encrypted backups, the key file and pictures. |
 | `core:data` | Storage, repositories, exchange rates, backup and restore, and the web server. |
 | `core:designsystem` | Shared themes, icons and UI components. |
-| `feature:*` | Accounts, cash, deposits, investments, bills, AI, wallet, statistics, settings, backup and web management screens. |
+| `feature:*` | Accounts, cash, deposits, investments, bills, AI, wallet, statistics, settings, backup, encryption and web management screens. |
+| `tools:decrypt` | valnook-decrypt, the command-line tool that opens encrypted backups and pictures on a computer. |
 
 </details>
 
@@ -150,6 +160,7 @@ The app is written in Kotlin with Jetpack Compose and Material 3. Room stores th
 - [docs/CHANGELOG.md](docs/CHANGELOG.md): the full list of changes in every version.
 - [docs/DATABASE.md](docs/DATABASE.md): the database structure and the backup format.
 - [docs/ONEDRIVE_BACKUP.md](docs/ONEDRIVE_BACKUP.md): how OneDrive backup works.
+- [docs/ENCRYPTION.md](docs/ENCRYPTION.md): how backup encryption works, what it protects, and its formats.
 - [docs/PRIVACY_POLICY_EN.md](docs/PRIVACY_POLICY_EN.md): the privacy policy and disclaimer.
 - [LICENSE](LICENSE): the MIT License.
 - [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES): the third-party software and icons in Valnook, with their licenses.
@@ -164,7 +175,7 @@ Valnook is provided "as is", **without warranty of any kind**. To the fullest ex
 
 ## Acknowledgements and trademarks
 
-Valnook is built with [Jetpack Compose](https://developer.android.com/compose), [Room](https://developer.android.com/training/data-storage/room), [Hilt](https://dagger.dev/hilt/), [Ktor](https://ktor.io), the [Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-android) and [ZXing](https://github.com/zxing/zxing). Icons come from [Font Awesome Free](https://fontawesome.com) under CC BY 4.0, and automatic exchange rates come from [Frankfurter](https://frankfurter.dev). Full details and licenses are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+Valnook is built with [Jetpack Compose](https://developer.android.com/compose), [Room](https://developer.android.com/training/data-storage/room), [Hilt](https://dagger.dev/hilt/), [Ktor](https://ktor.io), the [Microsoft Authentication Library](https://github.com/AzureAD/microsoft-authentication-library-for-android), [ZXing](https://github.com/zxing/zxing), [Tink](https://developers.google.com/tink) and [Bouncy Castle](https://www.bouncycastle.org). Icons come from [Font Awesome Free](https://fontawesome.com) under CC BY 4.0, and automatic exchange rates come from [Frankfurter](https://frankfurter.dev). Full details and licenses are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 
 Android is a trademark of Google LLC. Microsoft and OneDrive are trademarks of Microsoft Corporation. DeepSeek and OpenAI are trademarks of their respective owners. DeepSeek is mentioned only as an example in the AI setup guide, not as a recommendation. Valnook is an independent project and is not affiliated with or endorsed by Google, Microsoft, Frankfurter, DeepSeek or OpenAI.
 

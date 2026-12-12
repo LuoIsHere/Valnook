@@ -7,7 +7,7 @@ own terms. The MIT License in LICENSE does not apply to this material.
 The library list covers the Android release build, including the web admin
 assets it serves. It was generated on 2026-11-08 from the resolved
 releaseRuntimeClasspath, with each license as declared in the library's POM,
-and checked again against the 0.0.19 release build on 2026-11-22.
+and checked again against the 0.0.20 release build on 2026-12-11.
 
 ==============================================================================
 1. ICON ARTWORK
@@ -22,7 +22,39 @@ Used in: core/designsystem/src/main/res/drawable/fa_*.xml
 Modifications: SVG icons converted to Android vector drawables and web path data.
 
 ==============================================================================
-2. TRADEMARKS
+2. COMMON PASSWORD LIST
+==============================================================================
+
+SecLists
+Copyright (c) 2018 Daniel Miessler
+https://github.com/danielmiessler/SecLists
+License: MIT License (text below)
+Used in: core/crypto/src/main/resources/dev/valnook/crypto/common-passphrases.txt
+Modifications: the first 1,000 distinct lowercase entries of 10 to 128
+printable ASCII characters from
+Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt, used to
+reject common backup encryption passphrases.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+3. TRADEMARKS
 ==============================================================================
 
 The GitHub logo appears only to identify GitHub's service. DeepSeek is named
@@ -33,10 +65,10 @@ respective owners. They are not covered by Valnook's license and do not imply
 endorsement or affiliation.
 
 ==============================================================================
-3. LIBRARIES
+4. LIBRARIES
 ==============================================================================
 
-Apache License 2.0 (text in section 5)
+Apache License 2.0 (text in section 6)
 
   androidx.activity:activity-compose:1.13.0
   androidx.activity:activity-ktx:1.13.0
@@ -177,11 +209,13 @@ Apache License 2.0 (text in section 5)
   androidx.work:work-runtime:2.12.0
   com.github.stephenc.jcip:jcip-annotations:1.0-1
   com.google.code.findbugs:jsr305:3.0.2
-  com.google.code.gson:gson:2.8.9
+  com.google.code.gson:gson:2.13.2
+  com.google.crypto.tink:tink-android:1.24.0
   com.google.dagger:dagger-lint-aar:2.59.2
   com.google.dagger:dagger:2.59.2
   com.google.dagger:hilt-android:2.59.2
   com.google.dagger:hilt-core:2.59.2
+  com.google.errorprone:error_prone_annotations:2.41.0
   com.google.guava:listenablefuture:1.0
   com.google.zxing:core:3.5.4
   com.nimbusds:nimbus-jose-jwt:10.0.2
@@ -295,6 +329,74 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE,  ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+MIT License: Bouncy Castle
+
+  org.bouncycastle:bcprov-jdk18on:1.87
+
+Declared in its POM as the Bouncy Castle Licence. As included in the library
+(META-INF/LICENSE.md):
+
+Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org).
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sub license, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+BSD 3-Clause License: Protocol Buffers
+
+  Protocol Buffers 4.33.6 (lite runtime), repackaged inside
+  com.google.crypto.tink:tink-android:1.24.0 as com.google.crypto.tink.shaded.protobuf
+
+As in the protobuf repository (https://github.com/protocolbuffers/protobuf,
+LICENSE at tag v33.6):
+
+Copyright 2008 Google Inc.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Code generated by the Protocol Buffer compiler is owned by the owner
+of the input file used when generating it.  This code is not
+standalone and requires a support library to be linked with it.  This
+support library is itself covered by the above license.
+
 Android Software Development Kit License
 https://developer.android.com/studio/terms.html
 These Google libraries are not open source.
@@ -315,7 +417,7 @@ repository (https://github.com/microsoft/surface-duo-sdk) uses the MIT License.
   com.microsoft.device.display:display-mask:0.3.0
 
 ==============================================================================
-4. NOTICE FILES INCLUDED IN THE LIBRARIES
+5. NOTICE FILES INCLUDED IN THE LIBRARIES
 ==============================================================================
 
 --- jakarta.inject:jakarta.inject-api:2.0.1 ---
@@ -372,7 +474,7 @@ This product includes software developed at
 The Apache Software Foundation (http://www.apache.org/).
 
 ==============================================================================
-5. APACHE LICENSE 2.0
+6. APACHE LICENSE 2.0
 ==============================================================================
 
 As included in androidx.activity:activity:1.13.0 (META-INF/androidx/activity/activity/LICENSE.txt).

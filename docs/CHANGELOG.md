@@ -1,5 +1,129 @@
 # Changelog
 
+## 0.0.20
+
+### Backup encryption
+- Added Settings > Encryption, with its status (Off, On, Syncing to OneDrive or Needs attention) shown in Settings. Backup encryption is off by default.
+- Turning it on sets a passphrase of 10 to 128 letters, digits, spaces and ASCII symbols, which may not be one repeated character, a plain sequence or one of 1,000 common passwords. A recovery key is then shown once, to be copied and checked by two of its groups. Screenshots are blocked on the Encryption page, and a copied recovery key is cleared from the clipboard after a minute or when you leave the step.
+- While encryption is on, OneDrive backups and saved backup files are encrypted on the device and open only with the passphrase or the recovery key. Excel exports are never encrypted. Earlier backups stay unencrypted, and Valnook reminds you to delete them once they are no longer needed.
+- The first step suggests saving a backup file in Settings > Backup & export first. Restoring that file needs no passphrase.
+- Bill pictures are uploaded encrypted, with encrypted file names, to a bill_images_encrypted folder in Valnook_backup. Pictures uploaded earlier move there over the following backups, up to 50 at a time, and move back to bill_images after encryption is turned off. The backup page shows how many are left and can stop the move.
+- Devices on the same OneDrive share one key: another device joins with the folder's passphrase or recovery key. When the folder holds a key file that was turned off, encryption can be turned on again with the old passphrase, or with Use a new key.
+- Added Change passphrase (reset with the recovery key if forgotten), New recovery key, Replace the key and Turn off encryption. After the key is replaced, backups made with the old key are deleted from OneDrive once a new backup is verified; pictures already uploaded are not encrypted again. An older backup still opens with the passphrase or recovery key that was current when it was made.
+- Before each backup, Valnook reads and checks the key file in OneDrive (valnook-key.json, signed, with a revision that only goes up). If the key file was changed, replaced by an older one, cannot be understood or is missing, if another device turned encryption on, replaced the key or turned encryption off, or if the key on this device cannot be read, cloud backups pause and the Encryption page shows what to do. A key file that is only out of reach for a moment, for example while offline, does not pause backups; automatic backups try again later.
+- Encryption changes are saved on the device first and uploaded to OneDrive in the background. If the upload gets stuck, the Encryption page shows the last error and Retry. Encryption cannot be turned on while OneDrive is connected but the device is offline.
+- Restoring an encrypted backup asks for the passphrase or recovery key unless this device already uses its key, and a wrong one can be tried again. Restoring a file leaves this device's encryption settings as they are. Restoring from OneDrive also takes over the folder's key when the backup was made with it: encryption turns on if it was off, and if this device uses another key, Valnook first asks Use this backup's key?, and cancelling stops the restore. A key file that is turned off, or older than the one this device already has, is used only to decrypt.
+- Added Sensitive data in backups, available while encryption is on, set on each device and off by default: Include card details (card number, expiry date, cardholder and colors), Include CVVs and Include the AI key. These go only into encrypted backups. After a restore, card backs come back with the passphrase or recovery key, and the AI key replaces the one on the device. Turning a switch off leaves existing backups as they are; in OneDrive they are replaced as backups rotate.
+- The backup page shows Backup encryption at the top, linking to the Encryption page. It warns when a device still uploads unencrypted backups, and once OneDrive holds a verified encrypted backup, suggests deleting the old unencrypted ones.
+- Encryption settings cannot be changed in demo mode or while web management is running.
+- Clear data keeps the OneDrive connection and the settings and key on the Encryption page, and deletes card backs, their encrypted copies and the AI key.
+
+### App lock and device verification
+- Added a Device verification group to the Encryption page.
+- Card backs are now kept under a key that needs verification: viewing or saving a card back asks for a fingerprint (or another strong biometric) or the screen lock. Adding a fingerprint later does not invalidate the key. Existing card backs move to it the first time they are used.
+- Without a screen lock, cards still turn over, and the back explains how to set one. If the key stops working, for example after the screen lock is removed, card backs show Invalid. They can be brought back from an encrypted copy with the backup passphrase or recovery key (Bring back), or cleared and entered again (Clear); the cards and their faces stay.
+- While backup encryption is on, each card back also has an encrypted copy on the device that only the passphrase or recovery key opens, kept for bringing it back.
+- Added App lock, off by default. Turning it on or off asks for verification. It cannot be turned on without a screen lock, and shows Not in effect if the screen lock is removed later. When it is on, opening Valnook, or coming back after more than 30 seconds away, asks for a fingerprint, face or the screen lock. Pages Valnook opens itself, such as the photo picker or the camera, do not count as leaving for up to 10 minutes. Valnook's screens are hidden in recent apps.
+- While Valnook is locked, sharing into it still records bills: a new conversation opens without earlier conversations, balances or remaining credit, AI queries do not run, and only the bills recorded there can be edited. A share page opened while unlocked closes when you come back to it after more than 30 seconds away or after Android closed Valnook.
+- App lock controls access to the screens and does not encrypt data. Its setting stays on the device, is not in backups and is not reset by Clear data.
+
+### Bills
+- Redesigned the Bills page filters. All, Expense, Income and Transfer form a row of buttons, with Category, Account, Cycle and Counted below, and the filters stay above the list. Categories are grouped by expense and income with expandable subcategories, accounts are grouped by main account, and the totals show what is filtered with Clear filters, also when nothing matches.
+- With filters on, the totals count only the filtered bills and show how many there are. Choosing a category sets the type to match it. Expense also lists the refunds and paybacks set against expenses, and Transfer alone shows only the count.
+- When the account filter is a credit card with a statement day, a Cycle filter shows the card by month or by a single billing cycle. Paging, search and totals follow the cycle, and note search adds This cycle.
+- Note search says when it has reached its limit of 500 bills and looked only in the latest ones.
+- A transfer fee can be negative, such as a discount on a repayment, as long as the amount plus the fee stays above 0.
+- A transfer to a credit card fills an empty note with Credit card repayment, and takes it out again if the transfer goes elsewhere or becomes another kind of bill, unless you changed it. AI drafts and the next bill recorded after saving follow the same rule.
+- The transfer form adds Swap accounts, which also swaps the amounts and the rate between two currencies.
+- The keypad is more compact: its rows are 48 to 52 dp high depending on the window, the whole key area can be tapped, and labels shrink instead of being cut off with large text.
+- In landscape windows lower than 480 dp, the bill and refund forms put the keypad beside the form.
+- The bill form, AI draft cards and the refund form no longer report a missing rate while the amount is empty or 0.
+- Fixed Valnook closing after a bill was saved, when you had left the app while recording it.
+
+### Bill pictures
+- The picture menu in the bill form, the keep-pictures option on AI draft cards and the matching AI setting now note that pictures take space and backup time, so add them only when needed.
+- While backup encryption is on, pictures in OneDrive are encrypted. See Backup encryption.
+- Fixed bill pictures not being uploaded, and pictures marked for deletion from OneDrive not being deleted, while automatic backup was on.
+
+### AI bookkeeping
+- Ask about bills is now called AI queries. It can also look up credit card billing cycles: each cycle's dates and its spending, refund and repayment totals. Balances, amounts owed and limits are not sent, and the AI notice lists the cycle data that is.
+- Accounts are matched by main account and subaccount name, as well as currency and any card digits in the name. A bill lookup can cover several accounts at once or group bills by main account, and each bill in it names its account. Lookups show the main account with the subaccount. The AI notice says main account names are sent.
+- Default time can be Current time or Fixed time. With Current time, a bill that names only a date takes the time the message was sent, and a retried message keeps its original time.
+- The AI key can go into encrypted backups (see Backup encryption), and the API key note in AI settings says so.
+- The AI uses CNH only when the text says CNH or offshore renminbi.
+- AI requests now name only Valnook as the sender. Before, they carried Android's default User-Agent, with the Android version, device model and build.
+
+### Quick bookkeeping
+- While App lock is in effect, the New bill and AI bookkeeping shortcuts on the app icon still record bills, with the same limits as sharing while locked. The New bill page closes once the bill is saved, and both close on Back; neither appears in recent apps or brings up the rest of the app.
+
+### Accounts and credit cards
+- A credit card can share the limit of a card in any main account, including one in another currency. For a source in another currency, enter this card's limit or a ratio, how much of the source card's limit one unit of this card's currency uses, and the ratio is kept. Used and available credit are worked out in the source card's currency and converted for each card, rounding used credit up and available credit down. Previously only cards in the same main account and currency could share a limit.
+- The limit source list includes every main account, the current one first, with other currencies behind Show other currencies at the top. The Accounts page, the main account page and card details mark shared cards and how other currencies convert.
+- Deleting a source card or its main account gives each card that shared its limit a limit of its own: the full limit in the same currency, or converted at the ratio. The deletion notice says so, and the change appears in those accounts' history.
+- Accounts can be put in a group when created or edited, on the phone and in web management. A new account goes to the end of its group, and an account moved to another group goes to the end of that group.
+- Cash entries from investment trades are now named Buy, Sell or Dividend with the instrument, and their details show the instrument, with quantity, price and fee for buys and sells.
+- Delete buttons now say Delete account or Delete subaccount, and deleting a subaccount asks Delete this subaccount?. Amounts in deletion, balance, deposit and trade previews use digit grouping.
+
+### Deposits
+- Term deposits can be deleted, open or settled, on the phone and in web management. The principal taken when the deposit was opened goes back to the subaccount, and the amount paid out at settlement is taken back. The deletion notice explains the balance change, and the deletion appears in the history.
+
+### Exchange rates
+- Added offshore renminbi (CNH) beside CNY, with automatic rates. Existing CNY balances and bills stay CNY; to use CNH, add a CNH subaccount and transfer to it.
+
+### Wallet
+- Credit card details show balance changes By cycle or By month, By cycle by default, with each cycle's totals above. Savings cards stay by month.
+- Wallet cards open, return, turn over and move with spring motion. Pressing Back while a card returns sends it back from where it is, a released card keeps the speed of your finger, cards behind blur slightly and tilt back while moving, the stack fans out when pulled past the top and moves up together when pulled past the bottom, and a card dragged down slides under the next one. With animations turned off in Android, cards go straight to the end.
+- The card back note now says card details can go into encrypted backups and that App lock is on the Encryption page.
+- Loading cards ahead now follows the window width, including in split screen.
+- Fixed card details freezing, with Back, the toolbar and touch not responding, after pressing Back with a card back showing and leaving the app at once.
+- Fixed a new card order not being saved after cards had been added or deleted elsewhere.
+
+### Interface
+- Drop-down menus share one style. A field's menu matches its width, opens below it, ticks the current item and scrolls to it, and the field shows an outline and an upward arrow while the menu is open. Filter and action menus use the same card, white in the light theme, with delete items in red. Near the bottom of the screen, menus open upward with the same spacing.
+- The Bills page filters and the Statistics tabs take the top bar's color while the page scrolls.
+- Clarified wording in Chinese and English, including what a restore brings back and what Clear data keeps. English text now uses the singular for one item.
+- Fixed a collapsed navigation bar folding again when opened right after a fast fling.
+- Fixed dialogs sizing to the whole screen instead of the app's window in split screen.
+
+### Backups and OneDrive
+- Full backups now use data format 18, which adds the AI default time choice, the ratios of limits shared across currencies, and CNH. Backups created with 0.0.20 cannot be restored in earlier versions; backups from earlier versions can still be restored and gain CNH.
+- Back up now hands the backup to Android's background work, so it keeps running after you leave the app. Only one backup runs at a time, and tapping again does not queue another.
+- Tapping Back up now shows Connecting to OneDrive at once. The current step and a progress bar appear under the button, which stays unavailable while the backup runs and while Valnook is Checking pictures in OneDrive afterwards. Uploading, moving and fetching pictures show their progress as a count.
+- When Microsoft Graph rejects a request as unauthorized, Valnook refreshes the sign-in for the same account once and tries again, instead of asking to reconnect at once.
+- Saved backup files keep their .val_backup name; file managers no longer add .zip.
+- The space check before backing up and restoring counts cache that Android can clear as free space, and asks Android to clear it when needed, instead of reporting too little space.
+- When an unencrypted backup is restored while encryption is off and the OneDrive folder also holds encrypted ones, the restore preview notes that its pictures may be encrypted and need the passphrase or recovery key on the Encryption page before they can be fetched.
+- About OneDrive backup describes access with and without encryption, and says card backs and the AI key are uploaded only with their switches on.
+- Fixed a restore failing and rolling back when the device already had bills in subcategories.
+- Fixed the restore confirmation code, which contains letters, opening a number keypad.
+- Fixed a backup cut short because Android closed Valnook still showing as in progress, such as Preparing backup, until another backup ran. It now shows as Canceled.
+- Fixed the clean-up of temporary files at start-up affecting a cloud backup that was running.
+- Fixed Valnook staying signed in to Microsoft when OneDrive was disconnected with Fetch them first.
+- Fixed Fetch them first disconnecting OneDrive even when the fetch was stopped or some pictures did not arrive. Valnook now stays connected and says how many are left.
+- The reminder before more than 20 pictures are uploaded says that uploading goes on in the background and that the system may end it early.
+
+### Export
+- In Excel exports, a card sharing a limit across currencies shows the ratio with its source, such as 1 USD = 7.2 CNY. A limit that cannot be worked out is left empty instead of stopping the export.
+
+### Web management
+- Credit card details show this cycle's spending, the last statement's balance and what is left to pay. Cycles that cross a year show the year at both ends.
+- Shared limits work across main accounts and currencies, as on the phone: every main account in the source list, a switch for other currencies, and this card's limit or a ratio. Credit card rows show the source, the ratio, how many cards share it and how currencies convert, and deleting a source lists the cards that get limits of their own.
+- A new account's first subaccount can be a credit card, with the same settings as credit cards added later, including a shared limit.
+- Amounts can be typed with thousands separators, such as 1,234.56. When the phone refuses to save, the form marks the field and the reason.
+- Accounts can be put in a group when created or edited, and term deposits can be deleted.
+- On the Bills page, the summary counts only the filtered bills. Expense or Income lists only its own categories, choosing a category sets the type, and with Transfer the category filter is unavailable and income, expense and balance show a dash. Expense also lists refunds and paybacks, and a hidden category stays in the filter while selected.
+- Negative transfer fees show the minus sign, new limits in deletion previews use digit grouping, and English counts use the singular for one.
+
+### Decryption tool
+- Added valnook-decrypt, attached to each release as a zip. It runs offline on Windows, macOS and Linux with Java 11 or later, and comes with an English and a Chinese README. Its source is in tools/decrypt.
+- backup turns an encrypted backup into an unencrypted one that Valnook can restore. It needs the passphrase or recovery key that was current when the backup was made; with --key-file and the current key file, today's passphrase or recovery key also opens older backups made with the same key. Card details and the AI key are left out unless --secure saves them in plain text, and existing files are overwritten only with --force.
+- images decrypts the bill pictures in a Valnook_backup folder downloaded to the computer, using the folder's current passphrase or recovery key. It checks each picture's hash, reports missing and damaged pictures, and can be limited to one backup with --backup.
+- info shows which key a backup or key file uses, without a passphrase.
+
+### Other fixes
+- Release builds are smaller.
+- Updated the privacy policy for backup encryption, sensitive data in backups, App lock, the biometric permission, AI queries and billing cycle data.
+
 ## 0.0.19
 
 ### Bills

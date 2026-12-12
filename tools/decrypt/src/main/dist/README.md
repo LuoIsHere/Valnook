@@ -24,7 +24,7 @@ The examples below write `valnook-decrypt` for either. On Windows, use PowerShel
 - The **pictures** in a OneDrive folder open with the folder's current passphrase or recovery key.
 - Add `--recovery-key` to type the recovery key instead of the passphrase. Case, spaces and dashes in the recovery key do not matter.
 
-The tool asks for the secret after checking the files, and reads it only from the keyboard, never from the command line or a file.
+The tool asks for the secret after checking the files, and reads it from the keyboard (from standard input when there is no console), never from the command line.
 
 ## Getting the files
 
@@ -58,8 +58,10 @@ Card details and the AI service key are kept only in encrypted backups, so the d
 valnook-decrypt backup snapshot.val_backup --secure secrets
 ```
 
-- `cards.json`: one entry per card with a back saved, with its ID and name, number, expiry, holder, CVVs (`cvv1`, `cvv2`; null when the card has none saved) and display settings.
+- `cards.json`: one entry per card whose details the backup holds, with its ID and name, number, expiry, holder, CVVs (`cvv1`, `cvv2`; null when the card has none saved, or when the backup was made without **Include CVVs**) and display settings.
 - `ai-key.txt`: the AI service key.
+
+A file is written only if the backup holds that data.
 
 If you no longer know the passphrase a backup was made with, add `--key-file` and the current key file: `valnook-key.json` from the `Valnook_backup` folder in OneDrive, or the downloaded folder itself. The backup then opens with today's passphrase or recovery key. This works for backups made with the same key; a backup made before the key was replaced still needs the passphrase or recovery key of its time.
 
@@ -84,9 +86,9 @@ Pictures in `bill_images`, uploaded while encryption was off, are not encrypted:
 | --- | --- |
 | 0 | Done |
 | 1 | A file could not be read or written, or not enough memory |
-| 2 | Usage error, such as a wrong option, a passphrase Valnook cannot have, or an existing output |
+| 2 | Usage error, such as a wrong option, a file that does not exist, text that cannot be a Valnook passphrase or recovery key, or an existing output |
 | 3 | Wrong passphrase or recovery key |
-| 4 | A file is damaged or was changed after Valnook wrote it |
+| 4 | A file is damaged or was changed after Valnook wrote it. With `images`, the pictures that could be opened are still written |
 | 5 | A format this version cannot read, such as a file from a newer Valnook |
 
 ## Good to know
