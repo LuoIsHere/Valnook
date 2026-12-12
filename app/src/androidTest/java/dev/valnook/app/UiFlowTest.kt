@@ -165,6 +165,11 @@ class UiFlowTest {
         } ?: return rule.onNode(matcher)
         return rule.onNode(SemanticsMatcher("node ${shown.id}") { it.id == shown.id })
     }
+    /** The trade form, told by its quantity field: the entry's own page shows the trade's price and quantity as well. */
+    private fun wait_trade_form() {
+        rule.waitUntil(15000){rule.onAllNodesWithText("份额").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitForIdle()
+    }
     private fun click_list(text:String) {
         shownList(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
             .performScrollToNode(hasText(text))
@@ -503,11 +508,13 @@ class UiFlowTest {
             graph.commands.execute(RecordInvestmentTrade(UUID.randomUUID().toString(), position,
                 Direction.BUY, R.parse_e8("1"), R.parse_e8("10"), graph.clock.millis(), true)).id
         }
-        wait_text("投资交易")
-        click_list("投资交易")
+        // A trade's entry is listed under the trade's name.
+        val tradeTitle = localized(dev.valnook.feature.cash.R.string.cash_trade_buy, "来源投资")
+        wait_text(tradeTitle)
+        click_list(tradeTitle)
         wait_text("流水详情")
         click_list("编辑来源交易")
-        wait_text("成交单价")
+        wait_trade_form()
         rule.onNodeWithText("份额").performScrollTo().performTextReplacement("2")
         save()
         wait_text("-20.00 USD")
@@ -521,7 +528,7 @@ class UiFlowTest {
             assertEquals(-2000L, db.cash().source_entry("TRADE", tradeId)!!.delta_minor)
         }
         click_list("编辑来源交易")
-        wait_text("成交单价")
+        wait_trade_form()
         rule.onNodeWithContentDescription(" · USD · ", substring = true).performScrollTo().assertExists()
         rule.onNode(isToggleable()).performScrollTo().assertIsOn().performClick()
         save()
@@ -761,7 +768,7 @@ class UiFlowTest {
         rule.onNodeWithText("搜索代码或币种名称").performTextInput("CNY")
         rule.onNode(hasText("CNY") and hasAnyAncestor(hasTestTag("currency-list"))).performClick()
         rule.onNodeWithTag("fx-add").performScrollTo().performClick()
-        rule.onNode(hasText(Currency.supported.first { it.code != "CNY" }.code) and hasClickAction()).performScrollTo().performClick()
+        rule.onNode(hasText(Currency.rateSources(Currency.of("CNY")).first().code) and hasClickAction()).performScrollTo().performClick()
         rule.onNodeWithText("搜索代码或币种名称").performTextInput("USD")
         rule.onNode(hasText("USD") and hasAnyAncestor(hasTestTag("currency-list"))).performClick()
         rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("fx-rate-0"))).performScrollTo().performTextReplacement("7.2")
