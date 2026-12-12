@@ -104,6 +104,8 @@ class AiClient(private val transport: AiTransport = UrlConnectionAiTransport()) 
 
     private fun headers(apiKey: String?, json: Boolean) = buildMap {
         put("Accept", "application/json")
+        // Without one, Android sends its own, which names the Android version, device model and build.
+        put("User-Agent", "Valnook")
         if (json) put("Content-Type", "application/json; charset=utf-8")
         if (!apiKey.isNullOrEmpty()) put("Authorization", "Bearer $apiKey")
     }

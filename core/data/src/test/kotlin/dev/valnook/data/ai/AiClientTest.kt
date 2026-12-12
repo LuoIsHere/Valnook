@@ -38,6 +38,14 @@ class AiClientTest {
         assertFalse(sent.last().toString().contains("test-key"))
     }
 
+    @Test fun every_request_names_only_the_app() = runTest {
+        val client = client { request -> AiHttpResponse(200, if (request.method == "GET") """{"data":[{"id":"a"}]}"""
+            else """{"choices":[{"message":{"role":"assistant","content":"OK"}}]}""") }
+        client.models(connection, null)
+        client.chat(connection, "test-key", body(), false, 1000)
+        assertEquals(listOf("Valnook", "Valnook"), sent.map { it.headers["User-Agent"] })
+    }
+
     @Test fun models_are_listed_sorted() = runTest {
         val models = client { AiHttpResponse(200, """{"data":[{"id":"b"},{"id":"a"},{"id":"a"},{"object":"x"}]}""") }
             .models(connection, null)
