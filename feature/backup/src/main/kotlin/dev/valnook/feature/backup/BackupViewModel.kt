@@ -52,7 +52,9 @@ data class BackupUiState(
     /** An encrypted backup being restored waits for its passphrase or recovery key. */
     val secretPrompt: SecretPrompt? = null,
     /** The backup being restored brings another key than this device's: the user confirms before going on. */
-    val keyReplacePrompt: Boolean = false
+    val keyReplacePrompt: Boolean = false,
+    /** Fetching before disconnecting left pictures only in OneDrive, so it stayed connected. Until the next cloud job. */
+    val disconnectHeld: Boolean = false
 )
 
 /** [wrong]: the last secret typed did not open the backup. */
@@ -109,10 +111,14 @@ class BackupViewModel(
     fun stopImageTransfer() = cloudBackup.stopImageTransfer()
     /** Brings back every picture bills hold that is only in OneDrive. */
     fun fetchAllImages() = runCloudJob { cloudBackup.fetchMissingImages(null) }
-    /** Fetches what is only in OneDrive, then disconnects. */
+    /**
+     * Fetches what is only in OneDrive, then disconnects. When the fetch was stopped or some pictures did not arrive,
+     * it stays connected: the app could not fetch them afterwards.
+     */
     fun fetchThenDisconnect() = runCloudJob {
         cloudBackup.fetchMissingImages(null)
-        disconnectAndSignOut()
+        if (cloudBackup.observeImages().first().onlyInCloud > 0) mutable.value = state.value.copy(disconnectHeld = true)
+        else disconnectAndSignOut()
     }
     fun refreshCloudBackups() = runCloudJob { cloudBackup.refresh() }
     fun setAutomatic(enabled: Boolean) = runCloudJob { cloudBackup.setAutomatic(enabled) }
@@ -403,7 +409,7 @@ class BackupViewModel(
     private fun runCloudJob(block: suspend () -> Unit) {
         if (demo || state.value.cloudBusy) return
         viewModelScope.launch {
-            mutable.value = state.value.copy(cloudBusy = true, cloudError = null)
+            mutable.value = state.value.copy(cloudBusy = true, cloudError = null, disconnectHeld = false)
             try {
                 block()
                 mutable.value = state.value.copy(cloudBusy = false)

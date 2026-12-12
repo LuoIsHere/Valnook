@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -379,6 +380,11 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
             }
         }
         state.cloudError?.let { item { HintMessage(cloudErrorLabel(it), isError = true) } }
+        val notFetched = state.images.onlyInCloud
+        if (state.disconnectHeld && notFetched > 0) item {
+            HintMessage(pluralStringResource(R.plurals.cloud_disconnect_held, notFetched, notFetched),
+                Modifier.testTag("cloud-disconnect-held"))
+        }
         if (!demoMode) item {
             Text(stringResource(R.string.cloud_microsoft_attribution),
                 modifier = Modifier.fillMaxWidth().padding(top = Space.lg).testTag("cloud-microsoft-attribution"),

@@ -3,6 +3,7 @@ package dev.valnook.feature.backup
 import dev.valnook.domain.cloud.CloudBackupDescriptor
 import dev.valnook.domain.cloud.CloudBackupRuntimeState
 import dev.valnook.domain.cloud.CloudBackupService
+import dev.valnook.domain.cloud.CloudImageStatus
 import dev.valnook.domain.cloud.CloudRestoreDownload
 import dev.valnook.domain.cloud.UnavailableCloudBackupService
 import dev.valnook.domain.model.AppSettings
@@ -375,6 +376,39 @@ class BackupViewModelTest {
         vm.disconnect()
         vm.await { !it.cloudBusy }
         assertEquals(listOf("disconnect", "sign out"), steps)
+    }
+
+    @Test fun fetching_before_disconnecting_stays_connected_while_pictures_are_left() = runTest(dispatcher) {
+        val images = MutableStateFlow(CloudImageStatus(onlyInCloud = 3))
+        // The first fetch is stopped after one picture, the second brings the rest.
+        val fetches = ArrayDeque(listOf(2, 0))
+        var disconnected = 0
+        var signedOut = 0
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override val cloudAllowed = true
+            override fun observeState() = flowOf(CloudBackupRuntimeState(connected = true))
+            override fun observeImages() = images
+            override suspend fun fetchMissingImages(attachedSinceMs: Long?): Int {
+                val before = images.value.onlyInCloud
+                images.value = CloudImageStatus(onlyInCloud = fetches.removeFirst())
+                return before - images.value.onlyInCloud
+            }
+            override suspend fun disconnect() { disconnected++ }
+        }
+        val auth = object : CloudAuthorization by UnavailableCloudAuthorization {
+            override suspend fun disconnect(): Boolean { signedOut++; return true }
+        }
+        val vm = BackupViewModel(UnavailableDataPortability, settings, demo = false, cloudBackup = cloud, authorization = auth)
+        vm.fetchThenDisconnect()
+        vm.await { !it.cloudBusy && it.disconnectHeld }
+        assertEquals(0, disconnected)
+        assertEquals(0, signedOut)
+        assertNull(vm.state.value.cloudError)
+
+        vm.fetchThenDisconnect()
+        vm.await { !it.cloudBusy && !it.disconnectHeld }
+        assertEquals(1, disconnected)
+        assertEquals(1, signedOut)
     }
 
     @Test fun nothing_is_exported_when_the_key_on_this_device_cannot_be_read() = runTest(dispatcher) {

@@ -140,6 +140,10 @@
         <item quantity="one">%1$d picture is only in OneDrive. After disconnecting it cannot be fetched from the app (the file in OneDrive is not deleted).</item>
         <item quantity="other">%1$d pictures are only in OneDrive. After disconnecting they cannot be fetched from the app (the files in OneDrive are not deleted).</item>
     </plurals>
+    <plurals name="cloud_disconnect_held">
+        <item quantity="one">%1$d picture was not fetched, so OneDrive is still connected.</item>
+        <item quantity="other">%1$d pictures were not fetched, so OneDrive is still connected.</item>
+    </plurals>
     <string name="cloud_disconnect_fetch_first">Fetch them first</string>
     <string name="cloud_disconnect_anyway">Disconnect anyway</string>
     <string name="backup_local_no_pictures">This backup does not include bill pictures (%1$d on this device). After changing phones or uninstalling, pictures can only come back from OneDrive.</string>

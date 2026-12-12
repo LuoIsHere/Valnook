@@ -137,6 +137,9 @@
     <plurals name="cloud_disconnect_pictures">
         <item quantity="other">有 %1$d 张图片只在 OneDrive，断开后无法在应用内取回（OneDrive 里的文件不会被删除）。</item>
     </plurals>
+    <plurals name="cloud_disconnect_held">
+        <item quantity="other">还有 %1$d 张图片没有取回，OneDrive 没有断开。</item>
+    </plurals>
     <string name="cloud_disconnect_fetch_first">先全部取回</string>
     <string name="cloud_disconnect_anyway">仍然断开</string>
     <string name="backup_local_no_pictures">这份备份不包含账单图片（本机 %1$d 张）。换机或卸载后，图片只能从 OneDrive 找回。</string>

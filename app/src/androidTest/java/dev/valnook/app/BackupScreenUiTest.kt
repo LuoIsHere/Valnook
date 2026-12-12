@@ -312,7 +312,13 @@ class BackupScreenUiTest {
         rule.scrollToTag("cloud-images-missing").assertIsDisplayed()
         rule.scrollToTag("cloud-images-fetch-all").performClick()
         rule.waitUntil(5_000) { fetched == 1 }
-        // Disconnecting with pictures only in OneDrive asks first.
+        // Disconnecting with pictures only in OneDrive asks first; with some still there after a fetch, it does not
+        // disconnect and says how many.
+        rule.scrollToTag("cloud-disconnect").performClick()
+        rule.onNodeWithTag("cloud-disconnect-fetch").performClick()
+        rule.waitUntil(5_000) { fetched == 2 }
+        rule.scrollToTag("cloud-disconnect-held").assert(hasAnyDescendant(hasText("40", substring = true)))
+        org.junit.Assert.assertEquals(0, disconnected)
         rule.scrollToTag("cloud-disconnect").performClick()
         rule.onNodeWithTag("cloud-disconnect-pictures").assertExists()
         rule.onNodeWithTag("cloud-disconnect-anyway").performClick()
