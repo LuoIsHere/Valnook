@@ -58,4 +58,12 @@ class SecretsTest {
         assertArrayEquals("x".repeat(200).toCharArray(), ConsoleSecrets.readLine("x".repeat(200).byteInputStream()))
         assertNull(ConsoleSecrets.readLine("".byteInputStream()))
     }
+
+    @Test
+    fun a_byte_order_mark_before_piped_input_is_left_out() {
+        assertArrayEquals("abc".toCharArray(), ConsoleSecrets.readLine("\uFEFFabc\r\n".byteInputStream()))
+        assertNull(ConsoleSecrets.readLine("\uFEFF".byteInputStream()))
+        // Only at the start: anywhere else it is a character the passphrase check refuses.
+        assertArrayEquals("a\uFEFFb".toCharArray(), ConsoleSecrets.readLine("a\uFEFFb\n".byteInputStream()))
+    }
 }

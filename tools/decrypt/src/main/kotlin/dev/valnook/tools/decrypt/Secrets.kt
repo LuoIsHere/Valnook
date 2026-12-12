@@ -25,14 +25,24 @@ internal object ConsoleSecrets : SecretSource {
         return readLine(System.`in`).also { System.err.println() }
     }
 
-    /** One line into a char array, so the secret never becomes a String that cannot be cleared. */
+    /**
+     * One line into a char array, so the secret never becomes a String that cannot be cleared. Always read as UTF-8,
+     * whatever the platform's charset: secrets are ASCII, and Windows PowerShell may put a byte order mark before
+     * what it pipes, which is not part of the secret.
+     */
     internal fun readLine(input: InputStream): CharArray? {
-        val reader = InputStreamReader(input)
+        val reader = InputStreamReader(input, Charsets.UTF_8)
         var buffer = CharArray(64)
         var size = 0
         var ended = false
+        var first = true
         while (true) {
             val c = reader.read()
+            if (first && c == BYTE_ORDER_MARK) {
+                first = false
+                continue
+            }
+            first = false
             if (c < 0) {
                 ended = true
                 break
@@ -50,6 +60,8 @@ internal object ConsoleSecrets : SecretSource {
         buffer.fill('\u0000')
         return line
     }
+
+    private const val BYTE_ORDER_MARK = 0xFEFF
 }
 
 /** Asks for the secret that opens a lock: the passphrase, or with `--recovery-key` the recovery key. */
