@@ -356,6 +356,27 @@ class BackupViewModelTest {
         assertEquals(1, challenges)
     }
 
+    @Test fun disconnecting_also_signs_out_with_or_without_fetching_first() = runTest(dispatcher) {
+        val steps = mutableListOf<String>()
+        val cloud = object : CloudBackupService by UnavailableCloudBackupService {
+            override val cloudAllowed = true
+            override fun observeState() = flowOf(CloudBackupRuntimeState(connected = true))
+            override suspend fun fetchMissingImages(attachedSinceMs: Long?): Int { steps += "fetch"; return 1 }
+            override suspend fun disconnect() { steps += "disconnect" }
+        }
+        val auth = object : CloudAuthorization by UnavailableCloudAuthorization {
+            override suspend fun disconnect(): Boolean { steps += "sign out"; return true }
+        }
+        val vm = BackupViewModel(UnavailableDataPortability, settings, demo = false, cloudBackup = cloud, authorization = auth)
+        vm.fetchThenDisconnect()
+        vm.await { !it.cloudBusy }
+        assertEquals(listOf("fetch", "disconnect", "sign out"), steps)
+        steps.clear()
+        vm.disconnect()
+        vm.await { !it.cloudBusy }
+        assertEquals(listOf("disconnect", "sign out"), steps)
+    }
+
     @Test fun nothing_is_exported_when_the_key_on_this_device_cannot_be_read() = runTest(dispatcher) {
         val portability = object : DataPortability by UnavailableDataPortability {
             override val backupAndRestoreAllowed = true

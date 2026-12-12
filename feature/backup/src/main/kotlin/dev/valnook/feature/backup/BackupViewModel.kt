@@ -112,7 +112,7 @@ class BackupViewModel(
     /** Fetches what is only in OneDrive, then disconnects. */
     fun fetchThenDisconnect() = runCloudJob {
         cloudBackup.fetchMissingImages(null)
-        cloudBackup.disconnect()
+        disconnectAndSignOut()
     }
     fun refreshCloudBackups() = runCloudJob { cloudBackup.refresh() }
     fun setAutomatic(enabled: Boolean) = runCloudJob { cloudBackup.setAutomatic(enabled) }
@@ -125,7 +125,8 @@ class BackupViewModel(
         cloudBackup.setIntervalHours(hours)
     }
     fun resumeAutomatic() = runCloudJob { cloudBackup.resumeAfterRestore() }
-    fun disconnect() = runCloudJob {
+    fun disconnect() = runCloudJob { disconnectAndSignOut() }
+    private suspend fun disconnectAndSignOut() {
         cloudBackup.disconnect()
         if (!authorization.disconnect()) throw CloudBackupException(CloudBackupError.AUTH_FAILED)
     }
