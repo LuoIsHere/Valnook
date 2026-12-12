@@ -126,8 +126,8 @@
     <string name="cloud_images_missing">Pictures missing: %1$d.</string>
     <string name="cloud_foreground_title">Keep the screen on</string>
     <plurals name="cloud_foreground_upload">
-        <item quantity="one">%1$d picture will be uploaded. Keep the screen on and Valnook in front until it finishes. Switching away or locking the screen stops it; the next upload resumes from there.</item>
-        <item quantity="other">%1$d pictures will be uploaded. Keep the screen on and Valnook in front until it finishes. Switching away or locking the screen stops it; the next upload resumes from there.</item>
+        <item quantity="one">%1$d picture will be uploaded. Uploading continues after you switch away or lock the screen, but the system may end it early; the next backup uploads what is left. Keep the screen on and Valnook in front to finish in one go.</item>
+        <item quantity="other">%1$d pictures will be uploaded. Uploading continues after you switch away or lock the screen, but the system may end it early; the next backup uploads what is left. Keep the screen on and Valnook in front to finish in one go.</item>
     </plurals>
     <plurals name="cloud_foreground_fetch">
         <item quantity="one">%1$d picture will be fetched. Keep the screen on and Valnook in front until it finishes. Switching away or locking the screen stops it; the rest can be fetched later.</item>

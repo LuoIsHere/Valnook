@@ -126,7 +126,7 @@
     <string name="cloud_images_missing">有 %1$d 张图片缺失。</string>
     <string name="cloud_foreground_title">请保持屏幕常亮</string>
     <plurals name="cloud_foreground_upload">
-        <item quantity="other">要上传 %1$d 张图片。请保持屏幕常亮，并让 Valnook 留在前台，直到完成。切到后台或锁屏会中断，下次会从中断的地方接着传。</item>
+        <item quantity="other">要上传 %1$d 张图片。切到后台或锁屏后会继续上传，但系统可能提前结束，没传完的会在下次备份时接着传。保持屏幕常亮并让 Valnook 留在前台，可以一次传完。</item>
     </plurals>
     <plurals name="cloud_foreground_fetch">
         <item quantity="other">要取回 %1$d 张图片。请保持屏幕常亮，并让 Valnook 留在前台，直到完成。切到后台或锁屏会中断，没取回的可以之后再取。</item>
@@ -164,7 +164,7 @@
     </plurals>
     <string name="bill_images_all">全部</string>
     <string name="bill_images_also_cloud">同时从 OneDrive 删除</string>
-    <string name="bill_images_clear_device">只清理已经备份到 OneDrive 的图片。清理后，账单里显示“在云端”，需要时可以取回。</string>
+    <string name="bill_images_clear_device">只清理已经备份到 OneDrive 的图片。清理后，账单里显示“在 OneDrive”，需要时可以取回。</string>
     <string name="bill_images_clear_everywhere">这些图片会从账单里彻底移除，OneDrive 中的副本在下一次备份时删除，旧的 OneDrive 备份里这些图片也会变成缺失。无法撤销。</string>
     <string name="bill_images_clear_no_cloud">没有连接 OneDrive，清理会把这些图片从账单里彻底删除。无法撤销。</string>
     <string name="bill_images_delete">删除</string>

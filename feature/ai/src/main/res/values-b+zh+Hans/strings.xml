@@ -179,7 +179,7 @@
     <string name="ai_feature_chat">闲聊</string>
     <string name="ai_feature_chat_summary">开启后回复内容更完整；关闭后回复简短，仅围绕记账。均不提供投资或理财建议</string>
     <string name="ai_feature_habits">发送最近的记账习惯作为参考</string>
-    <string name="ai_feature_habits_summary">每次请求附带最近 20 条账单的备注及其分类</string>
+    <string name="ai_feature_habits_summary">每次请求附带最近 20 条不同的备注及其分类</string>
     <string name="ai_feature_keep_images">图片默认保存到账单</string>
     <string name="ai_feature_keep_images_summary">新的记账卡片默认勾选“保存图片为附件”。图片占用空间和备份时间，建议按需保存。</string>
     <string name="ai_section_data">数据</string>
@@ -207,8 +207,8 @@
     <string name="ai_base_url_hint">例如 https://api.example.com/v1</string>
     <string name="ai_model_hint">填写模型名，或从列表中选择</string>
     <string name="ai_notice_provider">服务提供方：AI 功能由您在本页填写的接口地址所对应的服务提供。Valnook 不提供 AI 服务，不经手、不保存您与该服务之间传输的内容。</string>
-    <string name="ai_notice_when">联网时机：仅在您使用 AI 记账、AI 查询、分享识别或执行能力检测时，应用才会向该地址发送请求。</string>
-    <string name="ai_notice_sent">发送的数据：您输入或分享的文字和图片，以及同一对话中之前的文字往来（之前的图片不再发送）；当前日期时间与主币种；未隐藏的账单分类名称；账户页上显示的子账户（最多 100 个）的名称、币种、类型和是否收藏，以及它们所属主账户的名称；“我的规则”与双方昵称；开启“发送最近的记账习惯作为参考”后，最近 20 条账单的备注及分类；开启“AI 查询”并提问时的查询结果，包括收支汇总金额，最多 20 笔账单的日期、分类、账户、金额和备注，信用卡账期的日期及各期消费、退款和还款合计，以及按账户、资产类型、币种的资产占比（只有百分比；按账户时含全部主账户的名称）。API Key 通过请求头发送。</string>
+    <string name="ai_notice_when">联网时机：仅在您使用 AI 记账、AI 查询、分享识别、执行能力检测或获取模型列表时，应用才会向该地址发送请求。</string>
+    <string name="ai_notice_sent">发送的数据：您输入或分享的文字和图片，以及同一对话中之前的文字往来（之前的图片不再发送）；当前日期时间与主币种；未隐藏的账单分类名称；账户页上显示的子账户（最多 100 个）的名称、币种、类型和是否收藏，以及它们所属主账户的名称；“我的规则”与双方昵称；开启“发送最近的记账习惯作为参考”后，最近 20 条不同的备注及其分类；开启“AI 查询”并提问时的查询结果（每次提问最多查询 12 次），包括收支汇总金额，每次查询最多 20 笔账单的日期、分类（包括已隐藏的分类）、账户、金额和备注，信用卡账期的日期及各期消费、退款和还款合计，以及按账户、资产类型、币种的资产占比（只有百分比；按账户时含全部主账户的名称）。API Key 通过请求头发送。</string>
     <string name="ai_notice_not_sent">不发送的数据：账户余额、信用额度、净资产、各项资产的金额、卡包内容、投资持仓与交易记录、头像及设备信息。</string>
     <string name="ai_notice_storage">API Key 保存：API Key 加密保存在本设备，使用 Android Keystore 管理密钥，并通过 AES-GCM 加密内容。不会上传至 Valnook 的服务器（Valnook 没有服务器）。除非您在“设置 › 加密”中开启“备份时带上 AI 密钥”，否则不会纳入本地备份、OneDrive 等云备份；不会出现在其他文件导出中，网页端管理也无法访问。卸载应用、清除应用数据、清空全部数据或换机后需重新填写，或恢复带上了它的加密备份。</string>
     <string name="ai_notice_cost">费用：使用 AI 功能产生的费用由您与服务提供方结算。</string>
@@ -216,7 +216,7 @@
     <string name="ai_notice_disclaimer">AI 生成的内容可能存在错误，仅供参考，不代表 Valnook 的立场，不构成投资、理财或其他财务建议，所有账单须经您确认后方可保存。在适用法律允许的最大范围内，开发者不对服务提供方的可用性、收费、数据处理，以及 API Key 被盗用造成的损失承担责任。</string>
     <string name="ai_notice_skip">不再提示</string>
     <string name="ai_notice_enable">开启</string>
-    <string name="ai_notice_records">对话记录保存：对话记录与用量统计仅保存在本设备，不纳入备份。对话记录保留 30 天；用量统计只记每次请求的时间和 token 数，保留约 13 个月。服务提供方如何保存和使用其收到的数据，以其自身政策为准，Valnook 无法控制。</string>
+    <string name="ai_notice_records">对话记录保存：对话记录与用量统计仅保存在本设备，不纳入备份。对话记录保留 30 天；用量统计只记录时间、来源（对话或分享）、请求次数和 token 数，保留约 13 个月。服务提供方如何保存和使用其收到的数据，以其自身政策为准，Valnook 无法控制。</string>
     <string name="ai_notice_limit">使用建议：建议在服务提供方处为该 API Key 设置用量或消费上限（如每日或每月限额），并仅授予所需权限；如怀疑 Key 已泄露，请立即在服务提供方处停用或更换。</string>
     <string name="ai_chat_example_3">工资到账 8000</string>
     <string name="ai_chat_shared">来自分享</string>

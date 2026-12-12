@@ -24,7 +24,7 @@ import dev.valnook.domain.cloud.CloudImageProblem
 import dev.valnook.domain.cloud.CloudImageStatus
 import dev.valnook.domain.encryption.BackupEncryptionState
 
-/** Picture transfers above this many first ask to keep the screen on and the app in front. */
+/** Picture transfers above this many first advise to keep the screen on and the app in front. */
 internal const val FOREGROUND_REMINDER_ABOVE = 20
 
 /**
@@ -55,7 +55,10 @@ internal const val FOREGROUND_REMINDER_ABOVE = 20
     }
 }
 
-/** Before many pictures move: the app has no background service, so the screen must stay on with it in front. */
+/**
+ * Before many pictures move. Fetching needs the app in front with the screen on; an upload goes on as background work,
+ * which the system may end early, so there it is only advice.
+ */
 @Composable internal fun ForegroundReminderDialog(count: Int, fetching: Boolean, onCancel: () -> Unit,
     onContinue: (dontRemind: Boolean) -> Unit) {
     var skip by remember { mutableStateOf(false) }
