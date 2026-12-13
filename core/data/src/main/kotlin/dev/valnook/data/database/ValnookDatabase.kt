@@ -38,6 +38,8 @@ abstract class ValnookDatabase : RoomDatabase() {
     abstract fun fx(): FxDao
     abstract fun bills(): BillDao
     abstract fun ai(): AiDao
+    abstract fun accountDeletion(): AccountDeletionDao
+    abstract fun instrumentDeletion(): InstrumentDeletionDao
     companion object {
         val seed = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
