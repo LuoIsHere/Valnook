@@ -1,12 +1,12 @@
 package dev.valnook.data.cloud
 
 import android.content.Context
-import androidx.room.withTransaction
 import dev.valnook.data.database.CloudBackupAttemptEntity
 import dev.valnook.data.database.CloudBackupIndexEntity
 import dev.valnook.data.database.CloudBackupStateEntity
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.portability.BackupContract
+import dev.valnook.data.portability.RoomPortabilityEngine.CloudArchive
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.domain.cloud.*
 import dev.valnook.domain.encryption.EncryptionError
@@ -85,6 +85,8 @@ class CloudBackupCoordinator internal constructor(
         override suspend fun listManaged(token: String, folderId: String) =
             this@CloudBackupCoordinator.listManaged(token, folderId)
     })
+    private val retention = CloudBackupRetention(drive, store, { token, folderId -> listManaged(token, folderId) },
+        { token -> trustedNow(token) })
     private val cloudRoot = File(appContext.cacheDir, "valnook-cloud").also(::secureDirectory)
     // One coordinator per process, made before anything runs: a download staged for a restore by a process that
     // died is never released, so it goes now.
@@ -644,162 +646,32 @@ class CloudBackupCoordinator internal constructor(
         }
     }
 
-    private suspend fun runCycle(cycleId: String, automatic: Boolean, expected: Generation?) {
+    /** One backup run's progress: its steps fill it in, and [runCycle] cleans up after it however the run ends. */
+    private inner class CycleRun(val cycleId: String, val automatic: Boolean) {
+        /** Set by [startCycle] once the run may go ahead, with the account's token and the time it started at. */
+        lateinit var generation: Generation
+        lateinit var token: String
+        lateinit var folderId: String
+        var now = 0L
+        /** The archive written for this run; its folder goes when the run ends. */
         var archive: File? = null
+        /** The attempt as last recorded, so a session that expires part way can close it. */
         var attempt: CloudBackupAttemptEntity? = null
         var pictures: CloudImageSync.RunPictures? = null
+
+        suspend fun ensureCurrent() = assertGeneration(generation, cycleId, automatic)
+        fun check(automatic: Boolean = this.automatic) = runCheck(generation, cycleId, automatic)
+    }
+
+    private suspend fun runCycle(cycleId: String, automatic: Boolean, expected: Generation?) {
+        val run = CycleRun(cycleId, automatic)
         try {
-            // Nothing else writes archives while no cycle runs: any left (a kill, a cancel) are plain copies of the data.
-            cloudRoot.listFiles { file -> file.isDirectory && file.name.startsWith("attempt-") }
-                ?.forEach { it.deleteRecursively() }
-            reconcileRestorePause()
-            var state = requireConnection()
-            val actual = Generation(state.connection_generation, state.schedule_generation,
-                state.observed_restore_attempt_id)
-            if (expected != null && (expected.connection != actual.connection || expected.schedule != actual.schedule)) {
-                return
-            }
-            if (automatic && (!state.automatic_enabled || state.pause_reason != BackupPauseReason.NONE.name ||
-                    state.scheduled_cycle_id != cycleId)) return
-            // WorkManager runs a cycle again after stopping it. One whose attempt ended is done; one cut short goes on.
-            if (store.cycleFinished(cycleId)) return
-            if (!network.connected()) {
-                markWaiting(BackupAttemptState.WAITING_NETWORK, CloudBackupError.NO_NETWORK)
-                return
-            }
-            showConnecting()
-            val token = requireAccess(state.account_reference!!)
-            val now = trustedNow(token)
-            if (now == null) {
-                markWaiting(BackupAttemptState.WAITING_NETWORK_TIME, CloudBackupError.NETWORK_TIME_UNAVAILABLE)
-                return
-            }
-            assertGeneration(actual, cycleId, automatic)
-            val reconciled = reconcileUnknown(token, state.folder_id!!, actual, cycleId, automatic)
-            if (reconciled != null) {
-                val (found, file) = reconciled
-                attempt = found
-                archive = found.local_archive_path?.let(::File)
-                // A failure here leaves the attempt as it was, to be reconciled again.
-                val withdrawn = withdrawnPlain(token, state.folder_id!!, file, actual, cycleId, automatic)
-                if (withdrawn == null) {
-                    attempt = finishVerifiedAttempt(found, token, state.folder_id!!, actual, cycleId, automatic)
-                    archive?.parentFile?.deleteRecursively()
-                    archive = null
-                    return
-                }
-                attempt = settleWithdrawn(found, withdrawn, token)
-                archive?.parentFile?.deleteRecursively()
-                archive = null
-                // Unless the key file paused backups, this run goes on to back up as it now allows.
-                if (withdrawn is KeyDecision.Pause) return
-            }
-            if (!checkKeyFile(token, state.folder_id!!, now, actual, cycleId, automatic)) return
-            assertGeneration(actual, cycleId, automatic)
-            store.update { it.copy(attempt_state = BackupAttemptState.PREPARING.name,
-                latest_error = null, updated_at_ms = now) }
-            val backupId = UUID.randomUUID().toString()
-            val attemptId = UUID.randomUUID().toString()
-            val directory = File(cloudRoot, "attempt-$attemptId").also(::secureDirectory)
-            val archiveFile = File(directory, "archive.val_backup")
-            archive = archiveFile
-            // Recorded only. Edits after this point do not invalidate the snapshot already taken.
-            val dataGeneration = database.audit().generation()
-            val written = try {
-                portability.createCloudBackup(backupId, archiveFile)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                finishBeforeUpload(error, automatic, now, actual, cycleId)
-                return
-            }
-            val result = written.result
-            assertGeneration(actual, cycleId, automatic)
-            val md5 = digest(archiveFile, "MD5")
-            attempt = CloudBackupAttemptEntity(
-                attempt_id = attemptId, cycle_id = cycleId, backup_id = backupId,
-                data_generation = dataGeneration, connection_generation = actual.connection,
-                schedule_generation = actual.schedule, folder_id = state.folder_id!!,
-                planned_drive_file_id = null, drive_file_id = null,
-                local_archive_path = archiveFile.absolutePath, archive_sha256 = result.sha256,
-                provider = drive.provider.name, archive_md5 = md5, archive_size = archiveFile.length(), started_at_utc_ms = now,
-                finished_at_utc_ms = null, state = BackupAttemptState.UPLOADING.name, error = null)
-            if (!store.claim(attempt)) {
-                releaseProgress()
-                return
-            }
-            assertGeneration(actual, cycleId, automatic)
-            store.update { it.copy(attempt_state = BackupAttemptState.UPLOADING.name,
-                last_attempt_at_utc_ms = now, latest_error = null, updated_at_ms = now) }
-            pictures = imageSync.prepareImages(token, state.folder_id!!, backupId, written.imageKeys, runCheck(actual, cycleId, automatic))
-            val properties = metadata(attempt, result.createdAtUtc, written.keyId)
-            val uploaded = try {
-                drive.upload(token, state.folder_id!!, archiveFile, result.fileName, properties) {
-                    assertGeneration(actual, cycleId, automatic)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                attempt = finishAfterUploadError(attempt, error, automatic, actual, cycleId)
-                return
-            }
-            assertGeneration(actual, cycleId, automatic)
-            attempt = attempt.copy(drive_file_id = uploaded.id, state = BackupAttemptState.VERIFYING.name)
-            store.saveAttempt(attempt)
-            store.update { it.copy(attempt_state = BackupAttemptState.VERIFYING.name, updated_at_ms = now) }
-            val checked = try {
-                assertRemote(uploaded, attempt)
-                // The only byte check of this upload. The marker is bound to the checked version, and the state
-                // returned after marking shows whether that still holds.
-                drive.verify(token, uploaded, attempt.archive_sha256, attempt.archive_size)
-                val confirmed = drive.markVerified(token, uploaded,
-                    uploaded.properties + ("verificationState" to "verified")) {
-                    assertGeneration(actual, cycleId, automatic)
-                }
-                assertRemote(confirmed, attempt)
-                if (confirmed.properties["verificationState"] != "verified") verifyFailed()
-                confirmed
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                attempt = finishAfterUploadError(attempt, error, automatic, actual, cycleId, verify = true)
-                return
-            }
-            val withdrawn = try {
-                withdrawnPlain(token, state.folder_id!!, checked, actual, cycleId, automatic)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                // Not known whether it may stay: the next cycle reconciles it and checks again.
-                attempt = finishAfterUploadError(attempt, error, automatic, actual, cycleId, verify = true)
-                return
-            }
-            if (withdrawn != null) {
-                attempt = settleWithdrawn(attempt, withdrawn, token)
-                if (withdrawn !is KeyDecision.Pause) {
-                    onCycleFinished(BackupAttemptState.CANCELLED, null, attempt.finished_at_utc_ms ?: now, automatic,
-                        success = false, cleanupIncomplete = false, actual, cycleId)
-                }
-                return
-            }
-            attempt = finishVerifiedAttempt(attempt, token, state.folder_id!!, actual, cycleId, automatic)
-            archive.parentFile?.deleteRecursively()
-            archive = null
-            // A key change waiting for this backup (a new root key) moves on.
-            keySteps?.let { steps ->
-                try { steps(KeyFolder(token, state.folder_id!!), false) }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) {}
-            }
-            // The data is backed up; pictures follow, and whatever stops them leaves that backup as it is. The backup
-            // has ended its cycle, which moved an automatic schedule on to the next one: from here the pictures are
-            // checked as a manual run is, against the connection and restores only.
-            // The backup shows as done by now, but this run goes on: the flag keeps "Back up now" waiting for it.
-            pictures?.let {
-                imageSync.checking(true)
-                try { imageSync.syncImages(token, state.folder_id!!, it, runCheck(actual, cycleId, automatic = false)) }
-                finally { imageSync.checking(false) }
-            }
+            if (!startCycle(run, expected)) return
+            if (!settleUnknownUpload(run)) return
+            if (!checkKeyFile(run.token, run.folderId, run.now, run.generation, cycleId, automatic)) return
+            run.ensureCurrent()
+            val (attempt, written) = writeArchive(run) ?: return
+            uploadAndFinish(run, attempt, written)
         } catch (cancelled: CancellationException) {
             // Leaving the backup page cancels a manual backup: the screen must not stay "in progress". The attempt
             // keeps its state, so the next cycle reconciles an upload that may have finished. Stopped before it wrote
@@ -808,19 +680,204 @@ class CloudBackupCoordinator internal constructor(
             throw cancelled
         } catch (error: CloudBackupException) {
             if (error.error != CloudBackupError.SESSION_EXPIRED) throw error
-            attempt?.let {
+            run.attempt?.let {
                 val at = networkClock.nowUtcMs() ?: System.currentTimeMillis()
                 val cancelled = it.copy(finished_at_utc_ms = at, state = BackupAttemptState.CANCELLED.name,
                     error = CloudBackupError.SESSION_EXPIRED.name)
                 store.saveAttempt(cancelled)
-                attempt = cancelled
+                run.attempt = cancelled
             }
             endConnecting()
             releaseProgress()
         } finally {
             // Never kept, even when the outcome is unknown: reconciling only checks the remote copy.
-            archive?.parentFile?.deleteRecursively()
-            pictures?.pools?.close()
+            run.archive?.parentFile?.deleteRecursively()
+            run.pictures?.pools?.close()
+        }
+    }
+
+    /**
+     * Whether this run may go ahead, and if so connects. False when it ends here: the schedule or connection moved on,
+     * the cycle already ended, or it waits for the network or a trusted time, which it records.
+     */
+    private suspend fun startCycle(run: CycleRun, expected: Generation?): Boolean {
+        // Nothing else writes archives while no cycle runs: any left (a kill, a cancel) are plain copies of the data.
+        cloudRoot.listFiles { file -> file.isDirectory && file.name.startsWith("attempt-") }
+            ?.forEach { it.deleteRecursively() }
+        reconcileRestorePause()
+        val state = requireConnection()
+        val actual = Generation(state.connection_generation, state.schedule_generation,
+            state.observed_restore_attempt_id)
+        if (expected != null && (expected.connection != actual.connection || expected.schedule != actual.schedule)) {
+            return false
+        }
+        if (run.automatic && (!state.automatic_enabled || state.pause_reason != BackupPauseReason.NONE.name ||
+                state.scheduled_cycle_id != run.cycleId)) return false
+        // WorkManager runs a cycle again after stopping it. One whose attempt ended is done; one cut short goes on.
+        if (store.cycleFinished(run.cycleId)) return false
+        if (!network.connected()) {
+            markWaiting(BackupAttemptState.WAITING_NETWORK, CloudBackupError.NO_NETWORK)
+            return false
+        }
+        showConnecting()
+        val token = requireAccess(state.account_reference!!)
+        val now = trustedNow(token)
+        if (now == null) {
+            markWaiting(BackupAttemptState.WAITING_NETWORK_TIME, CloudBackupError.NETWORK_TIME_UNAVAILABLE)
+            return false
+        }
+        run.generation = actual
+        run.token = token
+        run.now = now
+        run.ensureCurrent()
+        run.folderId = state.folder_id!!
+        return true
+    }
+
+    /**
+     * Finishes an earlier upload whose result was not known, when it turns out to be there and checked. False when the
+     * run ends here; true to go on and back up.
+     */
+    private suspend fun settleUnknownUpload(run: CycleRun): Boolean {
+        val (found, file) = retention.reconcileUnknown(run.token, run.folderId, run.check()) ?: return true
+        run.attempt = found
+        run.archive = found.local_archive_path?.let(::File)
+        // A failure here leaves the attempt as it was, to be reconciled again.
+        val withdrawn = withdrawnPlain(run.token, run.folderId, file, run.generation, run.cycleId, run.automatic)
+        if (withdrawn == null) {
+            run.attempt = finishVerifiedAttempt(found, run.token, run.folderId, run.generation, run.cycleId, run.automatic)
+            run.archive?.parentFile?.deleteRecursively()
+            run.archive = null
+            return false
+        }
+        run.attempt = settleWithdrawn(found, withdrawn, run.token)
+        run.archive?.parentFile?.deleteRecursively()
+        run.archive = null
+        // Unless the key file paused backups, this run goes on to back up as it now allows.
+        return withdrawn !is KeyDecision.Pause
+    }
+
+    /**
+     * Writes this run's archive, claims the attempt for it and gets the pictures ready. Null when the run ends here:
+     * the archive could not be written, which is recorded, or another run claimed the cycle.
+     */
+    private suspend fun writeArchive(run: CycleRun): Pair<CloudBackupAttemptEntity, CloudArchive>? {
+        val now = run.now
+        store.update { it.copy(attempt_state = BackupAttemptState.PREPARING.name,
+            latest_error = null, updated_at_ms = now) }
+        val backupId = UUID.randomUUID().toString()
+        val attemptId = UUID.randomUUID().toString()
+        val directory = File(cloudRoot, "attempt-$attemptId").also(::secureDirectory)
+        val archiveFile = File(directory, "archive.val_backup")
+        run.archive = archiveFile
+        // Recorded only. Edits after this point do not invalidate the snapshot already taken.
+        val dataGeneration = database.audit().generation()
+        val written = try {
+            portability.createCloudBackup(backupId, archiveFile)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            finishBeforeUpload(error, run.automatic, now, run.generation, run.cycleId)
+            return null
+        }
+        val result = written.result
+        run.ensureCurrent()
+        val md5 = digest(archiveFile, "MD5")
+        val attempt = CloudBackupAttemptEntity(
+            attempt_id = attemptId, cycle_id = run.cycleId, backup_id = backupId,
+            data_generation = dataGeneration, connection_generation = run.generation.connection,
+            schedule_generation = run.generation.schedule, folder_id = run.folderId,
+            planned_drive_file_id = null, drive_file_id = null,
+            local_archive_path = archiveFile.absolutePath, archive_sha256 = result.sha256,
+            provider = drive.provider.name, archive_md5 = md5, archive_size = archiveFile.length(), started_at_utc_ms = now,
+            finished_at_utc_ms = null, state = BackupAttemptState.UPLOADING.name, error = null)
+        run.attempt = attempt
+        if (!store.claim(attempt)) {
+            releaseProgress()
+            return null
+        }
+        run.ensureCurrent()
+        store.update { it.copy(attempt_state = BackupAttemptState.UPLOADING.name,
+            last_attempt_at_utc_ms = now, latest_error = null, updated_at_ms = now) }
+        run.pictures = imageSync.prepareImages(run.token, run.folderId, backupId, written.imageKeys, run.check())
+        return attempt to written
+    }
+
+    /**
+     * Uploads [written], checks the uploaded bytes, marks it verified and ends the cycle; then lets a waiting key change
+     * go on and uploads the pictures. A failure on the way is recorded on the attempt.
+     */
+    private suspend fun uploadAndFinish(run: CycleRun, claimed: CloudBackupAttemptEntity, written: CloudArchive) {
+        val archiveFile = requireNotNull(run.archive)
+        val properties = metadata(claimed, written.result.createdAtUtc, written.keyId)
+        val uploaded = try {
+            drive.upload(run.token, run.folderId, archiveFile, written.result.fileName, properties) {
+                run.ensureCurrent()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            run.attempt = finishAfterUploadError(claimed, error, run.automatic, run.generation, run.cycleId)
+            return
+        }
+        run.ensureCurrent()
+        val verifying = claimed.copy(drive_file_id = uploaded.id, state = BackupAttemptState.VERIFYING.name)
+        run.attempt = verifying
+        store.saveAttempt(verifying)
+        store.update { it.copy(attempt_state = BackupAttemptState.VERIFYING.name, updated_at_ms = run.now) }
+        val checked = try {
+            assertRemote(uploaded, verifying)
+            // The only byte check of this upload. The marker is bound to the checked version, and the state
+            // returned after marking shows whether that still holds.
+            drive.verify(run.token, uploaded, verifying.archive_sha256, verifying.archive_size)
+            val confirmed = drive.markVerified(run.token, uploaded,
+                uploaded.properties + ("verificationState" to "verified")) {
+                run.ensureCurrent()
+            }
+            assertRemote(confirmed, verifying)
+            if (confirmed.properties["verificationState"] != "verified") verifyFailed()
+            confirmed
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            run.attempt = finishAfterUploadError(verifying, error, run.automatic, run.generation, run.cycleId, verify = true)
+            return
+        }
+        val withdrawn = try {
+            withdrawnPlain(run.token, run.folderId, checked, run.generation, run.cycleId, run.automatic)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // Not known whether it may stay: the next cycle reconciles it and checks again.
+            run.attempt = finishAfterUploadError(verifying, error, run.automatic, run.generation, run.cycleId, verify = true)
+            return
+        }
+        if (withdrawn != null) {
+            val settled = settleWithdrawn(verifying, withdrawn, run.token)
+            run.attempt = settled
+            if (withdrawn !is KeyDecision.Pause) {
+                onCycleFinished(BackupAttemptState.CANCELLED, null, settled.finished_at_utc_ms ?: run.now, run.automatic,
+                    success = false, cleanupIncomplete = false, run.generation, run.cycleId)
+            }
+            return
+        }
+        run.attempt = finishVerifiedAttempt(verifying, run.token, run.folderId, run.generation, run.cycleId, run.automatic)
+        archiveFile.parentFile?.deleteRecursively()
+        run.archive = null
+        // A key change waiting for this backup (a new root key) moves on.
+        keySteps?.let { steps ->
+            try { steps(KeyFolder(run.token, run.folderId), false) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {}
+        }
+        // The data is backed up; pictures follow, and whatever stops them leaves that backup as it is. The backup
+        // has ended its cycle, which moved an automatic schedule on to the next one: from here the pictures are
+        // checked as a manual run is, against the connection and restores only.
+        // The backup shows as done by now, but this run goes on: the flag keeps "Back up now" waiting for it.
+        run.pictures?.let {
+            imageSync.checking(true)
+            try { imageSync.syncImages(run.token, run.folderId, it, run.check(automatic = false)) }
+            finally { imageSync.checking(false) }
         }
     }
 
@@ -1103,7 +1160,7 @@ class CloudBackupCoordinator internal constructor(
         var cleanupIncomplete = false
         var remaining: List<RemoteBackupFile>? = null
         try {
-            remaining = rotate(token, folderId, generation, cycleId, automatic)
+            remaining = retention.rotate(token, folderId, runCheck(generation, cycleId, automatic))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: CloudBackupException) {
@@ -1130,92 +1187,6 @@ class CloudBackupCoordinator internal constructor(
         onCycleFinished(BackupAttemptState.SUCCEEDED, null, finishedAt, automatic,
             success = true, cleanupIncomplete = cleanupIncomplete, generation, cycleId)
         return finished
-    }
-
-    /**
-     * Trashes verified backups beyond the retention count, then this app's copies still unverified after
-     * [UNVERIFIED_COPY_GRACE_MS], and returns the managed backups left.
-     */
-    private suspend fun rotate(token: String, folderId: String, generation: Generation,
-        cycleId: String, automatic: Boolean): List<RemoteBackupFile> {
-        val managed = listManaged(token, folderId)
-        val valid = managed.filter {
-            it.properties["verificationState"] == "verified"
-        }.sortedWith(compareByDescending<RemoteBackupFile> { it.createdTime }.thenByDescending { it.id })
-        val trashed = valid.drop(CLOUD_BACKUP_RETENTION_COUNT).map { old ->
-            assertGeneration(generation, cycleId, automatic)
-            drive.trash(token, old.id) { assertGeneration(generation, cycleId, automatic) }
-            old.id
-        }.toMutableSet()
-        trashed += trashStaleUnverified(token, managed, generation, cycleId, automatic)
-        return managed.filterNot { it.id in trashed }
-    }
-
-    /**
-     * A copy whose check was cut short and never reconciled stays unverified, and the verified-only rotation
-     * would keep it for good. Wait long enough that another device still checking its own upload is never
-     * touched; without a trusted time, wait for a later cycle. Best effort: a copy that cannot go now is
-     * tried again next time, and does not make this backup's cleanup incomplete.
-     */
-    private suspend fun trashStaleUnverified(token: String, managed: List<RemoteBackupFile>, generation: Generation,
-        cycleId: String, automatic: Boolean): Set<String> {
-        val stale = managed.filter { it.properties["verificationState"] == "uploaded-unverified" }
-        if (stale.isEmpty()) return emptySet()
-        val now = try { trustedNow(token) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
-            ?: return emptySet()
-        val trashed = mutableSetOf<String>()
-        stale.filter { file ->
-            runCatching { Instant.parse(file.createdTime).toEpochMilli() }.getOrNull()
-                ?.let { now - it >= UNVERIFIED_COPY_GRACE_MS } == true
-        }.forEach { file ->
-            assertGeneration(generation, cycleId, automatic)
-            try {
-                drive.trashUnverified(token, file.id) { assertGeneration(generation, cycleId, automatic) }
-                trashed += file.id
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: CloudBackupException) {
-                if (error.error == CloudBackupError.SESSION_EXPIRED) throw error
-            } catch (_: Exception) {
-                // Left for the next rotation.
-            }
-        }
-        return trashed
-    }
-
-    /** The latest attempt, when its upload turns out to be there and checked, with the file it uploaded. */
-    private suspend fun reconcileUnknown(token: String, folderId: String, generation: Generation,
-        cycleId: String, automatic: Boolean): Pair<CloudBackupAttemptEntity, RemoteBackupFile>? {
-        // Also an upload or check a cancel or a kill cut short: no cycle runs now, so those states are stale.
-        val attempt = store.latestAttempt()?.takeIf {
-            it.provider == drive.provider.name && it.state in RECONCILED_STATES && it.folder_id == folderId
-        } ?: return null
-        val found = listManaged(token, folderId).firstOrNull {
-            it.id == attempt.drive_file_id || it.properties["attemptId"] == attempt.attempt_id
-        } ?: return null
-        if (runCatching { assertRemote(found, attempt) }.isFailure) return null
-        try { drive.verify(token, found, attempt.archive_sha256, attempt.archive_size) }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { return null }
-        val confirmed = try {
-            when (found.properties["verificationState"]) {
-                // Already marked: reread it, so a change after the listing is still caught.
-                "verified" -> drive.metadata(token, found.id)
-                "uploaded-unverified" -> drive.markVerified(token, found,
-                    found.properties + ("verificationState" to "verified")) {
-                    assertGeneration(generation, cycleId, automatic)
-                }
-                else -> return null
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            return null
-        }
-        if (runCatching { assertRemote(confirmed, attempt) }.isFailure ||
-            confirmed.properties["verificationState"] != "verified") return null
-        return attempt.copy(drive_file_id = confirmed.id, state = BackupAttemptState.VERIFYING.name,
-            error = null) to confirmed
     }
 
     private suspend fun refreshWithToken(token: String) {
@@ -1396,15 +1367,6 @@ class CloudBackupCoordinator internal constructor(
         ).also { if (keyId != null) it["keyId"] = keyId }
     }
 
-    private fun assertRemote(file: RemoteBackupFile, attempt: CloudBackupAttemptEntity) {
-        if (file.trashed || attempt.folder_id !in file.parents || file.size != attempt.archive_size ||
-            (file.md5Checksum != null && !file.md5Checksum.equals(attempt.archive_md5, ignoreCase = true)) ||
-            file.properties["app"] != "valnook" || file.properties["role"] != "backup" ||
-            file.properties["backupId"] != attempt.backup_id ||
-            file.properties["attemptId"] != attempt.attempt_id ||
-            file.properties["archiveSha256"] != attempt.archive_sha256) verifyFailed()
-    }
-
     private fun verifyFailed(): Nothing = throw CloudBackupException(CloudBackupError.VERIFY_FAILED)
     private fun stale(): Nothing = throw CloudBackupException(CloudBackupError.SESSION_EXPIRED)
 
@@ -1511,8 +1473,6 @@ class CloudBackupCoordinator internal constructor(
             BackupAttemptState.PREPARATION_FAILED)
         val PROGRESS_STATES = setOf(BackupAttemptState.CONNECTING.name, BackupAttemptState.PREPARING.name,
             BackupAttemptState.UPLOADING.name, BackupAttemptState.VERIFYING.name)
-        val RECONCILED_STATES = setOf(BackupAttemptState.UNKNOWN_RESULT.name, BackupAttemptState.UPLOADING.name,
-            BackupAttemptState.VERIFYING.name)
         val WAITING_STATES = setOf(BackupAttemptState.WAITING_NETWORK.name,
             BackupAttemptState.WAITING_NETWORK_TIME.name)
         fun utc(value: Long): String = DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(value))
