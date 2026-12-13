@@ -22,7 +22,10 @@ import kotlinx.serialization.json.*
 import java.math.BigDecimal
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import dev.valnook.domain.quote.PriceSource
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 internal class WebAdminApiRouter(
@@ -385,8 +388,9 @@ internal class WebAdminApiRouter(
         val points = sessions.webAdminPriceHistory(id).sortedBy { it.atMs }
         return success(buildJsonObject {
             put("dataGeneration", reads.generation())
+            // source: MANUAL, TRADE, EODHD or FINNHUB, so the page can name the services its chart shows.
             put("items", buildJsonArray { points.forEach { add(buildJsonObject {
-                put("atMs", it.atMs); put("price", DecimalRules.format_units(it.priceE5, 5)) }) } })
+                put("atMs", it.atMs); put("price", DecimalRules.format_units(it.priceE5, 5)); put("source", it.source.name) }) } })
         })
     }
 
@@ -661,6 +665,17 @@ internal class WebAdminApiRouter(
         put("typeId", value.typeId); put("typeName", value.typeName); put("currencyCode", value.currency.code)
         put("currentPrice", DecimalRules.format_units(value.currentPriceE5, 5)); put("priceUpdatedAtMs", value.priceUpdatedAtMs)
         put("currencyLocked", value.currencyLocked); put("symbolLocked", value.symbolLocked)
+        // AUTO: Finnhub updates the price daily and it cannot be set by hand. LINKED: it has a service code, and the
+        // phone updates it from EODHD when asked. MANUAL: no code. The codes are only shown; the phone sets them.
+        val link = value.quoteLink
+        put("priceSource", when { link?.autoUpdate == true -> "AUTO"; link != null -> "LINKED"; else -> "MANUAL" })
+        put("eodhdSymbol", link?.eodhdSymbol); put("finnhubSymbol", link?.finnhubSymbol)
+        // A close is dated by its trading day, stored as that day's start in the phone's zone; the browser may be in
+        // another zone, so the day is named here.
+        val quoted = value.priceSource == PriceSource.EODHD || value.priceSource == PriceSource.FINNHUB
+        put("closeSource", if (quoted) value.priceSource.name else null)
+        put("closeDate", if (quoted) Instant.ofEpochMilli(value.priceUpdatedAtMs).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+            else null)
     }
 
     private fun position(value: Investment) = buildJsonObject {
@@ -766,7 +781,8 @@ internal class WebAdminApiRouter(
         ErrorCode.INSUFFICIENT_HOLDING, ErrorCode.CASH_ACCOUNT_IN_USE, ErrorCode.ALREADY_CLOSED,
         ErrorCode.CREDIT_SOURCE_INVALID, ErrorCode.CREDIT_SOURCE_CURRENCY,
         ErrorCode.CREDIT_SOURCE_CHAIN,
-        ErrorCode.CREDIT_SOURCE_CYCLE, ErrorCode.CREDIT_LIMIT_IN_USE, ErrorCode.BALANCE_ACCOUNT_IN_USE ->
+        ErrorCode.CREDIT_SOURCE_CYCLE, ErrorCode.CREDIT_LIMIT_IN_USE, ErrorCode.BALANCE_ACCOUNT_IN_USE,
+        ErrorCode.PRICE_SYNCED ->
             failure(409, code.name)
         else -> failure(400, code.name)
     }

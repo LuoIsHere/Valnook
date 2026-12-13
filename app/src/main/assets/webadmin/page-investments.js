@@ -11,6 +11,21 @@ const B = () => state.session?.baseCurrency;
 let priceEdit = null; // instrument id → typed price, while prices are edited in the table
 const qty = v => qtyText(v);
 const price = (v, c) => fmt(v, c, { digits: 5, min: 2 });
+const serviceName = s => (s === "FINNHUB" ? "Finnhub" : "EODHD");
+/** A close's trading day, "yyyy-mm-dd" as the phone names it; the year shows when it is not this year's. */
+function closeDay(d) {
+  const [y, m, day] = d.split("-").map(Number);
+  return new Date(y, m - 1, day).toLocaleDateString(state.locale,
+    y === new Date().getFullYear() ? { month: "numeric", day: "numeric" } : { year: "numeric", month: "numeric", day: "numeric" });
+}
+/** When the price was set: a close by its trading day and service, a typed price by [format] of its time. */
+const priceWhen = (i, format) => i.closeDate ? t("closeFrom").replace("{date}", closeDay(i.closeDate)).replace("{source}", serviceName(i.closeSource))
+  : i.priceUpdatedAtMs ? t("updatedWhen").replace("{when}", format(i.priceUpdatedAtMs)) : "";
+/** "Price data from …" for the services among [sources]: in English in every language, as the services' terms name them. */
+function sourceLine(sources) {
+  const names = ["EODHD", "FINNHUB"].filter(s => sources.has(s)).map(serviceName);
+  return names.length ? `Price data from ${names.join(", ")}` : null;
+}
 
 export async function investmentsPage(r) {
   const tab = r.a === "instruments" ? "instruments" : "positions", id = r.b ? Number(r.b) : null;
@@ -23,7 +38,7 @@ export async function investmentsPage(r) {
   const latest = Math.max(0, ...state.instruments.map(i => i.priceUpdatedAtMs || 0));
   const actions = tab === "positions" ? [btn(t("newTrade"), () => tradeDialog(null, null), "primary", "plus")]
     : priceEdit ? [] : [btn(t("assetTypes"), () => assetTypesDialog(), "tonal", "layers"),
-      btn(t("updatePrices"), startPriceEdit, "tonal", "pen", { disabled: !state.instruments.length }), btn(t("newInstrument"), () => instrumentDialog(null), "primary", "plus")];
+      btn(t("updatePrices"), startPriceEdit, "tonal", "pen", { disabled: !state.instruments.some(i => i.priceSource !== "AUTO") }), btn(t("newInstrument"), () => instrumentDialog(null), "primary", "plus")];
   const head = pageHead(t("investments"), [[tn("positionCount", held.length), tn("instrumentCountSub", state.instruments.length),
     latest ? t("pricesUpdated").replace("{when}", relative(latest)) : null].filter(Boolean).join(" · ")], actions, "Investments");
   const kpis = el("div", { class: "kpis" },
@@ -95,7 +110,7 @@ function positionDetail(data) {
   }, "ghost sm");
   more.hidden = !cursor;
   const body = el("div", {},
-    kv([[t("heldQuantity"), qty(p.quantity)], [t("currentPrice"), el("span", {}, price(p.currentPrice, c), ins?.priceUpdatedAtMs ? el("div", { class: "k", text: t("updatedWhen").replace("{when}", relative(ins.priceUpdatedAtMs)) }) : null)],
+    kv([[t("heldQuantity"), qty(p.quantity)], [t("currentPrice"), el("span", {}, price(p.currentPrice, c), ins && priceWhen(ins, relative) ? el("div", { class: "k", text: priceWhen(ins, relative) }) : null)],
       [t("averageCost"), p.averageCost != null && Number(p.quantity) > 0 ? price(p.averageCost, c) : "—"], [t("holdingCost"), money(p.remainingCost, c)],
       [t("unrealized"), money(p.unrealized, c, { sign: true, tone: true })], [t("realized"), money(p.realized, c, { sign: true, tone: true })]]),
     p.chronologyValid === false ? el("div", { class: "callout spaced" }, sym("alert", "sm"), el("div", { text: t("chronologyInvalid") })) : null,
@@ -152,7 +167,8 @@ function instrumentList(selected) {
     const row = el("div", { class: "row cols-ins", "data-key": String(i.id), "aria-selected": String(i.id === selected) },
       el("div", { class: "ident" }, el("div", {}, el("strong", { text: i.name }), el("div", { class: "sub", text: `${i.symbol} · ${i.currencyCode}` }))),
       el("span", { class: "opt" }, el("span", { class: "tag", text: typeLabel(i.typeName) })),
-      el("span", { class: "opt faint small", text: i.priceUpdatedAtMs ? relative(i.priceUpdatedAtMs) : "—" }),
+      el("span", { class: "opt faint small", text: i.closeDate ? t("closeOn").replace("{date}", closeDay(i.closeDate))
+        : i.priceUpdatedAtMs ? relative(i.priceUpdatedAtMs) : "—" }),
       priceEdit ? priceCell(i) : el("span", { class: "r num strong", text: price(i.currentPrice, i.currencyCode) }));
     list.append(priceEdit ? row : rowKeys(row, () => go(selected === i.id ? "investments/instruments" : `investments/instruments/${i.id}`)));
   });
@@ -162,6 +178,9 @@ function instrumentList(selected) {
   return wrap;
 }
 function priceCell(i) {
+  // Finnhub sets this price every trading day and the phone refuses one typed here, so it is only shown.
+  if (i.priceSource === "AUTO") return el("span", { class: "r cell-2", title: t("priceAuto") },
+    el("div", { class: "num strong", text: price(i.currentPrice, i.currencyCode) }), el("div", { class: "sub", text: t("priceAutoShort") }));
   const v = priceEdit.has(i.id) ? priceEdit.get(i.id) : i.currentPrice;
   const box = el("input", { class: `price-input ${priceEdit.has(i.id) ? "changed" : ""}`, value: v, inputmode: "decimal", maxlength: "64",
     "aria-label": t("newPriceOf").replace("{name}", i.name).replace("{currency}", i.currencyCode), "data-ins": String(i.id) });
@@ -210,13 +229,18 @@ export function cancelPriceEdit() { priceEdit = null; }
 function instrumentDetail(id, prices) {
   const i = state.instruments.find(v => v.id === id); if (!i) return null;
   const holders = state.positions.filter(p => p.instrumentId === id && (Number(p.quantity) > 0 || p.closed));
+  const sources = sourceLine(new Set(prices.map(p => p.source)));
   return detailPanel({ back: "investments/instruments", title: i.name, sub: `${i.symbol} · ${typeLabel(i.typeName)} · ${i.currencyCode}`,
     actions: [iconBtn("pen", t("editInstrument"), () => instrumentDialog(i))],
     total: el("div", {}, el("div", { class: "muted small", text: t("currentPrice") }), el("div", { class: "big num", text: price(i.currentPrice, i.currencyCode) }),
-      el("span", { class: "faint small", text: i.priceUpdatedAtMs ? t("updatedWhen").replace("{when}", when(i.priceUpdatedAtMs)) : "" })),
+      el("span", { class: "faint small", text: priceWhen(i, when) })),
     body: el("div", {},
       el("div", { class: "section" }, el("div", { class: "section-head" }, el("h2", { text: t("priceTrend") }),
-        prices.length ? el("span", { class: "faint small", text: tn("priceDays", prices.length) }) : null), priceChart(prices, i.currencyCode)),
+        prices.length ? el("span", { class: "faint small", text: tn("priceDays", prices.length) }) : null), priceChart(prices, i.currencyCode),
+        sources ? el("p", { class: "faint small r", text: sources }) : null),
+      i.priceSource === "MANUAL" ? null : el("div", { class: "section" }, el("div", { class: "section-head" }, el("h2", { text: t("priceData") })),
+        el("p", { class: "faint small", text: [i.finnhubSymbol && `Finnhub ${i.finnhubSymbol}`, i.eodhdSymbol && `EODHD ${i.eodhdSymbol}`].filter(Boolean).join(" · ") }),
+        el("p", { class: "small", text: i.priceSource === "AUTO" ? t("priceAuto") : t("priceLinked") })),
       el("div", { class: "section" }, el("div", { class: "section-head" }, el("h2", { text: t("heldIn") })),
         holders.length ? holders.map(p => { const a = state.accounts.find(v => v.id === p.accountId);
           return rowKeys(el("div", { class: "mini-row" }, avatar(a?.icon, "sm"),
@@ -354,7 +378,8 @@ export function tradeDialog(p, trade, preset = {}) {
       el("div", { class: "fld full" }, el("span", { class: "lbl", text: t("direction") }), dirSeg),
       field(t("quantity"), q, { hint: `${t("holdingNow")} ${qty(pos.quantity)}` }), field(t("executionPrice"), pr, { affix: c }), field(t("fee"), fee, { affix: c }), field(t("tradeTime"), time),
       summaryBox, field(t("cashAccount"), cash, { full: true, hint: cashOpts.length ? t("cashLinkHint") : t("noCashOfCurrency").replace("{c}", c) }),
-      trade ? null : el("div", { class: "full" }, asPrice, asPriceNote)));
+      // A price Finnhub sets daily cannot take a trade's price, so the switch is not offered for it.
+      trade || ins?.priceSource === "AUTO" ? null : el("div", { class: "full" }, asPrice, asPriceNote)));
     update();
     const ok = btn(trade ? t("save") : t("recordTrade"), () => save(), "primary");
     const del = trade ? btn(t("delete"), async () => {
@@ -380,13 +405,17 @@ export function instrumentDialog(i, presetName = "") {
   const name = input("name", i?.name || presetName, { maxlength: 60, "data-field": "name" });
   const symbol = input("symbol", i?.symbol || "", { maxlength: 20, readOnly: !!i?.symbolLocked, "data-field": "symbol" });
   const type = select("type", state.assetTypes.map(x => ({ value: x.id, label: typeLabel(x.name, x.isDefault) })), i?.typeId ?? state.assetTypes.find(x => x.isDefault)?.id);
-  const cur = input("cur", i?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !!i?.currencyLocked, class: "upper", "data-field": "currencyCode" });
-  const pr = input("price", i ? i.currentPrice : "", { inputmode: "decimal", placeholder: "0.00", "data-field": "currentPrice" });
+  // A linked instrument keeps the service's currency; one Finnhub updates daily keeps its price as well.
+  const auto = i?.priceSource === "AUTO", linked = !!i && i.priceSource !== "MANUAL";
+  const cur = input("cur", i?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !!i?.currencyLocked || linked, class: "upper", "data-field": "currencyCode" });
+  const pr = input("price", i ? i.currentPrice : "", { inputmode: "decimal", placeholder: "0.00", readOnly: auto, "data-field": "currentPrice" });
   const confirmPrice = toggle(t("priceChecked"), "confirmPrice", false, t("priceCheckedHint"));
   const lockedNote = t("lockedByTrades");
+  const priceHint = auto ? t("priceAuto") : linked ? t("priceLinked") : "";
   const form = el("form", { class: "form", onsubmit: e => e.preventDefault() },
     field(t("name"), name, { full: true }), field(t("symbol"), symbol, { hint: i?.symbolLocked ? lockedNote : "" }), field(t("assetType"), type),
-    field(t("currency"), cur, { hint: i?.currencyLocked ? lockedNote : t("currencyHint") }), field(t("currentPrice"), pr), el("div", { class: "full" }, confirmPrice));
+    field(t("currency"), cur, { hint: i?.currencyLocked ? lockedNote : linked ? t("currencyLinked") : t("currencyHint") }),
+    field(t("currentPrice"), pr, { hint: priceHint, full: !!priceHint }), el("div", { class: "full" }, confirmPrice));
   // Changing an instrument's currency asks to check the price as well, as the phone does.
   const syncConfirm = () => { confirmPrice.hidden = !i || i.currencyLocked || cur.value.trim().toUpperCase() === i.currencyCode; };
   cur.addEventListener("input", syncConfirm); syncConfirm();

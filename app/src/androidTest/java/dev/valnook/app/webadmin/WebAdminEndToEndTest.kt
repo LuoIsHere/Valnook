@@ -15,6 +15,9 @@ import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.data.transaction.TransactionPoint
 import dev.valnook.domain.repository.*
 import dev.valnook.domain.model.*
+import dev.valnook.domain.quote.InstrumentQuoteLink
+import dev.valnook.domain.quote.QuoteProviderId
+import dev.valnook.domain.quote.QuotedClose
 import dev.valnook.domain.webadmin.WebAdminPhase
 import dev.valnook.domain.webadmin.WebAdminError
 import dev.valnook.domain.webadmin.WEB_DEFAULT_PORT
@@ -344,6 +347,83 @@ class WebAdminEndToEndTest {
                 .put("cashLinked",false).put("setAsCurrentPrice",true).toString())
             assertTrue(priced.body,priced.status in 200..299)
             assertEquals(1_250_000L,database.instruments().instrument(instrument)!!.current_price_e5)
+        }
+    }
+
+    /**
+     * An instrument Finnhub updates daily is listed with its codes and the close's trading day, and none of the
+     * browser's three ways to set a price changes it; one with only an EODHD code still takes a typed price.
+     */
+    @Test fun daily_updated_prices_are_listed_and_refused_over_http() = runBlocking<Unit> {
+        // The app dates closes in the device's zone, which the listed close day is read back in.
+        val commands=RoomFinancialCommands(database,java.time.Clock.systemDefaultZone())
+        fun id()=UUID.randomUUID().toString()
+        suspend fun revision(instrument:Long)=database.instruments().instrument(instrument)!!.revision
+        val account=commands.execute(SaveAccount(id(),null,null,"Synthetic broker","",emptyList())).id
+        val type=commands.execute(SaveAssetType(id(),null,"Synthetic funds")).id
+        val daily=commands.execute(SaveInstrument(id(),null,null,"Example index fund","SPY",type,"USD",50_000_000)).id
+        val linked=commands.execute(SaveInstrument(id(),null,null,"Example A share","600519",type,"CNY",150_000_000)).id
+        val typed=commands.execute(SaveInstrument(id(),null,null,"Example bond fund","SYNB",type,"CNY",1_000_000)).id
+        val position=commands.execute(CreateInvestmentPosition(id(),account,daily)).id
+        val today=java.time.LocalDate.now().toEpochDay()
+        commands.execute(SetInstrumentQuoteLink(id(),daily,revision(daily),InstrumentQuoteLink("SPY.US","SPY",true)))
+        commands.execute(ApplyQuotedCloses(id(),daily,revision(daily),QuoteProviderId.EODHD,listOf(QuotedClose(today-3,49_000_000))))
+        // The latest close replaces the price typed when the instrument was added.
+        commands.execute(ApplyQuotedCloses(id(),daily,revision(daily),QuoteProviderId.FINNHUB,
+            listOf(QuotedClose(today-2,50_125_000)),replaceFrom=today-2))
+        commands.execute(SetInstrumentQuoteLink(id(),linked,revision(linked),InstrumentQuoteLink("600519.SHG",null,false)))
+        web.start()
+        val endpoint=URI(requireNotNull(web.state.value.url) { "web admin did not start: ${web.state.value}" })
+        val origin="http://${endpoint.host}:${endpoint.port}"
+        val paired=http(endpoint,"POST","/api/v1/pair/code",origin=origin,body=JSONObject().put("code",web.state.value.pairingCode).toString())
+        val cookie=paired.headers["set-cookie"].orEmpty().substringBefore(';')
+        val csrf=JSONObject(paired.body).getString("csrfToken")
+        openWebSocket(endpoint,origin,cookie).use {
+            awaitPhase(WebAdminPhase.ACTIVE)
+            fun list(path:String)=JSONObject(http(endpoint,"GET",path,cookie=cookie).body).getJSONArray("items")
+                .let { a -> (0 until a.length()).map(a::getJSONObject) }
+            val items=list("/api/v1/instruments").associateBy { it.getLong("id") }
+            items.getValue(daily).let {
+                assertEquals("AUTO",it.getString("priceSource"))
+                assertEquals("SPY",it.getString("finnhubSymbol")); assertEquals("SPY.US",it.getString("eodhdSymbol"))
+                assertEquals("FINNHUB",it.getString("closeSource"))
+                assertEquals(java.time.LocalDate.ofEpochDay(today-2).toString(),it.getString("closeDate"))
+                assertEquals("501.25000",it.getString("currentPrice"))
+            }
+            items.getValue(linked).let {
+                assertEquals("LINKED",it.getString("priceSource")); assertEquals("600519.SHG",it.getString("eodhdSymbol"))
+                assertTrue(it.isNull("finnhubSymbol")); assertTrue(it.isNull("closeSource")); assertTrue(it.isNull("closeDate"))
+            }
+            items.getValue(typed).let {
+                assertEquals("MANUAL",it.getString("priceSource")); assertTrue(it.isNull("eodhdSymbol")); assertTrue(it.isNull("closeDate"))
+            }
+            assertEquals(listOf("EODHD","FINNHUB"),list("/api/v1/instruments/$daily/prices").map { it.getString("source") })
+            suspend fun write(method:String,path:String,body:JSONObject)=http(endpoint,method,path,origin=origin,cookie=cookie,csrf=csrf,
+                body=body.put("operationId",id()).put("dataGeneration",database.audit().generation()).toString())
+            fun assertSynced(result:HttpResult) {
+                assertEquals(result.body,409,result.status)
+                assertEquals("PRICE_SYNCED",JSONObject(result.body).getJSONObject("error").getString("code"))
+            }
+            suspend fun instrument(value:Long,name:String,price:String)=JSONObject().put("expectedRevision",revision(value)).put("name",name)
+                .put("symbol",database.instruments().instrument(value)!!.symbol).put("typeId",type)
+                .put("currencyCode",database.instruments().instrument(value)!!.currency_code).put("currentPrice",price)
+            assertSynced(write("PUT","/api/v1/instrument-prices",JSONObject().put("changes",org.json.JSONArray()
+                .put(JSONObject().put("instrumentId",daily).put("expectedRevision",revision(daily)).put("price","510")))))
+            assertSynced(write("PUT","/api/v1/instruments/$daily",instrument(daily,"Example index fund","510")))
+            assertSynced(write("POST","/api/v1/positions/$position/trades",JSONObject().put("currencyCode","USD").put("direction","BUY")
+                .put("quantity","1").put("executionPrice","510").put("fee","0").put("occurredAtMs",System.currentTimeMillis())
+                .put("cashLinked",false).put("setAsCurrentPrice",true)))
+            assertEquals(50_125_000L,database.instruments().instrument(daily)!!.current_price_e5)
+            assertEquals(0,database.trades().replayTrades(position).size)
+            // Its name still changes when the price is sent back as it was.
+            val renamed=write("PUT","/api/v1/instruments/$daily",instrument(daily,"Example index fund A","501.25"))
+            assertEquals(renamed.body,200,renamed.status)
+            assertEquals("Example index fund A",database.instruments().instrument(daily)!!.name)
+            // Only an EODHD code: the price is typed as before.
+            val typedPrice=write("PUT","/api/v1/instrument-prices",JSONObject().put("changes",org.json.JSONArray()
+                .put(JSONObject().put("instrumentId",linked).put("expectedRevision",revision(linked)).put("price","1600"))))
+            assertEquals(typedPrice.body,200,typedPrice.status)
+            assertEquals(160_000_000L,database.instruments().instrument(linked)!!.current_price_e5)
         }
     }
 
