@@ -14,11 +14,39 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.*
 import dev.valnook.app.R
+import dev.valnook.designsystem.AddIcon
+import dev.valnook.designsystem.CompactEditButton
+import dev.valnook.designsystem.DeleteIconButton
+import dev.valnook.designsystem.EditIcon
+import dev.valnook.designsystem.FaIcon
+import dev.valnook.designsystem.FaIcons
+import dev.valnook.designsystem.GroupsIcon
 import dev.valnook.designsystem.MenuIcon
 import dev.valnook.designsystem.SortIcon
-import dev.valnook.feature.settings.NavigationToolbarState
+import dev.valnook.feature.accounts.AccountEditSaveAction
+import dev.valnook.feature.accounts.AccountGroupsActions
+import dev.valnook.feature.cash.CashBalanceSaveAction
+import dev.valnook.feature.deposits.DepositSaveAction
+import dev.valnook.feature.deposits.depositFormTitle
+import dev.valnook.feature.investments.DividendSaveAction
+import dev.valnook.feature.investments.InstrumentEditSaveAction
+import dev.valnook.feature.investments.InstrumentLibraryActions
+import dev.valnook.feature.investments.TypeEditActions
+import dev.valnook.feature.investments.TypesActions
+import dev.valnook.feature.investments.accountPickTitle
+import dev.valnook.feature.investments.dividendFormTitle
+import dev.valnook.feature.investments.instrumentEditTitle
+import dev.valnook.feature.investments.tradeFormTitle
+import dev.valnook.feature.investments.typeEditTitle
+import dev.valnook.feature.settings.FxSettingsActions
+import dev.valnook.feature.settings.FxToolbarState
 import dev.valnook.feature.settings.NavigationSettingsActions
+import dev.valnook.feature.settings.NavigationToolbarState
 import dev.valnook.feature.wallet.*
+import dev.valnook.feature.wallet.WalletFaceLibraryActions
+import dev.valnook.feature.wallet.WalletFlipIcon
+import dev.valnook.feature.wallet.walletAddLabel
+import dev.valnook.feature.wallet.walletFlipLabel
 
 /** The title bar's text for [current]; names of an account, an instrument or a sub-account come from the root's reads. */
 @Composable
@@ -61,12 +89,12 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
     AccountGroupsKey -> stringResource(dev.valnook.feature.accounts.R.string.account_groups_title)
     is InstrumentLibraryKey -> stringResource(R.string.title_instrument_library)
     RealizedProfitKey -> stringResource(dev.valnook.feature.investments.R.string.realized_title)
-    is TypeEditKey -> dev.valnook.feature.investments.typeEditTitle(current.id)
+    is TypeEditKey -> typeEditTitle(current.id)
     TypesKey -> stringResource(dev.valnook.feature.investments.R.string.instrument_manage_types)
-    is InstrumentEditKey -> dev.valnook.feature.investments.instrumentEditTitle(current.id)
-    is TradeFormKey -> dev.valnook.feature.investments.tradeFormTitle(current.mode, current.direction)
-    is DividendFormKey -> dev.valnook.feature.investments.dividendFormTitle(current.tradeId == null)
-    is InvestmentAccountPickKey -> dev.valnook.feature.investments.accountPickTitle(current.direction)
+    is InstrumentEditKey -> instrumentEditTitle(current.id)
+    is TradeFormKey -> tradeFormTitle(current.mode, current.direction)
+    is DividendFormKey -> dividendFormTitle(current.tradeId == null)
+    is InvestmentAccountPickKey -> accountPickTitle(current.direction)
     is AccountInvestmentsKey -> stringResource(if (current.all) dev.valnook.feature.investments.R.string.investment_closed_positions else dev.valnook.feature.investments.R.string.investment_current_holdings)
     is InstrumentKey -> instrumentName(current.id).orEmpty()
     is PositionCreateKey -> stringResource(dev.valnook.feature.investments.R.string.investment_add_to_account)
@@ -76,7 +104,7 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
     is CashEntryEditKey -> stringResource(R.string.title_edit_cash_entry)
     is TradeDetailKey -> stringResource(if (current.dividend) dev.valnook.core.designsystem.R.string.dividend_detail_title
         else dev.valnook.core.designsystem.R.string.trade_detail_title)
-    is DepositFormKey -> dev.valnook.feature.deposits.depositFormTitle(current.mode)
+    is DepositFormKey -> depositFormTitle(current.mode)
     is DepositDetailKey -> stringResource(dev.valnook.core.designsystem.R.string.deposit_detail_title)
     is SettledDepositsKey -> stringResource(dev.valnook.core.designsystem.R.string.settled_deposits)
     else -> "Valnook"
@@ -88,7 +116,7 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
  */
 @Composable
 internal fun RootTopBarActions(current: NavKey, walletDetail: Boolean, wallet: WalletToolbar?,
-    navigation: NavigationToolbarState?, fx: dev.valnook.feature.settings.FxToolbarState?, toolbars: RootToolbars,
+    navigation: NavigationToolbarState?, fx: FxToolbarState?, toolbars: RootToolbars,
     open: (NavKey) -> Unit, onDeleteAccount: (accountId: Long, cashId: Long?) -> Unit, onDeleteInstrument: (Long) -> Unit) {
     val addAccountDescription = stringResource(R.string.nav_add_account)
     val instrumentLibraryDescription = stringResource(R.string.nav_instrument_library)
@@ -100,105 +128,105 @@ internal fun RootTopBarActions(current: NavKey, walletDetail: Boolean, wallet: W
             val searchLabel = stringResource(if (searching) R.string.nav_bill_search_close else R.string.nav_bill_search)
             IconButton({ toolbars.bills?.toggleSearch?.invoke() }, Modifier.testTag("bills-search-toggle")
                 .semantics { contentDescription = searchLabel }) {
-                dev.valnook.designsystem.FaIcon(if (searching) dev.valnook.designsystem.FaIcons.xmark
-                    else dev.valnook.designsystem.FaIcons.search, null, Modifier.size(20.dp))
+                FaIcon(if (searching) FaIcons.xmark
+                    else FaIcons.search, null, Modifier.size(20.dp))
             }
             val categoriesLabel = stringResource(R.string.nav_bill_categories)
             IconButton({ open(BillCategoriesKey) }, Modifier.testTag("bills-categories")
                 .semantics { contentDescription = categoriesLabel }) {
-                dev.valnook.designsystem.FaIcon(dev.valnook.designsystem.FaIcons.tags, null, Modifier.size(20.dp))
+                FaIcon(FaIcons.tags, null, Modifier.size(20.dp))
             }
         }
         AiChatKey -> toolbars.aiChat?.let { chat ->
             val newLabel = stringResource(dev.valnook.feature.ai.R.string.ai_chat_new)
             IconButton(chat.onNew, Modifier.testTag("ai-chat-new").semantics { contentDescription = newLabel },
-                enabled = chat.canNew) { dev.valnook.designsystem.AddIcon(enabled = chat.canNew) }
+                enabled = chat.canNew) { AddIcon(enabled = chat.canNew) }
             val historyLabel = stringResource(dev.valnook.feature.ai.R.string.ai_chat_history)
             IconButton(chat.onHistory, Modifier.testTag("ai-chat-history-open").semantics { contentDescription = historyLabel }) {
                 // A dot, as on the AI button, while drafts wait in another conversation.
                 BadgedBox({ if (chat.pendingElsewhere) Badge(Modifier.testTag("ai-chat-history-dot")) }) {
-                    dev.valnook.designsystem.FaIcon(dev.valnook.core.designsystem.R.drawable.fa_bars, null, Modifier.size(20.dp))
+                    FaIcon(dev.valnook.core.designsystem.R.drawable.fa_bars, null, Modifier.size(20.dp))
                 }
             }
         }
         AiSettingsKey -> {
             val guideLabel = stringResource(dev.valnook.feature.ai.R.string.ai_guide_title)
             IconButton({ open(AiGuideKey) }, Modifier.testTag("ai-guide-open").semantics { contentDescription = guideLabel }) {
-                dev.valnook.designsystem.FaIcon(dev.valnook.designsystem.FaIcons.circleQuestion, null, Modifier.size(20.dp))
+                FaIcon(FaIcons.circleQuestion, null, Modifier.size(20.dp))
             }
         }
         BillCategoriesKey -> {
             val addLabel = stringResource(R.string.nav_add_bill_category)
             IconButton({ toolbars.billCategories?.add?.invoke() }, Modifier.testTag("bill-add-category")
-                .semantics { contentDescription = addLabel }) { dev.valnook.designsystem.AddIcon() }
+                .semantics { contentDescription = addLabel }) { AddIcon() }
         }
         WalletKey, HiddenWalletKey -> if (!walletDetail) {
-            val addCardDescription = dev.valnook.feature.wallet.walletAddLabel()
+            val addCardDescription = walletAddLabel()
             IconButton({ wallet?.add?.invoke() }, Modifier.testTag("wallet-add").semantics {
                 contentDescription = addCardDescription
-            }) { dev.valnook.designsystem.AddIcon() }
+            }) { AddIcon() }
         } else {
             wallet?.flip?.let { flip ->
                 val description=if(wallet?.flipped==true)
-                    dev.valnook.feature.wallet.walletFlipLabel(false) else dev.valnook.feature.wallet.walletFlipLabel(true)
+                    walletFlipLabel(false) else walletFlipLabel(true)
                 IconButton(flip,Modifier.testTag("wallet-flip").semantics{contentDescription=description},
                     enabled=wallet?.enabled==true) {
                     if(wallet?.flipLoading==true)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
-                    else dev.valnook.feature.wallet.WalletFlipIcon()
+                    else WalletFlipIcon()
                 }
             }
             val editLabel=stringResource(R.string.nav_edit)
             IconButton({wallet?.edit?.invoke()},
                 Modifier.testTag("wallet-edit").semantics {contentDescription=editLabel},enabled=wallet?.enabled==true) {
-                dev.valnook.designsystem.EditIcon()
+                EditIcon()
             }
-            dev.valnook.designsystem.DeleteIconButton(stringResource(R.string.wallet_delete_card),
+            DeleteIconButton(stringResource(R.string.wallet_delete_card),
                 {wallet?.delete?.invoke()},Modifier.testTag("wallet-delete"),enabled=wallet?.enabled==true)
         }
         NavigationSettingsKey -> NavigationSettingsActions(navigation)
-        FxSettingsKey -> dev.valnook.feature.settings.FxSettingsActions(fx)
-        AccountGroupsKey -> dev.valnook.feature.accounts.AccountGroupsActions(toolbars.accountGroups)
-        WalletFaceLibraryKey -> dev.valnook.feature.wallet.WalletFaceLibraryActions(toolbars.walletFaces)
+        FxSettingsKey -> FxSettingsActions(fx)
+        AccountGroupsKey -> AccountGroupsActions(toolbars.accountGroups)
+        WalletFaceLibraryKey -> WalletFaceLibraryActions(toolbars.walletFaces)
         AccountsKey, HiddenAccountsKey -> {
             IconButton({ open(AccountGroupsKey) }, Modifier.testTag("account-groups-open").semantics {
                 contentDescription = accountGroupsDescription
-            }) { dev.valnook.designsystem.GroupsIcon() }
+            }) { GroupsIcon() }
             IconButton({ open(AccountEditKey()) }, Modifier.semantics {
                 contentDescription = addAccountDescription
-            }) { dev.valnook.designsystem.AddIcon() }
+            }) { AddIcon() }
         }
         InvestmentsKey, HiddenInvestmentsKey -> IconButton({ open(InstrumentLibraryKey) }, Modifier.semantics {
             contentDescription = instrumentLibraryDescription
         }) { MenuIcon() }
-        InstrumentLibraryKey -> dev.valnook.feature.investments.InstrumentLibraryActions(
+        InstrumentLibraryKey -> InstrumentLibraryActions(
             { open(TypesKey) }, { open(InstrumentEditKey()) })
-        is TypeEditKey -> dev.valnook.feature.investments.TypeEditActions(toolbars.type)
+        is TypeEditKey -> TypeEditActions(toolbars.type)
         is InstrumentEditKey -> {
-            current.id?.let { id -> dev.valnook.designsystem.DeleteIconButton(
+            current.id?.let { id -> DeleteIconButton(
                 stringResource(dev.valnook.feature.investments.R.string.instrument_delete),
                 { onDeleteInstrument(id) }, Modifier.testTag("instrument-delete-open")) }
-            dev.valnook.feature.investments.InstrumentEditSaveAction(toolbars.instrument)
+            InstrumentEditSaveAction(toolbars.instrument)
         }
-        TypesKey -> dev.valnook.feature.investments.TypesActions { open(TypeEditKey()) }
-        is DividendFormKey -> dev.valnook.feature.investments.DividendSaveAction(toolbars.dividend)
-        is AccountKey -> dev.valnook.designsystem.CompactEditButton(stringResource(R.string.nav_edit),
+        TypesKey -> TypesActions { open(TypeEditKey()) }
+        is DividendFormKey -> DividendSaveAction(toolbars.dividend)
+        is AccountKey -> CompactEditButton(stringResource(R.string.nav_edit),
             { open(AccountEditKey(current.id)) })
-        is InstrumentKey -> dev.valnook.designsystem.CompactEditButton(stringResource(R.string.nav_edit),
+        is InstrumentKey -> CompactEditButton(stringResource(R.string.nav_edit),
             { open(InstrumentEditKey(current.id)) })
-        is CashBalanceEditKey -> dev.valnook.feature.cash.CashBalanceSaveAction(toolbars.balance)
-        is DepositFormKey -> dev.valnook.feature.deposits.DepositSaveAction(toolbars.deposit)
-        is CashKey -> dev.valnook.designsystem.DeleteIconButton(
+        is CashBalanceEditKey -> CashBalanceSaveAction(toolbars.balance)
+        is DepositFormKey -> DepositSaveAction(toolbars.deposit)
+        is CashKey -> DeleteIconButton(
             stringResource(dev.valnook.feature.accounts.R.string.account_delete_balance_account),
             { onDeleteAccount(current.accountId, current.cashAccountId) }, Modifier.testTag("cash-delete-open"))
         is AccountEditKey -> {
-            current.id?.let { id -> dev.valnook.designsystem.DeleteIconButton(
+            current.id?.let { id -> DeleteIconButton(
                 stringResource(dev.valnook.feature.accounts.R.string.account_delete_account),
                 { onDeleteAccount(id, null) }, Modifier.testTag("account-delete-open"),
                 enabled = toolbars.accountEdit?.enabled == true) }
             IconButton({ toolbars.editSort?.invoke() },
             Modifier.testTag("subaccount-order-open").semantics { contentDescription = subaccountSortDescription },
             enabled = toolbars.editSort != null) { SortIcon() }
-            dev.valnook.feature.accounts.AccountEditSaveAction(toolbars.accountEdit)
+            AccountEditSaveAction(toolbars.accountEdit)
         }
         else -> Unit
     }

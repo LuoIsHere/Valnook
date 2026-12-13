@@ -3,32 +3,77 @@ package dev.valnook.app.di
 import android.app.LocaleManager
 import android.content.Context
 import android.os.LocaleList
+import android.os.Process
+import android.os.SystemClock
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.valnook.app.onboarding.OnboardingDraft
+import dev.valnook.app.onboarding.OnboardingPreferences
+import dev.valnook.app.onboarding.OnboardingStorage
+import dev.valnook.app.webadmin.WebBillSource
+import dev.valnook.data.database.DemoDateShift
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.data.encryption.SensitiveRestore
+import dev.valnook.data.fx.DisabledFxSyncEngine
+import dev.valnook.data.fx.FxSyncEngine
+import dev.valnook.data.image.BillImagePreferences
+import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.portability.StagedRestore
+import dev.valnook.data.repository.RoomAccountGroupWriter
+import dev.valnook.data.repository.RoomStatistics
+import dev.valnook.data.repository.RoomWallet
+import dev.valnook.domain.calculation.CreditCycleSummary
+import dev.valnook.domain.cloud.CloudBackupService
+import dev.valnook.domain.cloud.UnavailableCloudBackupService
+import dev.valnook.domain.encryption.BackupEncryptionService
+import dev.valnook.domain.encryption.BackupUnlock
+import dev.valnook.domain.encryption.CardBackRecovery
+import dev.valnook.domain.encryption.UnavailableBackupEncryptionService
+import dev.valnook.domain.fx.FxSyncTrigger
 import dev.valnook.domain.model.AppLanguage
+import dev.valnook.domain.model.CashAccount
 import dev.valnook.domain.model.DomainException
 import dev.valnook.domain.model.ErrorCode
+import dev.valnook.domain.model.InstrumentPricePoint
 import dev.valnook.domain.model.OperationResult
+import dev.valnook.domain.portability.DataPortability
+import dev.valnook.domain.portability.PortabilityErrorCode
+import dev.valnook.domain.portability.PortabilityException
+import dev.valnook.domain.portability.PortabilityProgress
+import dev.valnook.domain.portability.PortableFileResult
+import dev.valnook.domain.portability.RestoreChallenge
+import dev.valnook.domain.portability.RestorePreview
+import dev.valnook.domain.portability.RestoreResult
 import dev.valnook.domain.repository.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
+import dev.valnook.domain.repository.BillImageLibrary
+import dev.valnook.domain.webadmin.WebAdminError
+import dev.valnook.domain.webadmin.WebAdminException
+import dev.valnook.domain.webadmin.WebAdminReadRepository
+import dev.valnook.domain.webadmin.WebMutationReceipt
+import dev.valnook.domain.webadmin.WebWriteLease
+import dev.valnook.feature.ai.AiAvatars
+import dev.valnook.feature.ai.AiNotices
+import dev.valnook.feature.backup.CloudAuthorization
+import dev.valnook.feature.backup.UnavailableCloudAuthorization
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.SecureRandom
 import java.time.Clock
+import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 enum class DataMode { REAL, DEMO }
 
@@ -43,16 +88,16 @@ class AppSessionManager @Inject internal constructor(
     private val realDatabaseGraph: DatabaseGraph,
     private val realDatabase: ValnookDatabase,
     private val clock: Clock,
-    private val cloudCoordinator: dev.valnook.domain.cloud.CloudBackupService =
-        dev.valnook.domain.cloud.UnavailableCloudBackupService,
-    val cloudAuthorization: dev.valnook.feature.backup.CloudAuthorization =
-        dev.valnook.feature.backup.UnavailableCloudAuthorization,
-    val onboarding: dev.valnook.app.onboarding.OnboardingStorage =
-        dev.valnook.app.onboarding.OnboardingPreferences(context),
-    private val fxEngine: dev.valnook.data.fx.FxSyncEngine = dev.valnook.data.fx.DisabledFxSyncEngine,
-    private val encryption: dev.valnook.domain.encryption.BackupEncryptionService =
-        dev.valnook.domain.encryption.UnavailableBackupEncryptionService,
-    private val cardBacks: dev.valnook.domain.encryption.CardBackRecovery? = null,
+    private val cloudCoordinator: CloudBackupService =
+        UnavailableCloudBackupService,
+    val cloudAuthorization: CloudAuthorization =
+        UnavailableCloudAuthorization,
+    val onboarding: OnboardingStorage =
+        OnboardingPreferences(context),
+    private val fxEngine: FxSyncEngine = DisabledFxSyncEngine,
+    private val encryption: BackupEncryptionService =
+        UnavailableBackupEncryptionService,
+    private val cardBacks: CardBackRecovery? = null,
 ) {
     /** Single non-reentrant boundary for writes, switches, and destructive maintenance. */
     private val writeMutex = Mutex()
@@ -80,7 +125,7 @@ class AppSessionManager @Inject internal constructor(
     init {
         // Sync writes wait for restore, clear and other local writes; web admin leases do not block them.
         fxEngine.attach { block -> writeMutex.withLock { block() } }
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Reconcile unreferenced ciphertext after interrupted deletion/restore; no values are decoded.
             runCatching { writeMutex.withLock { realDatabaseGraph.walletPrivate.cleanup() } }
             // Pictures of AI drafts still waiting are held first, so the sweep keeps them; old conversations go.
@@ -89,11 +134,11 @@ class AppSessionManager @Inject internal constructor(
             // Bill pictures left by a form a crash closed, and records of files that are gone.
             runCatching { realDatabaseGraph.images.sweep() }
             // The automatic clean-up: pictures OneDrive holds that were saved here longer ago than the chosen months.
-            runCatching { realDatabaseGraph.images.autoClean(dev.valnook.data.image.BillImagePreferences.of(context)) }
+            runCatching { realDatabaseGraph.images.autoClean(BillImagePreferences.of(context)) }
             // Camera shots a closed form never read; a day old, so a photo taken just before the app was ended stays.
             runCatching {
                 val dayAgo = System.currentTimeMillis() - 24L * 60 * 60 * 1000
-                java.io.File(context.cacheDir, "bill_camera").listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
+                File(context.cacheDir, "bill_camera").listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
             }
             // Staging left by a process that died during a restore, an export or a cloud backup: plain copies of the
             // data, never used again. Only what is older than this process: a cloud backup background work started
@@ -101,10 +146,10 @@ class AppSessionManager @Inject internal constructor(
             // or a file job runs.
             runCatching {
                 val started = System.currentTimeMillis() -
-                    (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime())
+                    (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
                 writeMutex.withLock {
                     if (pendingRestore == null && activeFileJob == null)
-                        java.io.File(context.cacheDir, "valnook-portability").listFiles()
+                        File(context.cacheDir, "valnook-portability").listFiles()
                             ?.filter { it.lastModified() < started }?.forEach { it.deleteRecursively() }
                 }
             }
@@ -127,26 +172,26 @@ class AppSessionManager @Inject internal constructor(
 
     /** Daily automatic exchange rates, for the real dataset only. */
     fun requestFxSync() {
-        if (mutable.value.mode == DataMode.REAL) fxEngine.request(dev.valnook.domain.fx.FxSyncTrigger.START)
+        if (mutable.value.mode == DataMode.REAL) fxEngine.request(FxSyncTrigger.START)
     }
 
     suspend fun enterDemo() = writeMutex.withLock {
         rejectWhenWebAdminOpen()
         if (mutable.value.mode == DataMode.DEMO) return@withLock
-        if (activeFileJob != null) throw dev.valnook.domain.portability.PortabilityException(
-            dev.valnook.domain.portability.PortabilityErrorCode.JOB_IN_PROGRESS)
+        if (activeFileJob != null) throw PortabilityException(
+            PortabilityErrorCode.JOB_IN_PROGRESS)
         cancelPendingRestoreLocked()
         pendingClear = null
         val displayPreferences = realDatabaseGraph.settings.observeSettings().first()
         clearAbandonedDemoDatabases()
         val databaseName = "$DEMO_DATABASE_PREFIX${UUID.randomUUID()}.db"
         // The demo bills' pictures are in place before the database opens, so none is ever taken for missing.
-        withContext(kotlinx.coroutines.Dispatchers.IO) { copyDemoImages(databaseName) }
+        withContext(Dispatchers.IO) { copyDemoImages(databaseName) }
         val database = ValnookDatabase.fromAsset(context, databaseName, DEMO_DATABASE_ASSET)
         try {
-            withContext(kotlinx.coroutines.Dispatchers.IO) {
-                dev.valnook.data.database.DemoDateShift.shift(database.openHelper.writableDatabase,
-                    DEMO_TODAY, java.time.LocalDate.now(clock))
+            withContext(Dispatchers.IO) {
+                DemoDateShift.shift(database.openHelper.writableDatabase,
+                    DEMO_TODAY, LocalDate.now(clock))
             }
             val raw = createDatabaseGraph(context, database, clock, realDatabaseGraph.portability.buildInfo(), persistentPrivateCards = false)
             var fixtureSettings = raw.settings.observeSettings().first()
@@ -173,8 +218,8 @@ class AppSessionManager @Inject internal constructor(
     suspend fun exitDemo() = writeMutex.withLock {
         rejectWhenWebAdminOpen()
         if (mutable.value.mode != DataMode.DEMO) return@withLock
-        if (activeFileJob != null) throw dev.valnook.domain.portability.PortabilityException(
-            dev.valnook.domain.portability.PortabilityErrorCode.JOB_IN_PROGRESS)
+        if (activeFileJob != null) throw PortabilityException(
+            PortabilityErrorCode.JOB_IN_PROGRESS)
         cancelPendingRestoreLocked()
         pendingClear = null
         publishRealSession()
@@ -239,15 +284,15 @@ class AppSessionManager @Inject internal constructor(
                 realDatabaseGraph.images.clearAll()
                 realDatabaseGraph.walletPrivate.cleanup(clearPreferences = true)
                 // The AI key, its check report and the chat pictures belong to the device and go too.
-                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     realDatabaseGraph.aiKeys.destroy()
                     realDatabaseGraph.aiChecks.clear()
-                    dev.valnook.feature.ai.AiAvatars.directory(context).deleteRecursively()
+                    AiAvatars.directory(context).deleteRecursively()
                     realDatabaseGraph.assistant.clearAll()
-                    dev.valnook.feature.ai.AiNotices.clear(context)
+                    AiNotices.clear(context)
                 }
-                withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    onboarding.save(dev.valnook.app.onboarding.OnboardingDraft())
+                withContext(Dispatchers.IO) {
+                    onboarding.save(OnboardingDraft())
                 }
             }
         } finally {
@@ -267,12 +312,12 @@ class AppSessionManager @Inject internal constructor(
 
     internal suspend fun reserveWebAdminServer(reservationId: String) = writeMutex.withLock {
         if (webAdminReservation != null || writeOwner !is WriteOwner.Mobile) {
-            throw dev.valnook.domain.webadmin.WebAdminException(
-                dev.valnook.domain.webadmin.WebAdminError.SESSION_BUSY)
+            throw WebAdminException(
+                WebAdminError.SESSION_BUSY)
         }
         if (activeFileJob != null || pendingRestore != null || pendingClear != null) {
-            throw dev.valnook.domain.webadmin.WebAdminException(
-                dev.valnook.domain.webadmin.WebAdminError.MAINTENANCE_ACTIVE)
+            throw WebAdminException(
+                WebAdminError.MAINTENANCE_ACTIVE)
         }
         webAdminReservation = WebAdminReservation(reservationId, mutable.value.mode)
     }
@@ -281,22 +326,22 @@ class AppSessionManager @Inject internal constructor(
         if (webAdminReservation?.id == reservationId) webAdminReservation = null
     }
 
-    internal suspend fun acquireWebWriteLease(webSessionId: String): dev.valnook.domain.webadmin.WebWriteLease =
+    internal suspend fun acquireWebWriteLease(webSessionId: String): WebWriteLease =
         writeMutex.withLock {
-            val reservation = webAdminReservation ?: throw dev.valnook.domain.webadmin.WebAdminException(
-                dev.valnook.domain.webadmin.WebAdminError.SESSION_EXPIRED)
-            if (mutable.value.mode != reservation.mode) throw dev.valnook.domain.webadmin.WebAdminException(
-                dev.valnook.domain.webadmin.WebAdminError.SESSION_EXPIRED)
-            if (writeOwner !is WriteOwner.Mobile) throw dev.valnook.domain.webadmin.WebAdminException(
-                dev.valnook.domain.webadmin.WebAdminError.SESSION_BUSY)
+            val reservation = webAdminReservation ?: throw WebAdminException(
+                WebAdminError.SESSION_EXPIRED)
+            if (mutable.value.mode != reservation.mode) throw WebAdminException(
+                WebAdminError.SESSION_EXPIRED)
+            if (writeOwner !is WriteOwner.Mobile) throw WebAdminException(
+                WebAdminError.SESSION_BUSY)
             if (activeFileJob != null || pendingRestore != null || pendingClear != null) {
-                throw dev.valnook.domain.webadmin.WebAdminException(
-                    dev.valnook.domain.webadmin.WebAdminError.MAINTENANCE_ACTIVE)
+                throw WebAdminException(
+                    WebAdminError.MAINTENANCE_ACTIVE)
             }
             val graph = databaseGraphFor(reservation.mode)
             writeOwner = WriteOwner.Web(webSessionId)
             publishSession(graph, reservation.mode)
-            dev.valnook.domain.webadmin.WebWriteLease(webSessionId, graph.database.audit().generation())
+            WebWriteLease(webSessionId, graph.database.audit().generation())
         }
 
     internal suspend fun releaseWebWriteLease(webSessionId: String) = writeMutex.withLock {
@@ -311,29 +356,29 @@ class AppSessionManager @Inject internal constructor(
         }
     }
 
-    internal fun webAdminReads(): dev.valnook.domain.webadmin.WebAdminReadRepository =
+    internal fun webAdminReads(): WebAdminReadRepository =
         webAdminGraph().webAdminReads
 
     /** One instrument's recent prices in the database the web session uses, read-only. */
-    internal suspend fun webAdminPriceHistory(instrumentId: Long): List<dev.valnook.domain.model.InstrumentPricePoint> =
+    internal suspend fun webAdminPriceHistory(instrumentId: Long): List<InstrumentPricePoint> =
         webAdminGraph().instruments.observePriceHistory(instrumentId).first()
 
     /** Bills of the database the web session uses, read-only. */
-    internal fun webAdminBills(): dev.valnook.app.webadmin.WebBillSource =
-        webAdminGraph().let { dev.valnook.app.webadmin.WebBillSource(it.bills, it.overview, it.settings, it.clock) }
+    internal fun webAdminBills(): WebBillSource =
+        webAdminGraph().let { WebBillSource(it.bills, it.overview, it.settings, it.clock) }
 
     /**
      * A credit sub-account's current cycle and last statement, counted as its page in the app counts them, in the
      * database the web session uses; null when its statement day or due rule gives no cycles.
      */
-    internal suspend fun webAdminCreditCycle(cash: dev.valnook.domain.model.CashAccount):
-        dev.valnook.domain.calculation.CreditCycleSummary? {
+    internal suspend fun webAdminCreditCycle(cash: CashAccount):
+        CreditCycleSummary? {
         val profile = cash.creditProfile ?: return null
         val graph = webAdminGraph()
         return try {
-            graph.cashPages.observeCreditCycleSummary(cash.id, profile, java.time.LocalDate.now(graph.clock),
+            graph.cashPages.observeCreditCycleSummary(cash.id, profile, LocalDate.now(graph.clock),
                 graph.clock.zone).first()
-        } catch (_: dev.valnook.domain.model.DomainException) { null }
+        } catch (_: DomainException) { null }
     }
 
     internal suspend fun previewWebAccountDeletion(webSessionId: String, accountId: Long, cashId: Long?) = writeMutex.withLock {
@@ -350,12 +395,12 @@ class AppSessionManager @Inject internal constructor(
         webSessionId: String,
         expectedGeneration: Long,
         command: FinancialCommand
-    ): dev.valnook.domain.webadmin.WebMutationReceipt = writeMutex.withLock {
+    ): WebMutationReceipt = writeMutex.withLock {
         requireWebOwner(webSessionId)
         val graph = webAdminGraph()
         if (graph.database.audit().generation() != expectedGeneration) throw DomainException(ErrorCode.STALE_RECORD)
         val result = graph.commands.execute(command, CommandSource.WEB_ADMIN)
-        dev.valnook.domain.webadmin.WebMutationReceipt(result, graph.database.audit().generation())
+        WebMutationReceipt(result, graph.database.audit().generation())
     }
 
     internal suspend fun webOperationResult(webSessionId: String, operationId: String): OperationResult? =
@@ -384,7 +429,7 @@ class AppSessionManager @Inject internal constructor(
         commands = SessionCommands(sessionId, source.commands, gate),
         clock = source.clock,
         overview = source.overview,
-        statistics = dev.valnook.data.repository.RoomStatistics(source.database, source.clock) {
+        statistics = RoomStatistics(source.database, source.clock) {
             currentSessionId == sessionId
         },
         settings = source.settings,
@@ -395,23 +440,23 @@ class AppSessionManager @Inject internal constructor(
         portability = SessionPortability(sessionId, mode, source.portability),
         cloudBackup = SessionCloudBackup(sessionId, mode, cloudCoordinator, gate),
         encryption = if (mode == DataMode.REAL && encryption.available) SessionBackupEncryption(sessionId, encryption, gate)
-            else dev.valnook.domain.encryption.UnavailableBackupEncryptionService,
+            else UnavailableBackupEncryptionService,
         cardBacks = if (mode == DataMode.REAL) cardBacks?.let { SessionCardBacks(sessionId, it, gate) } else null,
         fxSync = SessionFxSync(sessionId, mode, fxEngine, gate),
         bills = source.bills,
         billImageStorage = source.imageStorage,
         ai = if (mode == DataMode.REAL) source.ai else null,
         assistant = if (mode == DataMode.REAL) source.assistant else null,
-        billImages = object : dev.valnook.domain.repository.BillImageLibrary by source.billImages {
+        billImages = object : BillImageLibrary by source.billImages {
             // Pictures come back from OneDrive only for the real data, through this session's checks.
             override suspend fun fetch(keys: Collection<String>): Int = if (mode != DataMode.REAL) 0 else
                 runCatching { SessionCloudBackup(sessionId, mode, cloudCoordinator, gate).fetchImages(keys) }.getOrDefault(0)
         },
-        wallet = SessionWallet(sessionId, dev.valnook.data.repository.RoomWallet(source.database, source.clock),
+        wallet = SessionWallet(sessionId, RoomWallet(source.database, source.clock),
             { source.walletPrivate.cleanup() }, gate),
         walletPrivate = if (mode == DataMode.DEMO) null else SessionWalletPrivate(sessionId, source.walletPrivate, gate),
         accountGroupWriter = SessionAccountGroupWriter(sessionId,
-            dev.valnook.data.repository.RoomAccountGroupWriter(source.database, source.clock, source.commands), gate),
+            RoomAccountGroupWriter(source.database, source.clock, source.commands), gate),
     )
 
     private fun clearAbandonedDemoDatabases() {
@@ -422,32 +467,32 @@ class AppSessionManager @Inject internal constructor(
 
     /** The bundled demo bills' pictures, into the folder [billImagesDir] gives this demo database. */
     private fun copyDemoImages(databaseName: String) {
-        val target = java.io.File(context.filesDir, "bill_images_${databaseName.removeSuffix(".db")}")
+        val target = File(context.filesDir, "bill_images_${databaseName.removeSuffix(".db")}")
         target.mkdirs()
         context.assets.list(DEMO_IMAGES_ASSET).orEmpty().forEach { name ->
             context.assets.open("$DEMO_IMAGES_ASSET/$name").use { input ->
-                java.io.File(target, name).outputStream().use { input.copyTo(it) }
+                File(target, name).outputStream().use { input.copyTo(it) }
             }
         }
     }
 
     /** A demo database's pictures go with it. */
     private fun deleteDemoImages(databaseName: String) {
-        java.io.File(context.filesDir, "bill_images_${databaseName.removeSuffix(".db")}").deleteRecursively()
+        File(context.filesDir, "bill_images_${databaseName.removeSuffix(".db")}").deleteRecursively()
     }
 
     private inner class SessionPortability(
         private val sessionId: String,
         private val mode: DataMode,
-        private val engine: dev.valnook.data.portability.RoomPortabilityEngine
-    ) : dev.valnook.domain.portability.DataPortability {
+        private val engine: RoomPortabilityEngine
+    ) : DataPortability {
         override val backupAndRestoreAllowed: Boolean = mode == DataMode.REAL
 
         override suspend fun createBackup(
             backupId: String,
             output: OutputStream,
-            progress: (dev.valnook.domain.portability.PortabilityProgress) -> Unit
-        ): dev.valnook.domain.portability.PortableFileResult = fileJob(sessionId) {
+            progress: (PortabilityProgress) -> Unit
+        ): PortableFileResult = fileJob(sessionId) {
             requireReal()
             engine.createBackup(backupId, output, progress)
         }
@@ -455,16 +500,16 @@ class AppSessionManager @Inject internal constructor(
         override suspend fun prepareRestore(
             input: InputStream,
             sourceName: String,
-            progress: (dev.valnook.domain.portability.PortabilityProgress) -> Unit
-        ): dev.valnook.domain.portability.RestorePreview = prepareRestore(input, sourceName, null, null, progress)
+            progress: (PortabilityProgress) -> Unit
+        ): RestorePreview = prepareRestore(input, sourceName, null, null, progress)
 
         override suspend fun prepareRestore(
             input: InputStream,
             sourceName: String,
-            unlock: dev.valnook.domain.encryption.BackupUnlock?,
+            unlock: BackupUnlock?,
             cloudKeyFile: ByteArray?,
-            progress: (dev.valnook.domain.portability.PortabilityProgress) -> Unit
-        ): dev.valnook.domain.portability.RestorePreview = fileJob(sessionId) {
+            progress: (PortabilityProgress) -> Unit
+        ): RestorePreview = fileJob(sessionId) {
             requireReal()
             val staged = engine.prepareRestore(input, sourceName, unlock, cloudKeyFile, progress)
             try {
@@ -480,7 +525,7 @@ class AppSessionManager @Inject internal constructor(
             engine.preview(staged)
         }
 
-        override suspend fun issueRestoreChallenge(candidateId: String): dev.valnook.domain.portability.RestoreChallenge =
+        override suspend fun issueRestoreChallenge(candidateId: String): RestoreChallenge =
             writeMutex.withLock {
                 requireMobilePortability(sessionId)
                 requireReal()
@@ -492,15 +537,15 @@ class AppSessionManager @Inject internal constructor(
                 val challenge = randomChallenge()
                 pending.challenge = challenge
                 pending.challengeGeneration = generation
-                dev.valnook.domain.portability.RestoreChallenge(candidateId, challenge)
+                RestoreChallenge(candidateId, challenge)
             }
 
         override suspend fun commitRestore(
             candidateId: String,
             challenge: String,
             confirmation: String,
-            progress: (dev.valnook.domain.portability.PortabilityProgress) -> Unit
-        ): dev.valnook.domain.portability.RestoreResult = writeMutex.withLock {
+            progress: (PortabilityProgress) -> Unit
+        ): RestoreResult = writeMutex.withLock {
             requireMobilePortability(sessionId)
             requireReal()
             val pending = pendingRestore?.takeIf {
@@ -509,18 +554,18 @@ class AppSessionManager @Inject internal constructor(
             val expected = pending.challenge
             pending.challenge = null
             if (expected == null || expected != challenge) expired()
-            if (confirmation != expected) throw dev.valnook.domain.portability.PortabilityException(
-                dev.valnook.domain.portability.PortabilityErrorCode.CONFIRMATION_MISMATCH)
+            if (confirmation != expected) throw PortabilityException(
+                PortabilityErrorCode.CONFIRMATION_MISMATCH)
             if (engine.generation() != pending.challengeGeneration) {
-                throw dev.valnook.domain.portability.PortabilityException(
-                    dev.valnook.domain.portability.PortabilityErrorCode.STALE_PREVIEW)
+                throw PortabilityException(
+                    PortabilityErrorCode.STALE_PREVIEW)
             }
             val result = engine.commitRestore(pending.staged, progress)
             withContext(NonCancellable) {
                 // The AI key and card back copies an encrypted backup carried. Before the cleanup, which would
                 // otherwise drop key files kept for older copies.
                 runCatching {
-                    dev.valnook.data.encryption.SensitiveRestore(realDatabaseGraph.walletPrivate,
+                    SensitiveRestore(realDatabaseGraph.walletPrivate,
                         realDatabaseGraph.aiKeys).afterCommit(pending.staged)
                 }
                 // FK cascades have already invalidated all local card identities transactionally.
@@ -531,7 +576,7 @@ class AppSessionManager @Inject internal constructor(
                 cloudCoordinator.reconcileSchedule()
             }
             // Which of the restored bills' pictures OneDrive holds, so they show as there to fetch, not as missing.
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching { cloudCoordinator.refreshImages() }
             }
             result
@@ -549,23 +594,23 @@ class AppSessionManager @Inject internal constructor(
             language: AppLanguage,
             demo: Boolean,
             output: OutputStream,
-            progress: (dev.valnook.domain.portability.PortabilityProgress) -> Unit
-        ): dev.valnook.domain.portability.PortableFileResult = fileJob(sessionId) {
+            progress: (PortabilityProgress) -> Unit
+        ): PortableFileResult = fileJob(sessionId) {
             if (demo != (mode == DataMode.DEMO)) expired()
             engine.exportWorkbook(reportId, language, demo, output, progress)
         }
 
         private fun requireReal() {
-            if (mode != DataMode.REAL) throw dev.valnook.domain.portability.PortabilityException(
-                dev.valnook.domain.portability.PortabilityErrorCode.DEMO_RESTRICTED)
+            if (mode != DataMode.REAL) throw PortabilityException(
+                PortabilityErrorCode.DEMO_RESTRICTED)
         }
     }
 
     private suspend fun <T> fileJob(sessionId: String, block: suspend () -> T): T {
         val jobId = writeMutex.withLock {
             requireMobilePortability(sessionId)
-            if (activeFileJob != null) throw dev.valnook.domain.portability.PortabilityException(
-                dev.valnook.domain.portability.PortabilityErrorCode.JOB_IN_PROGRESS)
+            if (activeFileJob != null) throw PortabilityException(
+                PortabilityErrorCode.JOB_IN_PROGRESS)
             UUID.randomUUID().toString().also { activeFileJob = ActiveFileJob(it, sessionId) }
         }
         try {
@@ -588,8 +633,8 @@ class AppSessionManager @Inject internal constructor(
         return buildString { repeat(6) { append(alphabet[random.nextInt(alphabet.length)]) } }
     }
 
-    private fun expired(): Nothing = throw dev.valnook.domain.portability.PortabilityException(
-        dev.valnook.domain.portability.PortabilityErrorCode.SESSION_EXPIRED)
+    private fun expired(): Nothing = throw PortabilityException(
+        PortabilityErrorCode.SESSION_EXPIRED)
 
     private fun requireCurrent(sessionId: String) {
         if (mutable.value.id != sessionId) throw DomainException(ErrorCode.SESSION_EXPIRED)
@@ -601,8 +646,8 @@ class AppSessionManager @Inject internal constructor(
     }
 
     private fun requireMobilePortability(sessionId: String) {
-        if (writeOwner !is WriteOwner.Mobile) throw dev.valnook.domain.portability.PortabilityException(
-            dev.valnook.domain.portability.PortabilityErrorCode.WEB_ADMIN_ACTIVE)
+        if (writeOwner !is WriteOwner.Mobile) throw PortabilityException(
+            PortabilityErrorCode.WEB_ADMIN_ACTIVE)
         requireCurrent(sessionId)
     }
 
@@ -623,8 +668,8 @@ class AppSessionManager @Inject internal constructor(
     }
 
     private fun rejectWhenFileJobIsActive() {
-        if (activeFileJob != null) throw dev.valnook.domain.portability.PortabilityException(
-            dev.valnook.domain.portability.PortabilityErrorCode.JOB_IN_PROGRESS)
+        if (activeFileJob != null) throw PortabilityException(
+            PortabilityErrorCode.JOB_IN_PROGRESS)
     }
 
     private data class PendingClear(val sessionId: String, val challenge: String)
@@ -643,7 +688,7 @@ class AppSessionManager @Inject internal constructor(
 
     companion object {
         /** The day the bundled demo dataset was made as "today"; entering the demo moves it onto the real today. */
-        val DEMO_TODAY: java.time.LocalDate = java.time.LocalDate.of(2026, 11, 21)
+        val DEMO_TODAY: LocalDate = LocalDate.of(2026, 11, 21)
         private const val DEMO_DATABASE_ASSET = "database/valnook-demo-v30.db"
         private const val DEMO_IMAGES_ASSET = "database/demo-bill-images"
         private const val DEMO_DATABASE_PREFIX = "valnook-demo-"

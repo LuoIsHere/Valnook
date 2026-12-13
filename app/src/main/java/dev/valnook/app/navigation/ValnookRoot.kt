@@ -1,117 +1,158 @@
 package dev.valnook.app.navigation
-import androidx.compose.foundation.layout.size
-
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.background
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.*
 import androidx.navigation3.ui.NavDisplay
-import dev.valnook.app.R
 import dev.valnook.app.BuildConfig
+import dev.valnook.app.R
 import dev.valnook.app.di.ActiveSession
-import dev.valnook.app.di.AppGraph
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.di.DataMode
+import dev.valnook.app.onboarding.OnboardingGate
+import dev.valnook.app.quick.LaunchRequests
+import dev.valnook.app.quick.QuickEntryPreferences
+import dev.valnook.designsystem.AccountAvatar
+import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
 import dev.valnook.designsystem.CurrencyPickerRates
+import dev.valnook.designsystem.GlassSurface
+import dev.valnook.designsystem.LocalAccountImageLoader
+import dev.valnook.designsystem.LocalBillImages
 import dev.valnook.designsystem.LocalCurrencyPickerRates
 import dev.valnook.designsystem.LocalPageBottomSpace
+import dev.valnook.designsystem.LocalPageHeaderBackground
+import dev.valnook.designsystem.LocalPageTitle
+import dev.valnook.designsystem.LocalPageTopBarHeight
+import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.Space
+import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
-import dev.valnook.designsystem.GlassSurface
+import dev.valnook.designsystem.glassSource
 import dev.valnook.designsystem.rememberGlassBackdrop
 import dev.valnook.designsystem.rememberPageHeaderBackground
-import dev.valnook.designsystem.glassSource
-import dev.valnook.designsystem.LocalPageTopSpace
-import dev.valnook.designsystem.LocalPageTitle
+import dev.valnook.domain.ai.AiFeatures
+import dev.valnook.domain.cloud.CloudBackupError
+import dev.valnook.domain.cloud.CloudBackupRuntimeState
+import dev.valnook.domain.fx.FxContext
+import dev.valnook.domain.fx.FxRateResolver
 import dev.valnook.domain.model.AppSettings
+import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.GainLossColorScheme
-import dev.valnook.feature.settings.SettingsHome
+import dev.valnook.domain.webadmin.WebAdminPhase
+import dev.valnook.domain.webadmin.WebAdminService
+import dev.valnook.feature.accounts.AccountDeletionDialog
+import dev.valnook.feature.accounts.AccountOverviewSummary
+import dev.valnook.feature.accounts.AccountsViewModel
+import dev.valnook.feature.ai.aiSummaryText
+import dev.valnook.feature.backup.billImagesSummaryText
+import dev.valnook.feature.bills.BillStatsPage
+import dev.valnook.feature.bills.BillStatsViewModel
+import dev.valnook.feature.bills.ReimbursementsViewModel
+import dev.valnook.feature.bills.reimbursementSummaryText
+import dev.valnook.feature.cash.LocalCreditCycles
+import dev.valnook.feature.encryption.encryptionSummaryText
+import dev.valnook.feature.investments.InstrumentDeletionDialog
 import dev.valnook.feature.settings.AppThemeMode
-import dev.valnook.feature.settings.SettingsViewModel
+import dev.valnook.feature.settings.FxToolbarState
 import dev.valnook.feature.settings.NavigationToolbarState
+import dev.valnook.feature.settings.SettingsHome
+import dev.valnook.feature.settings.SettingsViewModel
+import dev.valnook.feature.settings.UnsavedChangesDialog
+import dev.valnook.feature.statistics.DistributionViewModel
 import dev.valnook.feature.statistics.StatisticsScreen
 import dev.valnook.feature.statistics.StatisticsViewModel
 import dev.valnook.feature.wallet.*
+import dev.valnook.feature.webadmin.WebAdminLockScreen
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ValnookRoot(
     sessions: AppSessionManager,
-    webAdmin: dev.valnook.domain.webadmin.WebAdminService,
+    webAdmin: WebAdminService,
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeChange: suspend (AppThemeMode) -> Boolean = { false },
     /** Bill pages asked for by a fresh start or a shortcut, each opened once. */
-    launchRequests: dev.valnook.app.quick.LaunchRequests = remember { dev.valnook.app.quick.LaunchRequests() },
+    launchRequests: LaunchRequests = remember { LaunchRequests() },
     onExit: () -> Unit = {}
 ) {
     val active by sessions.session.collectAsState()
     val cloudState by sessions.observeCloudState().collectAsStateWithLifecycle(
-        dev.valnook.domain.cloud.CloudBackupRuntimeState())
+        CloudBackupRuntimeState())
     // Tagged with the session they belong to: after switching, the previous session's settings are kept until the
     // new ones arrive, and must not build its first frame.
     val sessionSettings by remember(active.id) {
@@ -126,12 +167,12 @@ fun ValnookRoot(
     }
     key(active.id) {
         ValnookTheme(redGain = loadedSettings.gainLossColors == GainLossColorScheme.RED_GAIN) {
-            if (webState.phase == dev.valnook.domain.webadmin.WebAdminPhase.ACTIVE) {
-                dev.valnook.feature.webadmin.WebAdminLockScreen(webState.client) {
+            if (webState.phase == WebAdminPhase.ACTIVE) {
+                WebAdminLockScreen(webState.client) {
                     webScope.launch { webAdmin.stop() }
                 }
             } else Box(Modifier.fillMaxSize()) {
-                dev.valnook.app.onboarding.OnboardingGate(active.graph.settings, active.graph.settingsWriter, sessions.onboarding,
+                OnboardingGate(active.graph.settings, active.graph.settingsWriter, sessions.onboarding,
                     active.graph.fxSync) {
                     // The gate's AnimatedContent passes full-screen min constraints; this Box loosens them for the banner.
                     Box(Modifier.fillMaxSize()) {
@@ -155,7 +196,7 @@ fun ValnookRoot(
 
 @Composable
 private fun CloudFailureBanner(
-    state: dev.valnook.domain.cloud.CloudBackupRuntimeState,
+    state: CloudBackupRuntimeState,
     sessions: AppSessionManager,
     modifier: Modifier = Modifier
 ) {
@@ -189,12 +230,12 @@ private fun CloudFailureBanner(
 }
 
 @Composable
-private fun cloudBannerReason(error: dev.valnook.domain.cloud.CloudBackupError?): String = when (error) {
-    dev.valnook.domain.cloud.CloudBackupError.UPLOAD_UNKNOWN -> stringResource(R.string.cloud_failure_unknown)
-    dev.valnook.domain.cloud.CloudBackupError.AUTH_REQUIRED -> stringResource(R.string.cloud_failure_auth)
-    dev.valnook.domain.cloud.CloudBackupError.VERIFY_FAILED -> stringResource(R.string.cloud_failure_verify)
-    dev.valnook.domain.cloud.CloudBackupError.LOCAL_PREPARATION_FAILED,
-    dev.valnook.domain.cloud.CloudBackupError.LOW_STORAGE -> stringResource(R.string.cloud_failure_prepare)
+private fun cloudBannerReason(error: CloudBackupError?): String = when (error) {
+    CloudBackupError.UPLOAD_UNKNOWN -> stringResource(R.string.cloud_failure_unknown)
+    CloudBackupError.AUTH_REQUIRED -> stringResource(R.string.cloud_failure_auth)
+    CloudBackupError.VERIFY_FAILED -> stringResource(R.string.cloud_failure_verify)
+    CloudBackupError.LOCAL_PREPARATION_FAILED,
+    CloudBackupError.LOW_STORAGE -> stringResource(R.string.cloud_failure_prepare)
     else -> stringResource(R.string.cloud_failure_upload)
 }
 
@@ -204,10 +245,10 @@ private fun SessionRoot(
     active: ActiveSession,
     settings: AppSettings,
     sessions: AppSessionManager,
-    webAdmin: dev.valnook.domain.webadmin.WebAdminService,
+    webAdmin: WebAdminService,
     themeMode: AppThemeMode,
     onThemeChange: suspend (AppThemeMode) -> Boolean,
-    launchRequests: dev.valnook.app.quick.LaunchRequests,
+    launchRequests: LaunchRequests,
     onExit: () -> Unit
 ) {
     val graph = active.graph
@@ -232,18 +273,18 @@ private fun SessionRoot(
     val cashKey = stack.lastOrNull { it is CashKey } as CashKey?
     val instrumentKey = stack.lastOrNull { it is InstrumentKey } as InstrumentKey?
     val selectedCash by remember(graph,cashKey) {
-        cashKey?.let { graph.cash.observeCashAccount(it.cashAccountId) } ?: kotlinx.coroutines.flow.flowOf(null)
+        cashKey?.let { graph.cash.observeCashAccount(it.cashAccountId) } ?: flowOf(null)
     }.collectAsStateWithLifecycle(null)
     val selectedInstrument by remember(graph,instrumentKey) {
-        instrumentKey?.let { graph.instruments.observeInstrument(it.id) } ?: kotlinx.coroutines.flow.flowOf(null)
+        instrumentKey?.let { graph.instruments.observeInstrument(it.id) } ?: flowOf(null)
     }.collectAsStateWithLifecycle(null)
     val accounts by remember(graph) { graph.accounts.observe_accounts() }.collectAsStateWithLifecycle(emptyList())
     val fxContext by remember(graph) { graph.overview.observeFxContext() }
-        .collectAsStateWithLifecycle(dev.valnook.domain.fx.FxContext())
+        .collectAsStateWithLifecycle(FxContext())
     val pickerRates = remember(settings, fxContext) {
         // Today's rate per currency: the current rate, else the latest stored day.
-        val rates = dev.valnook.domain.fx.FxRateResolver(settings, fxContext)
-        CurrencyPickerRates(settings.baseCurrency?.code, dev.valnook.domain.model.Currency.supported
+        val rates = FxRateResolver(settings, fxContext)
+        CurrencyPickerRates(settings.baseCurrency?.code, Currency.supported
             .mapNotNull { currency -> rates.display(currency.code)?.let { currency.code to it.toPlainString() } }.toMap())
     }
     val accountName: (Long) -> String = { id -> accounts.firstOrNull { it.id == id }?.name.orEmpty() }
@@ -253,7 +294,7 @@ private fun SessionRoot(
     val accountPicks = remember(graph.sessionId) { AccountPicks() }
     var walletToolbar by remember(graph.sessionId) { mutableStateOf<WalletToolbar?>(null) }
     val walletOverview = rememberWalletOverview(active)
-    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val appContext = LocalContext.current.applicationContext
     // While the wallet is still in the back stack (a page opened on it, another tab in front), keep the bar it last
     // reported. Coming back, the first frames would otherwise draw the overview's title and navigation bar before
     // the page reports its card detail again.
@@ -271,9 +312,9 @@ private fun SessionRoot(
     val updateNavigationToolbar = remember(graph.sessionId) {
         { value: NavigationToolbarState? -> navigationToolbar = value }
     }
-    var fxToolbar by remember(graph.sessionId) { mutableStateOf<dev.valnook.feature.settings.FxToolbarState?>(null) }
+    var fxToolbar by remember(graph.sessionId) { mutableStateOf<FxToolbarState?>(null) }
     val updateFxToolbar = remember(graph.sessionId) {
-        { value: dev.valnook.feature.settings.FxToolbarState? -> fxToolbar = value }
+        { value: FxToolbarState? -> fxToolbar = value }
     }
     var leavePrompt by remember(graph.sessionId) { mutableStateOf(false) }
     // The AI settings page keeps drafts saved with its buttons; leaving with changes asks first.
@@ -282,11 +323,11 @@ private fun SessionRoot(
     var aiGuideFill by remember(graph.sessionId) { mutableStateOf(false) }
     val toolbars = remember(graph.sessionId) { RootToolbars() }
     // The AI button above "+": only while a conversation feature is usable, with a dot while drafts wait.
-    val aiFeatures by remember(graph.ai) { graph.ai?.observeFeatures() ?: kotlinx.coroutines.flow.flowOf(dev.valnook.domain.ai.AiFeatures()) }
-        .collectAsStateWithLifecycle(dev.valnook.domain.ai.AiFeatures())
-    val aiPending by remember(graph.assistant) { graph.assistant?.observePendingDrafts() ?: kotlinx.coroutines.flow.flowOf(false) }
+    val aiFeatures by remember(graph.ai) { graph.ai?.observeFeatures() ?: flowOf(AiFeatures()) }
+        .collectAsStateWithLifecycle(AiFeatures())
+    val aiPending by remember(graph.assistant) { graph.assistant?.observePendingDrafts() ?: flowOf(false) }
         .collectAsStateWithLifecycle(false)
-    val quickEntry = remember { dev.valnook.app.quick.QuickEntryPreferences.of(appContext) }
+    val quickEntry = remember { QuickEntryPreferences.of(appContext) }
     val quickSettings by quickEntry.settings.collectAsStateWithLifecycle()
     // A pinned "AI bookkeeping" shortcut outlives turning the AI off; its bill page then says why it is not the chat.
     var aiShortcutNotice by remember(graph.sessionId) { mutableStateOf(false) }
@@ -313,7 +354,7 @@ private fun SessionRoot(
     // The toolbar's arrow goes the way of the system back, so a page's own BackHandler (a step back inside a flow, or
     // staying put while work runs) applies to both. [back] is reached through NavDisplay's handler, or directly when
     // no handler is enabled.
-    val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val toolbarBack: () -> Unit = {
         if (backDispatcher?.hasEnabledCallbacks() == true) backDispatcher.onBackPressed() else back()
     }
@@ -326,7 +367,7 @@ private fun SessionRoot(
     val offset = with(LocalDensity.current) { 16.dp.roundToPx() }
     val barHeight = (56f + 32f * (LocalDensity.current.fontScale.coerceAtLeast(1f) - 1f)).dp
     val backdrop = rememberGlassBackdrop()
-    val accountImages = remember(graph.sessionId) { dev.valnook.designsystem.AccountImageLoader(graph.overview::accountIconImage) }
+    val accountImages = remember(graph.sessionId) { AccountImageLoader(graph.overview::accountIconImage) }
     val glassTop = current.isRoot() || current == HiddenWalletKey
     val toolbarScrollState = rememberToolbarScrollState(stack)
     val toolbarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(toolbarScrollState)
@@ -375,20 +416,20 @@ private fun SessionRoot(
     var switchFailed by remember { mutableStateOf(false) }
 
     // Per page: while one page leaves and the next arrives, the leaving page's reset must not clear the new one's room.
-    val titleReserves = remember(graph.sessionId) { androidx.compose.runtime.mutableStateMapOf<NavKey, Int>() }
+    val titleReserves = remember(graph.sessionId) { mutableStateMapOf<NavKey, Int>() }
     val updateTitleReserve: (NavKey, Int) -> Unit = remember(graph.sessionId) { { key: NavKey, value: Int ->
         if (value == 0) titleReserves.remove(key) else titleReserves[key] = value } }
-    if (aiShortcutNotice) dev.valnook.designsystem.ValnookDialog({ aiShortcutNotice = false }, confirmButton = {
-        androidx.compose.material3.TextButton({ aiShortcutNotice = false }, Modifier.testTag("ai-shortcut-notice-ok")) {
+    if (aiShortcutNotice) ValnookDialog({ aiShortcutNotice = false }, confirmButton = {
+        TextButton({ aiShortcutNotice = false }, Modifier.testTag("ai-shortcut-notice-ok")) {
             Text(stringResource(R.string.shortcut_ai_unavailable_ok))
         }
     }, Modifier.testTag("ai-shortcut-notice"), text = { Text(stringResource(R.string.shortcut_ai_unavailable)) })
-    if (leavePrompt) dev.valnook.feature.settings.UnsavedChangesDialog(onKeep = { leavePrompt = false },
+    if (leavePrompt) UnsavedChangesDialog(onKeep = { leavePrompt = false },
         onDiscard = { leavePrompt = false; pop() })
     var deleteTarget by remember(graph.sessionId) { mutableStateOf<Pair<Long, Long?>?>(null) }
     var instrumentDeleteTarget by remember(graph.sessionId) { mutableStateOf<Long?>(null) }
     instrumentDeleteTarget?.let { instrumentId ->
-        dev.valnook.feature.investments.InstrumentDeletionDialog(graph.commands, instrumentId,
+        InstrumentDeletionDialog(graph.commands, instrumentId,
             onDismiss = { instrumentDeleteTarget = null }, onDeleted = {
                 instrumentDeleteTarget = null
                 // Leave every page about the instrument: its detail, its editor and what was opened from them.
@@ -398,7 +439,7 @@ private fun SessionRoot(
             })
     }
     deleteTarget?.let { (accountId, cashId) ->
-        dev.valnook.feature.accounts.AccountDeletionDialog(graph.commands, accountId, cashId,
+        AccountDeletionDialog(graph.commands, accountId, cashId,
             onDismiss = { deleteTarget = null }, onDeleted = {
                 deleteTarget = null
                 // Drop routes/drafts referencing the removed data.
@@ -421,23 +462,23 @@ private fun SessionRoot(
             ) {}
             TopAppBar(title = {
                 Column {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (current is AccountKey) accounts.firstOrNull { it.id == current.id }?.icon?.let { icon ->
-                            CompositionLocalProvider(dev.valnook.designsystem.LocalAccountImageLoader provides accountImages) {
-                                dev.valnook.designsystem.AccountAvatar(icon.symbol, icon.imageKey, size = 32.dp)
+                            CompositionLocalProvider(LocalAccountImageLoader provides accountImages) {
+                                AccountAvatar(icon.symbol, icon.imageKey, size = 32.dp)
                             }
                         }
                         // Both titles stay centred while the box eases between their heights, so a one-line title
                         // replacing a two-line one neither starts high nor drops once the old one has gone.
-                        if(walletCurrent) androidx.compose.animation.AnimatedContent(title,Modifier.weight(1f).testTag("wallet-title"),
-                            transitionSpec={ (androidx.compose.animation.fadeIn(tween(160)) togetherWith androidx.compose.animation.fadeOut(tween(160)))
-                                .using(androidx.compose.animation.SizeTransform(clip=false){ _, _ -> tween(160) }) },
-                            contentAlignment=androidx.compose.ui.Alignment.CenterStart,label="wallet-title") { value ->
-                            Text(value,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if(walletCurrent) AnimatedContent(title,Modifier.weight(1f).testTag("wallet-title"),
+                            transitionSpec={ (fadeIn(tween(160)) togetherWith fadeOut(tween(160)))
+                                .using(SizeTransform(clip=false){ _, _ -> tween(160) }) },
+                            contentAlignment=Alignment.CenterStart,label="wallet-title") { value ->
+                            Text(value,maxLines=2,overflow=TextOverflow.Ellipsis)
                         } else Text(title, Modifier.weight(1f).padding(end =
                             with(density) { (titleReserves[current] ?: 0).toDp() }), maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            overflow = TextOverflow.Ellipsis)
                     }
                     if (active.mode == DataMode.DEMO) Text(
                         stringResource(dev.valnook.feature.settings.R.string.settings_demo_banner),
@@ -455,13 +496,13 @@ private fun SessionRoot(
             }, scrollBehavior = toolbarScrollBehavior)
             }
         }) { padding ->
-            CompositionLocalProvider(dev.valnook.designsystem.LocalAccountImageLoader provides accountImages,
-                dev.valnook.designsystem.LocalBillImages provides graph.billImages,
-                dev.valnook.feature.cash.LocalCreditCycles provides graph.cashPages,
+            CompositionLocalProvider(LocalAccountImageLoader provides accountImages,
+                LocalBillImages provides graph.billImages,
+                LocalCreditCycles provides graph.cashPages,
                 LocalPageBottomSpace provides bottomSpace,
                 LocalPageTopSpace provides if (glassTop) padding.calculateTopPadding() else 0.dp,
-                dev.valnook.designsystem.LocalPageHeaderBackground provides pageHeaderBackground,
-                dev.valnook.designsystem.LocalPageTopBarHeight provides barHeight,
+                LocalPageHeaderBackground provides pageHeaderBackground,
+                LocalPageTopBarHeight provides barHeight,
                 LocalPageTitle provides title,
                 LocalCurrencyPickerRates provides pickerRates) {
                 val direction = LocalLayoutDirection.current
@@ -501,18 +542,18 @@ private fun SessionRoot(
                                 StatisticsScreen(pageViewModel {
                                     StatisticsViewModel(graph.statistics, graph.clock, createSavedStateHandle())
                                 }, summary = {
-                                    dev.valnook.feature.accounts.AccountOverviewSummary(pageViewModel {
-                                        dev.valnook.feature.accounts.AccountsViewModel(graph.overview)
+                                    AccountOverviewSummary(pageViewModel {
+                                        AccountsViewModel(graph.overview)
                                     })
                                 }, ledger = graph.bills?.let { bills -> { expense ->
-                                    dev.valnook.feature.bills.BillStatsPage(pageViewModel {
-                                        dev.valnook.feature.bills.BillStatsViewModel(bills, graph.settings.observeSettings(),
+                                    BillStatsPage(pageViewModel {
+                                        BillStatsViewModel(bills, graph.settings.observeSettings(),
                                             graph.overview.observeFxContext(), graph.clock, createSavedStateHandle())
                                     }, expense,
                                         onCategory = { id, month -> open(BillStatsCategoryKey(id, expense, month.toString())) },
                                         onDay = { open(BillsDayKey(it.toString())) })
                                 } }, distribution = pageViewModel {
-                                    dev.valnook.feature.statistics.DistributionViewModel(graph.overview)
+                                    DistributionViewModel(graph.overview)
                                 })
                             }
                             entry<StatisticsKey> { statisticsPage() }
@@ -523,21 +564,21 @@ private fun SessionRoot(
                                 }
                                 val bills = graph.bills
                                 val reimbursements by remember(bills) {
-                                    bills?.let { dev.valnook.feature.bills.ReimbursementsViewModel.observeSummary(it,
+                                    bills?.let { ReimbursementsViewModel.observeSummary(it,
                                         graph.settings.observeSettings(), graph.overview.observeFxContext()) }
-                                        ?: kotlinx.coroutines.flow.flowOf(null)
+                                        ?: flowOf(null)
                                 }.collectAsStateWithLifecycle(null)
-                                val reimbursementText = dev.valnook.feature.bills.reimbursementSummaryText(reimbursements)
+                                val reimbursementText = reimbursementSummaryText(reimbursements)
                                 val ai = graph.ai
                                 val aiSummary by remember(ai) {
-                                    ai?.let { dev.valnook.feature.ai.aiSummary(it) } ?: kotlinx.coroutines.flow.flowOf(null)
+                                    ai?.let { dev.valnook.feature.ai.aiSummary(it) } ?: flowOf(null)
                                 }.collectAsStateWithLifecycle(null)
                                 val encryption = graph.encryption
                                 val encryptionState by remember(encryption) {
-                                    if (encryption.available) encryption.observeState() else kotlinx.coroutines.flow.flowOf(null)
+                                    if (encryption.available) encryption.observeState() else flowOf(null)
                                 }.collectAsStateWithLifecycle(null)
                                 val imageUsage by remember(graph.billImageStorage) {
-                                    graph.billImageStorage?.observeUsage() ?: kotlinx.coroutines.flow.flowOf(null)
+                                    graph.billImageStorage?.observeUsage() ?: flowOf(null)
                                 }.collectAsStateWithLifecycle(null)
                                 SettingsHome(vm, active.mode == DataMode.DEMO, switching, switchFailed,
                                     { open(FxSettingsKey) }, { enable ->
@@ -558,13 +599,13 @@ private fun SessionRoot(
                                     onReimbursements = if (bills != null) ({ open(ReimbursementsKey) }) else null,
                                     reimbursementSummary = reimbursementText,
                                     onBillImages = if (graph.billImageStorage != null) ({ open(BillImagesKey) }) else null,
-                                    billImagesSummary = dev.valnook.feature.backup.billImagesSummaryText(imageUsage),
+                                    billImagesSummary = billImagesSummaryText(imageUsage),
                                     onAi = if (ai != null) ({ open(AiSettingsKey) }) else null,
-                                    aiSummary = aiSummary?.let { (report, host) -> dev.valnook.feature.ai.aiSummaryText(report, host) }.orEmpty(),
+                                    aiSummary = aiSummary?.let { (report, host) -> aiSummaryText(report, host) }.orEmpty(),
                                     onQuickEntry = if (bills != null) ({ open(QuickEntryKey) }) else null,
                                     quickEntrySummary = dev.valnook.feature.settings.quickEntrySummary(quickSettings),
                                     onEncryption = if (encryption.available) ({ open(EncryptionKey) }) else null,
-                                    encryptionSummary = encryptionState?.let { dev.valnook.feature.encryption.encryptionSummaryText(it) }.orEmpty())
+                                    encryptionSummary = encryptionState?.let { encryptionSummaryText(it) }.orEmpty())
                             }
                             aiEntries(graph, open, pop, appContext, toolbars, { aiGuideFill }, { aiGuideFill = it },
                                 { aiDirty = it })
