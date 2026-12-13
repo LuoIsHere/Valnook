@@ -1012,13 +1012,71 @@ class BackupPortabilityTest {
 
         // Each version lists exactly its own currencies: CNH in a version 17 backup, or none in a version 18 one, is
         // a damaged file.
-        val cnhIn17 = rewriteArchive(output.toByteArray()) { _, manifest -> manifest.put("dataSchemaVersion", 17) }
-        val noCnhIn18 = rewriteArchive(before.toByteArray()) { files, manifest -> files.keepCurrenciesOf(17, manifest) }
+        val cnhIn17 = rewriteArchive(downgradeToLegacySchema(output.toByteArray(), 18)) { _, manifest ->
+            manifest.put("dataSchemaVersion", 17) }
+        val noCnhIn18 = rewriteArchive(downgradeToLegacySchema(before.toByteArray(), 18)) { files, manifest ->
+            files.keepCurrenciesOf(17, manifest) }
         listOf(cnhIn17, noCnhIn18).forEach { bad ->
             expect(PortabilityErrorCode.INVALID_DATA) {
                 runBlocking { engine(target).prepareRestore(ByteArrayInputStream(bad), "bad.val_backup") {} } }
         }
         assertEquals(listOf("CNH" to 300L, "CNY" to 10_000L), balances(target))
+    }
+
+    @Test fun price_sources_and_instrument_codes_round_trip_and_a_v18_backup_restores_prices_as_typed() = runBlocking {
+        val source = database("quote-source")
+        val commands = RoomFinancialCommands(source, clock)
+        val account = commands.testAccount("Synthetic broker")
+        val type = commands.testType("Synthetic funds")
+        val instrument = source.ledger().investment(commands.testInvestment(account, "Synthetic US fund", "SPY", type,
+            "USD", 0, dev.valnook.domain.money.DecimalRules.parse_e8("600"), null))!!.instrument_id
+        listOf("TRADE" to 1L, "EODHD" to 2L, "FINNHUB" to 3L).forEach { (from, days) ->
+            source.statistics().insertPrice(dev.valnook.data.database.InstrumentPriceEntity(instrument_id = instrument,
+                price_e5 = 60_000_000 + days, currency_code = "USD", effective_at_ms = clock.millis() - days * 86_400_000,
+                created_at_ms = clock.millis(), source = from))
+        }
+        val link = dev.valnook.data.database.InstrumentQuoteLinkEntity(instrument, "SPY.US", "SPY", true, revision = 2,
+            updated_at_ms = 5)
+        source.quotes().saveLink(link)
+        // This device's record of fetching stays behind.
+        source.quotes().saveInstrumentState(dev.valnook.data.database.InstrumentQuoteStateEntity(instrument,
+            last_close_day = 20_433, last_error = "SYNTHETIC_ERROR"))
+        val output = ByteArrayOutputStream()
+        engine(source).createBackup(testOperationId(), output) {}
+        assertFalse(zipPayload(output.toByteArray()).values.any { it.toString(Charsets.UTF_8).contains("SYNTHETIC_ERROR") })
+        fun sources(db: ValnookDatabase) = db.openHelper.readableDatabase
+            .query("SELECT source FROM instrument_price_history ORDER BY effective_at_ms").use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        assertEquals(listOf("FINNHUB", "EODHD", "TRADE", "MANUAL"), sources(source))
+
+        // A target with a fetch record of its own: it named the replaced instruments, so it goes.
+        val target = database("quote-target")
+        target.quotes().saveInstrumentState(dev.valnook.data.database.InstrumentQuoteStateEntity(77, last_close_day = 1))
+        target.quotes().insertGaps(listOf(dev.valnook.data.database.QuoteGapEntity(instrument_id = 77, from_day = 1,
+            to_day = 2, status = dev.valnook.data.database.QuoteGapStatus.PENDING, created_at_ms = 1)))
+        restore(target, output.toByteArray())
+        assertEquals(sources(source), sources(target))
+        assertEquals(listOf(link), target.quotes().links())
+        assertNull(target.quotes().instrumentState(77))
+        assertNull(target.quotes().instrumentState(instrument))
+        assertTrue(target.quotes().pendingGaps().isEmpty())
+
+        // A backup from before sources were recorded: every price as typed by hand, and no codes.
+        restore(target, downgradeToLegacySchema(output.toByteArray(), 18))
+        assertEquals(listOf("MANUAL", "MANUAL", "MANUAL", "MANUAL"), sources(target))
+        assertTrue(target.quotes().links().isEmpty())
+
+        // A source this version does not know, or a link no form could save, is a damaged file.
+        val bad = listOf<Pair<String, (JSONObject) -> Unit>>(
+            "data/price_history.jsonl" to { row -> if (row.getString("price_source") == "EODHD") row.put("price_source", "OTHER") },
+            "data/instrument_quote_links.jsonl" to { row -> row.put("finnhub_symbol", JSONObject.NULL) },
+            "data/instrument_quote_links.jsonl" to { row -> row.put("eodhd_symbol", " ") })
+        bad.forEach { (path, change) ->
+            val tampered = rewriteArchive(output.toByteArray()) { files, _ -> files.rewriteJsonl(path, change) }
+            expect(PortabilityErrorCode.INVALID_DATA) {
+                runBlocking { engine(target).prepareRestore(ByteArrayInputStream(tampered), "bad.val_backup") {} } }
+        }
+        assertTrue(target.quotes().links().isEmpty())
     }
 
     @Test fun ai_settings_a_form_could_not_hold_are_rejected() = runBlocking {
@@ -1109,6 +1167,12 @@ class BackupPortabilityTest {
         if (version < 11) { files.remove("data/bill_categories.jsonl"); files.remove("data/bill_entries.jsonl") }
         if (version < 13) files.remove("data/bill_attachments.jsonl")
         if (version < 14) files.remove("data/ai_settings.jsonl")
+        if (version < 19) {
+            files.remove("data/instrument_quote_links.jsonl")
+            files["data/price_history.jsonl"] = files.getValue("data/price_history.jsonl").toString(Charsets.UTF_8)
+                .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
+                    JSONObject(line).apply { remove("price_source") }.toString() + "\n" }.toByteArray()
+        }
         if (version in 14..16) files["data/ai_settings.jsonl"] = files.getValue("data/ai_settings.jsonl").toString(Charsets.UTF_8)
             .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
                 JSONObject(line).apply { if (version == 14) remove("default_keep_images"); remove("default_time_now") }.toString() + "\n" }.toByteArray()
@@ -1137,6 +1201,7 @@ class BackupPortabilityTest {
         if (version < 11) listOf("data/bill_categories.jsonl", "data/bill_entries.jsonl").forEach { totals.getJSONObject("recordCounts").remove(it) }
         if (version < 13) totals.getJSONObject("recordCounts").remove("data/bill_attachments.jsonl")
         if (version < 14) totals.getJSONObject("recordCounts").remove("data/ai_settings.jsonl")
+        if (version < 19) totals.getJSONObject("recordCounts").remove("data/instrument_quote_links.jsonl")
         if(version < 4) totals.getJSONObject("recordCounts").remove("data/account_icon_images.jsonl")
         if (version == 1) totals.getJSONObject("recordCounts").remove("data/credit_account_profiles.jsonl")
         files["verification/snapshot_totals.json"] = totals.toString().toByteArray()
@@ -1153,7 +1218,8 @@ class BackupPortabilityTest {
             (if (version >= 10) listOf("fx-rate-history-v1") else emptyList()) +
             (if (version >= 11) listOf("bills-v1") else emptyList()) +
             (if (version >= 13) listOf("bill-images-v1") else emptyList()) +
-            (if (version >= 14) listOf("ai-settings-v1") else emptyList())))
+            (if (version >= 14) listOf("ai-settings-v1") else emptyList()) +
+            (if (version >= 19) listOf("price-sources-v1") else emptyList())))
         // Files the older version did not have leave the manifest too.
         val fileRows = manifest.getJSONArray("files")
         val kept = JSONArray()

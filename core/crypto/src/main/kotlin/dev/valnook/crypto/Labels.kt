@@ -43,4 +43,7 @@ object Labels {
 
     /** From the root key: the key that encrypts the AI service key a backup may carry (see [AiKeyBlock]). */
     const val AI_KEY = "valnook/v1/ai-key"
+
+    /** From the root key: the key that encrypts the price data services' keys a backup may carry ([QuoteKeysBlock]). */
+    const val QUOTE_KEYS = "valnook/v1/quote-keys"
 }

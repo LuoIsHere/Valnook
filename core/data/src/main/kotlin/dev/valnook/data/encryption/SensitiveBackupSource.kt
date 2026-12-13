@@ -1,10 +1,14 @@
 package dev.valnook.data.encryption
 
 import dev.valnook.crypto.AiKeyBlock
+import dev.valnook.crypto.QuoteKeysBlock
 import dev.valnook.data.ai.AiKeyStore
 import dev.valnook.data.portability.SecureBackupSource
+import dev.valnook.data.quote.QuoteKeyStore
+import dev.valnook.data.quote.QuoteKeysText
 import dev.valnook.data.portability.SecureEntries
 import dev.valnook.data.repository.LocalWalletPrivateRepository
+import dev.valnook.domain.quote.QuoteProviderId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -17,12 +21,14 @@ import kotlinx.coroutines.withContext
  *   user is not used. Without the CVV option each copy goes without its CVV section. The key file they are sealed
  *   to goes with them, so a device that never had it opens them with the passphrase or the recovery key;
  * - the AI key is not bound to the user either. It is sealed with the backup's root key; one that cannot be read
- *   just now is left out of this backup rather than failing it, since every scheduled backup would fail with it.
+ *   just now is left out of this backup rather than failing it, since every scheduled backup would fail with it;
+ * - the price data keys go the same way, both in one block, with whichever of them can be read.
  */
 class SensitiveBackupSource(
     private val keys: BackupKeyStore,
     private val wallet: LocalWalletPrivateRepository,
     private val aiKeys: AiKeyStore,
+    private val quoteKeys: QuoteKeyStore? = null,
 ) : SecureBackupSource {
     override suspend fun entries(key: ArchiveKey): SecureEntries {
         val sync = keys.sensitiveSync
@@ -36,6 +42,19 @@ class SensitiveBackupSource(
                 bytes.fill(0)
             }
         }
-        return SecureEntries(copies, aiKey, key.file.takeIf { copies.isNotEmpty() })
+        val quoteBlock = if (!sync.quoteKeys || quoteKeys == null) null else withContext(Dispatchers.IO) {
+            val saved = QuoteProviderId.entries.mapNotNull { provider ->
+                runCatching { quoteKeys.read(provider) }.getOrNull()?.let { provider to it }
+            }.toMap()
+            if (saved.isEmpty()) return@withContext null
+            val bytes = QuoteKeysText.encode(saved)
+            try {
+                if (bytes.size in 1..QuoteKeysBlock.MAX_KEY_SIZE) QuoteKeysBlock.seal(key.root, key.file.keyId, bytes)
+                else null
+            } finally {
+                bytes.fill(0)
+            }
+        }
+        return SecureEntries(copies, aiKey, key.file.takeIf { copies.isNotEmpty() }, quoteBlock)
     }
 }

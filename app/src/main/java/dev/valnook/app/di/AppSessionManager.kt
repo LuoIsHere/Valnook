@@ -283,9 +283,11 @@ class AppSessionManager @Inject internal constructor(
                 realDatabaseGraph.maintenance.clearBusinessData()
                 realDatabaseGraph.images.clearAll()
                 realDatabaseGraph.walletPrivate.cleanup(clearPreferences = true)
-                // The AI key, its check report and the chat pictures belong to the device and go too.
+                // The AI key, its check report, the chat pictures and the price data keys belong to the device and go
+                // too.
                 withContext(Dispatchers.IO) {
                     realDatabaseGraph.aiKeys.destroy()
+                    realDatabaseGraph.quoteKeys.destroy()
                     realDatabaseGraph.aiChecks.clear()
                     AiAvatars.directory(context).deleteRecursively()
                     realDatabaseGraph.assistant.clearAll()
@@ -562,11 +564,11 @@ class AppSessionManager @Inject internal constructor(
             }
             val result = engine.commitRestore(pending.staged, progress)
             withContext(NonCancellable) {
-                // The AI key and card back copies an encrypted backup carried. Before the cleanup, which would
+                // The service keys and card back copies an encrypted backup carried. Before the cleanup, which would
                 // otherwise drop key files kept for older copies.
                 runCatching {
                     SensitiveRestore(realDatabaseGraph.walletPrivate,
-                        realDatabaseGraph.aiKeys).afterCommit(pending.staged)
+                        realDatabaseGraph.aiKeys, realDatabaseGraph.quoteKeys).afterCommit(pending.staged)
                 }
                 // FK cascades have already invalidated all local card identities transactionally.
                 runCatching { realDatabaseGraph.walletPrivate.cleanup() }

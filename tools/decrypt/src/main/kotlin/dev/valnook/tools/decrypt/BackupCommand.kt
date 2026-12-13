@@ -104,17 +104,19 @@ internal class BackupCommand(private val out: PrintStream, private val secrets: 
     private fun report(result: Result, secureFolder: File?) {
         val export = result.export
         when {
-            secureFolder == null && result.leftOut -> out.println("This backup also holds card details or the AI " +
-                "service key. They were left out, because Valnook restores them only from an encrypted backup. Add " +
+            secureFolder == null && result.leftOut -> out.println("This backup also holds card details or service " +
+                "keys. They were left out, because Valnook restores them only from an encrypted backup. Add " +
                 "--secure <folder> to save them as plain text.")
             secureFolder == null -> Unit
-            export == null || export.isEmpty -> out.println("This backup holds no card details or AI service key. " +
+            export == null || export.isEmpty -> out.println("This backup holds no card details or service keys. " +
                 "Nothing was written to $secureFolder.")
             else -> {
                 if (export.cardCount > 0) out.println("Card details of ${export.cardCount} card(s) are in " +
                     File(secureFolder, SecureExport.CARDS_FILE))
                 result.written.firstOrNull { it.name == SecureExport.AI_KEY_FILE }
                     ?.let { out.println("The AI service key is in $it") }
+                result.written.firstOrNull { it.name == SecureExport.QUOTE_KEYS_FILE }
+                    ?.let { out.println("The price data services' keys are in $it") }
                 out.println("These files are not encrypted. Delete them when you no longer need them.")
             }
         }

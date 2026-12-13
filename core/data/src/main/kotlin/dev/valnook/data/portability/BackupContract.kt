@@ -63,7 +63,10 @@ internal object BackupContract {
     /** Older rules only differ in derived statistics, which restore always rebuilds. */
     val RESTORABLE_HISTORICAL_VALUATION_RULES = dev.valnook.data.database.MIN_RESTORABLE_STATISTICS_RULE_VERSION..STATISTICS_RULE_VERSION
 
-    val requiredFeatures = listOf("audit-v1", "overwrite-restore-v1", "portable-model-v1", "credit-accounts-v1", "account-order-v1", "account-icons-v1", "account-presentation-v1", "wallet-cards-v1", "wallet-face-style-v1", "account-groups-v1", "wallet-face-library-v1", "fx-rate-history-v1", "bills-v1", "bill-images-v1", "ai-settings-v1")
+    val requiredFeatures = listOf("audit-v1", "overwrite-restore-v1", "portable-model-v1", "credit-accounts-v1",
+        "account-order-v1", "account-icons-v1", "account-presentation-v1", "wallet-cards-v1", "wallet-face-style-v1",
+        "account-groups-v1", "wallet-face-library-v1", "fx-rate-history-v1", "bills-v1", "bill-images-v1",
+        "ai-settings-v1", "price-sources-v1")
 
     private fun long(name: String, nullable: Boolean = false) = PortableColumn(name, PortableKind.LONG, nullable)
     private fun text(name: String, nullable: Boolean = false) = PortableColumn(name, PortableKind.TEXT, nullable)
@@ -176,8 +179,15 @@ internal object BackupContract {
         ), "investment_id,occurred_at_ms,id"),
         PortableTable("data/price_history.jsonl", "instrument_price_history", listOf(
             long("id"), long("instrument_id"), long("price_e5"), text("currency_code"), long("effective_at_ms"),
-            long("created_at_ms"), long("updated_at_ms"), long("revision"), bool("is_deleted")
+            long("created_at_ms"), long("updated_at_ms"), long("revision"), bool("is_deleted"),
+            // Named apart from audit_events.source: columnSince goes by name, and that one is older.
+            PortableColumn("price_source", PortableKind.TEXT, databaseName = "source")
         ), "instrument_id,effective_at_ms,id"),
+        // Which codes an instrument has at the price services. The keys and this device's fetch record stay out.
+        PortableTable("data/instrument_quote_links.jsonl", "instrument_quote_links", listOf(
+            long("instrument_id"), text("eodhd_symbol", true), text("finnhub_symbol", true), bool("auto_update"),
+            long("revision"), long("updated_at_ms")
+        ), "instrument_id"),
         // Rates as the source answered for each local day; the device-local switch and sync record stay out.
         PortableTable("data/fx_rate_history.jsonl", "fx_rate_history", listOf(
             text("base_currency"), text("quote_currency"), localDate("local_date", "local_day"),
@@ -214,7 +224,8 @@ internal object BackupContract {
         "fx_rate_history" to 10,
         "bill_categories" to 11, "bill_entries" to 11,
         "bill_attachments" to 13,
-        "ai_settings" to 14
+        "ai_settings" to 14,
+        "instrument_quote_links" to 19
     )
 
     /** Data schema version that introduced each column name; columns not listed exist since version 1. */
@@ -231,7 +242,9 @@ internal object BackupContract {
         "default_keep_images" to 15,
         "statement_day_included" to 16,
         // Older archives restore with the columns' defaults: the fixed default time, and no limit ratio.
-        "default_time_now" to 17, "limit_ratio_e8" to 17
+        "default_time_now" to 17, "limit_ratio_e8" to 17,
+        // Older archives restore every price as typed by hand, the column's default.
+        "price_source" to 19
     )
 
     /**
@@ -268,6 +281,9 @@ internal object BackupContract {
     /** The AI service key, as [dev.valnook.crypto.AiKeyBlock] seals it. */
     const val AI_KEY_PATH = "secure/ai-key.bin"
 
+    /** The price data services' keys, as [dev.valnook.crypto.QuoteKeysBlock] seals them. */
+    const val QUOTE_KEYS_PATH = "secure/quote-keys.bin"
+
     /**
      * The key file the copies are sealed to, as [dev.valnook.crypto.KeyFile.encode] writes it: its wallet key pair,
      * locked by the passphrase and the recovery key, is what opens them on a device that never had that key file.
@@ -280,10 +296,10 @@ internal object BackupContract {
      * with them, because the archive's encryption already covers their integrity, and each secret in them is
      * encrypted on its own as well. A reader refuses them in a plain archive, like any entry not in [zipPaths].
      */
-    val encryptedOnlyPaths: Set<String> = setOf(WALLET_COPIES_PATH, AI_KEY_PATH, WALLET_KEY_FILE_PATH)
+    val encryptedOnlyPaths: Set<String> = setOf(WALLET_COPIES_PATH, AI_KEY_PATH, WALLET_KEY_FILE_PATH, QUOTE_KEYS_PATH)
 
     val importOrder = listOf(
-        "account_icon_images", "account_groups", "savings_accounts", "operations", "asset_types", "instruments", "cash_accounts", "credit_account_profiles", "wallet_card_images", "wallet_cards", "investments",
+        "account_icon_images", "account_groups", "savings_accounts", "operations", "asset_types", "instruments", "instrument_quote_links", "cash_accounts", "credit_account_profiles", "wallet_card_images", "wallet_cards", "investments",
         "term_deposits", "investment_trades", "cash_entries", "cash_movements", "bill_categories", "bill_entries", "bill_attachments", "instrument_price_history",
         "statistics_state", "statistics_baseline_items", "app_settings", "ai_settings", "fx_rates", "fx_rate_history", "audit_metadata",
         "audit_events", "audit_event_accounts"

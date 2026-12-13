@@ -6,8 +6,11 @@ import dev.valnook.crypto.WalletCopy
 import dev.valnook.crypto.WalletKeyPair
 import dev.valnook.data.ai.MemoryAiKeyStore
 import dev.valnook.data.cloud.FakeDrive
+import dev.valnook.data.database.QuoteLocalStateEntity
 import dev.valnook.data.portability.SecureEntries
 import dev.valnook.data.portability.StagedRestore
+import dev.valnook.data.quote.MemoryQuoteKeyStore
+import dev.valnook.data.quote.QuoteKeysText
 import dev.valnook.data.repository.LocalWalletPrivateRepository
 import dev.valnook.data.repository.RoomWallet
 import dev.valnook.domain.cloud.BackupAttemptState
@@ -17,6 +20,9 @@ import dev.valnook.domain.encryption.CardBackStatus
 import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.encryption.EncryptionError
 import dev.valnook.domain.encryption.SensitiveSync
+import dev.valnook.domain.quote.QuoteProviderId
+import dev.valnook.domain.quote.QuoteProviderId.EODHD
+import dev.valnook.domain.quote.QuoteProviderId.FINNHUB
 import dev.valnook.domain.repository.WalletPrivateContent
 import dev.valnook.domain.repository.WalletPrivateException
 import dev.valnook.domain.repository.WalletPrivateProblem
@@ -59,15 +65,17 @@ internal class SensitiveSyncTest : EncryptionTestBase() {
      * A device whose backups carry what its key store says. Card backs are saved through [vault]; backups read them
      * through [locked], where opening any card back needs the user, who is never asked here (no screen lock either).
      */
-    private inner class Phone(aiKey: String? = "TEST-ONLY sk-sync") {
+    private inner class Phone(aiKey: String? = "TEST-ONLY sk-sync",
+        savedQuoteKeys: Map<QuoteProviderId, String> = mapOf(EODHD to "TEST-ONLY-sync-e", FINNHUB to "TEST-ONLY-sync-f")) {
         private val name = "sync-wallet-${UUID.randomUUID()}".also { walletNames += it }
         val aiKeys = MemoryAiKeyStore(aiKey)
+        val quoteKeys = MemoryQuoteKeyStore(savedQuoteKeys)
         lateinit var vault: LocalWalletPrivateRepository
         lateinit var locked: LocalWalletPrivateRepository
         val device = Device(secure = { device ->
             vault = wallet(device, userAuthentication = false)
             locked = wallet(device, userAuthentication = true)
-            SensitiveBackupSource(device.keys, locked, aiKeys)
+            SensitiveBackupSource(device.keys, locked, aiKeys, quoteKeys)
         })
 
         private fun wallet(device: Device, userAuthentication: Boolean) = LocalWalletPrivateRepository(context,
@@ -113,7 +121,7 @@ internal class SensitiveSyncTest : EncryptionTestBase() {
     private suspend fun commit(phone: Phone, staged: StagedRestore) {
         try {
             phone.device.engine.commitRestore(staged) {}
-            SensitiveRestore(phone.vault, phone.aiKeys).afterCommit(staged)
+            SensitiveRestore(phone.vault, phone.aiKeys, phone.quoteKeys).afterCommit(staged)
             phone.vault.cleanup()
         } finally {
             phone.device.engine.close(staged)
@@ -147,6 +155,51 @@ internal class SensitiveSyncTest : EncryptionTestBase() {
         device.service.reenable(pass(first))
         assertEquals(SensitiveSync(), device.keys.sensitiveSync)
         assertNull(carried(device, device.backUp()))
+    }
+
+    @Test fun price_data_keys_travel_only_when_chosen_and_replace_this_devices_on_restore() = runBlocking {
+        val old = Phone(aiKey = null)
+        old.device.connect()
+        val key = old.device.service.enable(first.toCharArray())
+        // Saved, but not chosen: not carried.
+        assertNull(carried(old.device, old.device.backUp()))
+        old.device.service.setSensitiveSync(SensitiveSync(quoteKeys = true))
+        assertEquals(SensitiveSync(quoteKeys = true), old.device.service.observeSensitiveSync().first())
+        val fileId = old.device.backUp()
+        val carriedKeys = carried(old.device, fileId)!!
+        assertNull(carriedKeys.aiKey)
+        assertTrue(carriedKeys.walletCopies.isEmpty())
+        old.device.keys.root()!!.use { root ->
+            assertEquals(mapOf(EODHD to "TEST-ONLY-sync-e", FINNHUB to "TEST-ONLY-sync-f"),
+                QuoteKeysText.decode(carriedKeys.quoteKeys!!.open(root)))
+        }
+
+        // A device with a Finnhub key of its own, already checked, and a record of its last update.
+        val phone = Phone(aiKey = null, savedQuoteKeys = mapOf(FINNHUB to "TEST-ONLY-own-f"))
+        phone.device.connect()
+        phone.device.db.quotes().saveLocalState(QuoteLocalStateEntity(auto_enabled = true, notice_dismissed = true,
+            eodhd_key_verified = true, finnhub_key_verified = true, last_checked_day = 20_433, last_run_at_ms = 1))
+        val staged = preview(phone.device, fileId, recovery(key))
+        commit(phone, staged)
+        assertTrue(staged.quoteKeys!!.all { it == 0.toByte() })
+        assertEquals("TEST-ONLY-sync-e", phone.quoteKeys.read(EODHD))
+        assertEquals("TEST-ONLY-sync-f", phone.quoteKeys.read(FINNHUB))
+        // The keys count as unchecked and the update record goes; the device's own switch and notice stay.
+        val state = phone.device.db.quotes().localState()!!
+        assertEquals(QuoteLocalStateEntity(auto_enabled = true, notice_dismissed = true), state)
+        assertEquals(SensitiveSync(), phone.device.keys.sensitiveSync)
+
+        // A backup carrying only one key, handed to a device with encryption off, leaves its other key alone.
+        old.quoteKeys.clear(FINNHUB)
+        val oneKey = old.file(old.device.backUp())
+        val handed = Phone(aiKey = null, savedQuoteKeys = mapOf(FINNHUB to "TEST-ONLY-own-f"))
+        commit(handed, handed.restoreFile(oneKey, recovery(key)))
+        assertEquals("TEST-ONLY-sync-e", handed.quoteKeys.read(EODHD))
+        assertEquals("TEST-ONLY-own-f", handed.quoteKeys.read(FINNHUB))
+
+        // Off with encryption, like every other switch.
+        old.device.service.disable(first.toCharArray())
+        assertEquals(SensitiveSync(), old.device.service.observeSensitiveSync().first())
     }
 
     @Test fun six_scheduled_backups_on_the_newest_still_carries_the_cards_without_asking_the_user() = runBlocking {

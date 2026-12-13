@@ -64,6 +64,18 @@ interface QuoteDao {
     @Query("UPDATE quote_gaps SET status=:status WHERE id IN (:ids) AND status='PENDING'")
     suspend fun setGapStatus(ids: List<Long>, status: String): Int
 
+    /** After a restore: when and how the last update ran described the replaced data. The switch and notice stay. */
+    @Query("UPDATE quote_local_state SET last_checked_day=NULL,last_run_at_ms=NULL,last_error=NULL WHERE id=1")
+    suspend fun clearSyncRecord()
+
+    /** The keys were replaced (by a restore): neither counts as verified until checked again. */
+    @Query("UPDATE quote_local_state SET eodhd_key_verified=0,finnhub_key_verified=0 WHERE id=1")
+    suspend fun forgetKeyChecks()
+
+    /** Prices whose source this version does not know; a restore refuses an archive with any. */
+    @Query("SELECT COUNT(*) FROM instrument_price_history WHERE source NOT IN ('MANUAL','TRADE','EODHD','FINNHUB')")
+    suspend fun unknownPriceSources(): Int
+
     @Query("DELETE FROM instrument_quote_links")
     suspend fun clearLinks()
 

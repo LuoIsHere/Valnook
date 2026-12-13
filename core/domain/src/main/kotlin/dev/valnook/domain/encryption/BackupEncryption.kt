@@ -40,9 +40,11 @@ sealed interface BackupEncryptionState {
 
 /**
  * What this device's encrypted backups carry besides the data. Each is off by default, and all are off while backup
- * encryption is off. [cvv] counts only with [cards]: the CVVs never travel without the card details.
+ * encryption is off. [cvv] counts only with [cards]: the CVVs never travel without the card details. [quoteKeys]
+ * carries the price data services' keys, both under one switch.
  */
-data class SensitiveSync(val cards: Boolean = false, val cvv: Boolean = false, val aiKey: Boolean = false)
+data class SensitiveSync(val cards: Boolean = false, val cvv: Boolean = false, val aiKey: Boolean = false,
+    val quoteKeys: Boolean = false)
 
 /** How turning encryption on starts, from what the OneDrive folder holds. */
 enum class EncryptionSetupMode {

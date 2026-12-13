@@ -4,6 +4,7 @@ import dev.valnook.crypto.AiKeyBlock
 import dev.valnook.crypto.CorruptedDataException
 import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.KeyId
+import dev.valnook.crypto.QuoteKeysBlock
 import dev.valnook.crypto.WalletCopy
 import dev.valnook.crypto.WalletKeyPair
 import kotlinx.serialization.SerializationException
@@ -21,7 +22,8 @@ import java.io.File
 import java.util.zip.ZipFile
 
 /**
- * What `--secure` saves: the card details and the AI service key an encrypted backup carries, opened. Everything is
+ * What `--secure` saves: the card details, the AI service key and the price data services' keys an encrypted backup
+ * carries, opened. Everything is
  * opened in memory first, so a part that fails to open leaves no file. The results are plain text by design: the
  * user asked for them to use elsewhere.
  */
@@ -30,8 +32,10 @@ internal class SecureExport private constructor(
     private val cards: String?,
     val cardCount: Int,
     private val aiKey: ByteArray?,
+    /** One `SERVICE=key` line per key, as Valnook writes them into the backup. */
+    private val quoteKeys: ByteArray? = null,
 ) {
-    val isEmpty: Boolean get() = cards == null && aiKey == null
+    val isEmpty: Boolean get() = cards == null && aiKey == null && quoteKeys == null
 
     /** Writes the parts there are into [folder], which is new or empty; returns the files written. */
     fun write(folder: File): List<File> {
@@ -39,6 +43,7 @@ internal class SecureExport private constructor(
         return listOfNotNull(
             cards?.let { write(folder, CARDS_FILE, it.toByteArray(Charsets.UTF_8)) },
             aiKey?.let { write(folder, AI_KEY_FILE, it) },
+            quoteKeys?.let { write(folder, QUOTE_KEYS_FILE, it) },
         )
     }
 
@@ -56,11 +61,13 @@ internal class SecureExport private constructor(
 
     fun clear() {
         aiKey?.fill(0)
+        quoteKeys?.fill(0)
     }
 
     companion object {
         const val CARDS_FILE = "cards.json"
         const val AI_KEY_FILE = "ai-key.txt"
+        const val QUOTE_KEYS_FILE = "quote-keys.txt"
 
         private val pretty = Json { prettyPrint = true }
 
@@ -81,8 +88,9 @@ internal class SecureExport private constructor(
             val copies = zip.bytes(Archive.WALLET_COPIES, WalletCopy.MAX_LIST_BYTES)?.let(WalletCopy::parseList).orEmpty()
             val aiBlock = zip.bytes(Archive.AI_KEY, AiKeyBlock.MAX_SIZE)?.let(AiKeyBlock::parse)
             val keyFile = zip.bytes(Archive.WALLET_KEY_FILE, KeyFile.MAX_SIZE)?.let(KeyFile::parse)
+            val quoteBlock = zip.bytes(Archive.QUOTE_KEYS, QuoteKeysBlock.MAX_SIZE)?.let(QuoteKeysBlock::parse)
             val belongs = copies.all { it.keyId == keyId } && (aiBlock?.keyId ?: keyId) == keyId &&
-                (keyFile?.keyId ?: keyId) == keyId
+                (keyFile?.keyId ?: keyId) == keyId && (quoteBlock?.keyId ?: keyId) == keyId
             if (!belongs) {
                 throw CorruptedDataException()
             }
@@ -96,8 +104,14 @@ internal class SecureExport private constructor(
                 unlocked.walletPair(locks).use { pair -> copies.map { card(it, pair, names[it.cardId]) } }
             }
             val aiKey = aiBlock?.open(unlocked.root)
+            val quoteKeys = try {
+                quoteBlock?.open(unlocked.root)
+            } catch (error: CorruptedDataException) {
+                aiKey?.fill(0)
+                throw error
+            }
             return SecureExport(cards?.let { pretty.encodeToString(JsonElement.serializer(), JsonArray(it)) + "\n" },
-                cards?.size ?: 0, aiKey)
+                cards?.size ?: 0, aiKey, quoteKeys)
         }
 
         private fun card(copy: WalletCopy, pair: WalletKeyPair, name: String?): JsonObject {

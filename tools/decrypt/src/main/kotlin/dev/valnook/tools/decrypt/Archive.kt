@@ -8,13 +8,14 @@ import java.util.zip.ZipOutputStream
 
 /**
  * The backup archive inside an encrypted container: the same ZIP as an unencrypted backup, plus entries under
- * `secure/` that only an encrypted archive may hold (card copies, the AI service key and the key file they are sealed
- * to). Valnook refuses those entries in an unencrypted backup, so a decrypted backup is restorable only without them.
+ * `secure/` that only an encrypted archive may hold (card copies, the key file they are sealed to, the AI service
+ * key and the price data services' keys). Valnook refuses those entries in an unencrypted backup, so a decrypted backup is restorable only without them.
  */
 internal object Archive {
     const val SECURE_FOLDER = "secure/"
     const val WALLET_COPIES = "secure/wallet-copies.bin"
     const val AI_KEY = "secure/ai-key.bin"
+    const val QUOTE_KEYS = "secure/quote-keys.bin"
     const val WALLET_KEY_FILE = "secure/wallet-key-file.json"
     const val WALLET_CARDS = "data/wallet_cards.jsonl"
 

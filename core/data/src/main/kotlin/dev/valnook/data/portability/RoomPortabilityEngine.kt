@@ -163,6 +163,7 @@ class RoomPortabilityEngine(
             try {
                 if (check.secure?.walletCopies?.size != secure?.walletCopies?.size ||
                     (check.secure?.aiKey == null) != (secure?.aiKey == null) ||
+                    (check.secure?.quoteKeys == null) != (secure?.quoteKeys == null) ||
                     (check.secure?.walletKeyFile == null) != (secure?.walletKeyFile == null)) {
                     throw PortabilityException(PortabilityErrorCode.OUTPUT_UNAVAILABLE)
                 }
@@ -257,14 +258,18 @@ class RoomPortabilityEngine(
                         .alsoDropPackage()
                     // Checked and opened while the key is at hand: it is closed before the user decides, and a commit
                     // needs none. A key file not signed by this root key is never kept to open copies with.
-                    val aiKey = try {
+                    var aiKey: ByteArray? = null
+                    val quoteKeys = try {
                         if (staged.secure?.walletKeyFile?.verify(root) == false) throw CorruptedDataException()
-                        staged.secure?.aiKey?.open(root)
+                        aiKey = staged.secure?.aiKey?.open(root)
+                        staged.secure?.quoteKeys?.open(root)
                     } catch (error: Exception) {
+                        aiKey?.fill(0)
                         archiveReader.close(staged)
                         throw PortabilityException(PortabilityErrorCode.INVALID_ARCHIVE, error)
                     }
-                    staged.copy(encryptedKeyId = header.keyId.hex, restoredKey = restored, aiKey = aiKey)
+                    staged.copy(encryptedKeyId = header.keyId.hex, restoredKey = restored, aiKey = aiKey,
+                        quoteKeys = quoteKeys)
                 }
             } catch (error: Throwable) {
                 restored?.close()
@@ -423,6 +428,7 @@ class RoomPortabilityEngine(
 
     fun close(staged: StagedRestore) {
         staged.aiKey?.fill(0)
+        staged.quoteKeys?.fill(0)
         staged.restoredKey?.close()
         archiveReader.close(staged)
     }

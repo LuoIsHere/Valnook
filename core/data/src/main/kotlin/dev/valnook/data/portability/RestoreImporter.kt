@@ -53,6 +53,12 @@ internal class RestoreImporter(
                 target.maintenance().clearStatisticsCache()
                 // The switch is a device setting and stays; the sync record described the replaced history.
                 target.fx().clearSyncRecord()
+                // Likewise for prices. The fetch record and missing days name instruments by id, and the ids are the
+                // backup's now; a key the backup brings is checked again before it counts as verified.
+                target.quotes().clearInstrumentStates()
+                target.quotes().clearGaps()
+                target.quotes().clearSyncRecord()
+                if (staged.quoteKeys != null) target.quotes().forgetKeyChecks()
                 val state = target.statistics().state()
                 if (state != null) {
                     val baselineDay = Instant.ofEpochMilli(state.baseline_at_ms)
@@ -94,7 +100,7 @@ internal class RestoreImporter(
         db.execSQL("DELETE FROM bill_categories WHERE parent_id IS NOT NULL")
         listOf(
             "wallet_cards", "wallet_card_images", "audit_event_accounts", "audit_events", "audit_metadata", "statistics_cache",
-            "statistics_baseline_items", "statistics_state", "instrument_price_history", "demo_labels",
+            "statistics_baseline_items", "statistics_state", "instrument_price_history", "instrument_quote_links", "demo_labels",
             "bill_attachments", "bill_entries", "bill_categories", "cash_entries", "cash_movements", "investment_trades", "term_deposits", "investments",
             "instruments", "asset_types", "credit_account_profiles", "cash_accounts", "savings_accounts", "account_groups", "account_icon_images", "operations", "fx_rates", "fx_rate_history",
             "ai_settings", "app_settings", "currencies"

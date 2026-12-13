@@ -5,6 +5,7 @@ import dev.valnook.crypto.KdfParams
 import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.KeyId
 import dev.valnook.crypto.Passphrase
+import dev.valnook.crypto.QuoteKeysBlock
 import dev.valnook.crypto.WalletCopy
 import dev.valnook.crypto.WalletKeyPair
 import kotlinx.serialization.json.Json
@@ -41,7 +42,7 @@ class SecureExportTest {
             (Archive.WALLET_CARDS to "{\"id\":\"42\",\"name\":\"Test card\"}\n".toByteArray())
     }
 
-    /** An encrypted backup with two card copies, one without CVVs, and an AI key, all synthetic. */
+    /** An encrypted backup with two card copies, one without CVVs, an AI key and price data keys, all synthetic. */
     private fun backupWithSecrets(copyKeyId: KeyId? = null): File {
         val keyFile = TestBackups.keyFile()
         val copies = listOf(
@@ -50,10 +51,12 @@ class SecureExportTest {
             WalletCopy.seal(keyFile.walletPublicKey, keyFile.keyId, 43, 1, DETAILS.toByteArray(), null),
         )
         val aiKey = TestBackups.root().use { AiKeyBlock.seal(it, keyFile.keyId, AI_KEY.toByteArray()) }
+        val quoteKeys = TestBackups.root().use { QuoteKeysBlock.seal(it, keyFile.keyId, QUOTE_KEYS.toByteArray()) }
         val entries = plainEntries + mapOf(
             Archive.WALLET_COPIES to WalletCopy.encodeList(copies),
             Archive.AI_KEY to aiKey.encode(),
             Archive.WALLET_KEY_FILE to keyFile.encode(),
+            Archive.QUOTE_KEYS to quoteKeys.encode(),
         )
         return File(temp.root, "secrets.val_backup").apply { writeBytes(TestBackups.encrypted(TestBackups.zip(entries))) }
     }
@@ -115,11 +118,13 @@ class SecureExportTest {
         assertEquals(JsonNull, second["name"])
         assertEquals(JsonNull, second["cvv1"])
         assertEquals(AI_KEY, File(folder, SecureExport.AI_KEY_FILE).readText())
+        assertEquals(QUOTE_KEYS, File(folder, SecureExport.QUOTE_KEYS_FILE).readText())
 
         val restored = TestBackups.entries(File(temp.root, "secrets-decrypted.val_backup").readBytes())
         assertEquals(plainEntries.keys.toList(), restored.keys.toList())
         plainEntries.forEach { (name, bytes) -> assertArrayEquals(name, bytes, restored.getValue(name)) }
         assertTrue(output.contains("2 card(s)"))
+        assertTrue(output.contains(SecureExport.QUOTE_KEYS_FILE))
         assertTrue(output.contains("not encrypted"))
     }
 
@@ -130,7 +135,7 @@ class SecureExportTest {
             "--out", "${temp.root}/a.val_backup"))
         assertEquals(0, run(TestBackups.KEY_RECOVERY, "backup", backup.path, "--recovery-key", "--secure", "${temp.root}/b",
             "--out", "${temp.root}/b.val_backup"))
-        for (name in listOf(SecureExport.CARDS_FILE, SecureExport.AI_KEY_FILE)) {
+        for (name in listOf(SecureExport.CARDS_FILE, SecureExport.AI_KEY_FILE, SecureExport.QUOTE_KEYS_FILE)) {
             assertEquals(File("${temp.root}/a", name).readText(), File("${temp.root}/b", name).readText())
         }
     }
@@ -166,6 +171,7 @@ class SecureExportTest {
         const val DETAILS = "{\"number\":\"1234 5678 9012 3456\",\"expiry\":\"12/30\",\"holder\":\"TEST HOLDER\"," +
             "\"backColor\":4278190080,\"edgeColor\":4294967295,\"showNumberSpacing\":true}"
         const val AI_KEY = "TEST-ONLY sk-tool-secure-export"
+        const val QUOTE_KEYS = "EODHD=TEST-ONLY-eodhd-tool\nFINNHUB=TEST-ONLY-finnhub-tool\n"
         const val NEW_PASSPHRASE = "Changed synthetic pass"
     }
 }

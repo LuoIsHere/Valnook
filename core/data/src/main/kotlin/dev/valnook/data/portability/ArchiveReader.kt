@@ -24,6 +24,7 @@ import dev.valnook.domain.model.TransferKind
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.portability.PortabilityErrorCode
 import dev.valnook.domain.portability.PortabilityException
+import dev.valnook.domain.quote.InstrumentQuoteLink
 import kotlinx.coroutines.CancellationException
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -63,7 +64,12 @@ data class StagedRestore(
      * The AI service key [secure] carried, opened while the backup's key was at hand, as UTF-8. It replaces this
      * device's key when the restore commits; [RoomPortabilityEngine.close] clears it. Never logged or shown.
      */
-    val aiKey: ByteArray? = null
+    val aiKey: ByteArray? = null,
+    /**
+     * The price data services' keys [secure] carried, opened like [aiKey], as [dev.valnook.data.quote.QuoteKeysText]
+     * writes them. They replace this device's keys when the restore commits; [RoomPortabilityEngine.close] clears them.
+     */
+    val quoteKeys: ByteArray? = null
 )
 
 internal class ArchiveReader(
@@ -390,6 +396,11 @@ internal class ArchiveReader(
     ) {
         val sql = db.openHelper.readableDatabase
         sql.query("PRAGMA foreign_key_check").use { if (it.moveToFirst()) relationship() }
+        if (db.quotes().unknownPriceSources() != 0) invalid()
+        db.quotes().links().forEach { link ->
+            runCatching { InstrumentQuoteLink(link.eodhd_symbol, link.finnhub_symbol, link.auto_update) }
+                .onFailure { invalid() }
+        }
         sql.query("SELECT 1 FROM savings_accounts WHERE display_order<0 LIMIT 1")
             .use { if (it.moveToFirst()) invalid() }
         sql.query("SELECT 1 FROM cash_accounts WHERE display_order<0 LIMIT 1")

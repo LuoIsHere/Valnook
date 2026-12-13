@@ -12,20 +12,22 @@ class BackupContractTest {
         BackupContract.tablesFor(version).single { it.table == table }.columns.map { it.name }.toSet()
 
     @Test fun each_version_reads_only_what_it_wrote() {
-        val versionOneExtras = setOf("credit_account_profiles", "account_icon_images", "wallet_cards", "wallet_card_images", "account_groups", "fx_rate_history", "bill_categories", "bill_entries", "bill_attachments", "ai_settings")
+        val versionOneExtras = setOf("credit_account_profiles", "account_icon_images", "wallet_cards", "wallet_card_images", "account_groups", "fx_rate_history", "bill_categories", "bill_entries", "bill_attachments", "ai_settings", "instrument_quote_links")
         assertEquals(BackupContract.tables.map { it.table }.toSet() - versionOneExtras, tables(1))
         assertTrue("credit_account_profiles" in tables(2) && "account_icon_images" !in tables(3))
         assertTrue("account_icon_images" in tables(4) && "wallet_cards" !in tables(5))
         assertEquals(tables(6), tables(7))
         assertTrue("wallet_cards" in tables(7) && "account_groups" !in tables(7))
         assertEquals(tables(8), tables(9))
-        val bills = setOf("bill_categories", "bill_entries", "bill_attachments", "ai_settings")
+        val bills = setOf("bill_categories", "bill_entries", "bill_attachments", "ai_settings", "instrument_quote_links")
         assertEquals(BackupContract.tables.map { it.table }.toSet() - "fx_rate_history" - bills, tables(9))
         assertEquals(BackupContract.tables.map { it.table }.toSet() - bills, tables(10))
-        assertEquals(BackupContract.tables.map { it.table }.toSet() - "bill_attachments" - "ai_settings", tables(11))
+        val links = "instrument_quote_links"
+        assertEquals(BackupContract.tables.map { it.table }.toSet() - "bill_attachments" - "ai_settings" - links, tables(11))
         assertEquals(tables(11), tables(12))
-        assertEquals(BackupContract.tables.map { it.table }.toSet() - "ai_settings", tables(13))
-        assertEquals(BackupContract.tables.map { it.table }.toSet(), tables(14))
+        assertEquals(BackupContract.tables.map { it.table }.toSet() - "ai_settings" - links, tables(13))
+        assertEquals(BackupContract.tables.map { it.table }.toSet() - links, tables(14))
+        assertEquals(BackupContract.tables.map { it.table }.toSet(), tables(19))
     }
 
     @Test fun bill_pictures_back_up_as_references_from_version_thirteen() {
@@ -106,33 +108,57 @@ class BackupContractTest {
     }
 
     @Test fun offshore_yuan_is_listed_from_version_eighteen_with_no_new_tables_or_columns() {
-        assertEquals(18, BackupContract.DATA_SCHEMA_VERSION)
         val all = dev.valnook.domain.model.Currency.supported.map { it.code }.toSet()
         assertEquals(all, BackupContract.currenciesFor(18))
         for (version in 1..17) assertEquals(all - "CNH", BackupContract.currenciesFor(version))
         assertTrue(BackupContract.currenciesFor(0).isEmpty())
-        assertTrue(BackupContract.currenciesFor(19).isEmpty())
+        assertTrue(BackupContract.currenciesFor(BackupContract.DATA_SCHEMA_VERSION + 1).isEmpty())
         // Only the currency list changed: the files and columns are those of version 17.
         assertEquals(BackupContract.payloadPathsFor(17), BackupContract.payloadPathsFor(18))
         assertEquals(BackupContract.tablesFor(17), BackupContract.tablesFor(18))
-        assertEquals(BackupContract.payloadPaths, BackupContract.payloadPathsFor(18))
+    }
+
+    @Test fun price_sources_and_instrument_codes_back_up_from_version_nineteen() {
+        assertEquals(19, BackupContract.DATA_SCHEMA_VERSION)
+        assertTrue("price-sources-v1" in BackupContract.requiredFeatures)
+        assertEquals(BackupContract.payloadPaths, BackupContract.payloadPathsFor(19))
+        assertEquals(BackupContract.payloadPathsFor(18) + "data/instrument_quote_links.jsonl",
+            BackupContract.payloadPathsFor(19))
+        // Older archives have no source column; their prices restore as typed by hand, the column's default.
+        assertFalse("price_source" in columns(18, "instrument_price_history"))
+        val source = BackupContract.tablesFor(19).single { it.table == "instrument_price_history" }.columns
+            .single { it.name == "price_source" }
+        assertEquals("source", source.databaseName)
+        assertEquals(PortableKind.TEXT, source.kind); assertFalse(source.nullable)
+        // The audit trail's own source column is older and stays in every version that has the table.
+        for (version in 1..BackupContract.DATA_SCHEMA_VERSION) assertTrue("source" in columns(version, "audit_events"))
+        assertEquals(setOf("instrument_id", "eodhd_symbol", "finnhub_symbol", "auto_update", "revision", "updated_at_ms"),
+            columns(19, "instrument_quote_links"))
+        // Codes restore after the instruments they belong to; this device's fetch record never travels.
+        val order = BackupContract.importOrder
+        assertTrue(order.indexOf("instruments") < order.indexOf("instrument_quote_links"))
+        listOf("quote_local_state", "instrument_quote_state", "quote_gaps").forEach { assertFalse(it in tables(19)) }
     }
 
     @Test fun encrypted_only_entries_are_never_payload_and_leave_the_data_version_alone() {
-        assertEquals(setOf("secure/wallet-copies.bin", "secure/ai-key.bin", "secure/wallet-key-file.json"),
-            BackupContract.encryptedOnlyPaths)
+        assertEquals(setOf("secure/wallet-copies.bin", "secure/ai-key.bin", "secure/wallet-key-file.json",
+            "secure/quote-keys.bin"), BackupContract.encryptedOnlyPaths)
         // Outside every version's payload and the plain allowlist, so a plain archive holding one is refused.
         for (version in 1..BackupContract.DATA_SCHEMA_VERSION) {
             assertTrue(BackupContract.payloadPathsFor(version).none { it in BackupContract.encryptedOnlyPaths })
         }
         assertTrue(BackupContract.zipPaths.none { it in BackupContract.encryptedOnlyPaths })
-        assertTrue(BackupContract.requiredFeatures.none { "secure" in it || "wallet-cop" in it || "ai-key" in it })
+        assertTrue(BackupContract.requiredFeatures.none {
+            "secure" in it || "wallet-cop" in it || "ai-key" in it || "quote-key" in it
+        })
         // Room for the largest list and block the formats allow, and no more.
         assertEquals(dev.valnook.crypto.WalletCopy.MAX_LIST_BYTES.toLong(),
             SecureEntries.maxBytes(BackupContract.WALLET_COPIES_PATH))
         assertEquals(dev.valnook.crypto.AiKeyBlock.MAX_SIZE.toLong(), SecureEntries.maxBytes(BackupContract.AI_KEY_PATH))
         assertEquals(dev.valnook.crypto.KeyFile.MAX_SIZE.toLong(),
             SecureEntries.maxBytes(BackupContract.WALLET_KEY_FILE_PATH))
+        assertEquals(dev.valnook.crypto.QuoteKeysBlock.MAX_SIZE.toLong(),
+            SecureEntries.maxBytes(BackupContract.QUOTE_KEYS_PATH))
     }
 
     @Test fun cloud_connection_tables_stay_out_of_portable_backups() {

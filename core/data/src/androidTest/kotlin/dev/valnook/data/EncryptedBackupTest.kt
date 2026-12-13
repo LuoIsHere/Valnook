@@ -113,7 +113,8 @@ class EncryptedBackupTest {
         SecureEntries(
             listOf(WalletCopy.seal(key.file.walletPublicKey, key.file.keyId, 41, 2,
                 "TEST-ONLY card details".toByteArray(), "TEST-ONLY 000".toByteArray())),
-            AiKeyBlock.seal(key.root, key.file.keyId, "TEST-ONLY sk-device".toByteArray()), key.file)
+            AiKeyBlock.seal(key.root, key.file.keyId, "TEST-ONLY sk-device".toByteArray()), key.file,
+            dev.valnook.crypto.QuoteKeysBlock.seal(key.root, key.file.keyId, "FINNHUB=TEST-ONLY-device-f\n".toByteArray()))
     }
 
     /** The entries of a ZIP by name. */
@@ -233,6 +234,7 @@ class EncryptedBackupTest {
         assertTrue(inside.keys.containsAll(BackupContract.encryptedOnlyPaths))
         assertFalse(inside.getValue("manifest.json").toString(Charsets.UTF_8).contains("secure/"))
         assertFalse(String(inside.getValue(BackupContract.AI_KEY_PATH), Charsets.ISO_8859_1).contains("sk-device"))
+        assertFalse(String(inside.getValue(BackupContract.QUOTE_KEYS_PATH), Charsets.ISO_8859_1).contains("TEST-ONLY"))
 
         val target = database()
         val engine = engine(target, null)
@@ -253,7 +255,10 @@ class EncryptedBackupTest {
             assertEquals(keyId, secure.aiKey!!.keyId)
             RootKey.fromBytes(rootBytes).use {
                 assertEquals("TEST-ONLY sk-device", secure.aiKey!!.open(it).toString(Charsets.UTF_8))
+                assertEquals("FINNHUB=TEST-ONLY-device-f\n", secure.quoteKeys!!.open(it).toString(Charsets.UTF_8))
             }
+            // Opened while the key was at hand, ready to replace this device's keys when the restore commits.
+            assertEquals("FINNHUB=TEST-ONLY-device-f\n", staged.quoteKeys!!.toString(Charsets.UTF_8))
         } finally {
             engine.close(staged)
         }

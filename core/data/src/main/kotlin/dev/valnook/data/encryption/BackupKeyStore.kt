@@ -622,7 +622,8 @@ class BackupKeyStore internal constructor(
     /** What backups made here carry besides the data; all off while encryption is off. */
     val sensitiveSync: SensitiveSync get() = synchronized(lock) {
         if (!enabled) SensitiveSync() else prefs.getBoolean(SYNC_CARDS, false).let { cards ->
-            SensitiveSync(cards, cards && prefs.getBoolean(SYNC_CVV, false), prefs.getBoolean(SYNC_AI_KEY, false))
+            SensitiveSync(cards, cards && prefs.getBoolean(SYNC_CVV, false), prefs.getBoolean(SYNC_AI_KEY, false),
+                prefs.getBoolean(SYNC_QUOTE_KEYS, false))
         }
     }
 
@@ -633,7 +634,7 @@ class BackupKeyStore internal constructor(
     fun setSensitiveSync(sync: SensitiveSync): Boolean = synchronized(lock) {
         if (!enabled) return@synchronized false
         check(prefs.edit().putBoolean(SYNC_CARDS, sync.cards).putBoolean(SYNC_CVV, sync.cards && sync.cvv)
-            .putBoolean(SYNC_AI_KEY, sync.aiKey).commit())
+            .putBoolean(SYNC_AI_KEY, sync.aiKey).putBoolean(SYNC_QUOTE_KEYS, sync.quoteKeys).commit())
         publish()
         true
     }
@@ -732,6 +733,7 @@ class BackupKeyStore internal constructor(
         private const val SYNC_CARDS = "sync_cards"
         private const val SYNC_CVV = "sync_cvv"
         private const val SYNC_AI_KEY = "sync_ai_key"
+        private const val SYNC_QUOTE_KEYS = "sync_quote_keys"
         private const val FOLDER = "folder_id"
         private const val FOLDER_FIELD = "folder"
         private const val CACHE_FILE = "keyfile.json"

@@ -5,6 +5,7 @@ import dev.valnook.crypto.CorruptedDataException
 import dev.valnook.crypto.IncompatibleFormatException
 import dev.valnook.crypto.KeyFile
 import dev.valnook.crypto.KeyId
+import dev.valnook.crypto.QuoteKeysBlock
 import dev.valnook.crypto.WalletCopy
 import dev.valnook.data.encryption.ArchiveKey
 import dev.valnook.domain.portability.PortabilityErrorCode
@@ -13,9 +14,10 @@ import java.io.File
 
 /**
  * What an encrypted backup carries besides the data when the user chose to: the passphrase copies of card backs, with
- * the key file they are sealed to, and the AI service key. The secrets are encrypted before they enter the archive,
- * the copies to the wallet public key, the wallet private key in the key file by the passphrase and the recovery key,
- * and the AI key with the root key; the archive is encrypted as a whole on top. A plain archive never holds them.
+ * the key file they are sealed to, the AI service key and the price data services' keys. The secrets are encrypted
+ * before they enter the archive, the copies to the wallet public key, the wallet private key in the key file by the
+ * passphrase and the recovery key, and the service keys with the root key; the archive is encrypted as a whole on
+ * top. A plain archive never holds them.
  *
  * Every part belongs to the root key the archive is encrypted with ([belongsTo]): a copy sealed to another key file's
  * wallet key, or a block sealed with another root key, would not open with what that backup's secrets unlock. The key
@@ -26,12 +28,14 @@ class SecureEntries(
     val aiKey: AiKeyBlock?,
     /** The key file the copies are sealed to; with it a device that never had that key can open them. */
     val walletKeyFile: KeyFile? = null,
+    val quoteKeys: QuoteKeysBlock? = null,
 ) {
-    val isEmpty: Boolean get() = walletCopies.isEmpty() && aiKey == null && walletKeyFile == null
+    val isEmpty: Boolean get() = walletCopies.isEmpty() && aiKey == null && walletKeyFile == null && quoteKeys == null
 
     /** Whether every part belongs to the root key [keyId]. */
     fun belongsTo(keyId: KeyId): Boolean = walletCopies.all { it.keyId == keyId } &&
-        (aiKey?.keyId ?: keyId) == keyId && (walletKeyFile?.keyId ?: keyId) == keyId
+        (aiKey?.keyId ?: keyId) == keyId && (walletKeyFile?.keyId ?: keyId) == keyId &&
+        (quoteKeys?.keyId ?: keyId) == keyId
 
     /** Writes the parts there are into [root] at their archive paths, and returns those paths. */
     internal fun write(root: File): List<String> = buildList {
@@ -46,6 +50,10 @@ class SecureEntries(
         walletKeyFile?.let {
             write(root, BackupContract.WALLET_KEY_FILE_PATH, it.encode())
             add(BackupContract.WALLET_KEY_FILE_PATH)
+        }
+        quoteKeys?.let {
+            write(root, BackupContract.QUOTE_KEYS_PATH, it.encode())
+            add(BackupContract.QUOTE_KEYS_PATH)
         }
     }
 
@@ -69,7 +77,8 @@ class SecureEntries(
                 SecureEntries(
                     bytes(BackupContract.WALLET_COPIES_PATH)?.let(WalletCopy::parseList).orEmpty(),
                     bytes(BackupContract.AI_KEY_PATH)?.let(AiKeyBlock::parse),
-                    bytes(BackupContract.WALLET_KEY_FILE_PATH)?.let(KeyFile::parse))
+                    bytes(BackupContract.WALLET_KEY_FILE_PATH)?.let(KeyFile::parse),
+                    bytes(BackupContract.QUOTE_KEYS_PATH)?.let(QuoteKeysBlock::parse))
             } catch (error: IncompatibleFormatException) {
                 throw PortabilityException(PortabilityErrorCode.INCOMPATIBLE_VERSION, error)
             } catch (error: CorruptedDataException) {
@@ -84,6 +93,7 @@ class SecureEntries(
             BackupContract.WALLET_COPIES_PATH -> WalletCopy.MAX_LIST_BYTES.toLong()
             BackupContract.AI_KEY_PATH -> AiKeyBlock.MAX_SIZE.toLong()
             BackupContract.WALLET_KEY_FILE_PATH -> KeyFile.MAX_SIZE.toLong()
+            BackupContract.QUOTE_KEYS_PATH -> QuoteKeysBlock.MAX_SIZE.toLong()
             else -> error("Not an encrypted-only entry: $path")
         }
     }

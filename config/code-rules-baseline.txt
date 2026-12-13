@@ -64,7 +64,6 @@ http-url-connection	core/data/src/main/kotlin/dev/valnook/data/ai/AiClient.kt	3
 http-url-connection	core/data/src/main/kotlin/dev/valnook/data/cloud/CloudHttpTransport.kt	2
 http-url-connection	core/fx/src/main/kotlin/dev/valnook/fx/FrankfurterClient.kt	2
 string-format	app/src/main/java/dev/valnook/app/webadmin/WebAdminApiRouter.kt	1
-string-format	core/crypto/src/main/kotlin/dev/valnook/crypto/AiKeyBlock.kt	1
 string-format	core/crypto/src/main/kotlin/dev/valnook/crypto/ImageKey.kt	1
 string-format	core/crypto/src/main/kotlin/dev/valnook/crypto/RootKey.kt	1
 string-format	core/crypto/src/main/kotlin/dev/valnook/crypto/WalletCopy.kt	1
