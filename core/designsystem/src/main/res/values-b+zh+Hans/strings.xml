@@ -152,4 +152,8 @@
     <string name="bill_image_fetch">从 OneDrive 取回</string>
     <string name="bill_image_fetch_failed">没能从 OneDrive 取回，请稍后再试。</string>
     <string name="bill_category_missing">未分类</string>
+    <string name="guide_step">%1$d / %2$d</string>
+    <string name="guide_previous">上一步</string>
+    <string name="guide_next">下一步</string>
+    <string name="guide_empty">（留空）</string>
 </resources>

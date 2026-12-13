@@ -155,4 +155,8 @@
     <string name="bill_image_fetch">Fetch from OneDrive</string>
     <string name="bill_image_fetch_failed">Could not fetch it from OneDrive. Try again later.</string>
     <string name="bill_category_missing">No category</string>
+    <string name="guide_step">%1$d / %2$d</string>
+    <string name="guide_previous">Previous</string>
+    <string name="guide_next">Next</string>
+    <string name="guide_empty">(empty)</string>
 </resources>

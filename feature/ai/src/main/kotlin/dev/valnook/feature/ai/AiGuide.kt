@@ -1,36 +1,19 @@
 package dev.valnook.feature.ai
 
-import dev.valnook.designsystem.SecondaryButton
-import dev.valnook.designsystem.PrimaryButton
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
-import dev.valnook.designsystem.ChevronIcon
-import dev.valnook.designsystem.GlassCard
-import dev.valnook.designsystem.Space
-import dev.valnook.designsystem.pageContentPadding
-import kotlinx.coroutines.launch
+import dev.valnook.designsystem.GuideBody
+import dev.valnook.designsystem.GuideLink
+import dev.valnook.designsystem.GuidePager
+import dev.valnook.designsystem.GuidePoints
+import dev.valnook.designsystem.GuideSmall
+import dev.valnook.designsystem.GuideTitle
+import dev.valnook.designsystem.GuideValue
+import dev.valnook.designsystem.PrimaryButton
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -74,101 +57,18 @@ private const val PAGES = 8
  */
 @Composable
 fun AiGuideScreen(onFill: () -> Unit) {
-    val pager = rememberPagerState { PAGES }
-    val scope = rememberCoroutineScope()
     val chinese = LocalConfiguration.current.locales[0].language == "zh"
-    Column(Modifier.fillMaxSize().padding(pageContentPadding()).testTag("ai-guide")) {
-        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = Space.md) { page ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("ai-guide-page-$page")) {
-                GlassCard {
-                    Column(Modifier.fillMaxWidth().padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        when (page) {
-                            0 -> NoticePage()
-                            1 -> PreparePage()
-                            2 -> KeyPage()
-                            3 -> UrlPage(chinese)
-                            4 -> ModelPage(chinese)
-                            5 -> ParamsPage(chinese)
-                            6 -> CheckPage()
-                            else -> FillPage(onFill)
-                        }
-                    }
-                }
-            }
+    GuidePager(PAGES, "ai-guide") { page ->
+        when (page) {
+            0 -> NoticePage()
+            1 -> PreparePage()
+            2 -> KeyPage()
+            3 -> UrlPage(chinese)
+            4 -> ModelPage(chinese)
+            5 -> ParamsPage(chinese)
+            6 -> CheckPage()
+            else -> FillPage(onFill)
         }
-        Row(Modifier.fillMaxWidth().padding(top = Space.md), verticalAlignment = Alignment.CenterVertically) {
-            SecondaryButton(stringResource(R.string.ai_guide_previous), { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
-                Modifier.testTag("ai-guide-previous"), enabled = pager.currentPage > 0)
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Dots(pager.currentPage)
-                Text(stringResource(R.string.ai_guide_step, pager.currentPage + 1, PAGES), Modifier.testTag("ai-guide-step"),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            PrimaryButton(stringResource(R.string.ai_guide_next), { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
-                Modifier.testTag("ai-guide-next"), enabled = pager.currentPage < PAGES - 1)
-        }
-    }
-}
-
-@Composable
-private fun Dots(current: Int) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        repeat(PAGES) { page ->
-            Box(Modifier.size(6.dp).clip(CircleShape).background(
-                if (page == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
-        }
-    }
-}
-
-@Composable
-private fun Title(text: String) = Text(text, style = MaterialTheme.typography.titleLarge)
-
-@Composable
-private fun Body(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge)
-
-@Composable
-private fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium,
-    color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-/** Lines that read as a list: numbered steps, or points. */
-@Composable
-private fun Points(items: List<String>, numbered: Boolean = false) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        items.forEachIndexed { index, item ->
-            Row {
-                Text(if (numbered) "${index + 1}." else "•", Modifier.width(20.dp), style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(item, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            }
-        }
-    }
-}
-
-/** An example value, selectable so it can be copied. */
-@Composable
-private fun Value(label: String?, value: String, tag: String) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f))
-        .padding(horizontal = Space.md, vertical = Space.sm).testTag(tag), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        label?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (value.isEmpty()) Text(stringResource(R.string.ai_guide_empty), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else SelectionContainer {
-            Text(value, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
-        }
-    }
-}
-
-/** A page on another site, opened in the browser; its address shows under the name so it can be checked first. */
-@Composable
-private fun Link(label: String, url: String, tag: String) {
-    val uri = LocalUriHandler.current
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { uri.openUri(url) }
-        .testTag(tag).padding(vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-            Text(url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        ChevronIcon(right = true)
     }
 }
 
@@ -176,82 +76,82 @@ private fun Link(label: String, url: String, tag: String) {
 private fun NoticePage() {
     val date = AiGuideExample.CHECKED.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)
         .withLocale(LocalConfiguration.current.locales[0]))
-    Title(stringResource(R.string.ai_guide_notice_title))
-    Points(listOf(stringResource(R.string.ai_guide_notice_service), stringResource(R.string.ai_guide_notice_example),
+    GuideTitle(stringResource(R.string.ai_guide_notice_title))
+    GuidePoints(listOf(stringResource(R.string.ai_guide_notice_service), stringResource(R.string.ai_guide_notice_example),
         stringResource(R.string.ai_guide_notice_checked, date), stringResource(R.string.ai_guide_notice_links),
         stringResource(R.string.ai_guide_notice_costs), stringResource(R.string.ai_guide_notice_key)))
 }
 
 @Composable
 private fun PreparePage() {
-    Title(stringResource(R.string.ai_guide_prepare_title))
-    Body(stringResource(R.string.ai_guide_prepare_body))
-    Points(listOf(stringResource(R.string.ai_guide_prepare_url), stringResource(R.string.ai_guide_prepare_key),
+    GuideTitle(stringResource(R.string.ai_guide_prepare_title))
+    GuideBody(stringResource(R.string.ai_guide_prepare_body))
+    GuidePoints(listOf(stringResource(R.string.ai_guide_prepare_url), stringResource(R.string.ai_guide_prepare_key),
         stringResource(R.string.ai_guide_prepare_model)))
-    Small(stringResource(R.string.ai_guide_prepare_more))
+    GuideSmall(stringResource(R.string.ai_guide_prepare_more))
 }
 
 @Composable
 private fun KeyPage() {
-    Title(stringResource(R.string.ai_guide_key_title))
-    Points(listOf(stringResource(R.string.ai_guide_key_step_1), stringResource(R.string.ai_guide_key_step_2),
+    GuideTitle(stringResource(R.string.ai_guide_key_title))
+    GuidePoints(listOf(stringResource(R.string.ai_guide_key_step_1), stringResource(R.string.ai_guide_key_step_2),
         stringResource(R.string.ai_guide_key_step_3), stringResource(R.string.ai_guide_key_step_4)), numbered = true)
-    Small(stringResource(R.string.ai_guide_key_note))
-    Link(stringResource(R.string.ai_guide_link_platform), AiGuideExample.PLATFORM, "ai-guide-link-platform")
-    Link(stringResource(R.string.ai_guide_link_api_keys), AiGuideExample.API_KEYS, "ai-guide-link-api-keys")
+    GuideSmall(stringResource(R.string.ai_guide_key_note))
+    GuideLink(stringResource(R.string.ai_guide_link_platform), AiGuideExample.PLATFORM, "ai-guide-link-platform")
+    GuideLink(stringResource(R.string.ai_guide_link_api_keys), AiGuideExample.API_KEYS, "ai-guide-link-api-keys")
 }
 
 @Composable
 private fun UrlPage(chinese: Boolean) {
-    Title(stringResource(R.string.ai_guide_url_title))
-    Body(stringResource(R.string.ai_guide_url_body))
-    Value(null, AiGuideExample.BASE_URL, "ai-guide-value-url")
-    Small(stringResource(R.string.ai_guide_url_note))
-    Small(stringResource(R.string.ai_guide_url_cleartext))
-    Link(stringResource(R.string.ai_guide_link_docs), AiGuideExample.docs(chinese), "ai-guide-link-docs")
+    GuideTitle(stringResource(R.string.ai_guide_url_title))
+    GuideBody(stringResource(R.string.ai_guide_url_body))
+    GuideValue(null, AiGuideExample.BASE_URL, "ai-guide-value-url")
+    GuideSmall(stringResource(R.string.ai_guide_url_note))
+    GuideSmall(stringResource(R.string.ai_guide_url_cleartext))
+    GuideLink(stringResource(R.string.ai_guide_link_docs), AiGuideExample.docs(chinese), "ai-guide-link-docs")
 }
 
 @Composable
 private fun ModelPage(chinese: Boolean) {
-    Title(stringResource(R.string.ai_guide_model_title))
-    Body(stringResource(R.string.ai_guide_model_body))
-    Value(stringResource(R.string.ai_guide_model_example), AiGuideExample.MODEL, "ai-guide-value-model")
-    Small(stringResource(R.string.ai_guide_model_note))
-    Link(stringResource(R.string.ai_guide_link_pricing), AiGuideExample.pricing(chinese), "ai-guide-link-pricing")
+    GuideTitle(stringResource(R.string.ai_guide_model_title))
+    GuideBody(stringResource(R.string.ai_guide_model_body))
+    GuideValue(stringResource(R.string.ai_guide_model_example), AiGuideExample.MODEL, "ai-guide-value-model")
+    GuideSmall(stringResource(R.string.ai_guide_model_note))
+    GuideLink(stringResource(R.string.ai_guide_link_pricing), AiGuideExample.pricing(chinese), "ai-guide-link-pricing")
 }
 
 @Composable
 private fun ParamsPage(chinese: Boolean) {
-    Title(stringResource(R.string.ai_guide_params_title))
-    Body(stringResource(R.string.ai_guide_params_body))
-    Body(stringResource(R.string.ai_guide_params_extra))
-    Body(stringResource(R.string.ai_guide_params_off))
-    Value(null, AiGuideExample.THINKING_OFF_PARAMS, "ai-guide-value-thinking-off")
-    Body(stringResource(R.string.ai_guide_params_on))
-    Value(null, AiGuideExample.THINKING_ON_PARAMS, "ai-guide-value-thinking-on")
-    Small(stringResource(R.string.ai_guide_params_note))
-    Link(stringResource(R.string.ai_guide_link_thinking), AiGuideExample.thinking(chinese), "ai-guide-link-thinking")
+    GuideTitle(stringResource(R.string.ai_guide_params_title))
+    GuideBody(stringResource(R.string.ai_guide_params_body))
+    GuideBody(stringResource(R.string.ai_guide_params_extra))
+    GuideBody(stringResource(R.string.ai_guide_params_off))
+    GuideValue(null, AiGuideExample.THINKING_OFF_PARAMS, "ai-guide-value-thinking-off")
+    GuideBody(stringResource(R.string.ai_guide_params_on))
+    GuideValue(null, AiGuideExample.THINKING_ON_PARAMS, "ai-guide-value-thinking-on")
+    GuideSmall(stringResource(R.string.ai_guide_params_note))
+    GuideLink(stringResource(R.string.ai_guide_link_thinking), AiGuideExample.thinking(chinese), "ai-guide-link-thinking")
 }
 
 @Composable
 private fun CheckPage() {
-    Title(stringResource(R.string.ai_guide_check_title))
-    Body(stringResource(R.string.ai_guide_check_body))
-    Points(listOf(stringResource(R.string.ai_guide_check_required), stringResource(R.string.ai_guide_check_optional)))
-    Small(stringResource(R.string.ai_guide_check_fail))
-    Small(stringResource(R.string.ai_guide_check_enable))
+    GuideTitle(stringResource(R.string.ai_guide_check_title))
+    GuideBody(stringResource(R.string.ai_guide_check_body))
+    GuidePoints(listOf(stringResource(R.string.ai_guide_check_required), stringResource(R.string.ai_guide_check_optional)))
+    GuideSmall(stringResource(R.string.ai_guide_check_fail))
+    GuideSmall(stringResource(R.string.ai_guide_check_enable))
 }
 
 @Composable
 private fun FillPage(onFill: () -> Unit) {
-    Title(stringResource(R.string.ai_guide_fill_title))
-    Body(stringResource(R.string.ai_guide_fill_body))
-    Value(stringResource(R.string.ai_base_url), AiGuideExample.BASE_URL, "ai-guide-fill-url")
-    Value(stringResource(R.string.ai_model), AiGuideExample.MODEL, "ai-guide-fill-model")
-    Value(stringResource(R.string.ai_extra_params), AiGuideExample.EXTRA_PARAMS, "ai-guide-fill-extra")
-    Value(stringResource(R.string.ai_thinking_off_params), AiGuideExample.THINKING_OFF_PARAMS, "ai-guide-fill-thinking-off")
-    Value(stringResource(R.string.ai_thinking_on_params), AiGuideExample.THINKING_ON_PARAMS, "ai-guide-fill-thinking-on")
-    Small(stringResource(R.string.ai_guide_fill_after))
+    GuideTitle(stringResource(R.string.ai_guide_fill_title))
+    GuideBody(stringResource(R.string.ai_guide_fill_body))
+    GuideValue(stringResource(R.string.ai_base_url), AiGuideExample.BASE_URL, "ai-guide-fill-url")
+    GuideValue(stringResource(R.string.ai_model), AiGuideExample.MODEL, "ai-guide-fill-model")
+    GuideValue(stringResource(R.string.ai_extra_params), AiGuideExample.EXTRA_PARAMS, "ai-guide-fill-extra")
+    GuideValue(stringResource(R.string.ai_thinking_off_params), AiGuideExample.THINKING_OFF_PARAMS, "ai-guide-fill-thinking-off")
+    GuideValue(stringResource(R.string.ai_thinking_on_params), AiGuideExample.THINKING_ON_PARAMS, "ai-guide-fill-thinking-on")
+    GuideSmall(stringResource(R.string.ai_guide_fill_after))
     PrimaryButton(stringResource(R.string.ai_guide_fill), onFill, Modifier.fillMaxWidth().testTag("ai-guide-fill"))
-    Link(stringResource(R.string.ai_guide_link_platform), AiGuideExample.PLATFORM, "ai-guide-fill-platform")
+    GuideLink(stringResource(R.string.ai_guide_link_platform), AiGuideExample.PLATFORM, "ai-guide-fill-platform")
 }
