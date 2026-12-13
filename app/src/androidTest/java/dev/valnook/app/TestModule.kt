@@ -82,7 +82,23 @@ object TestModule {
     @Provides @Singleton fun cloudAuthorization(): CloudAuthorization = UnavailableCloudAuthorization
     // UI tests never go online; automatic rates stay inert unless a test supplies its own engine.
     @Provides @Singleton fun fxSyncEngine(): dev.valnook.fx.FxSyncEngine = dev.valnook.fx.DisabledFxSyncEngine
-    @Provides @Singleton fun quoteSyncEngine(): dev.valnook.quote.QuoteSyncEngine = dev.valnook.quote.DisabledQuoteSyncEngine
+    @Provides @Singleton fun quoteSyncEngine(): dev.valnook.quote.QuoteSyncEngine = TestQuoteEngine
+}
+
+/**
+ * The price data engine UI tests get: inert, unless a test puts its own in [engine] before injecting, which the new
+ * session then uses. A test that sets it puts [dev.valnook.quote.DisabledQuoteSyncEngine] back afterwards.
+ */
+internal object TestQuoteEngine : dev.valnook.quote.QuoteSyncEngine {
+    @Volatile var engine: dev.valnook.quote.QuoteSyncEngine = dev.valnook.quote.DisabledQuoteSyncEngine
+    override fun observeStatus() = engine.observeStatus()
+    override fun observeNotice() = engine.observeNotice()
+    override fun consumeNotice(id: String) = engine.consumeNotice(id)
+    override fun observeGaps() = engine.observeGaps()
+    override fun attach(gate: dev.valnook.quote.QuoteWriteGate) = engine.attach(gate)
+    override fun request(trigger: dev.valnook.quote.QuoteSyncTrigger) = engine.request(trigger)
+    override suspend fun sync(trigger: dev.valnook.quote.QuoteSyncTrigger) = engine.sync(trigger)
+    override fun actions(gate: dev.valnook.quote.QuoteWriteGate) = engine.actions(gate)
 }
 
 /** The test's real database graph, for what pages cannot reach (the AI check report). */
