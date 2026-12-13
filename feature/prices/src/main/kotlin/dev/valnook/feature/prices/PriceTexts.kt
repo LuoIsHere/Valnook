@@ -10,10 +10,10 @@ import dev.valnook.domain.quote.QuoteSyncStatus
 @Composable
 fun priceSummaryText(status: QuoteSyncStatus): String {
     val names = QuoteProviderId.entries.filter { it in status.savedKeys }.map { providerName(it) }
+        .joinToString(stringResource(R.string.prices_summary_separator))
     return when {
         names.isEmpty() -> stringResource(R.string.prices_summary_none)
-        status.autoEnabled && QuoteProviderId.FINNHUB in status.savedKeys ->
-            stringResource(R.string.prices_summary_auto, names.joinToString(", "))
-        else -> names.joinToString(", ")
+        status.autoEnabled && QuoteProviderId.FINNHUB in status.savedKeys -> stringResource(R.string.prices_summary_auto, names)
+        else -> names
     }
 }

@@ -53,6 +53,7 @@
     <string name="prices_notice_skip">不再显示</string>
     <string name="prices_notice_enable">开启</string>
 
+    <string name="prices_summary_separator">、</string>
     <string name="prices_summary_none">未设置</string>
     <string name="prices_summary_auto">%1$s · 自动更新已开启</string>
 

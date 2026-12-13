@@ -161,6 +161,8 @@
     <string name="guide_empty">(empty)</string>
     <!-- Price data: shared by the price data settings, instruments and the root notices. -->
     <string name="quote_continue">Continue</string>
+    <!-- Two sentences in a row: a space between them in English, none in Chinese. -->
+    <string name="quote_sentences">%1$s %2$s</string>
     <string name="quote_eodhd_confirm_title">Use EODHD</string>
     <plurals name="quote_eodhd_calls_needed">
         <item quantity="one">This takes %1$d call.</item>

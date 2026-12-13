@@ -9,7 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.viewModelScope
@@ -36,6 +39,7 @@ import dev.valnook.feature.prices.PriceGuidePrefs
 import dev.valnook.feature.prices.PriceGuideScreen
 import dev.valnook.feature.prices.PriceSettingsScreen
 import dev.valnook.feature.prices.PriceSettingsViewModel
+import dev.valnook.feature.prices.priceSummaryText
 import dev.valnook.core.designsystem.R as DesignR
 import dev.valnook.feature.prices.R as PricesR
 import java.util.Locale
@@ -212,6 +216,28 @@ class PriceSettingsUiTest {
         rule.runOnIdle { sync.status.update { it.copy(lastError = null) } }
         rule.onNodeWithTag("price-last-run")
             .assertTextContains(text(PricesR.string.prices_last_run_ok, "").trimEnd(), substring = true)
+    }
+
+    @Test fun the_settings_line_lists_the_saved_services_in_each_language() {
+        val status = MutableStateFlow(QuoteSyncStatus(available = true, savedKeys = QuoteProviderId.entries.toSet(),
+            autoEnabled = true))
+        var chinese by mutableStateOf(true)
+        rule.setContent {
+            val configuration = Configuration(LocalConfiguration.current).apply {
+                setLocale(if (chinese) Locale.SIMPLIFIED_CHINESE else Locale.US)
+            }
+            val localized = LocalContext.current.createConfigurationContext(configuration)
+            CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides configuration,
+                LocalResources provides localized.resources) {
+                val current by status.collectAsState()
+                Text(priceSummaryText(current), Modifier.testTag("summary"))
+            }
+        }
+        rule.onNodeWithTag("summary").assertTextEquals("EODHD、Finnhub · 自动更新已开启")
+        rule.runOnIdle { status.update { it.copy(autoEnabled = false) } }
+        rule.onNodeWithTag("summary").assertTextEquals("EODHD、Finnhub")
+        rule.runOnIdle { chinese = false }
+        rule.onNodeWithTag("summary").assertTextEquals("EODHD, Finnhub")
     }
 
     /** Pictures of the page and the guide in Chinese (light) and English (dark), for looking at by hand. */

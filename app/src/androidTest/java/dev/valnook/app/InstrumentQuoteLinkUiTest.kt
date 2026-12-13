@@ -269,10 +269,10 @@ class InstrumentQuoteLinkUiTest {
         // A year back crosses into the year before, which the dates then name.
         val (from, to) = dayRangeTexts(CLOSE_DAY - 364, CLOSE_DAY, zh)
         assertTrue(from.contains("2025") && to.contains("2026"))
-        rule.onNodeWithTag("quote-result-text", useUnmergedTree = true)
-            .assertTextContains(zhContext.resources.getQuantityString(DesignR.plurals.quote_eodhd_saved, 250, 250, from, to),
-                substring = true)
-            .assertTextContains(text(DesignR.string.quote_eodhd_truncated), substring = true)
+        // In Chinese the two sentences follow each other with no space between them.
+        rule.onNodeWithTag("quote-result-text", useUnmergedTree = true).assertTextEquals(
+            zhContext.resources.getQuantityString(DesignR.plurals.quote_eodhd_saved, 250, 250, from, to) +
+                text(DesignR.string.quote_eodhd_truncated))
         assertFalse(closed)
         rule.onNodeWithTag("quote-result-ok").performClick()
         rule.waitUntil(5_000) { closed }

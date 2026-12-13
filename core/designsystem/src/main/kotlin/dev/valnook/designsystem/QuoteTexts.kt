@@ -93,7 +93,8 @@ fun EodhdConfirmDialog(calls: Int, account: QuoteAccount?, detail: String?, onCa
     ValnookDialog(onCancel, modifier = Modifier.testTag("eodhd-confirm"),
         title = { Text(stringResource(R.string.quote_eodhd_confirm_title)) },
         text = {
-            Text(listOfNotNull(detail, "$need $left").joinToString("\n\n"), Modifier.testTag("eodhd-confirm-text"))
+            Text(listOfNotNull(detail, stringResource(R.string.quote_sentences, need, left)).joinToString("\n\n"),
+                Modifier.testTag("eodhd-confirm-text"))
         },
         confirmButton = {
             ValnookTextButton(stringResource(R.string.quote_continue), onConfirm, Modifier.testTag("eodhd-confirm-ok"))
@@ -113,7 +114,8 @@ fun eodhdResultText(result: QuoteFetchResult): String {
         else dayRangeTexts(first, last, locale).let { (from, to) ->
             pluralStringResource(R.plurals.quote_eodhd_saved, result.stored, result.stored, from, to)
         }
-    return if (result.truncated) saved + " " + stringResource(R.string.quote_eodhd_truncated) else saved
+    return if (result.truncated) stringResource(R.string.quote_sentences, saved, stringResource(R.string.quote_eodhd_truncated))
+        else saved
 }
 
 /** Why an EODHD action stored nothing. */

@@ -54,6 +54,8 @@
     <string name="prices_notice_skip">Don\'t show again</string>
     <string name="prices_notice_enable">Turn on</string>
 
+    <!-- Between the names of the services with a saved key. -->
+    <string name="prices_summary_separator">", "</string>
     <string name="prices_summary_none">Not set up</string>
     <string name="prices_summary_auto">%1$s · Daily updates on</string>
 

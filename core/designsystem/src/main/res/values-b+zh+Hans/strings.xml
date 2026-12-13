@@ -158,6 +158,7 @@
     <string name="guide_empty">（留空）</string>
     <!-- Price data: shared by the price data settings, instruments and the root notices. -->
     <string name="quote_continue">继续</string>
+    <string name="quote_sentences">%1$s%2$s</string>
     <string name="quote_eodhd_confirm_title">使用 EODHD</string>
     <plurals name="quote_eodhd_calls_needed">
         <item quantity="other">本次需要 %1$d 次。</item>
