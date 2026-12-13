@@ -1,0 +1,13 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LongMethod:BackupScreen.kt:@Composable fun BackupScreen</ID>
+    <ID>MaxLineLength:BackupScreen.kt:"${preview.appVersion} · ${preview.internalBuildRevision} · DB ${preview.databaseSchemaVersion} · F${preview.formatVersion}/D${preview.dataSchemaVersion}"</ID>
+    <ID>MaxLineLength:BackupScreen.kt:"${value.appVersion} · ${value.internalBuildRevision} · DB ${value.databaseSchemaVersion} · F${value.formatVersion}/D${value.dataSchemaVersion}"</ID>
+    <ID>MaxLineLength:BackupScreen.kt:FaIcon(dev.valnook.core.designsystem.R.drawable.fa_shield_halved, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:BackupScreen.kt:item</ID>
+    <ID>MaxLineLength:CloudImageNotices.kt:if</ID>
+    <ID>TooGenericExceptionCaught:BackupViewModel.kt:BackupViewModel$other: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

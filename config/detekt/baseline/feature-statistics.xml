@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MaxLineLength:StatisticsScreen.kt:Box(Modifier.size(18.dp)) { if(loading) CircularProgressIndicator(Modifier.fillMaxSize().testTag("statistics-loading-${chart.metric.name.lowercase()}"),strokeWidth=2.dp) }</ID>
+    <ID>MaxLineLength:StatisticsScreen.kt:Text</ID>
+    <ID>MaxLineLength:StatisticsScreen.kt:valueTag: String = "statistics-value-${series.metric.name.lowercase()}"</ID>
+    <ID>TooGenericExceptionCaught:StatisticsViewModel.kt:StatisticsViewModel$error: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

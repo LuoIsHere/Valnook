@@ -1,0 +1,19 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>FunctionNaming:CashEntryText.kt:internal fun cash_change_text</ID>
+    <ID>FunctionNaming:CashEntryText.kt:internal fun cash_trade_instrument: String</ID>
+    <ID>FunctionNaming:CashViewModel.kt:CashViewModel$fun load_more_entries</ID>
+    <ID>MaxLineLength:CashAccountRows.kt:LimitValue(stringResource(R.string.cash_limit_available), DecimalRules.format_display(summary.availableLimitMinor.longValueExact(), scale), Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:CashAccountRows.kt:LimitValue(stringResource(R.string.cash_limit_total), DecimalRules.format_display(summary.totalLimitMinor.longValueExact(), scale), Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:CashAccountRows.kt:LimitValue(stringResource(R.string.cash_limit_used), DecimalRules.format_display(summary.usedLimitMinor.longValueExact(), scale), Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:CashBalanceEditScreen.kt:Text</ID>
+    <ID>MaxLineLength:CashBalanceEditScreen.kt:color=MaterialTheme.colorScheme.onSurface</ID>
+    <ID>MaxLineLength:CashBalanceEditScreen.kt:enabled=submission.editable</ID>
+    <ID>MaxLineLength:CashBalanceEditScreen.kt:textStyle</ID>
+    <ID>MaxLineLength:CashEntryEditScreen.kt:Field(stringResource(R.string.cash_change_amount), state.amountInput, { value -&gt; vm.update { it.copy(amountInput = value) } }, true, submission.editable)</ID>
+    <ID>MaxLineLength:CashEntryEditScreen.kt:FormLayout</ID>
+    <ID>MaxLineLength:CashScreen.kt:CreditCycleCard(summary,balance,{ month -&gt; revealPeriod="cycle-$month"; vm.selectCycle(month) },Modifier.padding(bottom=Space.md),ledger.today)</ID>
+  </CurrentIssues>
+</SmellBaseline>

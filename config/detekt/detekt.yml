@@ -1,0 +1,34 @@
+# Only the rules listed here run (buildUponDefaultConfig is off). What was there before these rules is recorded in
+# config/detekt/baseline; new code has to pass them.
+naming:
+  active: true
+  FunctionNaming:
+    active: true
+    # Composables are PascalCase; test names are sentences in snake_case.
+    ignoreAnnotated: ['Composable']
+    excludes: ['**/test/**', '**/androidTest/**']
+style:
+  active: true
+  MaxLineLength:
+    active: true
+    maxLineLength: 150
+    excludeCommentStatements: true
+    excludes: ['**/test/**', '**/androidTest/**']
+complexity:
+  active: true
+  LargeClass:
+    active: true
+    allowedLines: 600
+    excludes: ['**/test/**', '**/androidTest/**']
+  LongMethod:
+    active: true
+    allowedLines: 100
+    excludes: ['**/test/**', '**/androidTest/**']
+exceptions:
+  active: true
+  TooGenericExceptionCaught:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+  SwallowedException:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']

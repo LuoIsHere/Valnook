@@ -6,3 +6,7 @@ end_of_line = lf
 
 [*.{bat,cmd}]
 end_of_line = crlf
+
+# Matches detekt's MaxLineLength (config/detekt/detekt.yml).
+[*.{kt,kts}]
+max_line_length = 150

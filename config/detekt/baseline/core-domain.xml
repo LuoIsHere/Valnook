@@ -1,0 +1,40 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun check_nonnegative</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun displayed_sign: Int</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun epoch_day_to_picker: Long</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun exact_long: Long</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun format_display: String</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun format_e8: String</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun format_units: String</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun parse_e8</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun parse_minor</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun parse_signed_minor</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun parse_signed_units: Long</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun parse_units: Long</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun picker_to_epoch_day: Long</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$fun replace_contribution: Long</ID>
+    <ID>FunctionNaming:DecimalRules.kt:DecimalRules$private fun group_thousands: String</ID>
+    <ID>FunctionNaming:Models.kt:Currency$fun display_name: String</ID>
+    <ID>FunctionNaming:Repositories.kt:AccountRepository$fun observe_accounts: Flow&lt;List&lt;SavingsAccount&gt;&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:CashRepository$fun observe_cash: Flow&lt;List&lt;CashAccount&gt;&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:CashRepository$fun observe_entries: Flow&lt;List&lt;CashEntry&gt;&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:CashRepository$fun observe_entry: Flow&lt;CashEntry?&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:DepositRepository$fun observe_deposit: Flow&lt;TermDeposit?&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:DepositRepository$fun observe_deposits: Flow&lt;List&lt;TermDeposit&gt;&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:DepositRepository$suspend fun get_deposit: TermDeposit?</ID>
+    <ID>FunctionNaming:Repositories.kt:InvestmentRepository$fun observe_investment: Flow&lt;Investment?&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:InvestmentRepository$fun observe_investments: Flow&lt;List&lt;Investment&gt;&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:InvestmentRepository$fun observe_profit: Flow&lt;InvestmentProfit?&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:InvestmentRepository$fun observe_trade: Flow&lt;Trade?&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:InvestmentRepository$fun observe_trade_revision: Flow&lt;Long&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:InvestmentRepository$fun observe_types: Flow&lt;List&lt;AssetType&gt;&gt;</ID>
+    <ID>FunctionNaming:Repositories.kt:InvestmentRepository$suspend fun get_trade: Trade?</ID>
+    <ID>FunctionNaming:Repositories.kt:InvestmentRepository$suspend fun trade_page: List&lt;Trade&gt;</ID>
+    <ID>MaxLineLength:AssetValuation.kt:AssetValuation$return</ID>
+    <ID>MaxLineLength:Bills.kt:BillCategoryPresets$c("business.hospitality", "mug-saucer", "招待", "Hospitality")</ID>
+    <ID>TooGenericExceptionCaught:RunCatchingCancellable.kt:error: Throwable</ID>
+  </CurrentIssues>
+</SmellBaseline>

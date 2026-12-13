@@ -1,0 +1,13 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MaxLineLength:InstrumentDetailScreen.kt:Metric</ID>
+    <ID>MaxLineLength:InstrumentDetailScreen.kt:Modifier.weight(1f).testTag("instrument-value")</ID>
+    <ID>MaxLineLength:InvestmentForms.kt:ErrorCode.PRICE_CONFIRMATION -&gt; Text(stringResource(R.string.instrument_price_confirmation_error), color = MaterialTheme.colorScheme.error)</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:if</ID>
+    <ID>MaxLineLength:TradeDetailScreen.kt:DangerButton(onClick=on_delete,modifier=Modifier.fillMaxWidth().testTag("dividend-delete")){Text(stringResource(R.string.delete_dividend))}</ID>
+    <ID>MaxLineLength:TradeDetailScreen.kt:stringResource(R.string.dividend_received) to ("+"+Decimal.format_display(settledAmount,trade.currency.fraction_digits)+" "+trade.currency.code)</ID>
+    <ID>TooGenericExceptionCaught:InstrumentDeletionDialog.kt:failure: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

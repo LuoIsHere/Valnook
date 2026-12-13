@@ -1,0 +1,17 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MaxLineLength:AiChatScreen.kt:color = if (conversation.id == ui.conversationId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface</ID>
+    <ID>MaxLineLength:AiChatViewModel.kt:AiChatViewModel$try</ID>
+    <ID>MaxLineLength:AiSettingsScreen.kt:SwitchRow</ID>
+    <ID>MaxLineLength:AiSettingsScreen.kt:Text(stringResource(R.string.ai_defaults_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:AiSettingsScreen.kt:TextBox</ID>
+    <ID>MaxLineLength:AiSettingsScreen.kt:Triple(R.string.ai_extra_params, form.extraParams, "ai-extra-params") to { t: String -&gt; vm.editConnection { it.copy(extraParams = t) } }</ID>
+    <ID>MaxLineLength:AiSettingsScreen.kt:Triple(R.string.ai_thinking_off_params, form.thinkingOffParams, "ai-thinking-off-params") to { t: String -&gt; vm.editConnection { it.copy(thinkingOffParams = t) } }</ID>
+    <ID>MaxLineLength:AiSettingsScreen.kt:Triple(R.string.ai_thinking_on_params, form.thinkingOnParams, "ai-thinking-on-params") to { t: String -&gt; vm.editConnection { it.copy(thinkingOnParams = t) } }</ID>
+    <ID>MaxLineLength:AiSettingsScreen.kt:}</ID>
+    <ID>SwallowedException:AiSettingsViewModel.kt:AiSettingsViewModel$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:AiSettingsViewModel.kt:AiSettingsViewModel$error: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

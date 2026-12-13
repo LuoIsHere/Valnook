@@ -1,0 +1,76 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LongMethod:WalletDetail.kt:@Suppress("ModifierParameter") @Composable internal fun WalletDetail</ID>
+    <ID>LongMethod:WalletScreen.kt:@Composable fun WalletScreen</ID>
+    <ID>LongMethod:WalletScreen.kt:@Composable private fun WalletStack</ID>
+    <ID>MaxLineLength:WalletCardView.kt:drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha=.045f),Color.Transparent)),size.width*.65f,Offset(size.width,size.height*1.1f))</ID>
+    <ID>MaxLineLength:WalletCardView.kt:drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha=.11f),Color.Transparent)),size.width*.7f,Offset(size.width*.18f,-size.height*.3f))</ID>
+    <ID>MaxLineLength:WalletCardView.kt:value</ID>
+    <ID>MaxLineLength:WalletDetail.kt:Column</ID>
+    <ID>MaxLineLength:WalletDetail.kt:GlassSurface</ID>
+    <ID>MaxLineLength:WalletDetail.kt:IconButton</ID>
+    <ID>MaxLineLength:WalletDetail.kt:Row</ID>
+    <ID>MaxLineLength:WalletDetail.kt:Spacer(Modifier.height(8.dp))</ID>
+    <ID>MaxLineLength:WalletDetail.kt:Text(if(card.bindingLost)stringResource(R.string.wallet_linked_account_was_deleted) else stringResource(R.string.wallet_no_linked_account),style=MaterialTheme.typography.titleMedium)</ID>
+    <ID>MaxLineLength:WalletDetail.kt:Text(localMonthLabel(ledger.month,locale),style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.onSurface)</ID>
+    <ID>MaxLineLength:WalletDetail.kt:Text(stringResource(R.string.wallet_funds_activity),Modifier.weight(1f).semantics{heading()},style=MaterialTheme.typography.titleMedium)</ID>
+    <ID>MaxLineLength:WalletDetail.kt:clipRect(-size.width,-size.height,size.width*2,size.height+maxOf(panelCorner.toPx(),64.dp.toPx()*glowFade())){this@drawWithContent.drawContent()}</ID>
+    <ID>MaxLineLength:WalletDetail.kt:else</ID>
+    <ID>MaxLineLength:WalletDetail.kt:fun</ID>
+    <ID>MaxLineLength:WalletDetail.kt:if</ID>
+    <ID>MaxLineLength:WalletDetail.kt:if(ledger.cycle!=null &amp;&amp; totals!=null)item("cycle-totals"){cashSlots.cycleTotals(totals,account,Modifier.padding(top=8.dp))}</ID>
+    <ID>MaxLineLength:WalletDetail.kt:if(ledger.cycle!=null)cashSlots.emptyCycle(Modifier.padding(top=8.dp)) else cashSlots.emptyMonth(Modifier.padding(top=4.dp))</ID>
+    <ID>MaxLineLength:WalletDetail.kt:val names=remember(snapshot){snapshot?.cash.orEmpty().associate { cash-&gt;cash.id to listOf(snapshot?.accounts?.firstOrNull{it.id==cash.account_id}?.name,cash.name).filterNotNull().joinToString(" · ") }}</ID>
+    <ID>MaxLineLength:WalletDetail.kt:}</ID>
+    <ID>MaxLineLength:WalletEditor.kt:PrimaryButton</ID>
+    <ID>MaxLineLength:WalletEditor.kt:Text("${account.name} · ${account.currency.code} · "+if(account.creditProfile!=null)stringResource(R.string.wallet_credit)else stringResource(R.string.wallet_savings))</ID>
+    <ID>MaxLineLength:WalletEditor.kt:Text(if(account==null)stringResource(R.string.wallet_link_subaccount_optional)else "${parent?.name} · ${account.name} · ${account.currency.code}")</ID>
+    <ID>MaxLineLength:WalletEditor.kt:Text(stringResource(R.string.wallet_these_cards_show_all_records),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:WalletEditor.kt:Text(stringResource(R.string.wallet_use_blank_redacted_card_face),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>MaxLineLength:WalletEditor.kt:TextButton({focus.clearFocus();keyboard?.hide();picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))},enabled=!busy,modifier=Modifier.testTag("wallet-photo")){Text(stringResource(R.string.wallet_choose_image))}</ID>
+    <ID>MaxLineLength:WalletEditor.kt:TextButton({focus.clearFocus();keyboard?.hide();pickingFace=true},enabled=!busy,modifier=Modifier.testTag("wallet-face-library-pick")){Text(stringResource(R.string.wallet_from_card_faces))}</ID>
+    <ID>MaxLineLength:WalletEditor.kt:TextButton({scope.launch{busy=true;try{source=withContext(Dispatchers.Default){Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,Matrix().apply{postRotate(90f)},true)};zoom=1f;x=0f;y=0f}finally{busy=false}}},enabled=!busy,modifier=Modifier.testTag("wallet-rotate")){Text(stringResource(R.string.wallet_rotate_90))}</ID>
+    <ID>MaxLineLength:WalletEditor.kt:WalletCardView(WalletCard(value.id?:0,value.name,value.imageKey,value.boundId,0,0,0,0,faceStyle=value.faceStyle),cache,preview=value.image)</ID>
+    <ID>MaxLineLength:WalletEditor.kt:WalletFacePicker(value.faceStyle, !busy, value.imageKey!=null||value.image!=null) { style -&gt; vm.draft.value=value.copy(faceStyle=style,imageKey=null,image=null) }</ID>
+    <ID>MaxLineLength:WalletEditor.kt:catch(c:CancellationException){throw c}</ID>
+    <ID>MaxLineLength:WalletEditor.kt:if(selected!=null){runCatching{context.contentResolver.takePersistableUriPermission(selected,Intent.FLAG_GRANT_READ_URI_PERMISSION)};uri=selected.toString()}</ID>
+    <ID>MaxLineLength:WalletEditor.kt:if(value.imageKey!=null||value.image!=null)TextButton({vm.draft.value=value.copy(imageKey=null,image=null)},enabled=!busy){Text(stringResource(R.string.wallet_remove_image))}</ID>
+    <ID>MaxLineLength:WalletEditor.kt:}</ID>
+    <ID>MaxLineLength:WalletFaceLibrary.kt:DeleteIconButton(stringResource(R.string.wallet_delete_card_face_2),onDelete,Modifier.testTag("wallet-face-delete-${face.key}"),enabled=enabled&amp;&amp;!face.inUse)</ID>
+    <ID>MaxLineLength:WalletFaceLibrary.kt:IconButton(onExport,Modifier.testTag("wallet-face-export-${face.key}").semantics { contentDescription=exportLabel },enabled=enabled) { FaIcon(FaIcons.download) }</ID>
+    <ID>MaxLineLength:WalletFaceLibrary.kt:IconButton(state.add,Modifier.testTag("wallet-face-add").semantics { contentDescription=label },enabled=state.enabled) { AddIcon(enabled=state.enabled) }</ID>
+    <ID>MaxLineLength:WalletFaceLibrary.kt:Text</ID>
+    <ID>MaxLineLength:WalletFaceLibrary.kt:WalletFaceLibraryToolbar(!busy&amp;&amp;faces!=null&amp;&amp;!full) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }</ID>
+    <ID>MaxLineLength:WalletFaceLibrary.kt:if(selected!=null){runCatching{context.contentResolver.takePersistableUriPermission(selected,Intent.FLAG_GRANT_READ_URI_PERMISSION)};uri=selected.toString()}</ID>
+    <ID>MaxLineLength:WalletFacePicker.kt:if(style.background!=WalletFaceBackground.SOLID)FaceColorRow(stringResource(R.string.wallet_gradient_end),style.secondary,enabled){onChange(style.copy(secondary=it))}</ID>
+    <ID>MaxLineLength:WalletFacePicker.kt:if(style.geometry!=WalletFaceGeometry.NONE)FaceColorRow(stringResource(R.string.wallet_pattern),style.accent,enabled){onChange(style.copy(accent=it))}</ID>
+    <ID>MaxLineLength:WalletImageCodec.kt:WalletImageCodec$Canvas(bitmap).drawBitmap(source,null,cropRect(source.width,source.height,width.toFloat(),height.toFloat(),zoom,x,y),Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))</ID>
+    <ID>MaxLineLength:WalletPrivateCard.kt:@Composable fun walletFlipLabel</ID>
+    <ID>MaxLineLength:WalletPrivateCard.kt:if(copy!=null&amp;&amp;value.number.isNotEmpty()) PrivateCopyButton(stringResource(R.string.wallet_copy_card_number),"wallet-copy-number",ink,actionsEnabled){copy(value.number)}</ID>
+    <ID>MaxLineLength:WalletPrivateCard.kt:if(value.cvv1.isNotEmpty()) BackField("CVV1",value.cvv1,ink,Modifier.weight(1f,fill=false).widthIn(max=96.dp),"cvv1",copy,actionsEnabled)</ID>
+    <ID>MaxLineLength:WalletPrivateCard.kt:if(value.cvv2.isNotEmpty()) BackField("CVV2",value.cvv2,ink,Modifier.weight(1f,fill=false).widthIn(max=96.dp),"cvv2",copy,actionsEnabled)</ID>
+    <ID>MaxLineLength:WalletPrivateCard.kt:if(value.expiry.isNotEmpty()) BackField("VALID THRU",value.expiry,ink,Modifier.weight(1.3f,fill=false).widthIn(max=136.dp),"expiry",copy,actionsEnabled)</ID>
+    <ID>MaxLineLength:WalletPrivateCard.kt:private</ID>
+    <ID>MaxLineLength:WalletPrivateEditor.kt:Box(Modifier.weight(1f)){PrivateInput("CVV1",value.cvv1,"wallet-private-cvv1",!state.saving,cvv=true){state.updateDraft(value.copy(cvv1=it))}}</ID>
+    <ID>MaxLineLength:WalletPrivateEditor.kt:Box(Modifier.weight(1f)){PrivateInput("CVV2",value.cvv2,"wallet-private-cvv2",!state.saving,cvv=true){state.updateDraft(value.copy(cvv2=it))}}</ID>
+    <ID>MaxLineLength:WalletPrivateEditor.kt:PrimaryButton</ID>
+    <ID>MaxLineLength:WalletPrivateEditor.kt:PrivateInput(stringResource(R.string.wallet_expiry_mm_yy),value.expiry,"wallet-private-expiry",!state.saving){state.updateDraft(value.copy(expiry=it))}</ID>
+    <ID>MaxLineLength:WalletPrivateEditor.kt:TextButton(state::cancelEdit,enabled=!state.saving,modifier=Modifier.testTag("wallet-private-cancel")){Text(stringResource(R.string.wallet_cancel))}</ID>
+    <ID>MaxLineLength:WalletPrivateEditor.kt:modifier=Modifier.testTag("wallet-private-save")</ID>
+    <ID>MaxLineLength:WalletScreen.kt:CustomAccessibilityAction(downLabel){if(priority&lt;original.lastIndex&amp;&amp;!busy){reorder(original,original.toMutableList().apply{add(priority+1,removeAt(priority))});true}else false}</ID>
+    <ID>MaxLineLength:WalletScreen.kt:CustomAccessibilityAction(upLabel){if(priority&gt;0&amp;&amp;!busy){reorder(original,original.toMutableList().apply{add(priority-1,removeAt(priority))});true}else false}</ID>
+    <ID>MaxLineLength:WalletScreen.kt:Spacer(Modifier.height(12.dp))</ID>
+    <ID>MaxLineLength:WalletScreen.kt:Text</ID>
+    <ID>MaxLineLength:WalletScreen.kt:ValnookTextButton(stringResource(R.string.wallet_delete),{deleting=null;vm.delete(card)},Modifier.testTag("wallet-delete-confirm"),enabled=!busy,danger=true)</ID>
+    <ID>MaxLineLength:WalletScreen.kt:WalletToolbar$data</ID>
+    <ID>MaxLineLength:WalletScreen.kt:val overviewScrolled by remember(overviewScroll){derivedStateOf{overviewScroll.firstVisibleItemIndex&gt;0||overviewScroll.firstVisibleItemScrollOffset&gt;0}}</ID>
+    <ID>MaxLineLength:WalletViewModel.kt:WalletViewModel$fun reorder</ID>
+    <ID>MaxLineLength:WalletViewModel.kt:WalletViewModel$fun select</ID>
+    <ID>MaxLineLength:WalletViewModel.kt:WalletViewModel$if(key==null)flowOf(null) else pages.observeCycleTotals(key.first,key.second).map&lt;CreditCycleTotals,CreditCycleTotals?&gt;{it}.catch{emit(null)}</ID>
+    <ID>TooGenericExceptionCaught:WalletFaceLibrary.kt:WalletFaceLibraryViewModel$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:WalletPrivateState.kt:WalletPrivateState$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:WalletViewModel.kt:WalletViewModel$e:Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

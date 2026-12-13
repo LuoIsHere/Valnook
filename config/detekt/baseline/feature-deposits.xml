@@ -1,0 +1,13 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>FunctionNaming:DepositDetailViewModel.kt:DepositDetailViewModel$fun refresh_today</ID>
+    <ID>FunctionNaming:DepositsViewModel.kt:DepositsViewModel$fun load_more</ID>
+    <ID>FunctionNaming:DepositsViewModel.kt:DepositsViewModel$fun refresh_today</ID>
+    <ID>MaxLineLength:DepositsScreen.kt:if(closed&amp;&amp;rows.isEmpty()){val top=gap();item(key="empty"){Box(Modifier.padding(top=top)){EmptyState(stringResource(R.string.empty_settled_deposits))}}}</ID>
+    <ID>MaxLineLength:DepositsScreen.kt:is DepositsState.Ready -&gt; DepositsContent(current.rows,today,on_form,vm::load_more,on_open,on_archive,closed,current.hasMore,current.month,vm::selectMonth)</ID>
+    <ID>MaxLineLength:DepositsScreen.kt:on_open:(Long)-&gt;Unit={}</ID>
+    <ID>MaxLineLength:DepositsViewModel.kt:DepositsViewModel$val next = if (last == null) emptyList() else loadPage(month, LedgerCursor(if (closed) last.closedAtMs ?: 0 else last.start_epoch_day, last.id))</ID>
+  </CurrentIssues>
+</SmellBaseline>

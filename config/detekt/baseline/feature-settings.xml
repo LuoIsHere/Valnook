@@ -1,0 +1,14 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LongMethod:NavigationSettingsScreen.kt:@Composable fun NavigationSettingsScreen</ID>
+    <ID>LongMethod:SettingsScreen.kt:@Composable fun SettingsHome</ID>
+    <ID>MaxLineLength:AboutScreen.kt:Modifier.testTag("about-version")</ID>
+    <ID>MaxLineLength:PrivacyPolicyScreen.kt:"To the fullest extent permitted by applicable law, the developer is not liable for financial loss arising from disclosure of card details."</ID>
+    <ID>MaxLineLength:PrivacyPolicyScreen.kt:"To the fullest extent permitted by applicable law, the developer is not liable for the provider's availability, charges, or handling of data, or for loss arising from misuse of the API key."</ID>
+    <ID>MaxLineLength:QuickEntrySettingsScreen.kt:RadioRow</ID>
+    <ID>MaxLineLength:QuickEntrySettingsScreen.kt:SwitchRow(stringResource(R.string.quick_launch), settings.launch, onLaunch, Modifier.testTag("quick-launch"), summary = stringResource(R.string.quick_launch_summary))</ID>
+    <ID>MaxLineLength:QuickEntrySettingsScreen.kt:SwitchRow(stringResource(R.string.quick_share), settings.share, onShare, Modifier.testTag("quick-share"), summary = stringResource(R.string.quick_share_summary))</ID>
+  </CurrentIssues>
+</SmellBaseline>

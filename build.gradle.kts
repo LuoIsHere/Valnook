@@ -8,14 +8,16 @@ plugins {
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.room) apply false
+    alias(libs.plugins.detekt) apply false
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // One definition of what gets checked, used the same way on a developer's machine and in CI (.github/workflows/ci.yml).
 // The modules are found here rather than listed, so a new module is checked without touching anything else.
 //
-//   ./gradlew quickCheck    builds every module, runs every JVM unit test and Android lint, compiles the device tests
-//                           without running them, and syntax-checks the web admin's scripts. Needs no device.
+//   ./gradlew quickCheck    builds every module, runs every JVM unit test, Android lint and detekt, checks the
+//                           cross-platform code rules, compiles the device tests without running them, and
+//                           syntax-checks the web admin's scripts. Needs no device.
 //   ./gradlew deviceTests   runs the device tests of every module that has them, on the one device ANDROID_SERIAL
 //                           names. Instrumentation switches pass through, e.g.
 //                           -Pandroid.testInstrumentationRunnerArguments.shots=true
@@ -52,10 +54,92 @@ val checkWebAdminScripts = tasks.register<CheckWebAdminScripts>("checkWebAdminSc
     report.set(layout.buildDirectory.file("reports/webadmin-scripts.txt"))
 }
 
+/**
+ * Keeps the shipped code moving toward what a shared Kotlin Multiplatform core needs. Each rule counts, per file, the
+ * non-comment lines that break it; config/code-rules-baseline.txt holds the counts from before the rule existed. The
+ * check fails when a file's count goes above its baseline (a file not listed has a baseline of 0), so old code may stay
+ * as it is but nothing new is added. After removing some, lock the lower counts in with
+ * ./gradlew checkCodeRules -PupdateCodeRules and commit the baseline.
+ */
+abstract class CheckCodeRules : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Internal abstract val root: DirectoryProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NONE) abstract val baselineInput: ConfigurableFileCollection
+    @get:Internal abstract val baseline: RegularFileProperty
+    @get:Input abstract val update: Property<Boolean>
+    @get:OutputFile abstract val report: RegularFileProperty
+
+    private class Rule(val name: String, val pathPrefixes: List<String>, val pattern: Regex, val instead: String)
+
+    private val rules = listOf(
+        Rule("domain-jvm-types", listOf("core/domain/"), Regex("""java\.time\.|java\.math\.|java\.util\.UUID|\bBigDecimal\b|\bUUID\b"""),
+            "core:domain stays plain Kotlin: use the domain's own date, decimal and id types"),
+        Rule("domain-android", listOf("core/domain/"), Regex("""\bandroid\."""), "core:domain must not use Android APIs"),
+        Rule("support-sqlite", emptyList(), Regex("""SupportSQLite\w*|\.openHelper\b"""),
+            "use Room DAOs, or SQLiteConnection in migrations"),
+        Rule("http-url-connection", emptyList(), Regex("""\bHttpsURLConnection\b|\bHttpURLConnection\b"""), "use the Ktor client"),
+        Rule("string-format", emptyList(), Regex("""String\.format\(|"\.format\("""), "use the shared formatters"),
+        Rule("date-time-formatter", emptyList(), Regex("""\bDateTimeFormatter\b"""), "use the shared formatters"),
+        Rule("hardcoded-text", listOf("app/", "feature/"), Regex("""\bText\(\s*"[A-Za-z]"""), "put the text in string resources"),
+    )
+
+    @TaskAction fun check() {
+        val rootDir = root.get().asFile
+        val counts = sortedMapOf<String, Int>()
+        sources.files.forEach { file ->
+            val path = file.relativeTo(rootDir).invariantSeparatorsPath
+            val lines = file.readLines().filterNot { line ->
+                line.trimStart().let { it.startsWith("//") || it.startsWith("*") || it.startsWith("/*") }
+            }
+            rules.filter { rule -> rule.pathPrefixes.isEmpty() || rule.pathPrefixes.any { path.startsWith(it) } }.forEach { rule ->
+                val n = lines.count { rule.pattern.containsMatchIn(it) }
+                if (n > 0) counts["${rule.name}\t$path"] = n
+            }
+        }
+        val baselineFile = baseline.get().asFile
+        if (update.get()) {
+            baselineFile.writeText(BASELINE_HEADER + counts.entries.joinToString("") { (key, n) -> "$key\t$n\n" })
+            report.get().asFile.writeText("baseline updated: ${counts.size} entries\n")
+            return
+        }
+        val allowed = if (baselineFile.isFile) baselineFile.readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .associate { line -> line.substringBeforeLast('\t') to line.substringAfterLast('\t').toInt() } else emptyMap()
+        val over = counts.filter { (key, n) -> n > (allowed[key] ?: 0) }
+        val lower = allowed.count { (key, n) -> (counts[key] ?: 0) < n }
+        if (lower > 0) logger.lifecycle("checkCodeRules: $lower baseline entries are now lower; run with -PupdateCodeRules to lock them in")
+        report.get().asFile.writeText(counts.entries.joinToString("") { (key, n) -> "$key\t$n\n" })
+        if (over.isNotEmpty()) {
+            val byName = rules.associateBy { it.name }
+            throw GradleException(over.entries.joinToString("\n", prefix = "New code breaks a cross-platform code rule:\n") { (key, n) ->
+                val name = key.substringBefore('\t')
+                "  ${key.substringAfter('\t')}: $name ${allowed[key] ?: 0} -> $n lines (${byName.getValue(name).instead})"
+            })
+        }
+    }
+
+    private companion object {
+        const val BASELINE_HEADER = "# Per-file line counts from before each rule in checkCodeRules (root build.gradle.kts) existed.\n" +
+            "# The check fails when a count goes up. Regenerate with ./gradlew checkCodeRules -PupdateCodeRules.\n"
+    }
+}
+
+val checkCodeRules = tasks.register<CheckCodeRules>("checkCodeRules") {
+    group = "verification"
+    description = "Fails when shipped code adds a use that the cross-platform code rules forbid."
+    root.set(layout.projectDirectory)
+    sources.from(fileTree(".") { include("app/src/main/**/*.kt", "core/*/src/main/**/*.kt", "feature/*/src/main/**/*.kt") })
+    baseline.set(file("config/code-rules-baseline.txt"))
+    baselineInput.from(baseline)
+    update.set(providers.gradleProperty("updateCodeRules").map { it != "false" }.orElse(false))
+    report.set(layout.buildDirectory.file("reports/code-rules.txt"))
+}
+
 val quickCheck = tasks.register("quickCheck") {
     group = "verification"
-    description = "Build, JVM unit tests, lint, device-test compilation and web admin script check; what CI runs."
-    dependsOn(checkWebAdminScripts)
+    description = "Build, JVM unit tests, lint, detekt, cross-platform code rules, device-test compilation and web admin " +
+        "script check; what CI runs."
+    dependsOn(checkWebAdminScripts, checkCodeRules)
 }
 /**
  * Every device-test run, through deviceTests or a module's own connected task, first needs ANDROID_SERIAL: those tasks
@@ -79,6 +163,18 @@ subprojects {
     plugins.withId("com.android.application") { wire(project, android = true, hasDeviceTests) }
     plugins.withId("com.android.library") { wire(project, android = true, hasDeviceTests) }
     plugins.withId("org.jetbrains.kotlin.jvm") { wire(project, android = false, hasDeviceTests = false) }
+    // Style and exception rules for new code: only the rules in config/detekt/detekt.yml run, and each module's
+    // baseline holds what was there before them, so a finding is always something new.
+    val modulePath = project.path
+    pluginManager.apply("dev.detekt")
+    extensions.configure<dev.detekt.gradle.extensions.DetektExtension> {
+        buildUponDefaultConfig.set(false)
+        config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+        baseline.set(rootProject.file("config/detekt/baseline/${modulePath.removePrefix(":").replace(':', '-')}.xml"))
+        basePath.set(rootProject.layout.projectDirectory)
+        parallel.set(true)
+    }
+    quickCheck.configure { dependsOn("$modulePath:detekt") }
 }
 
 fun wire(project: Project, android: Boolean, hasDeviceTests: Boolean) {

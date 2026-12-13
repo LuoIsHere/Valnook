@@ -1,0 +1,31 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>FunctionNaming:NavigationMotion.kt:NavigationMotion$fun bar_enter:EnterTransition</ID>
+    <ID>FunctionNaming:NavigationMotion.kt:NavigationMotion$fun bar_exit:ExitTransition</ID>
+    <ID>FunctionNaming:NavigationMotion.kt:NavigationMotion$fun no_preview:ContentTransform</ID>
+    <ID>LargeClass:WebAdminApiRouter.kt:WebAdminApiRouter</ID>
+    <ID>LongMethod:RootTopBar.kt:@Composable internal fun RootTopBarActions</ID>
+    <ID>LongMethod:ValnookRoot.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable private fun SessionRoot</ID>
+    <ID>MaxLineLength:AppWebAdminCoordinator.kt:AppWebAdminCoordinator$"Content-Security-Policy" to "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' $webSocketOrigin; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"</ID>
+    <ID>MaxLineLength:AppWebAdminCoordinator.kt:AppWebAdminCoordinator$withTimeoutOrNull(500) { runCatching { peer.sendText(buildJsonObject { put("type", "serverClosing"); put("reason", reason) }.toString()) } }</ID>
+    <ID>MaxLineLength:AppWebAdminCoordinator.kt:AppWebAdminCoordinator.Companion$val</ID>
+    <ID>MaxLineLength:LedgerEntries.kt:val vm = pageViewModel { CashEntryEditViewModel(route.cashAccountId, route.entryId, graph.cash, graph.commands, graph.clock, createSavedStateHandle()) }</ID>
+    <ID>MaxLineLength:RootTopBar.kt:is AccountInvestmentsKey -&gt; stringResource(if (current.all) dev.valnook.feature.investments.R.string.investment_closed_positions else dev.valnook.feature.investments.R.string.investment_current_holdings)</ID>
+    <ID>MaxLineLength:ValnookRoot.kt:graph.overview</ID>
+    <ID>MaxLineLength:ValnookRoot.kt:if (current !is AccountKey &amp;&amp; current !is CashKey &amp;&amp; current !is InstrumentKey &amp;&amp; (if(walletCurrent)walletToolbar?.scrolled==true else scrolledUnder)) 1f else 0f</ID>
+    <ID>MaxLineLength:ValnookRoot.kt:investmentEntries</ID>
+    <ID>MaxLineLength:WebAdminApiRouter.kt:WebAdminApiRouter$includeInAvailableCash = row.optionalBoolean("includeInAvailableCash")</ID>
+    <ID>MaxLineLength:WebAdminApiRouter.kt:WebAdminApiRouter$put("cash", decimal(row.cash.amount))</ID>
+    <ID>MaxLineLength:WebAdminApiRouter.kt:WebAdminApiRouter$put("id", account.id); put("revision", account.revision); put("name", account.name); put("note", account.note); put("icon", icon(account.icon)); put("showDepositSummary", account.showDepositSummary); put("showInvestmentSummary", account.showInvestmentSummary); put("groupId", account.groupId.takeIf { id -&gt; snapshot.groups.any { it.id == id } } ?: AccountGroup.DEFAULT_ID)</ID>
+    <ID>SwallowedException:WebAdminApiRouter.kt:WebAdminApiRouter$error: DomainException</ID>
+    <ID>TooGenericExceptionCaught:AppSessionManager.kt:AppSessionManager$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:AppSessionManager.kt:AppSessionManager.SessionPortability$error: Throwable</ID>
+    <ID>TooGenericExceptionCaught:AppWebAdminCoordinator.kt:AppWebAdminCoordinator$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:MainActivity.kt:MainActivity$error: Throwable</ID>
+    <ID>TooGenericExceptionCaught:SessionGuards.kt:SessionBackupEncryption$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:SessionGuards.kt:SessionCardBacks$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:ShareActivity.kt:ShareActivity$error: Throwable</ID>
+  </CurrentIssues>
+</SmellBaseline>

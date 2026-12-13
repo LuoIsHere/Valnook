@@ -1,0 +1,36 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MaxLineLength:BillAccountPicker.kt:contentPadding = listEnd</ID>
+    <ID>MaxLineLength:BillCategoriesScreen.kt:BillCategoriesViewModel$fun setKind</ID>
+    <ID>MaxLineLength:BillCategoriesScreen.kt:RadioRow(stringResource(R.string.bill_category_delete_bills), deleteBills == true, { deleteBills = true }, Modifier.testTag("bill-category-delete-bills"), summary = stringResource(R.string.bill_category_delete_bills_detail), contentPadding = PaddingValues(vertical = 4.dp))</ID>
+    <ID>MaxLineLength:BillCategoriesScreen.kt:RadioRow(stringResource(R.string.bill_category_delete_move), deleteBills == false, { deleteBills = false }, Modifier.testTag("bill-category-delete-move"), summary = null, contentPadding = PaddingValues(vertical = 4.dp))</ID>
+    <ID>MaxLineLength:BillCategoriesScreen.kt:Text</ID>
+    <ID>MaxLineLength:BillCategoriesScreen.kt:stringResource(R.string.bill_move_up)</ID>
+    <ID>MaxLineLength:BillDetailScreen.kt:DangerButton(stringResource(R.string.bill_undo), { confirming = true }, Modifier.fillMaxWidth().testTag("bill-delete"), enabled = !state.deleting)</ID>
+    <ID>MaxLineLength:BillDetailScreen.kt:SecondaryButton(stringResource(R.string.bill_refund), { onSettle(bill.id, BillType.REFUND) }, Modifier.fillMaxWidth().testTag("bill-refund"))</ID>
+    <ID>MaxLineLength:BillDetailScreen.kt:Text</ID>
+    <ID>MaxLineLength:BillDetailScreen.kt:if</ID>
+    <ID>MaxLineLength:BillEditorScreen.kt:FaIcon(FaIcons.xmark, stringResource(R.string.bill_image_remove), Modifier.size(10.dp), tint = androidx.compose.ui.graphics.Color.White)</ID>
+    <ID>MaxLineLength:BillEditorScreen.kt:if</ID>
+    <ID>MaxLineLength:BillEditorScreen.kt:val rateShown = p.rate?.let { if (f.rateInverted) BigDecimal.ONE.divide(it, 12, java.math.RoundingMode.HALF_UP).stripTrailingZeros() else it }</ID>
+    <ID>MaxLineLength:BillEditorViewModel.kt:BillEditorViewModel$BillField.ACCOUNT_AMOUNT -&gt; current.copy(accountAmount = current.accountAmount?.settled(state.value.preview.accountCurrency?.fraction_digits ?: digits))</ID>
+    <ID>MaxLineLength:BillEditorViewModel.kt:BillEditorViewModel$BillField.ACCOUNT_AMOUNT -&gt; f.copy(accountAmount = (f.accountAmount ?: BillExpression()).press(key, preview.accountCurrency?.fraction_digits ?: 2))</ID>
+    <ID>MaxLineLength:BillEditorViewModel.kt:BillEditorViewModel$BillField.AMOUNT</ID>
+    <ID>MaxLineLength:BillEditorViewModel.kt:BillEditorViewModel$BillField.FEE -&gt; current.copy(fee = current.fee.settled(state.value.preview.accountCurrency?.fraction_digits ?: digits, signed = true))</ID>
+    <ID>MaxLineLength:BillEditorViewModel.kt:BillEditorViewModel$TransferFigure.IN -&gt; if (out != null &amp;&amp; rate != null) next.copy(toAmount = BillExpression.of(BillRules.convert(out, from, to, rate), to.fraction_digits)) else next</ID>
+    <ID>MaxLineLength:BillEditorViewModel.kt:BillEditorViewModel$toAmount = bill.toAmountMinor?.let { BillExpression.of(it, (bill.toCurrency ?: bill.accountCurrency).fraction_digits) } ?: BillExpression()</ID>
+    <ID>MaxLineLength:BillEditorViewModel.kt:BillEditorViewModel.Companion$val kind = when { f.fromExternal -&gt; TransferKind.FROM_EXTERNAL; f.toExternal -&gt; TransferKind.TO_EXTERNAL; else -&gt; TransferKind.INTERNAL }</ID>
+    <ID>MaxLineLength:BillSettleScreen.kt:BillSettleViewModel$f</ID>
+    <ID>MaxLineLength:BillSettleScreen.kt:BillSettleViewModel$fun</ID>
+    <ID>MaxLineLength:BillSettleScreen.kt:BillSettleViewModel$it.copy(occurredAt = LocalDateTime.of(java.time.LocalDate.now(clock).minusDays(days), LocalDateTime.now(clock).toLocalTime().withSecond(0).withNano(0)))</ID>
+    <ID>MaxLineLength:BillSettleScreen.kt:BillSettleViewModel$private</ID>
+    <ID>MaxLineLength:BillSettleScreen.kt:if (parent.reimbursedMinor &gt; 0) stringResource(R.string.bill_reimbursed_tag, plainAmount(parent.reimbursedMinor, digits)) else null</ID>
+    <ID>MaxLineLength:ReimbursementsScreen.kt:.</ID>
+    <ID>MaxLineLength:ReimbursementsScreen.kt:ReimbursementsViewModel$.</ID>
+    <ID>MaxLineLength:ReimbursementsScreen.kt:ReimbursementsViewModel$it.copy(time = LocalDateTime.of(java.time.LocalDate.now(clock).minusDays(days), LocalDateTime.now(clock).toLocalTime().withSecond(0).withNano(0)))</ID>
+    <ID>MaxLineLength:ReimbursementsScreen.kt:ReimbursementsViewModel.Companion$.</ID>
+    <ID>MaxLineLength:ReimbursementsScreen.kt:if (timeOpen) state.batchTime?.let { TimeDialog(it, onDaysAgo = vm::setBatchDaysAgo, onChange = vm::setBatchTime, onDismiss = { timeOpen = false }) }</ID>
+  </CurrentIssues>
+</SmellBaseline>

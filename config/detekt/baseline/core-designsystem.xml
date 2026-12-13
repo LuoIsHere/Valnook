@@ -1,0 +1,18 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LongMethod:BillIcons.kt:BillIcons$@DrawableRes fun resource: Int</ID>
+    <ID>LongMethod:DailyBars.kt:@Composable fun DailyBars</ID>
+    <ID>LongMethod:ReorderList.kt:@Composable fun ReorderList</ID>
+    <ID>LongMethod:TrendChart.kt:@Composable fun TrendChart</ID>
+    <ID>MaxLineLength:BillIcons.kt:BillIcons$"family" to listOf("envelope", "envelope-open-text", "handshake", "person-cane", "baby", "baby-carriage", "paw", "dog", "cat", "heart", "scissors", "seedling", "tree", "leaf")</ID>
+    <ID>MaxLineLength:BillIcons.kt:BillIcons$"food" to listOf("utensils", "mug-hot", "bowl-food", "bowl-rice", "cookie", "glass-water", "apple-whole", "moon", "motorcycle", "champagne-glasses", "wine-bottle", "mug-saucer", "cake-candles")</ID>
+    <ID>MaxLineLength:BillIcons.kt:BillIcons$"home" to listOf("house", "key", "bolt", "building", "screwdriver-wrench", "broom", "bed", "bath", "toilet-paper", "plug", "droplet", "fire", "house-chimney")</ID>
+    <ID>MaxLineLength:BillIcons.kt:BillIcons$"leisure" to listOf("gamepad", "film", "music", "dumbbell", "futbol", "basketball", "person-swimming", "person-running", "mountain-sun", "suitcase-rolling", "ticket", "hotel", "globe", "umbrella")</ID>
+    <ID>MaxLineLength:BillIcons.kt:BillIcons$"money" to listOf("briefcase", "suitcase", "paperclip", "hand-holding-dollar", "hand-holding-heart", "building-columns", "receipt", "percent", "shield-halved", "file-invoice-dollar", "file-invoice", "sack-dollar", "money-bill-wave", "coins", "piggy-bank", "chart-line", "award", "trophy", "user-clock", "recycle", "credit-card", "wallet")</ID>
+    <ID>MaxLineLength:BillIcons.kt:BillIcons$"shopping" to listOf("cart-shopping", "bag-shopping", "shirt", "mobile-screen", "couch", "pump-soap", "spray-can-sparkles", "gem", "ring", "shop", "store", "gift")</ID>
+    <ID>MaxLineLength:BillIcons.kt:BillIcons$"transport" to listOf("bus", "train-subway", "taxi", "bicycle", "train", "plane-departure", "gas-pump", "square-parking", "car", "charging-station", "ship", "truck-fast")</ID>
+    <ID>MaxLineLength:Components.kt:@Composable</ID>
+  </CurrentIssues>
+</SmellBaseline>

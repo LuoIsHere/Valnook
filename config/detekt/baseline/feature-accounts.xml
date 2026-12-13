@@ -1,0 +1,16 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MaxLineLength:AccountDeletionDialog.kt:Box</ID>
+    <ID>MaxLineLength:AccountDeletionDialog.kt:DecimalRules.format_display(requireNotNull(p.balanceMinor), Currency.of(requireNotNull(p.currencyCode)).fraction_digits) + " " + p.currencyCode</ID>
+    <ID>MaxLineLength:AccountDeletionDialog.kt:dismissButton = { TextButton({ if (!busy) onDismiss() }, enabled = !busy) { Text(stringResource(dev.valnook.core.designsystem.R.string.cancel)) } }</ID>
+    <ID>MaxLineLength:AccountDeletionDialog.kt:modifier = Modifier.testTag("account-delete-confirm")</ID>
+    <ID>MaxLineLength:AccountDeletionDialog.kt:transfer.name</ID>
+    <ID>MaxLineLength:AccountEditScreen.kt:if (state.loadError) TextButton(onClick = vm::reload) { Text(stringResource(R.string.account_edit_load_failed)) } else CircularProgressIndicator()</ID>
+    <ID>MaxLineLength:AccountEditScreen.kt:if (submission.phase == SubmissionPhase.UNKNOWN) stringResource(R.string.account_review_retry) else stringResource(R.string.account_save)</ID>
+    <ID>MaxLineLength:AccountsScreen.kt:if</ID>
+    <ID>MaxLineLength:AccountsScreen.kt:if (billing != null) Text(creditBillingText(billing.daysRemaining, billing.focus == CreditBillingFocus.DUE), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)</ID>
+    <ID>TooGenericExceptionCaught:AccountDeletionDialog.kt:failure: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

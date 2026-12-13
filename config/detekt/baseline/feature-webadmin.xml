@@ -1,0 +1,7 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MaxLineLength:WebAdminScreen.kt:Text(url, Modifier.testTag("webadmin-url"), style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace))</ID>
+  </CurrentIssues>
+</SmellBaseline>
