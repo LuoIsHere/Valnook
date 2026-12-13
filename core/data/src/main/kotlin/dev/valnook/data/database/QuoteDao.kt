@@ -1,0 +1,78 @@
+package dev.valnook.data.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/** Gap statuses as stored in [QuoteGapEntity.status]. */
+object QuoteGapStatus {
+    const val PENDING = "PENDING"
+    const val FILLED = "FILLED"
+    const val IGNORED = "IGNORED"
+}
+
+/** Instruments' codes at the price services, and this device's record of fetching from them. */
+@Dao
+interface QuoteDao {
+    @Query("SELECT * FROM instrument_quote_links WHERE instrument_id=:instrumentId")
+    suspend fun link(instrumentId: Long): InstrumentQuoteLinkEntity?
+
+    @Query("SELECT * FROM instrument_quote_links ORDER BY instrument_id")
+    suspend fun links(): List<InstrumentQuoteLinkEntity>
+
+    @Query("SELECT * FROM instrument_quote_links ORDER BY instrument_id")
+    fun observeLinks(): Flow<List<InstrumentQuoteLinkEntity>>
+
+    @Upsert
+    suspend fun saveLink(value: InstrumentQuoteLinkEntity)
+
+    @Query("DELETE FROM instrument_quote_links WHERE instrument_id=:instrumentId")
+    suspend fun deleteLink(instrumentId: Long): Int
+
+    /** Null until something is saved; read as [QuoteLocalStateEntity] defaults. */
+    @Query("SELECT * FROM quote_local_state WHERE id=1")
+    suspend fun localState(): QuoteLocalStateEntity?
+
+    @Query("SELECT * FROM quote_local_state WHERE id=1")
+    fun observeLocalState(): Flow<QuoteLocalStateEntity?>
+
+    @Upsert
+    suspend fun saveLocalState(value: QuoteLocalStateEntity)
+
+    @Query("SELECT * FROM instrument_quote_state WHERE instrument_id=:instrumentId")
+    suspend fun instrumentState(instrumentId: Long): InstrumentQuoteStateEntity?
+
+    @Query("SELECT * FROM instrument_quote_state ORDER BY instrument_id")
+    fun observeInstrumentStates(): Flow<List<InstrumentQuoteStateEntity>>
+
+    @Upsert
+    suspend fun saveInstrumentState(value: InstrumentQuoteStateEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertGaps(rows: List<QuoteGapEntity>)
+
+    @Query("SELECT * FROM quote_gaps WHERE status='PENDING' ORDER BY instrument_id,from_day")
+    fun observePendingGaps(): Flow<List<QuoteGapEntity>>
+
+    @Query("SELECT * FROM quote_gaps WHERE status='PENDING' ORDER BY instrument_id,from_day")
+    suspend fun pendingGaps(): List<QuoteGapEntity>
+
+    /** Only pending gaps change, so a gap filled or dismissed elsewhere meanwhile keeps its status. */
+    @Query("UPDATE quote_gaps SET status=:status WHERE id IN (:ids) AND status='PENDING'")
+    suspend fun setGapStatus(ids: List<Long>, status: String): Int
+
+    @Query("DELETE FROM instrument_quote_links")
+    suspend fun clearLinks()
+
+    @Query("DELETE FROM quote_local_state")
+    suspend fun clearLocalState()
+
+    @Query("DELETE FROM instrument_quote_state")
+    suspend fun clearInstrumentStates()
+
+    @Query("DELETE FROM quote_gaps")
+    suspend fun clearGaps()
+}

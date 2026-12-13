@@ -61,6 +61,17 @@ interface InstrumentDeletionDao {
     @Query("DELETE FROM instrument_price_history WHERE instrument_id=:instrumentId")
     suspend fun deletePrices(instrumentId: Long)
 
+    /** Its codes at the price services; backed up like the instrument, so they go with it. */
+    @Query("DELETE FROM instrument_quote_links WHERE instrument_id=:instrumentId")
+    suspend fun deleteQuoteLink(instrumentId: Long)
+
+    /** This device's fetch record and possibly missing days of it, which have no foreign key to hold them back. */
+    @Query("DELETE FROM instrument_quote_state WHERE instrument_id=:instrumentId")
+    suspend fun deleteQuoteState(instrumentId: Long)
+
+    @Query("DELETE FROM quote_gaps WHERE instrument_id=:instrumentId")
+    suspend fun deleteQuoteGaps(instrumentId: Long)
+
     @Query("DELETE FROM investment_trades WHERE investment_id IN ($POSITIONS)")
     suspend fun deleteTrades(instrumentId: Long)
 

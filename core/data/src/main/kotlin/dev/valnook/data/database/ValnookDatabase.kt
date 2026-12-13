@@ -41,6 +41,7 @@ abstract class ValnookDatabase : RoomDatabase() {
     abstract fun ai(): AiDao
     abstract fun accountDeletion(): AccountDeletionDao
     abstract fun instrumentDeletion(): InstrumentDeletionDao
+    abstract fun quotes(): QuoteDao
     companion object {
         val seed = object : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {

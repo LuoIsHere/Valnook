@@ -2,6 +2,10 @@ package dev.valnook.data
 
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.valnook.data.database.InstrumentQuoteLinkEntity
+import dev.valnook.data.database.InstrumentQuoteStateEntity
+import dev.valnook.data.database.QuoteGapEntity
+import dev.valnook.data.database.QuoteGapStatus
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.repository.RoomCash
 import dev.valnook.data.repository.RoomSettings
@@ -135,6 +139,27 @@ class InstrumentDeletionTest {
         // The same request again answers from its receipt.
         assertEquals(instrument, commands.execute(DeleteInstrument(operation, instrument, preview.revision,
             DeletionConfirmation(preview.ticket, preview.code))).id)
+    }
+
+    @Test fun its_price_service_codes_and_fetch_record_go_with_it() = runBlocking {
+        val account = commands.testAccount("合成账户")
+        val type = commands.testType("合成类型")
+        val gone = instrumentOf(commands.testInvestment(account, "合成美股基金", "SPY", type, "USD", 0, e("1"), null))
+        val kept = instrumentOf(commands.testInvestment(account, "合成美股基金二", "VOO", type, "USD", 0, e("1"), null))
+        listOf(gone, kept).forEach { instrument ->
+            db.quotes().saveLink(InstrumentQuoteLinkEntity(instrument, null, "SYM$instrument", true, updated_at_ms = 1))
+            db.quotes().saveInstrumentState(InstrumentQuoteStateEntity(instrument, last_close_day = 20_433))
+            db.quotes().insertGaps(listOf(QuoteGapEntity(instrument_id = instrument, from_day = 20_430, to_day = 20_431,
+                status = QuoteGapStatus.PENDING, created_at_ms = 1)))
+        }
+        commands.execute(DeleteInstrument(id(), gone, db.instruments().instrument(gone)!!.revision))
+        assertNull(db.instruments().instrument(gone))
+        assertNull(db.quotes().link(gone))
+        assertNull(db.quotes().instrumentState(gone))
+        assertEquals(listOf(kept), db.quotes().pendingGaps().map { it.instrument_id })
+        // The other instrument keeps all of its own.
+        assertEquals("SYM$kept", db.quotes().link(kept)?.finnhub_symbol)
+        assertEquals(20_433L, db.quotes().instrumentState(kept)?.last_close_day)
     }
 
     @Test fun a_preview_no_longer_holds_once_the_instrument_changed() = runBlocking {

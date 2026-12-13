@@ -1,5 +1,6 @@
 package dev.valnook.data.transaction
 
+import dev.valnook.domain.quote.PriceSource
 import dev.valnook.data.database.*
 import dev.valnook.data.repository.toModel
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
@@ -80,7 +81,8 @@ internal class PositionCommandHandler(private val db: ValnookDatabase, private v
         if (db.instruments().updateCurrentPriceFromHistory(instrumentId, priceE5, occurredAtMs, now) != 1)
             throw DomainException(ErrorCode.STALE_RECORD)
         db.statistics().insertPrice(InstrumentPriceEntity(instrument_id = instrumentId, price_e5 = priceE5,
-            currency_code = instrument.currency_code, effective_at_ms = occurredAtMs, created_at_ms = now))
+            currency_code = instrument.currency_code, effective_at_ms = occurredAtMs, created_at_ms = now,
+            source = PriceSource.TRADE.name))
     }
 
     suspend fun edit(command: EditInvestmentTrade, now: Long): OperationResult {

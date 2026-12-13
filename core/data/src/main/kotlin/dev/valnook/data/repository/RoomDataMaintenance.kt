@@ -20,6 +20,12 @@ class RoomDataMaintenance(private val db: ValnookDatabase, private val clock: ja
             maintenance.clearStatisticsBaseline()
             maintenance.clearStatisticsState()
             maintenance.clearPriceHistory()
+            // Codes at the price services go before the instruments they point at; this device's switch, fetch
+            // record and missing days go back to a first launch. The keys are cleared by the caller.
+            db.quotes().clearLinks()
+            db.quotes().clearInstrumentStates()
+            db.quotes().clearGaps()
+            db.quotes().clearLocalState()
             maintenance.clearDemoLabels()
             // The AI settings go back to the defaults; the key and checks on the device are cleared by the caller.
             db.ai().clear()

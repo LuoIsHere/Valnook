@@ -1,5 +1,6 @@
 package dev.valnook.data.repository
 
+import dev.valnook.domain.quote.PriceSource
 import dev.valnook.data.database.*
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
 import dev.valnook.domain.calculation.PriceTrend
@@ -48,5 +49,9 @@ class RoomInstruments(private val db: ValnookDatabase, private val zone: () -> Z
     override fun observeInstruments() = db.instruments().instruments().map { rows -> rows.map { it.toModel() } }
     override fun observeInstrument(id: Long) = db.instruments().observeInstrument(id).map { it?.toModel() }
     override fun observePriceHistory(instrumentId: Long, limit: Int) = db.statistics().pricesNewestFirst(instrumentId)
-        .map { rows -> PriceTrend.lastOfEachDay(rows.map { InstrumentPricePoint(it.effective_at_ms, it.price_e5) }, zone(), limit) }
+        .map { rows -> PriceTrend.lastOfEachDay(rows.map { InstrumentPricePoint(it.effective_at_ms, it.price_e5, priceSource(it.source)) },
+            zone(), limit) }
 }
+
+/** A stored source name; one this version does not know (from a newer backup) reads as typed by hand. */
+internal fun priceSource(name: String): PriceSource = PriceSource.entries.firstOrNull { it.name == name } ?: PriceSource.MANUAL
