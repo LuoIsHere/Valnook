@@ -573,6 +573,8 @@ private fun SessionRoot(
                                 val aiSummary by remember(ai) {
                                     ai?.let { dev.valnook.feature.ai.aiSummary(it) } ?: flowOf(null)
                                 }.collectAsStateWithLifecycle(null)
+                                val quoteStatus by remember(graph.quoteSync) { graph.quoteSync.observeStatus() }
+                                    .collectAsStateWithLifecycle(null)
                                 val encryption = graph.encryption
                                 val encryptionState by remember(encryption) {
                                     if (encryption.available) encryption.observeState() else flowOf(null)
@@ -602,6 +604,9 @@ private fun SessionRoot(
                                     billImagesSummary = billImagesSummaryText(imageUsage),
                                     onAi = if (ai != null) ({ open(AiSettingsKey) }) else null,
                                     aiSummary = aiSummary?.let { (report, host) -> aiSummaryText(report, host) }.orEmpty(),
+                                    onPrices = if (quoteStatus?.available == true) ({ open(PriceSettingsKey) }) else null,
+                                    pricesSummary = quoteStatus?.let { dev.valnook.feature.prices.priceSummaryText(it) }
+                                        .orEmpty(),
                                     onQuickEntry = if (bills != null) ({ open(QuickEntryKey) }) else null,
                                     quickEntrySummary = dev.valnook.feature.settings.quickEntrySummary(quickSettings),
                                     onEncryption = if (encryption.available) ({ open(EncryptionKey) }) else null,
@@ -609,6 +614,7 @@ private fun SessionRoot(
                             }
                             aiEntries(graph, open, pop, appContext, toolbars, { aiGuideFill }, { aiGuideFill = it },
                                 { aiDirty = it })
+                            priceEntries(graph, open, pop)
                             settingsEntries(active, sessions, webAdmin, open, back, pop, appContext, scope, toolbars,
                                 walletOverview.cache, quickEntry, { quickSettings }, { aiFeatures.chatEntry },
                                 { stack.last() }, updateNavigationToolbar, updateFxToolbar)

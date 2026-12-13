@@ -272,7 +272,8 @@ class EncryptionViewModel(
         val before = state.value.sensitiveSync
         val wanted = sync.copy(cvv = sync.cards && sync.cvv)
         if (wanted == before) return
-        val stopped = before.cards && !wanted.cards || before.cvv && !wanted.cvv || before.aiKey && !wanted.aiKey
+        val stopped = before.cards && !wanted.cards || before.cvv && !wanted.cvv || before.aiKey && !wanted.aiKey ||
+            before.quoteKeys && !wanted.quoteKeys
         act {
             service.setSensitiveSync(wanted)
             if (stopped) mutable.update { it.copy(notice = EncryptionNotice.SYNC_STOPPED) }

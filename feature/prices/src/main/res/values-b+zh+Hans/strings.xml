@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prices_title">价格数据</string>
+    <string name="prices_guide_title">价格数据引导</string>
+    <string name="prices_guide_hint">第一次使用？先看新手引导</string>
+    <string name="prices_cancel">取消</string>
+    <string name="prices_continue">继续</string>
+
+    <string name="prices_eodhd_use">用于历史收盘价和其他市场。只在你手动操作时使用，每次使用前会确认。</string>
+    <string name="prices_eodhd_free">免费账户只有最近 1 年的历史，每天 20 次。</string>
+    <string name="prices_finnhub_use">美股和美国 ETF。每天 %1$s 后第一次打开 App 时，更新上一个交易日的收盘价。</string>
+
+    <string name="prices_key_label">Key</string>
+    <string name="prices_key_paste_hint">粘贴 key</string>
+    <string name="prices_key_paste">粘贴</string>
+    <string name="prices_key_save">保存并验证</string>
+    <string name="prices_key_check">验证</string>
+    <string name="prices_key_clear">清除 key</string>
+    <string name="prices_key_none">未填写 key</string>
+    <plurals name="prices_key_pasted">
+        <item quantity="other">已粘贴，%1$d 个字符</item>
+    </plurals>
+    <string name="prices_key_verified">已保存，验证通过</string>
+    <string name="prices_key_unchecked">已保存，尚未验证</string>
+    <string name="prices_key_checking">正在验证…</string>
+
+    <string name="prices_account_free">免费账户</string>
+    <string name="prices_account_paid">付费账户</string>
+    <string name="prices_account_usage">今天已用 %1$d 次 · 剩余 %2$d 次 · %3$s 重置</string>
+    <string name="prices_account_unknown">今天剩余次数未知</string>
+    <string name="prices_account_loading">正在读取剩余次数…</string>
+    <string name="prices_account_refresh">刷新</string>
+
+    <string name="prices_auto_title">自动更新</string>
+    <string name="prices_auto_summary">开启了自动更新的品种，每个交易日更新收盘价。</string>
+    <string name="prices_auto_needs_key">需要 Finnhub 的 key。</string>
+    <string name="prices_last_run_never">还没有更新过</string>
+    <string name="prices_last_run_ok">上次更新：%1$s</string>
+    <string name="prices_last_run_failed">%1$s 更新失败：%2$s</string>
+    <string name="prices_running">正在更新…</string>
+    <string name="prices_update_now">立即更新</string>
+
+    <string name="prices_note_accuracy">数据可能有误差。</string>
+    <string name="prices_note_terms">数据经你自己的 EODHD、Finnhub 账户获取，使用须遵守它们的条款。</string>
+    <string name="prices_note_backup">key 默认只存在本机；要放进加密备份，在「加密」里打开。</string>
+
+    <string name="prices_notice_title">开启自动更新</string>
+    <string name="prices_notice_sent">发往 finnhub.io 的内容：每个品种在 Finnhub 的代码和你的 Finnhub key。</string>
+    <string name="prices_notice_when">什么时候：每天 %1$s 后第一次打开 App 时，每个品种一次。</string>
+    <string name="prices_notice_seen">Finnhub 能看到你的 IP 地址和每次请求的时间。</string>
+    <string name="prices_notice_eodhd">EODHD 只在你手动操作时请求，每次都会先确认。</string>
+    <string name="prices_notice_disclaimer">价格仅供参考。</string>
+    <string name="prices_notice_skip">不再显示</string>
+    <string name="prices_notice_enable">开启</string>
+
+    <string name="prices_summary_none">未设置</string>
+    <string name="prices_summary_auto">%1$s · 自动更新已开启</string>
+
+    <string name="prices_eodhd_confirm_title">使用 EODHD</string>
+    <plurals name="prices_eodhd_calls_needed">
+        <item quantity="other">本次需要 %1$d 次。</item>
+    </plurals>
+    <string name="prices_eodhd_calls_left">今天还剩 %1$d 次（%2$s 重置）。</string>
+    <string name="prices_eodhd_calls_unknown">今天剩余次数未知。</string>
+
+    <string name="prices_error_no_key">未填写 key。</string>
+    <string name="prices_error_key_invalid">key 无效。</string>
+    <string name="prices_error_quota">今天的 EODHD 次数已用完，北京时间 8 点重置。</string>
+    <string name="prices_error_not_found">数据源里没有这个代码。</string>
+    <string name="prices_error_not_covered">Finnhub 免费档不覆盖这个市场。</string>
+    <string name="prices_error_rate_limited">请求太频繁，请稍后再试。</string>
+    <string name="prices_error_network">连接失败。</string>
+    <string name="prices_error_timeout">连接超时。</string>
+    <string name="prices_error_service">数据源出错。</string>
+    <string name="prices_error_parse">无法读取数据源返回的内容。</string>
+    <string name="prices_error_storage">保存失败。</string>
+    <string name="prices_error_changed">期间品种有变动，没有保存。</string>
+
+    <string name="prices_guide_notice_title">注意事项</string>
+    <string name="prices_guide_notice_personal">数据来自第三方，只供个人使用，key 不要分享给别人。</string>
+    <string name="prices_guide_notice_closes">只有每天的收盘价，不是实时行情。</string>
+    <string name="prices_guide_notice_keys">两个 key 都是可选的：EODHD 管历史和其他市场，Finnhub 管美股每天的收盘价。</string>
+    <string name="prices_guide_notice_us">自动更新只覆盖美股和美国 ETF。</string>
+    <string name="prices_guide_notice_funds">不支持国内场外基金。</string>
+    <string name="prices_guide_notice_storage">key 默认只存在本机，可以选择放进加密备份。</string>
+    <string name="prices_guide_notice_network">部分网络环境可能连不上。</string>
+    <string name="prices_guide_eodhd_title">EODHD</string>
+    <string name="prices_guide_eodhd_body">历史收盘价，以及美股以外市场的价格：A 股、港股、美国共同基金等。只在你手动操作时使用。</string>
+    <string name="prices_guide_eodhd_step_1">在 eodhd.com 注册，免费档就可以开始。</string>
+    <string name="prices_guide_eodhd_step_2">在控制台复制 API token。</string>
+    <string name="prices_guide_step_paste">回到这里，点「粘贴」，再点「保存并验证」。</string>
+    <string name="prices_guide_eodhd_free">免费档：每天 20 次（北京时间 8 点重置），另送一次性额度；历史只有 1 年。</string>
+    <string name="prices_guide_finnhub_title">Finnhub</string>
+    <string name="prices_guide_finnhub_body">美股和美国 ETF：每个交易日的收盘价，自动获取。</string>
+    <string name="prices_guide_finnhub_step_1">在 finnhub.io 注册，免费档就够用。</string>
+    <string name="prices_guide_finnhub_step_2">在控制台复制 API key。</string>
+    <string name="prices_guide_finnhub_free">免费档：每分钟 60 次，没有每日上限；只有美股，没有历史。</string>
+    <string name="prices_guide_link_title">关联品种</string>
+    <string name="prices_guide_link_body">在品种编辑页打开「价格数据」，搜索它的代码。</string>
+    <string name="prices_guide_link_auto">自动更新每日收盘价：美股和美国 ETF，需要 Finnhub key。开启后不能再手动改价。</string>
+    <string name="prices_guide_link_history">获取历史收盘价：需要 EODHD key。取到的这段时间里的手动价格会被替换。</string>
+    <string name="prices_guide_link_note">没有关联的品种，价格照旧由你手动填写。</string>
+    <string name="prices_guide_done">去填写 key</string>
+</resources>

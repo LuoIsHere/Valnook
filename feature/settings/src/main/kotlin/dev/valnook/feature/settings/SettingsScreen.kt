@@ -114,6 +114,9 @@ fun SettingsHome(
     /** Settings → AI; null hides the entry (demo mode). */
     onAi: (() -> Unit)? = null,
     aiSummary: String = "",
+    /** Settings -> Price data; null hides the entry (demo mode). */
+    onPrices: (() -> Unit)? = null,
+    pricesSummary: String = "",
     /** Settings → Quick bookkeeping; null hides the entry (no bills in this data). */
     onQuickEntry: (() -> Unit)? = null,
     quickEntrySummary: String = "",
@@ -162,6 +165,11 @@ fun SettingsHome(
             if (onAi != null) {
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
                 SettingEntry(stringResource(R.string.settings_ai), aiSummary, onAi, Modifier.testTag("settings-ai"))
+            }
+            if (onPrices != null) {
+                HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
+                SettingEntry(stringResource(R.string.settings_prices), pricesSummary, onPrices,
+                    Modifier.testTag("settings-prices"))
             }
             if (onReimbursements != null) {
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))

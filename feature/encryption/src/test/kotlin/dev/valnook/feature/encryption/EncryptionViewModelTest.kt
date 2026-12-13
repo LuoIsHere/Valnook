@@ -372,6 +372,18 @@ class EncryptionViewModelTest {
         assertEquals(SensitiveSync(aiKey = true), vm.state.value.sensitiveSync)
     }
 
+    @Test fun the_price_data_keys_switch_is_its_own_and_turning_it_off_says_old_backups_hold_them() {
+        val service = FakeService()
+        val vm = onVm(service)
+        vm.setSensitiveSync(SensitiveSync(quoteKeys = true))
+        assertNull(vm.state.value.notice)
+        assertEquals(SensitiveSync(quoteKeys = true), service.syncs.last())
+        service.sync.value = SensitiveSync(quoteKeys = true)
+        vm.setSensitiveSync(SensitiveSync(quoteKeys = false))
+        assertEquals(EncryptionNotice.SYNC_STOPPED, vm.state.value.notice)
+        assertEquals(SensitiveSync(), service.syncs.last())
+    }
+
     @Test fun a_device_still_uploading_plain_backups_is_shown() {
         val cloudState = MutableStateFlow(CloudBackupRuntimeState())
         val cloud = object : CloudBackupService by UnavailableCloudBackupService {

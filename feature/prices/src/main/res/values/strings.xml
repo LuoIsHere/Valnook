@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prices_title">Price data</string>
+    <string name="prices_guide_title">Price data guide</string>
+    <string name="prices_guide_hint">New to price data? Read the guide</string>
+    <string name="prices_cancel">Cancel</string>
+    <string name="prices_continue">Continue</string>
+
+    <string name="prices_eodhd_use">History and other markets. Used only when you ask, and confirmed each time.</string>
+    <string name="prices_eodhd_free">A free account has one year of history and 20 calls a day.</string>
+    <string name="prices_finnhub_use">US stocks and ETFs. Each day after %1$s, the first time the app opens, the last trading day\'s close is fetched.</string>
+
+    <string name="prices_key_label">Key</string>
+    <string name="prices_key_paste_hint">Paste the key</string>
+    <string name="prices_key_paste">Paste</string>
+    <string name="prices_key_save">Save and check</string>
+    <string name="prices_key_check">Check</string>
+    <string name="prices_key_clear">Remove key</string>
+    <string name="prices_key_none">No key saved</string>
+    <plurals name="prices_key_pasted">
+        <item quantity="one">Pasted, %1$d character</item>
+        <item quantity="other">Pasted, %1$d characters</item>
+    </plurals>
+    <string name="prices_key_verified">Saved and checked</string>
+    <string name="prices_key_unchecked">Saved, not checked</string>
+    <string name="prices_key_checking">Checking…</string>
+
+    <string name="prices_account_free">Free account</string>
+    <string name="prices_account_paid">Paid account</string>
+    <string name="prices_account_usage">Used today: %1$d · Left: %2$d · Resets at %3$s</string>
+    <string name="prices_account_unknown">Calls left today: unknown</string>
+    <string name="prices_account_loading">Reading calls left…</string>
+    <string name="prices_account_refresh">Refresh</string>
+
+    <string name="prices_auto_title">Update daily</string>
+    <string name="prices_auto_summary">Instruments set to update daily get each trading day\'s close.</string>
+    <string name="prices_auto_needs_key">Needs a Finnhub key.</string>
+    <string name="prices_last_run_never">Not updated yet</string>
+    <string name="prices_last_run_ok">Last update: %1$s</string>
+    <string name="prices_last_run_failed">Update at %1$s failed: %2$s</string>
+    <string name="prices_running">Updating…</string>
+    <string name="prices_update_now">Update now</string>
+
+    <string name="prices_note_accuracy">Prices may contain errors.</string>
+    <string name="prices_note_terms">Data is fetched with your own EODHD and Finnhub accounts; their terms apply.</string>
+    <string name="prices_note_backup">Keys stay on this device. To include them in encrypted backups, turn it on under Encryption.</string>
+
+    <string name="prices_notice_title">Turn on daily updates</string>
+    <string name="prices_notice_sent">Sent to finnhub.io: each instrument\'s Finnhub code and your Finnhub key.</string>
+    <string name="prices_notice_when">When: the first time the app opens after %1$s each day, once per instrument.</string>
+    <string name="prices_notice_seen">Finnhub sees your IP address and when each request is made.</string>
+    <string name="prices_notice_eodhd">EODHD is asked only when you act, and you confirm each time.</string>
+    <string name="prices_notice_disclaimer">Prices are for reference only.</string>
+    <string name="prices_notice_skip">Don\'t show again</string>
+    <string name="prices_notice_enable">Turn on</string>
+
+    <string name="prices_summary_none">Not set up</string>
+    <string name="prices_summary_auto">%1$s · Daily updates on</string>
+
+    <string name="prices_eodhd_confirm_title">Use EODHD</string>
+    <plurals name="prices_eodhd_calls_needed">
+        <item quantity="one">This takes %1$d call.</item>
+        <item quantity="other">This takes %1$d calls.</item>
+    </plurals>
+    <string name="prices_eodhd_calls_left">Left today: %1$d (resets at %2$s).</string>
+    <string name="prices_eodhd_calls_unknown">Calls left today: unknown.</string>
+
+    <!-- Named as the services' terms name them, in English in every language. -->
+    <string name="prices_source_eodhd" translatable="false">Price data from EODHD</string>
+    <string name="prices_source_finnhub" translatable="false">Price data from Finnhub</string>
+    <string name="prices_source_both" translatable="false">Price data from EODHD, Finnhub</string>
+
+    <string name="prices_error_no_key">No key saved.</string>
+    <string name="prices_error_key_invalid">The key was refused.</string>
+    <string name="prices_error_quota">Today\'s EODHD calls are used up. They reset at 08:00 Beijing time.</string>
+    <string name="prices_error_not_found">The service doesn\'t know this code.</string>
+    <string name="prices_error_not_covered">Finnhub\'s free plan doesn\'t cover this market.</string>
+    <string name="prices_error_rate_limited">Too many requests. Try again in a minute.</string>
+    <string name="prices_error_network">Couldn\'t connect.</string>
+    <string name="prices_error_timeout">The service didn\'t answer in time.</string>
+    <string name="prices_error_service">The service had a problem.</string>
+    <string name="prices_error_parse">The service\'s answer couldn\'t be read.</string>
+    <string name="prices_error_storage">Couldn\'t save.</string>
+    <string name="prices_error_changed">The instrument changed meanwhile. Nothing was saved.</string>
+
+    <string name="prices_guide_notice_title">Before you start</string>
+    <string name="prices_guide_notice_personal">Prices come from third parties and are for your own use. Don\'t share your keys.</string>
+    <string name="prices_guide_notice_closes">Only daily closing prices, not live quotes.</string>
+    <string name="prices_guide_notice_keys">Both keys are optional: EODHD for history and other markets, Finnhub for daily US closes.</string>
+    <string name="prices_guide_notice_us">Daily updates cover US stocks and ETFs only.</string>
+    <string name="prices_guide_notice_funds">Chinese mainland over-the-counter funds aren\'t covered.</string>
+    <string name="prices_guide_notice_storage">Keys stay on this device unless you include them in encrypted backups.</string>
+    <string name="prices_guide_notice_network">Some networks may not reach these services.</string>
+    <string name="prices_guide_eodhd_title">EODHD</string>
+    <string name="prices_guide_eodhd_body">History, and prices for markets beyond the US: China A shares, Hong Kong, US mutual funds. Used only when you ask.</string>
+    <string name="prices_guide_eodhd_step_1">Sign up at eodhd.com. The free plan is enough to start.</string>
+    <string name="prices_guide_eodhd_step_2">In your dashboard, copy the API token.</string>
+    <string name="prices_guide_step_paste">Come back here, tap Paste, then Save and check.</string>
+    <string name="prices_guide_eodhd_free">Free: 20 calls a day, reset at 08:00 Beijing time, plus a one-time bonus; one year of history.</string>
+    <string name="prices_guide_finnhub_title">Finnhub</string>
+    <string name="prices_guide_finnhub_body">US stocks and ETFs: each trading day\'s close, fetched by itself.</string>
+    <string name="prices_guide_finnhub_step_1">Sign up at finnhub.io. The free plan is enough.</string>
+    <string name="prices_guide_finnhub_step_2">In your dashboard, copy the API key.</string>
+    <string name="prices_guide_finnhub_free">Free: 60 calls a minute and no daily limit; US markets only, no history.</string>
+    <string name="prices_guide_link_title">Link instruments</string>
+    <string name="prices_guide_link_body">On an instrument\'s edit page, turn on Price data and search for its code.</string>
+    <string name="prices_guide_link_auto">Update daily: US stocks and ETFs, with a Finnhub key. The price then can\'t be edited by hand.</string>
+    <string name="prices_guide_link_history">Fetch history: with an EODHD key. Typed prices in the fetched period are replaced.</string>
+    <string name="prices_guide_link_note">Without a link, an instrument\'s price stays as you enter it.</string>
+    <string name="prices_guide_done">Set up keys</string>
+</resources>

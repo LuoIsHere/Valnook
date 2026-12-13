@@ -20,8 +20,8 @@ import dev.valnook.designsystem.SwitchRow
 import dev.valnook.domain.encryption.BackupEncryptionState
 
 /**
- * What this device's encrypted backups carry besides the data: the card backs, their CVVs only with them, and the AI
- * key. The switches work only while encryption is on; while it is off they show off and say why, and in the other
+ * What this device's encrypted backups carry besides the data: the card backs, their CVVs only with them, the AI
+ * key and the price data keys. The switches work only while encryption is on; while it is off they show off and say why, and in the other
  * states they wait for it to settle. Turning one off says, here beside it, that backups already made still hold it.
  */
 @Composable
@@ -45,6 +45,10 @@ internal fun SensitiveSyncSection(state: EncryptionUiState, locked: Boolean, vm:
                 SwitchRow(stringResource(R.string.sync_ai_key_label), sync.aiKey,
                     { vm.setSensitiveSync(sync.copy(aiKey = it)) }, Modifier.testTag("sync-ai-key"),
                     summary = stringResource(R.string.sync_ai_key_description), enabled = enabled,
+                    contentPadding = padding)
+                SwitchRow(stringResource(R.string.sync_quote_keys_label), sync.quoteKeys,
+                    { vm.setSensitiveSync(sync.copy(quoteKeys = it)) }, Modifier.testTag("sync-quote-keys"),
+                    summary = stringResource(R.string.sync_quote_keys_description), enabled = enabled,
                     contentPadding = padding)
                 if (status == BackupEncryptionState.Off) {
                     Text(stringResource(R.string.sync_needs_encryption), Modifier.testTag("sync-needs-encryption"),

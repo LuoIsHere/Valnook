@@ -66,6 +66,8 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
     QuickEntryKey -> stringResource(dev.valnook.feature.settings.R.string.settings_quick_entry)
     AiPromptKey -> stringResource(dev.valnook.feature.ai.R.string.ai_prompt_title)
     AiGuideKey -> stringResource(dev.valnook.feature.ai.R.string.ai_guide_title)
+    PriceSettingsKey -> stringResource(dev.valnook.feature.prices.R.string.prices_title)
+    PriceGuideKey -> stringResource(dev.valnook.feature.prices.R.string.prices_guide_title)
     AiChatKey -> aiChatTitle ?: stringResource(dev.valnook.feature.ai.R.string.ai_chat_title)
     AccountsKey, HiddenAccountsKey -> stringResource(R.string.nav_accounts)
     InvestmentsKey, HiddenInvestmentsKey -> stringResource(R.string.nav_investments)
@@ -152,6 +154,13 @@ internal fun RootTopBarActions(current: NavKey, walletDetail: Boolean, wallet: W
         AiSettingsKey -> {
             val guideLabel = stringResource(dev.valnook.feature.ai.R.string.ai_guide_title)
             IconButton({ open(AiGuideKey) }, Modifier.testTag("ai-guide-open").semantics { contentDescription = guideLabel }) {
+                FaIcon(FaIcons.circleQuestion, null, Modifier.size(20.dp))
+            }
+        }
+        PriceSettingsKey -> {
+            val guideLabel = stringResource(dev.valnook.feature.prices.R.string.prices_guide_title)
+            IconButton({ open(PriceGuideKey) }, Modifier.testTag("price-guide-open")
+                .semantics { contentDescription = guideLabel }) {
                 FaIcon(FaIcons.circleQuestion, null, Modifier.size(20.dp))
             }
         }
