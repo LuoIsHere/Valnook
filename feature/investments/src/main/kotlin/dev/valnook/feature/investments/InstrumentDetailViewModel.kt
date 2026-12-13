@@ -3,6 +3,9 @@ package dev.valnook.feature.investments
 import androidx.lifecycle.*
 import dev.valnook.domain.calculation.AssetValuation
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
+import dev.valnook.domain.calculation.PriceRange
+import dev.valnook.domain.calculation.PriceSummary
+import dev.valnook.domain.calculation.PriceTrend
 import dev.valnook.domain.command.SubmissionPhase
 import dev.valnook.domain.command.SubmissionSession
 import dev.valnook.domain.model.*
@@ -29,10 +32,40 @@ sealed interface InstrumentDetailState {
     data object Loading : InstrumentDetailState
     data object Failed : InstrumentDetailState
     data object Missing : InstrumentDetailState
-    /** [accounts] are every account, in their order, for choosing where to buy. */
+    /**
+     * [accounts] are every account, in their order, for choosing where to buy. [prices] are the last price of each
+     * recorded day, newest first; [trend] is what the chart draws of them.
+     */
     data class Ready(val instrument: Instrument, val holdings: List<InstrumentHolding>, val accounts: List<SavingsAccount>,
-        val totals: InstrumentTotals, val prices: List<InstrumentPricePoint>) : InstrumentDetailState
+        val totals: InstrumentTotals, val prices: List<InstrumentPricePoint>,
+        val trend: PriceTrendView = PriceTrendView.EMPTY) : InstrumentDetailState
 }
+
+/**
+ * The price trend as drawn: [range] is the one shown, which is [PriceRange.ALL] when the chosen range holds fewer than
+ * two prices; [points] are oldest first and thinned to at most [PriceTrend.MAX_DRAWN_POINTS]; [summary] covers every
+ * price in the range, so thinning never changes what is read out. [choosable] is false while one price is all there is
+ * and every range would look the same.
+ */
+data class PriceTrendView(val range: PriceRange, val points: List<InstrumentPricePoint>, val summary: PriceSummary?,
+    val choosable: Boolean) {
+    companion object { val EMPTY = PriceTrendView(PriceRange.ALL, emptyList(), null, false) }
+}
+
+/** Which range each instrument's price trend showed last. Kept on this device only, never in a backup. */
+interface PriceRangeMemory {
+    fun read(instrumentId: Long): PriceRange?
+    fun write(instrumentId: Long, range: PriceRange)
+
+    /** Remembers nothing: every visit opens at [DEFAULT_PRICE_RANGE]. */
+    object None : PriceRangeMemory {
+        override fun read(instrumentId: Long): PriceRange? = null
+        override fun write(instrumentId: Long, range: PriceRange) = Unit
+    }
+}
+
+/** The range a trend opens at before one is chosen for the instrument. */
+val DEFAULT_PRICE_RANGE = PriceRange.ONE_YEAR
 
 /** The price dialog's input and its one request. */
 class PriceEditor(val operationId: String, val instrument: Instrument, val session: SubmissionSession) {
@@ -50,26 +83,35 @@ data class InstrumentTradesState(val rows: List<Trade> = emptyList(), val hasMor
 class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewRepository,
     private val investments: InvestmentRepository, instruments: InstrumentRepository,
     private val saved: SavedStateHandle, private val clock: Clock = Clock.systemDefaultZone(),
-    private val commands: FinancialCommands? = null) : ViewModel() {
+    private val commands: FinancialCommands? = null, private val ranges: PriceRangeMemory = PriceRangeMemory.None) : ViewModel() {
     val month = saved.getStateFlow("ledgerMonth", YearMonth.now(clock).toString())
     /** The account whose trades are shown, or null for all of them. */
     val accountFilter = saved.getStateFlow<Long?>("accountFilter", null)
     fun selectMonth(value: YearMonth) { saved["ledgerMonth"] = value.toString() }
     fun selectAccount(id: Long?) { saved["accountFilter"] = id }
 
+    /** The range chosen for this instrument's trend; the trend itself may fall back to every price. */
+    val priceRange = MutableStateFlow(ranges.read(instrumentId) ?: DEFAULT_PRICE_RANGE)
+    fun selectPriceRange(range: PriceRange) {
+        priceRange.value = range
+        ranges.write(instrumentId, range)
+    }
+
     // Read once per change for both the page and the account filter. A failure travels as a value: shared flows
     // do not pass errors on, and the page shows it as Failed.
     private val snapshots = overview.observeSnapshot().map { Result.success(it) }.catch { emit(Result.failure(it)) }
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(0), replay = 1)
 
+    // Every recorded day: the chosen range is cut from them here, not in the query.
     val state: StateFlow<InstrumentDetailState> = combine(snapshots.map { it.getOrThrow() },
-        instruments.observePriceHistory(instrumentId).catch { emit(emptyList()) },
-        investments.observeInstrumentDividends(instrumentId).catch { emit(0L) }) { snapshot, prices, dividends ->
-        build(snapshot, prices, dividends)
+        instruments.observePriceHistory(instrumentId, Int.MAX_VALUE).catch { emit(emptyList()) },
+        investments.observeInstrumentDividends(instrumentId).catch { emit(0L) }, priceRange) { snapshot, prices, dividends, range ->
+        build(snapshot, prices, dividends, range)
     }.flowOn(Dispatchers.Default).catch { emit(InstrumentDetailState.Failed) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), InstrumentDetailState.Loading)
 
-    private fun build(snapshot: AssetSnapshot, prices: List<InstrumentPricePoint>, dividendsMinor: Long): InstrumentDetailState {
+    private fun build(snapshot: AssetSnapshot, prices: List<InstrumentPricePoint>, dividendsMinor: Long,
+        range: PriceRange): InstrumentDetailState {
         val instrument = snapshot.instruments.firstOrNull { it.id == instrumentId } ?: return InstrumentDetailState.Missing
         val order = snapshot.accounts.withIndex().associate { it.value.id to it.index }
         val accounts = snapshot.accounts.associateBy { it.id }
@@ -82,7 +124,18 @@ class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewReposi
             .sortedWith(compareByDescending<InstrumentHolding> { it.position.holding_quantity_e8 > 0 }
                 .thenByDescending { it.marketValue }.thenBy { order[it.account.id] ?: Int.MAX_VALUE })
         return InstrumentDetailState.Ready(instrument, holdings, snapshot.accounts,
-            totals(holdings).copy(dividends = BigDecimal.valueOf(dividendsMinor, instrument.currency.fraction_digits)), prices)
+            totals(holdings).copy(dividends = BigDecimal.valueOf(dividendsMinor, instrument.currency.fraction_digits)), prices,
+            trend(instrument, prices, range))
+    }
+
+    private fun trend(instrument: Instrument, prices: List<InstrumentPricePoint>, range: PriceRange): PriceTrendView {
+        // Before any recorded price, today's price stands alone. Reversed before a stable sort, so prices at one
+        // moment keep their record order.
+        val oldestFirst = prices.ifEmpty { listOf(InstrumentPricePoint(instrument.priceUpdatedAtMs, instrument.currentPriceE5)) }
+            .asReversed().sortedBy { it.atMs }
+        val window = PriceTrend.window(oldestFirst, range, clock.millis())
+        return PriceTrendView(window.range, PriceTrend.sample(window.points), PriceTrend.summary(window.points),
+            choosable = oldestFirst.size >= 2)
     }
 
     private fun totals(holdings: List<InstrumentHolding>): InstrumentTotals {

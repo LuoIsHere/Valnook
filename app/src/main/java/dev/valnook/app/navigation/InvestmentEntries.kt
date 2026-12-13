@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.navigation3.runtime.*
@@ -53,8 +54,9 @@ internal fun EntryProviderScope<NavKey>.investmentEntries(graph: AppGraph, open:
         InstrumentLibrary(vm, { open(InstrumentKey(it)) })
     }
     entry<InstrumentKey> { route ->
+        val ranges = PriceRangePreferences.of(LocalContext.current)
         val vm = pageViewModel { InstrumentDetailViewModel(route.id, graph.overview, graph.investments, graph.instruments,
-            createSavedStateHandle(), graph.clock, graph.commands) }
+            createSavedStateHandle(), graph.clock, graph.commands, ranges) }
         InstrumentDetail(vm, route.accountId, { onTitleReserve(route, it) },
             onTrade = { accountId, tradeId, dividend -> open(TradeDetailKey(accountId, tradeId, dividend)) },
             onBuy = { accountId, positionId -> open(TradeFormKey(accountId, TradeFormMode.CREATE, route.id, positionId,

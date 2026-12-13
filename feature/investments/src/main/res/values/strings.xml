@@ -153,6 +153,16 @@
     <string name="instrument_buy_into">Buy into which account</string>
     <string name="instrument_sell_from">Sell from which account</string>
     <string name="instrument_price_trend">Price trend</string>
+    <string name="instrument_price_trend_summary">%1$s to %2$s, high %3$s, low %4$s, latest %5$s</string>
+    <string name="instrument_trend_range_1m">1M</string>
+    <string name="instrument_trend_range_3m">3M</string>
+    <string name="instrument_trend_range_1y">1Y</string>
+    <string name="instrument_trend_range_3y">3Y</string>
+    <string name="instrument_trend_range_all">All</string>
+    <string name="instrument_trend_range_1m_spoken">1 month</string>
+    <string name="instrument_trend_range_3m_spoken">3 months</string>
+    <string name="instrument_trend_range_1y_spoken">1 year</string>
+    <string name="instrument_trend_range_3y_spoken">3 years</string>
     <string name="instrument_holding_cost">%1$s units · cost %2$s</string>
     <string name="instrument_price_last">Last updated %1$s · %2$s</string>
     <string name="investment_holding_detail">%1$s units · price %2$s · cost %3$s</string>

@@ -149,6 +149,16 @@
     <string name="instrument_buy_into">买入到哪个账户</string>
     <string name="instrument_sell_from">从哪个账户卖出</string>
     <string name="instrument_price_trend">价格走势</string>
+    <string name="instrument_price_trend_summary">%1$s至%2$s，最高 %3$s，最低 %4$s，最新 %5$s</string>
+    <string name="instrument_trend_range_1m">1月</string>
+    <string name="instrument_trend_range_3m">3月</string>
+    <string name="instrument_trend_range_1y">1年</string>
+    <string name="instrument_trend_range_3y">3年</string>
+    <string name="instrument_trend_range_all">全部</string>
+    <string name="instrument_trend_range_1m_spoken">1 个月</string>
+    <string name="instrument_trend_range_3m_spoken">3 个月</string>
+    <string name="instrument_trend_range_1y_spoken">1 年</string>
+    <string name="instrument_trend_range_3y_spoken">3 年</string>
     <string name="instrument_holding_cost">%1$s 份 · 成本 %2$s</string>
     <string name="instrument_price_last">上次更新 %1$s · %2$s</string>
     <string name="investment_holding_detail">%1$s 份 · 现价 %2$s · 成本 %3$s</string>

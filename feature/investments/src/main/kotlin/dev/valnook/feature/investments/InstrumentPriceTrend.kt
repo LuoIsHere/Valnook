@@ -1,5 +1,8 @@
 package dev.valnook.feature.investments
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -7,10 +10,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.valnook.designsystem.CapsuleChoiceRow
 import dev.valnook.designsystem.TrendChart
 import dev.valnook.designsystem.shortDateText
 import dev.valnook.domain.calculation.CurvePoint
 import dev.valnook.domain.calculation.MonotoneCurve
+import dev.valnook.domain.calculation.PriceRange
+import dev.valnook.domain.calculation.PriceSummary
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.InstrumentPricePoint
 import java.math.BigDecimal
@@ -19,12 +28,10 @@ import java.math.BigDecimal
 internal fun priceText(priceE5: Long): String = BigDecimal.valueOf(priceE5, 5).stripTrailingZeros().toPlainString()
 
 /**
- * The points the trend draws, oldest first, and where each sits across it by its time. One price is drawn as a
- * level line from edge to edge, so it is given twice.
+ * The points the trend draws, oldest first as given, and where each sits across it by its time. One price is drawn
+ * as a level line from edge to edge, so it is given twice.
  */
-internal fun pricePlot(prices: List<InstrumentPricePoint>): Pair<List<InstrumentPricePoint>, List<Float>> {
-    // [prices] come newest first; reversed before a stable sort, updates at one moment keep their record order.
-    val points = prices.reversed().sortedBy { it.atMs }
+internal fun pricePlot(points: List<InstrumentPricePoint>): Pair<List<InstrumentPricePoint>, List<Float>> {
     if (points.size == 1) return listOf(points[0], points[0]) to listOf(0f, 1f)
     val start = points.firstOrNull()?.atMs ?: 0L
     val span = (points.lastOrNull()?.atMs ?: 0L) - start
@@ -36,10 +43,10 @@ internal fun pricePlot(prices: List<InstrumentPricePoint>): Pair<List<Instrument
 
 /**
  * Only the recorded updates, placed by their dates and joined by a curve. [selected] indexes the plotted points;
- * the header shows the chosen one.
+ * the header shows the chosen one. [summary] is what a screen reader hears instead of every point.
  */
-@Composable internal fun InstrumentPriceTrend(points: List<InstrumentPricePoint>, positions: List<Float>, currency: Currency,
-    selected: Int?, onSelect: (Int?) -> Unit, labelAlpha: () -> Float, modifier: Modifier = Modifier) {
+@Composable internal fun InstrumentPriceTrend(points: List<InstrumentPricePoint>, positions: List<Float>, summary: PriceSummary?,
+    currency: Currency, selected: Int?, onSelect: (Int?) -> Unit, labelAlpha: () -> Float, modifier: Modifier = Modifier) {
     val locale = LocalConfiguration.current.locales[0]
     val values = remember(points) {
         val low = points.minOfOrNull { it.priceE5 } ?: 0L
@@ -54,10 +61,13 @@ internal fun pricePlot(prices: List<InstrumentPricePoint>): Pair<List<Instrument
     val chosen = (selected ?: points.lastIndex).let(points::getOrNull)
     val readout = chosen?.let { shortDateText(it.atMs, locale) + " · " + priceText(it.priceE5) + " " + currency.code }.orEmpty()
     val title = stringResource(R.string.instrument_price_trend)
-    // Every point read aloud; made once per set of points, not on each frame of a drag.
-    val description = remember(points, locale, title) {
-        title + "; " + points.distinct().joinToString("; ") { shortDateText(it.atMs, locale) + ": " + priceText(it.priceE5) }
+    // A range can hold years of prices, so it is read as its span and extremes, not point by point.
+    fun price(point: InstrumentPricePoint) = priceText(point.priceE5) + " " + currency.code
+    val text = summary?.let {
+        stringResource(R.string.instrument_price_trend_summary, shortDateText(it.first.atMs, locale),
+            shortDateText(it.last.atMs, locale), price(it.high), price(it.low), price(it.last))
     }
+    val description = if (text == null) title else "$title; $text"
     TrendChart(values, labels, selected, onSelect, curvePath = { group ->
         Path().apply {
             moveTo(group.first().x, group.first().y)
@@ -67,4 +77,31 @@ internal fun pricePlot(prices: List<InstrumentPricePoint>): Pair<List<Instrument
         }
     }, description = description, readout = readout, animationKey = "instrument-price", labelAlpha = labelAlpha,
         positions = positions, modifier = modifier.testTag("instrument-price-trend"))
+}
+
+/** The choice of how far back the trend reaches; the shown range is marked, which is ALL after a fall back. */
+@Composable internal fun PriceRangeChoice(shown: PriceRange, onChoose: (PriceRange) -> Unit, modifier: Modifier = Modifier) {
+    val labels = PriceRange.entries.associateWith { stringResource(rangeLabel(it)) }
+    val spoken = PriceRange.entries.associateWith { stringResource(rangeSpoken(it)) }
+    CapsuleChoiceRow(PriceRange.entries, shown, onChoose, modifier.fillMaxWidth().testTag("instrument-trend-range"),
+        optionModifier = { range -> Modifier.testTag("instrument-trend-range-${range.name}")
+            .semantics { contentDescription = spoken.getValue(range) } }, controlHeight = 32.dp) { range ->
+        Text(labels.getValue(range), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
+private fun rangeLabel(range: PriceRange) = when (range) {
+    PriceRange.ONE_MONTH -> R.string.instrument_trend_range_1m
+    PriceRange.THREE_MONTHS -> R.string.instrument_trend_range_3m
+    PriceRange.ONE_YEAR -> R.string.instrument_trend_range_1y
+    PriceRange.THREE_YEARS -> R.string.instrument_trend_range_3y
+    PriceRange.ALL -> R.string.instrument_trend_range_all
+}
+
+private fun rangeSpoken(range: PriceRange) = when (range) {
+    PriceRange.ONE_MONTH -> R.string.instrument_trend_range_1m_spoken
+    PriceRange.THREE_MONTHS -> R.string.instrument_trend_range_3m_spoken
+    PriceRange.ONE_YEAR -> R.string.instrument_trend_range_1y_spoken
+    PriceRange.THREE_YEARS -> R.string.instrument_trend_range_3y_spoken
+    PriceRange.ALL -> R.string.instrument_trend_range_all
 }

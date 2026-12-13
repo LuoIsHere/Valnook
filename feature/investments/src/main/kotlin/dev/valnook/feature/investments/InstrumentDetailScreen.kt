@@ -101,6 +101,9 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
         InstrumentHeader(collapse, ready, onTitleReserve, vm::openPriceEditor)
         LazyColumn(Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.background)
             .testTag("instrument-detail-list"), state = listState, contentPadding = pageContentPadding()) {
+            // Right under the chart while the header is open; scrolls away with the list once it closes.
+            if (ready.trend.choosable) item("trend-range") {
+                PriceRangeChoice(ready.trend.range, vm::selectPriceRange, Modifier.padding(bottom = Space.sm)) }
             item("summary") { HoldingSummary(instrument, ready.totals) }
             item("actions") {
                 Row(Modifier.fillMaxWidth().padding(top = Space.md), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -153,9 +156,8 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
     val instrument = ready.instrument
     val currency = instrument.currency
     val locale = LocalConfiguration.current.locales[0]
-    // Before any recorded price, today's price stands alone.
-    val prices = ready.prices.ifEmpty { listOf(InstrumentPricePoint(instrument.priceUpdatedAtMs, instrument.currentPriceE5)) }
-    val (points, positions) = remember(prices) { pricePlot(prices) }
+    val trend = ready.trend
+    val (points, positions) = remember(trend.points) { pricePlot(trend.points) }
     var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
     val selected = selectedIndex?.let(points::getOrNull)
     CollapsingBalanceHeader(collapse, priceText(instrument.currentPriceE5) + " " + currency.code,
@@ -176,7 +178,7 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
                 fading.fillMaxWidth().testTag("instrument-code"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }) { chartModifier ->
-        InstrumentPriceTrend(points, positions, currency, selectedIndex, { index ->
+        InstrumentPriceTrend(points, positions, trend.summary, currency, selectedIndex, { index ->
             // Ignored while closing: the chart is on its way out and may sit under the finger.
             selectedIndex = index.takeIf { collapse.progress <= 0f }
         }, { (1f - collapse.progress * 7f).coerceAtLeast(0f) }, chartModifier)

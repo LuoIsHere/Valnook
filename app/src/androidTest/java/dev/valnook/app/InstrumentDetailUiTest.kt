@@ -27,6 +27,13 @@ import dev.valnook.domain.money.DecimalRules as R
 import dev.valnook.domain.repository.*
 import dev.valnook.feature.investments.InstrumentDetail
 import dev.valnook.feature.investments.InstrumentDetailViewModel
+import dev.valnook.feature.investments.PriceRangeMemory
+import dev.valnook.domain.calculation.PriceRange
+import dev.valnook.domain.model.InstrumentPricePoint
+import androidx.compose.ui.semantics.SemanticsProperties
+import java.time.Clock
+import java.time.Duration
+import kotlinx.coroutines.flow.flowOf
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
@@ -84,10 +91,11 @@ class InstrumentDetailUiTest {
         commands.execute(RecordInvestmentTrade(id(), closedPosition, Direction.SELL, R.parse_e8("2"), R.parse_e8("115"), at(2, 10), false))
     }
 
-    private fun show(contextAccount: Long? = null) {
+    private fun show(contextAccount: Long? = null, instruments: InstrumentRepository = graph.instruments,
+        clock: Clock = graph.clock, ranges: PriceRangeMemory = PriceRangeMemory.None) {
         rule.runOnUiThread {
-            vm = InstrumentDetailViewModel(instrument, graph.overview, graph.investments, graph.instruments,
-                SavedStateHandle(), graph.clock, graph.commands)
+            vm = InstrumentDetailViewModel(instrument, graph.overview, graph.investments, instruments,
+                SavedStateHandle(), clock, graph.commands, ranges)
             store.put("instrument", vm)
             rule.activity.setContent {
                 val config = Configuration(LocalConfiguration.current).apply { setLocales(LocaleList(Locale.SIMPLIFIED_CHINESE)) }
@@ -213,6 +221,51 @@ class InstrumentDetailUiTest {
         chart.performTouchInput { up() }
         rule.waitForIdle()
         line.assertTextContains("更新", substring = true)
+    }
+
+    @Test fun the_trend_range_is_remembered_and_read_out_as_a_summary() = runBlocking<Unit> {
+        seed()
+        val now = LocalDateTime.of(2026, 10, 20, 12, 0).atZone(ZoneId.systemDefault()).toInstant()
+        fun daysAgo(days: Long, price: Long) = InstrumentPricePoint(now.minus(Duration.ofDays(days)).toEpochMilli(), price)
+        // Newest first, as the repository gives them: 120 yesterday, 110 and 90 within the year, 150 two years ago.
+        val history = listOf(daysAgo(1, 12_000_000), daysAgo(20, 11_000_000), daysAgo(200, 9_000_000), daysAgo(800, 15_000_000))
+        val prices = object : InstrumentRepository by graph.instruments {
+            override fun observePriceHistory(instrumentId: Long, limit: Int) = flowOf(history)
+        }
+        val memory = object : PriceRangeMemory {
+            val chosen = mutableMapOf<Long, PriceRange>()
+            override fun read(instrumentId: Long) = chosen[instrumentId]
+            override fun write(instrumentId: Long, range: PriceRange) { chosen[instrumentId] = range }
+        }
+        val clock = Clock.fixed(now, ZoneId.systemDefault())
+        fun spoken() = rule.onNodeWithTag("instrument-price-trend").fetchSemanticsNode()
+            .config[SemanticsProperties.ContentDescription].joinToString()
+        show(instruments = prices, clock = clock, ranges = memory)
+        // A year by default: the price from two years ago is left out of the reading.
+        rule.onNodeWithTag("instrument-trend-range-ONE_YEAR").assertIsSelected()
+        assertTrue(spoken(), spoken().contains("最高 120 CNY，最低 90 CNY，最新 120 CNY"))
+        save("trend-range-year")
+        rule.onNodeWithTag("instrument-trend-range-ALL").performClick()
+        rule.waitForIdle()
+        assertTrue(spoken(), spoken().contains("最高 150 CNY，最低 90 CNY，最新 120 CNY"))
+        rule.onNodeWithTag("instrument-trend-range-ONE_MONTH").performClick()
+        rule.waitForIdle()
+        assertTrue(spoken(), spoken().contains("最高 120 CNY，最低 110 CNY，最新 120 CNY"))
+        assertEquals(PriceRange.ONE_MONTH, memory.chosen[instrument])
+        // Opened again: the month chosen last time.
+        show(instruments = prices, clock = clock, ranges = memory)
+        rule.onNodeWithTag("instrument-trend-range-ONE_MONTH").assertIsSelected()
+        assertTrue(spoken(), spoken().contains("最低 110 CNY"))
+        // Fifteen days on, the month holds one price: the trend shows them all and marks All, keeping the choice.
+        show(instruments = prices, clock = Clock.fixed(now.plus(Duration.ofDays(15)), ZoneId.systemDefault()), ranges = memory)
+        rule.onNodeWithTag("instrument-trend-range-ALL").assertIsSelected()
+        assertEquals(PriceRange.ONE_MONTH, memory.chosen[instrument])
+    }
+
+    @Test fun one_price_offers_no_range_choice() {
+        seed(); show()
+        rule.onNodeWithTag("instrument-price-trend").assertExists()
+        rule.onNodeWithTag("instrument-trend-range").assertDoesNotExist()
     }
 
     @Test fun the_account_page_lists_the_accounts_that_can_take_it_and_marks_the_current_one() {
