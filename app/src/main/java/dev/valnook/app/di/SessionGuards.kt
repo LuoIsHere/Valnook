@@ -1,6 +1,5 @@
 package dev.valnook.app.di
 
-import dev.valnook.data.fx.FxSyncEngine
 import dev.valnook.domain.cloud.CloudAuthorizationGrant
 import dev.valnook.domain.cloud.CloudBackupError
 import dev.valnook.domain.cloud.CloudBackupException
@@ -31,6 +30,7 @@ import dev.valnook.domain.repository.SettingsWriter
 import dev.valnook.domain.repository.WalletPrivateContent
 import dev.valnook.domain.repository.WalletPrivateRepository
 import dev.valnook.domain.repository.WalletRepository
+import dev.valnook.fx.FxSyncEngine
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.flow.flowOf

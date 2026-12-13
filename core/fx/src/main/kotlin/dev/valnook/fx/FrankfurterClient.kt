@@ -1,4 +1,4 @@
-package dev.valnook.data.fx
+package dev.valnook.fx
 
 import dev.valnook.domain.model.Currency
 import java.io.ByteArrayOutputStream

@@ -1,6 +1,6 @@
-package dev.valnook.data.fx
+package dev.valnook.fx
 
-import dev.valnook.data.fx.FxSyncCoordinator.Companion.due
+import dev.valnook.fx.FxSyncCoordinator.Companion.due
 import dev.valnook.domain.fx.FxSyncTrigger
 import java.math.BigDecimal
 import java.time.LocalDate

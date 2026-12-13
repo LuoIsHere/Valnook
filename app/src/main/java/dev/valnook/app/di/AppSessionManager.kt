@@ -13,8 +13,6 @@ import dev.valnook.app.webadmin.WebBillSource
 import dev.valnook.data.database.DemoDateShift
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.encryption.SensitiveRestore
-import dev.valnook.data.fx.DisabledFxSyncEngine
-import dev.valnook.data.fx.FxSyncEngine
 import dev.valnook.data.image.BillImagePreferences
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.portability.StagedRestore
@@ -54,6 +52,8 @@ import dev.valnook.feature.ai.AiAvatars
 import dev.valnook.feature.ai.AiNotices
 import dev.valnook.feature.backup.CloudAuthorization
 import dev.valnook.feature.backup.UnavailableCloudAuthorization
+import dev.valnook.fx.DisabledFxSyncEngine
+import dev.valnook.fx.FxSyncEngine
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream

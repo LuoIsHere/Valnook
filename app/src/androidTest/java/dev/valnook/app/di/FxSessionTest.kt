@@ -4,9 +4,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.data.database.ValnookDatabase
-import dev.valnook.data.fx.FxSyncEngine
-import dev.valnook.data.fx.FxSyncOutcome
-import dev.valnook.data.fx.FxWriteGate
+import dev.valnook.fx.FxSyncEngine
+import dev.valnook.fx.FxSyncOutcome
+import dev.valnook.fx.FxWriteGate
 import dev.valnook.domain.fx.FxSyncNotice
 import dev.valnook.domain.fx.FxSyncStatus
 import dev.valnook.domain.fx.FxSyncTrigger

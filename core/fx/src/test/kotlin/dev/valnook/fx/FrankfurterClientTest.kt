@@ -1,4 +1,4 @@
-package dev.valnook.data.fx
+package dev.valnook.fx
 
 import java.io.IOException
 import java.math.BigDecimal

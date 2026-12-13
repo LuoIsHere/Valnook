@@ -1,4 +1,4 @@
-package dev.valnook.data
+package dev.valnook.fx
 
 import android.content.Context
 import androidx.room.Room
@@ -6,12 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.data.database.StatisticsCacheEntity
 import dev.valnook.data.database.ValnookDatabase
-import dev.valnook.data.fx.FrankfurterClient
-import dev.valnook.data.fx.FrankfurterResponse
-import dev.valnook.data.fx.FrankfurterTransport
-import dev.valnook.data.fx.FxSyncCoordinator
-import dev.valnook.data.fx.FxSyncOutcome
-import dev.valnook.data.fx.FxWriteGate
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.fx.FxSyncError
@@ -28,6 +22,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -410,3 +405,5 @@ class FxSyncCoordinatorTest {
         assertEquals(day("2026-10-25"), db.statistics().state()!!.earliest_invalidated_epoch_day)
     }
 }
+
+private fun testOperationId(): String = UUID.randomUUID().toString()

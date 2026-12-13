@@ -81,7 +81,7 @@ object TestModule {
         coordinator: dev.valnook.data.cloud.CloudBackupCoordinator): CloudBackupService = coordinator
     @Provides @Singleton fun cloudAuthorization(): CloudAuthorization = UnavailableCloudAuthorization
     // UI tests never go online; automatic rates stay inert unless a test supplies its own engine.
-    @Provides @Singleton fun fxSyncEngine(): dev.valnook.data.fx.FxSyncEngine = dev.valnook.data.fx.DisabledFxSyncEngine
+    @Provides @Singleton fun fxSyncEngine(): dev.valnook.fx.FxSyncEngine = dev.valnook.fx.DisabledFxSyncEngine
 }
 
 /** The test's real database graph, for what pages cannot reach (the AI check report). */

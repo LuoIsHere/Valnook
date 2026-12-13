@@ -1,4 +1,4 @@
-package dev.valnook.data.fx
+package dev.valnook.fx
 
 import androidx.room.withTransaction
 import dev.valnook.data.audit.AuditRecorder
@@ -334,9 +334,10 @@ internal class FxSyncCoordinator(
     private suspend fun readStatus(): FxSyncStatus {
         val state = db.fx().localState() ?: return FxSyncStatus(available = true)
         val base = db.fx().baseCurrency()
-        val missing = if (state.auto_enabled && base != null && state.last_success_day != null)
-            missingOn(base, state.last_success_day) else emptyList()
-        val sources = if (base != null && state.last_success_day != null) db.fx().historyOn(base, state.last_success_day)
+        val lastDay = state.last_success_day
+        val missing = if (state.auto_enabled && base != null && lastDay != null)
+            missingOn(base, lastDay) else emptyList()
+        val sources = if (base != null && lastDay != null) db.fx().historyOn(base, lastDay)
             .associate { it.quote_currency to LocalDate.ofEpochDay(it.source_date) } else emptyMap()
         return FxSyncStatus(
             available = true,

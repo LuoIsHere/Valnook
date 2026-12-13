@@ -35,8 +35,6 @@ import dev.valnook.data.encryption.BackupKeyStore
 import dev.valnook.data.encryption.SensitiveBackupSource
 import dev.valnook.data.encryption.createBackupEncryptionService
 import dev.valnook.data.encryption.createCardBackRecovery
-import dev.valnook.data.fx.FxSyncEngine
-import dev.valnook.data.fx.createFxSyncCoordinator
 import dev.valnook.data.image.BillImagePreferences
 import dev.valnook.data.image.BillImageStore
 import dev.valnook.data.image.LocalBillImageLibrary
@@ -66,6 +64,8 @@ import dev.valnook.domain.repository.BillImageLibrary
 import dev.valnook.domain.repository.BillImageStorage
 import dev.valnook.domain.webadmin.WebAdminReadRepository
 import dev.valnook.feature.backup.CloudAuthorization
+import dev.valnook.fx.FxSyncEngine
+import dev.valnook.fx.createFxSyncCoordinator
 import dev.valnook.webadmin.RoomWebAdminReadRepository
 import java.io.File
 import java.time.Clock
