@@ -59,6 +59,8 @@ class QuoteSyncCoordinatorTest {
     private val eodhdCloses = mutableMapOf<String, Map<String, String>>()
     private var eodhdStatus = 200
     private val eodhdAsked = mutableListOf<String>()
+    /** The start each EODHD request asked for; null when it asked for none. */
+    private val eodhdFrom = mutableListOf<String?>()
 
     private val zone = ZoneId.of("Asia/Shanghai")
     // Instruments are made a week before the tests' days, so their first typed price is older than any close.
@@ -87,6 +89,7 @@ class QuoteSyncCoordinatorTest {
             } else {
                 val symbol = url.encodedPath.substringAfterLast('/')
                 eodhdAsked += symbol
+                eodhdFrom += url.parameters["from"]
                 if (eodhdStatus != 200) return@MockEngine respond("{}", HttpStatusCode.fromValue(eodhdStatus), json)
                 val from = url.parameters["from"] ?: "0000-01-01"
                 val to = url.parameters["to"] ?: "9999-12-31"
@@ -327,6 +330,8 @@ class QuoteSyncCoordinatorTest {
         commands.execute(UpdateInstrumentPrices(op(), listOf(InstrumentPriceChange(id, revision, 150_000_000))))
         eodhdCloses["600519.SHG"] = mapOf("2026-12-07" to "1532.88", "2026-12-08" to "1502", "2026-12-09" to "1523")
         val result = actions.fetchHistory(id)
+        // Asked from long before any account's limit, so a free account's answer says where it stopped.
+        assertEquals(listOf("1900-01-01"), eodhdFrom)
         assertEquals(3, result.stored)
         assertEquals(day(12, 7), result.firstDay)
         val typed = prices(id).filter { it.third == "MANUAL" }

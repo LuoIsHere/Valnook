@@ -365,7 +365,7 @@ internal class QuoteSyncCoordinator(
 
         override suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult = eodhdFlight.withLock {
             val (restore, symbol) = eodhdTarget(instrumentId)
-            val series = call(QuoteProviderId.EODHD) { key -> eodhd.eod(key, symbol) }
+            val series = call(QuoteProviderId.EODHD) { key -> eodhd.eod(key, symbol, HISTORY_FROM_DAY) }
             store(restore, instrumentId, symbol, series, replace = true, gapIds = emptyList())
         }
 
@@ -513,6 +513,11 @@ internal class QuoteSyncCoordinator(
     companion object {
         const val RETRY_WAIT_MS = 30L * 60 * 1000
         const val MANUAL_DEBOUNCE_MS = 10_000L
+        /**
+         * 1900-01-01, the start asked for with all of an instrument's history. EODHD says a free account's answer
+         * stops at one year only when the start asked for is before that; asked with no start, it says nothing.
+         */
+        const val HISTORY_FROM_DAY = -25_567L
         private const val MAX_KEY = 256
         /** Asked to check a Finnhub key: always listed, so only a refused key fails. */
         private const val CHECK_SYMBOL = "SPY"
