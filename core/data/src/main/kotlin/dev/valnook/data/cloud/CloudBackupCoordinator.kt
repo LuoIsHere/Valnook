@@ -22,6 +22,7 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import dev.valnook.domain.coroutines.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -336,7 +337,7 @@ class CloudBackupCoordinator internal constructor(
         if (account.accountReference.isBlank() || account.accountDisplay.isBlank()) {
             throw CloudBackupException(CloudBackupError.AUTH_FAILED)
         }
-        val now = try { trustedNow(grant.accessToken) } catch (_: Exception) { null }
+        val now = runCatchingCancellable { trustedNow(grant.accessToken) }.getOrNull()
             ?: System.currentTimeMillis()
         store.updateClearingIndex { current ->
             if (current.connection_generation != before.connection_generation) stale()
@@ -1789,6 +1790,8 @@ class CloudBackupCoordinator internal constructor(
         var remaining: List<RemoteBackupFile>? = null
         try {
             remaining = rotate(token, folderId, generation, cycleId, automatic)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: CloudBackupException) {
             if (error.error == CloudBackupError.SESSION_EXPIRED) throw error
             cleanupIncomplete = true
@@ -1796,11 +1799,7 @@ class CloudBackupCoordinator internal constructor(
             cleanupIncomplete = true
         }
         assertGeneration(generation, cycleId, automatic)
-        val finishedAt = try {
-            trustedNow(token)
-        } catch (_: Exception) {
-            null
-        } ?: attempt.started_at_utc_ms
+        val finishedAt = runCatchingCancellable { trustedNow(token) }.getOrNull() ?: attempt.started_at_utc_ms
         val finished = attempt.copy(finished_at_utc_ms = finishedAt,
             state = BackupAttemptState.SUCCEEDED.name, error = null)
         store.saveAttempt(finished)
@@ -1894,6 +1893,8 @@ class CloudBackupCoordinator internal constructor(
                 }
                 else -> return null
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             return null
         }

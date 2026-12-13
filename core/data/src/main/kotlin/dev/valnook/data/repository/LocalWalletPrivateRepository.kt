@@ -23,6 +23,8 @@ import dev.valnook.domain.repository.walletCvvValid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -489,6 +491,8 @@ class LocalWalletPrivateRepository(
         val written = writtenTokens()
         var current = true
         for (identity in db.walletPrivateIdentity().all()) {
+            // Nothing in this loop suspends, so a cancel would otherwise go unnoticed until every card was sealed.
+            currentCoroutineContext().ensureActive()
             val copy = runCatching { copies.read(identity.token) }.getOrNull()
             val revision = runCatching { records.revision(identity.token) }.getOrNull()
             if (revision == null || identity.token in damaged) {
