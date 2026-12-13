@@ -83,8 +83,13 @@ interface QuoteDao {
     @Query("UPDATE quote_local_state SET eodhd_key_verified=0,finnhub_key_verified=0 WHERE id=1")
     suspend fun forgetKeyChecks()
 
-    /** The prices either service gave for one day, [fromMs] inclusive to [toMs] exclusive. */
-    @Query("""DELETE FROM instrument_price_history WHERE instrument_id=:instrumentId
+    /**
+     * The prices either service gave for one day, [fromMs] inclusive to [toMs] exclusive. `is_deleted IN (0,1)`
+     * matches every row; it is there so the (instrument, is_deleted, time) index narrows to the day. Without it only
+     * the instrument part of the index applies, and storing a long history, one day at a time, rereads the
+     * instrument's every price for each day.
+     */
+    @Query("""DELETE FROM instrument_price_history WHERE instrument_id=:instrumentId AND is_deleted IN (0,1)
         AND source IN ('EODHD','FINNHUB') AND effective_at_ms>=:fromMs AND effective_at_ms<:toMs""")
     suspend fun deleteQuotedPrices(instrumentId: Long, fromMs: Long, toMs: Long): Int
 

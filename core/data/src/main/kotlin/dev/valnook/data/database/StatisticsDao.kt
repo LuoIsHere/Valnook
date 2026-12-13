@@ -117,10 +117,32 @@ interface StatisticsDao {
         ORDER BY t.investment_id,t.occurred_at_ms,t.id""")
     suspend fun tradesOfInstrumentsHeldBy(accountId: Long): List<TradeEntity>
 
-    @Query("""SELECT * FROM instrument_price_history WHERE is_deleted=0
-        AND instrument_id IN (SELECT instrument_id FROM investments WHERE savings_account_id=:accountId)
+    /**
+     * The prices that value days from [fromMs] on: every price from then, and each instrument's last price before it,
+     * which stands until the next one. A price service can bring decades of closes, so the statistics read only
+     * these rather than every price. Both halves go through the (instrument, is_deleted, time) index; CROSS JOIN
+     * keeps SQLite starting from the instruments, where a plain join would scan the whole index for its order.
+     */
+    @Query("""SELECT h.* FROM instruments s CROSS JOIN instrument_price_history h ON h.instrument_id=s.id
+        WHERE h.is_deleted=0 AND h.effective_at_ms>=:fromMs
+        UNION ALL
+        SELECT h.* FROM instruments s JOIN instrument_price_history h ON h.id=(SELECT p.id FROM instrument_price_history p
+            WHERE p.instrument_id=s.id AND p.is_deleted=0 AND p.effective_at_ms<:fromMs
+            ORDER BY p.effective_at_ms DESC,p.id DESC LIMIT 1)
         ORDER BY instrument_id,effective_at_ms,id""")
-    suspend fun pricesOfInstrumentsHeldBy(accountId: Long): List<InstrumentPriceEntity>
+    suspend fun pricesFrom(fromMs: Long): List<InstrumentPriceEntity>
+
+    /** [pricesFrom] for the instruments one account holds. */
+    @Query("""SELECT h.* FROM instruments s JOIN instrument_price_history h ON h.instrument_id=s.id
+        WHERE s.id IN (SELECT instrument_id FROM investments WHERE savings_account_id=:accountId)
+        AND h.is_deleted=0 AND h.effective_at_ms>=:fromMs
+        UNION ALL
+        SELECT h.* FROM instruments s JOIN instrument_price_history h ON h.id=(SELECT p.id FROM instrument_price_history p
+            WHERE p.instrument_id=s.id AND p.is_deleted=0 AND p.effective_at_ms<:fromMs
+            ORDER BY p.effective_at_ms DESC,p.id DESC LIMIT 1)
+        WHERE s.id IN (SELECT instrument_id FROM investments WHERE savings_account_id=:accountId)
+        ORDER BY instrument_id,effective_at_ms,id""")
+    suspend fun pricesOfInstrumentsHeldByFrom(accountId: Long, fromMs: Long): List<InstrumentPriceEntity>
 
     @Query("SELECT * FROM app_settings WHERE id=1")
     suspend fun settings(): SettingsEntity?

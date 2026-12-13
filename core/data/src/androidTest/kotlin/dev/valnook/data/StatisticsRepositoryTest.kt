@@ -297,6 +297,38 @@ class StatisticsRepositoryTest {
         decimal("700", requireNotNull(series.points[1].value))
     }
 
+    @Test fun daysLongAfterTheLastPricesAreValuedAtThePricesBeforeThem() = runBlocking {
+        // Only prices from the first requested day on are read, plus each instrument's last one before; the values
+        // must still be what every price gives.
+        db.openHelper.writableDatabase.execSQL("DELETE FROM instrument_price_history")
+        fun localAt(text: String) = LocalDateTime.parse(text).atZone(clock.zone).toInstant().toEpochMilli()
+        insertManualPrice(9_000_000, localAt("2026-10-01T10:00"))
+        // 10 November: one more bought at 150, with no price typed that day.
+        insertTrade("november-buy", Direction.BUY, 100_000_000, 15_000_000_000, localAt("2026-11-10T10:00"))
+        insertManualPrice(10_000_000, localAt("2026-12-01T10:00"))
+        // 20 December: typed at 80, then 85, then one more bought at 200 in the evening; 85 stands for the day.
+        insertManualPrice(8_000_000, localAt("2026-12-20T09:00"))
+        insertManualPrice(8_500_000, localAt("2026-12-20T15:00"))
+        insertTrade("december-buy", Direction.BUY, 100_000_000, 20_000_000_000, localAt("2026-12-20T20:00"))
+        insertManualPrice(9_500_000, localAt("2027-02-10T12:00"))
+        db.statistics().invalidate(octoberFirst.toEpochDay())
+        val repository = RoomStatistics(db, Clock.fixed(Instant.parse("2027-03-15T04:00:00Z"), clock.zone))
+
+        // February reads from 31 January, its first point's comparison: the four held are valued at 85 until the
+        // 10th, then at 95.
+        val february = repository.loadSeries(StatisticsRequest(StatisticsMetric.INVESTMENT_VALUE,
+            StatisticsPeriod(StatisticsGranularity.DAILY, 2027, 2)))
+        decimal("340", requireNotNull(february.points[0].comparisonValue))
+        decimal("340", requireNotNull(february.points[8].value))
+        decimal("380", requireNotNull(february.points[9].value))
+
+        // The account trend reads from 15 December: three held at the 1 December price, 100, rather than the earlier
+        // execution at 150, until four are held at 85 from the 20th. The account's cash and deposit stay the same.
+        val trend = repository.loadAccountTrend(1)
+        fun on(day: Int) = requireNotNull(trend.single { it.date == LocalDate.of(2026, 12, day) }.value)
+        decimal("40", on(21) - on(16))
+    }
+
     @Test fun olderRuleCacheIsDiscardedAndRecomputedOnce() = runBlocking {
         db.openHelper.writableDatabase.execSQL("DELETE FROM instrument_price_history")
         val revision = db.statistics().state()!!.source_revision

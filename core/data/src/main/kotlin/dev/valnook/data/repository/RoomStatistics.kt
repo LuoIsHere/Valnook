@@ -176,10 +176,14 @@ class RoomStatistics(
             .groupBy { it.quote_currency }.mapValues { (_, rows) -> rows.associate { row ->
                 row.local_day to BigDecimal.ONE.divide(BigDecimal(row.rate), java.math.MathContext.DECIMAL128)
             } }
+        // Prices from the first requested day's start, plus each instrument's last one before: [priceAt] only ever
+        // looks back to the latest day with an observation, and every row of a requested day is on or after that
+        // start, so older prices never change a result.
+        val pricesFrom = dates.minOrNull()?.atStartOfDay(clock.zone)?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE
         Source(header.state, cash, dao.creditProfiles(),
             if (accountId == null) dao.cashEntries() else dao.cashEntriesOf(accountId), deposits, positions,
             if (accountId == null) dao.trades() else dao.tradesOfInstrumentsHeldBy(accountId),
-            if (accountId == null) dao.prices() else dao.pricesOfInstrumentsHeldBy(accountId),
+            if (accountId == null) dao.pricesFrom(pricesFrom) else dao.pricesOfInstrumentsHeldByFrom(accountId, pricesFrom),
             header.settings, header.rates, daily)
     }
 
