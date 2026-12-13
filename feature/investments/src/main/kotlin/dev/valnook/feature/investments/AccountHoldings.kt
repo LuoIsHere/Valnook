@@ -77,6 +77,12 @@ import dev.valnook.domain.money.DecimalRules
             Text(stringResource(R.string.investment_cost_includes_fees), Modifier.padding(start = 4.dp, top = 2.dp),
                 style = MaterialTheme.typography.bodySmall, color = muted)
         }
+        // The services whose closes price these holdings, as their terms ask.
+        item(key = "sources") {
+            val shown = positions.mapTo(mutableSetOf()) { it.instrumentId }
+            PriceSourceNote(current.snapshot.instruments.filter { it.id in shown }.map { it.priceSource },
+                Modifier.padding(start = 4.dp).testTag("account-investments-sources"))
+        }
     }
 }
 

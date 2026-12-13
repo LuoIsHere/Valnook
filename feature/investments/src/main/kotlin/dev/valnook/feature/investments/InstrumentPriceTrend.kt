@@ -28,15 +28,16 @@ import java.math.BigDecimal
 internal fun priceText(priceE5: Long): String = BigDecimal.valueOf(priceE5, 5).stripTrailingZeros().toPlainString()
 
 /**
- * The points the trend draws, oldest first as given, and where each sits across it by its time. One price is drawn
- * as a level line from edge to edge, so it is given twice.
+ * The points the trend draws, oldest first as given, and where each sits across it: by its time, or one step apart
+ * when [evenly] (market closes, one per trading day, so weekends and holidays leave no gaps). One price is drawn as a
+ * level line from edge to edge, so it is given twice.
  */
-internal fun pricePlot(points: List<InstrumentPricePoint>): Pair<List<InstrumentPricePoint>, List<Float>> {
+internal fun pricePlot(points: List<InstrumentPricePoint>, evenly: Boolean = false): Pair<List<InstrumentPricePoint>, List<Float>> {
     if (points.size == 1) return listOf(points[0], points[0]) to listOf(0f, 1f)
     val start = points.firstOrNull()?.atMs ?: 0L
     val span = (points.lastOrNull()?.atMs ?: 0L) - start
     // Updates at one moment cannot be told apart by time; spread them evenly instead.
-    val positions = if (span <= 0L) points.indices.map { it.toFloat() / (points.size - 1).coerceAtLeast(1) }
+    val positions = if (evenly || span <= 0L) points.indices.map { it.toFloat() / (points.size - 1).coerceAtLeast(1) }
         else points.map { ((it.atMs - start).toDouble() / span).toFloat() }
     return points to positions
 }

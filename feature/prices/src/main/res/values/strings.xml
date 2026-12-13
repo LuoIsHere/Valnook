@@ -57,31 +57,9 @@
     <string name="prices_summary_none">Not set up</string>
     <string name="prices_summary_auto">%1$s · Daily updates on</string>
 
-    <string name="prices_eodhd_confirm_title">Use EODHD</string>
-    <plurals name="prices_eodhd_calls_needed">
-        <item quantity="one">This takes %1$d call.</item>
-        <item quantity="other">This takes %1$d calls.</item>
-    </plurals>
-    <string name="prices_eodhd_calls_left">Left today: %1$d (resets at %2$s).</string>
-    <string name="prices_eodhd_calls_unknown">Calls left today: unknown.</string>
 
     <!-- Named as the services' terms name them, in English in every language. -->
-    <string name="prices_source_eodhd" translatable="false">Price data from EODHD</string>
-    <string name="prices_source_finnhub" translatable="false">Price data from Finnhub</string>
-    <string name="prices_source_both" translatable="false">Price data from EODHD, Finnhub</string>
 
-    <string name="prices_error_no_key">No key saved.</string>
-    <string name="prices_error_key_invalid">The key was refused.</string>
-    <string name="prices_error_quota">Today\'s EODHD calls are used up. They reset at 08:00 Beijing time.</string>
-    <string name="prices_error_not_found">The service doesn\'t know this code.</string>
-    <string name="prices_error_not_covered">Finnhub\'s free plan doesn\'t cover this market.</string>
-    <string name="prices_error_rate_limited">Too many requests. Try again in a minute.</string>
-    <string name="prices_error_network">Couldn\'t connect.</string>
-    <string name="prices_error_timeout">The service didn\'t answer in time.</string>
-    <string name="prices_error_service">The service had a problem.</string>
-    <string name="prices_error_parse">The service\'s answer couldn\'t be read.</string>
-    <string name="prices_error_storage">Couldn\'t save.</string>
-    <string name="prices_error_changed">The instrument changed meanwhile. Nothing was saved.</string>
 
     <string name="prices_guide_notice_title">Before you start</string>
     <string name="prices_guide_notice_personal">Prices come from third parties and are for your own use. Don\'t share your keys.</string>

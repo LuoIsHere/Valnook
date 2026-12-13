@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
@@ -91,7 +92,15 @@ import java.time.*
             } }, submission.editable)
             if (state.mode == TradeFormMode.CREATE || state.mode == TradeFormMode.EDIT) {
                 vm.amountPreview()?.let { Text(stringResource(R.string.investment_trade_amount, it)) }
-                if (state.mode == TradeFormMode.CREATE) {
+                // The newest close a service gave, to compare the trade's price with; it is not set from here.
+                if (state.mode == TradeFormMode.CREATE) state.lastCloseE5?.let { close ->
+                    Text(stringResource(R.string.trade_last_close, priceText(close),
+                        shortDateText(state.lastCloseAtMs ?: 0L, LocalConfiguration.current.locales[0])),
+                        Modifier.testTag("trade-last-close"), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                // A price updated daily from Finnhub is not set by a trade, so the option is left out.
+                if (state.mode == TradeFormMode.CREATE && !state.priceSynced) {
                     // Off by default; an older trade cannot set it, and says why.
                     val allowed = vm.canSetCurrentPrice(state)
                     FormSwitchRow(stringResource(R.string.investment_set_current_price), state.setAsCurrentPrice && allowed,

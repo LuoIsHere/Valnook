@@ -156,6 +156,12 @@ private val PressOutset = 8.dp
                         }
                     }
                 }
+                // The services whose closes price the holdings above, as their terms ask.
+                item("sources") {
+                    val held = groups.values.flatten().mapTo(mutableSetOf()) { it.instrumentId }
+                    PriceSourceNote(current.snapshot.instruments.filter { it.id in held }.map { it.priceSource },
+                        Modifier.testTag("investment-home-sources"))
+                }
             }
         }
     }

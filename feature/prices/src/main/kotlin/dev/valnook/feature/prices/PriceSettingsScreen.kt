@@ -31,7 +31,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valnook.designsystem.CLOSE_FINAL_UTC_HOUR
 import dev.valnook.designsystem.DangerButton
+import dev.valnook.designsystem.EODHD_RESET_UTC_HOUR
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.PolicyNoticeDialog
 import dev.valnook.designsystem.PolicyNoticeTags
@@ -41,8 +43,11 @@ import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.SwitchRow
 import dev.valnook.designsystem.ValnookTextField
 import dev.valnook.designsystem.pageContentPadding
+import dev.valnook.designsystem.providerName
+import dev.valnook.designsystem.quoteErrorText
 import dev.valnook.designsystem.rememberClockFormatter
 import dev.valnook.designsystem.shortDateText
+import dev.valnook.designsystem.utcHourText
 import dev.valnook.domain.quote.QuoteProviderId
 import java.time.Instant
 import java.time.LocalDate

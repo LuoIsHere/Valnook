@@ -76,6 +76,8 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
     // Grouped once per page of trades, not on every recomposition while the header scrolls.
     val tradeDays = remember(trades.rows) { trades.rows.groupBy { it.localDate() } }
     val priceEditor by vm.priceEditor.collectAsStateWithLifecycle()
+    val quoteStatus by vm.quoteStatus.collectAsStateWithLifecycle()
+    val eodhdStep by vm.eodhdUpdate.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
     val filter by vm.accountFilter.collectAsStateWithLifecycle()
     val instrument = ready.instrument
@@ -104,6 +106,11 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
             // Right under the chart while the header is open; scrolls away with the list once it closes.
             if (ready.trend.choosable) item("trend-range") {
                 PriceRangeChoice(ready.trend.range, vm::selectPriceRange, Modifier.padding(bottom = Space.sm)) }
+            // The services whose closes the chart shows, as their terms ask.
+            if (ready.trend.sources.any { it.quoted() }) item("trend-source") {
+                PriceSourceNote(ready.trend.sources, Modifier.padding(bottom = Space.sm).testTag("instrument-trend-source"),
+                    TextAlign.End)
+            }
             item("summary") { HoldingSummary(instrument, ready.totals) }
             item("actions") {
                 Row(Modifier.fillMaxWidth().padding(top = Space.md), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -114,6 +121,11 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
                     SecondaryButton(::dividend, Modifier.weight(1f).testTag("instrument-dividend"), enabled = ready.holdings.isNotEmpty()) {
                         Text(stringResource(R.string.investment_dividend), maxLines = 1) }
                 }
+            }
+            if (instrument.quoteLink != null) item("quote") {
+                InstrumentQuoteCard(instrument, quoteStatus,
+                    eodhdStep != EodhdUpdateStep.Idle && eodhdStep !is EodhdUpdateStep.Done &&
+                        eodhdStep !is EodhdUpdateStep.Failed, vm::askEodhdUpdate)
             }
             item("accounts") { AccountHoldings(ready.holdings, currency) }
             item("history-header") {
@@ -145,6 +157,7 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
         }
     }
     priceEditor?.let { editor -> PriceDialog(editor, vm::savePrice, vm::closePriceEditor) }
+    EodhdUpdateDialogs(vm, ready.prices)
 }
 
 /**
@@ -157,18 +170,23 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
     val currency = instrument.currency
     val locale = LocalConfiguration.current.locales[0]
     val trend = ready.trend
-    val (points, positions) = remember(trend.points) { pricePlot(trend.points) }
+    val (points, positions) = remember(trend.points, trend.tradingDays) { pricePlot(trend.points, trend.tradingDays) }
     var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
     val selected = selectedIndex?.let(points::getOrNull)
     CollapsingBalanceHeader(collapse, priceText(instrument.currentPriceE5) + " " + currency.code,
         MaterialTheme.colorScheme.onSurface, onTitleReserve,
         Modifier.testTag("instrument-header"), Modifier.testTag("instrument-price"),
-        trailing = {
+        // A price updated daily from Finnhub cannot be set by hand.
+        trailing = if (instrument.priceSynced) null else ({
             SecondaryButton(onPrice, Modifier.heightIn(min = 36.dp).testTag("instrument-price-update")) {
                 Text(stringResource(R.string.instrument_price_update_action), maxLines = 1) }
-        },
+        }),
         below = { fading ->
+            // A close is dated by its trading day and names its service; a typed price by when it was set.
+            val provider = providerOf(instrument.priceSource)
             Text(if (selected != null) shortDateText(selected.atMs, locale) + " · " + priceText(selected.priceE5) + " " + currency.code
+                else if (provider != null) stringResource(R.string.instrument_price_close,
+                    shortDateText(instrument.priceUpdatedAtMs, locale), providerName(provider))
                 else stringResource(R.string.instrument_price_updated, shortDateText(instrument.priceUpdatedAtMs, locale)),
                 fading.fillMaxWidth().heightIn(min = 20.dp).testTag("instrument-header-line"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -407,6 +425,10 @@ private fun dayLabel(date: LocalDate, locale: java.util.Locale): String =
                     Text(listOf(instrument.name, instrument.symbol, instrument.currency.code).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(R.string.instrument_price_shared_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Closes fetched later stand for their whole span, so a price typed now may be replaced.
+                    if (instrument.quoteLink?.eodhdSymbol != null) Text(stringResource(R.string.instrument_price_overwrite_hint),
+                        Modifier.testTag("instrument-price-overwrite-hint"), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Field(stringResource(R.string.instrument_current_price), input, editor::update, numeric = true,

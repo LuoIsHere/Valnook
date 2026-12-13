@@ -56,25 +56,7 @@
     <string name="prices_summary_none">未设置</string>
     <string name="prices_summary_auto">%1$s · 自动更新已开启</string>
 
-    <string name="prices_eodhd_confirm_title">使用 EODHD</string>
-    <plurals name="prices_eodhd_calls_needed">
-        <item quantity="other">本次需要 %1$d 次。</item>
-    </plurals>
-    <string name="prices_eodhd_calls_left">今天还剩 %1$d 次（%2$s 重置）。</string>
-    <string name="prices_eodhd_calls_unknown">今天剩余次数未知。</string>
 
-    <string name="prices_error_no_key">未填写 key。</string>
-    <string name="prices_error_key_invalid">key 无效。</string>
-    <string name="prices_error_quota">今天的 EODHD 次数已用完，北京时间 8 点重置。</string>
-    <string name="prices_error_not_found">数据源里没有这个代码。</string>
-    <string name="prices_error_not_covered">Finnhub 免费档不覆盖这个市场。</string>
-    <string name="prices_error_rate_limited">请求太频繁，请稍后再试。</string>
-    <string name="prices_error_network">连接失败。</string>
-    <string name="prices_error_timeout">连接超时。</string>
-    <string name="prices_error_service">数据源出错。</string>
-    <string name="prices_error_parse">无法读取数据源返回的内容。</string>
-    <string name="prices_error_storage">保存失败。</string>
-    <string name="prices_error_changed">期间品种有变动，没有保存。</string>
 
     <string name="prices_guide_notice_title">注意事项</string>
     <string name="prices_guide_notice_personal">数据来自第三方，只供个人使用，key 不要分享给别人。</string>

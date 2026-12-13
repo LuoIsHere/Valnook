@@ -36,6 +36,7 @@ import dev.valnook.feature.prices.PriceGuidePrefs
 import dev.valnook.feature.prices.PriceGuideScreen
 import dev.valnook.feature.prices.PriceSettingsScreen
 import dev.valnook.feature.prices.PriceSettingsViewModel
+import dev.valnook.core.designsystem.R as DesignR
 import dev.valnook.feature.prices.R as PricesR
 import java.util.Locale
 import kotlinx.coroutines.cancel
@@ -168,11 +169,11 @@ class PriceSettingsUiTest {
         tap("price-finnhub-paste")
         tap("price-finnhub-save")
         rule.onNodeWithTag("price-finnhub-key").performScrollTo()
-        rule.onNodeWithText(text(PricesR.string.prices_error_key_invalid), useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(text(DesignR.string.quote_error_key_invalid), useUnmergedTree = true).assertExists()
         sync.refused = null
         tap("price-finnhub-check")
         rule.onNodeWithText(text(PricesR.string.prices_key_verified), useUnmergedTree = true).assertExists()
-        rule.onNodeWithText(text(PricesR.string.prices_error_key_invalid), useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText(text(DesignR.string.quote_error_key_invalid), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun daily_updates_need_the_finnhub_key_and_show_the_note_until_skipped() {
@@ -207,7 +208,7 @@ class PriceSettingsUiTest {
             lastRunAtMs = System.currentTimeMillis(), lastError = QuoteSyncError.RATE_LIMITED))
         show(sync)
         rule.onNodeWithTag("price-last-run").performScrollTo()
-            .assertTextContains(text(PricesR.string.prices_error_rate_limited), substring = true)
+            .assertTextContains(text(DesignR.string.quote_error_rate_limited), substring = true)
         rule.runOnIdle { sync.status.update { it.copy(lastError = null) } }
         rule.onNodeWithTag("price-last-run")
             .assertTextContains(text(PricesR.string.prices_last_run_ok, "").trimEnd(), substring = true)

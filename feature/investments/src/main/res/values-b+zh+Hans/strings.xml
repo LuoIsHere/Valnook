@@ -174,4 +174,19 @@
     <string name="realized_in_base">≈ %1$s</string>
     <string name="realized_empty">还没有已实现盈亏</string>
     <string name="realized_footer">按金额大小排列 · 点按标的查看详情</string>
+    <string name="instrument_per_unit_close">每单位 · %1$s 收盘</string>
+    <string name="instrument_price_close">%1$s 收盘 · %2$s</string>
+    <string name="instrument_quote_title">价格数据</string>
+    <string name="instrument_quote_auto">每个交易日由 Finnhub 自动更新。</string>
+    <string name="instrument_quote_auto_off">自动更新已关闭，要手动改价，请关闭这个品种的自动更新。</string>
+    <string name="instrument_quote_no_key">未填写 Finnhub key，价格暂停更新。</string>
+    <string name="instrument_quote_failed">上次更新失败：%1$s</string>
+    <string name="instrument_quote_checked">上次检查：%1$s</string>
+    <string name="instrument_quote_manual">需要时用 EODHD 更新，也可以手动改价。</string>
+    <string name="instrument_eodhd_update">用 EODHD 更新</string>
+    <string name="instrument_eodhd_needs_key">需要 EODHD 的 key。</string>
+    <string name="instrument_eodhd_update_after">取 %1$s 之后的收盘价，从第一个新交易日起的手动价格会被替换。</string>
+    <string name="instrument_eodhd_update_all">取 EODHD 能给的全部收盘价，这段时间里的手动价格会被替换。</string>
+    <string name="instrument_price_overwrite_hint">用 EODHD 更新或开启自动更新时，这段时间的手动价格会被覆盖。</string>
+    <string name="trade_last_close">最近收盘 %1$s（%2$s）</string>
 </resources>

@@ -265,4 +265,101 @@ class InvestmentsViewModelTest {
         assertEquals(1L,command.accountId)
         assertEquals(1L,command.instrumentId)
     }
+
+    private val synced=instrument.copy(quoteLink=dev.valnook.domain.quote.InstrumentQuoteLink("QQQ.US","QQQ",true),
+        priceSource=dev.valnook.domain.quote.PriceSource.FINNHUB,priceUpdatedAtMs=clock.millis()-86_400_000)
+    private fun instrumentsOf(value:Instrument,prices:List<InstrumentPricePoint> = emptyList())=object:InstrumentRepository {
+        override fun observeInstruments()=flowOf(listOf(value))
+        override fun observeInstrument(id:Long)=flowOf<Instrument?>(value)
+        override fun observePriceHistory(instrumentId:Long,limit:Int)=flowOf(prices)
+    }
+    private fun overviewOf(value:Instrument)=object:OverviewRepository {
+        val snapshot=AssetSnapshot(listOf(SavingsAccount(10,"甲","")),emptyList(),emptyList(),listOf(held(1,10,"10","1000")),
+            listOf(value),AppSettings())
+        override fun observeSnapshot()=flowOf(snapshot)
+        override suspend fun snapshot()=snapshot
+    }
+
+    @Test fun a_price_updated_daily_is_never_set_from_a_trade_and_its_last_close_is_shown()=runTest(dispatcher) {
+        val requests=mutableListOf<RecordInvestmentTrade>()
+        val commands=object:FinancialCommands { override suspend fun execute(command:FinancialCommand):OperationResult {
+            requests += command as RecordInvestmentTrade
+            return OperationResult("INVESTMENT_TRADE",requests.size.toLong())
+        }}
+        val form=TradeFormViewModel(1,TradeFormMode.CREATE,1,1,null,Direction.BUY,repo,instrumentsOf(synced),cash,commands,clock,
+            SavedStateHandle())
+        runCurrent()
+        assertTrue(form.state.value.priceSynced)
+        assertEquals(synced.currentPriceE5,form.state.value.lastCloseE5)
+        assertEquals(synced.priceUpdatedAtMs,form.state.value.lastCloseAtMs)
+        assertFalse(form.canSetCurrentPrice())
+        form.update { it.copy(quantityInput="1",executionPriceInput="90",setAsCurrentPrice=true) }
+        form.submit(); runCurrent()
+        assertFalse(requests.single().setAsCurrentPrice)
+        // A typed price shows no close.
+        val typed=TradeFormViewModel(1,TradeFormMode.CREATE,1,1,null,Direction.BUY,repo,instruments,cash,commands,clock,SavedStateHandle())
+        runCurrent()
+        assertNull(typed.state.value.lastCloseE5)
+        assertFalse(typed.state.value.priceSynced)
+    }
+
+    @Test fun closes_are_spaced_by_trading_day_and_name_their_services()=runTest(dispatcher) {
+        val day=86_400_000L
+        val now=clock.millis()
+        val quoted=listOf(InstrumentPricePoint(now-day,10_000_000,dev.valnook.domain.quote.PriceSource.FINNHUB),
+            InstrumentPricePoint(now-4*day,9_900_000,dev.valnook.domain.quote.PriceSource.EODHD),
+            InstrumentPricePoint(now-5*day,9_800_000))
+        val vm=InstrumentDetailViewModel(1,overviewOf(synced),repo,instrumentsOf(synced,quoted),SavedStateHandle(),clock)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)){vm.state.collect()}
+        val trend=(vm.state.first{it!=InstrumentDetailState.Loading} as InstrumentDetailState.Ready).trend
+        assertTrue(trend.tradingDays)
+        assertEquals(setOf(dev.valnook.domain.quote.PriceSource.FINNHUB,dev.valnook.domain.quote.PriceSource.EODHD,
+            dev.valnook.domain.quote.PriceSource.MANUAL),trend.sources)
+        // One step apart whatever the days between, so the weekend leaves no gap.
+        assertEquals(listOf(0f,.5f,1f),pricePlot(trend.points,trend.tradingDays).second)
+        vm.end()
+        // Typed prices keep their time spacing.
+        val typed=InstrumentDetailViewModel(1,overviewOf(instrument),repo,instrumentsOf(instrument,quoted.map{it.copy(
+            source=dev.valnook.domain.quote.PriceSource.MANUAL)}),SavedStateHandle(),clock)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)){typed.state.collect()}
+        val plain=(typed.state.first{it!=InstrumentDetailState.Loading} as InstrumentDetailState.Ready).trend
+        assertFalse(plain.tradingDays)
+        assertEquals(.25f,pricePlot(plain.points,plain.tradingDays).second[1],1e-6f)
+        typed.end()
+    }
+
+    @Test fun a_synced_price_has_no_dialog_and_an_eodhd_update_is_confirmed_first()=runTest(dispatcher) {
+        val calls=mutableListOf<String>()
+        val account=dev.valnook.domain.quote.QuoteAccount(false,2,20,0)
+        var refuse:dev.valnook.domain.quote.QuoteSyncError?=null
+        val quotes=object:dev.valnook.domain.quote.QuoteSync by dev.valnook.domain.quote.UnavailableQuoteSync {
+            override suspend fun account():dev.valnook.domain.quote.QuoteAccount { calls += "account"; return account }
+            override suspend fun updateFromEodhd(instrumentId:Long):dev.valnook.domain.quote.QuoteFetchResult {
+                calls += "update:$instrumentId"
+                refuse?.let { throw dev.valnook.domain.quote.QuoteSyncException(it) }
+                return dev.valnook.domain.quote.QuoteFetchResult(3,20_000,20_002,false)
+            }
+        }
+        val commands=object:FinancialCommands { override suspend fun execute(command:FinancialCommand)=OperationResult("X",1) }
+        val vm=InstrumentDetailViewModel(1,overviewOf(synced),repo,instrumentsOf(synced),SavedStateHandle(),clock,commands,
+            quotes=quotes)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)){vm.state.collect()}
+        vm.state.first{it is InstrumentDetailState.Ready}
+        vm.openPriceEditor()
+        assertNull(vm.priceEditor.value)
+        // The calls left come first; nothing is spent until confirmed, and cancelling spends nothing.
+        vm.askEodhdUpdate(); runCurrent()
+        assertEquals(EodhdUpdateStep.Confirm(account),vm.eodhdUpdate.value)
+        vm.dismissEodhdUpdate()
+        assertEquals(listOf("account"),calls)
+        vm.askEodhdUpdate(); runCurrent()
+        vm.confirmEodhdUpdate(); runCurrent()
+        assertEquals(EodhdUpdateStep.Done(dev.valnook.domain.quote.QuoteFetchResult(3,20_000,20_002,false)),vm.eodhdUpdate.value)
+        vm.dismissEodhdUpdate()
+        refuse=dev.valnook.domain.quote.QuoteSyncError.QUOTA_EXCEEDED
+        vm.askEodhdUpdate(); runCurrent(); vm.confirmEodhdUpdate(); runCurrent()
+        assertEquals(EodhdUpdateStep.Failed(dev.valnook.domain.quote.QuoteSyncError.QUOTA_EXCEEDED),vm.eodhdUpdate.value)
+        assertEquals(listOf("account","account","update:1","account","update:1"),calls)
+        vm.end()
+    }
 }

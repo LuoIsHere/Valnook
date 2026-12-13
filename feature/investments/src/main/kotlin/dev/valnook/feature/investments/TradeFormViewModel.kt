@@ -17,7 +17,11 @@ data class TradeFormUiState(val mode: TradeFormMode, val instrumentId: Long?, va
     val occurredAt: LocalDateTime, val cashLinked: Boolean, val cashAccountId: Long? = null, val name: String = "",
     val loaded: Boolean = false, val failed: Boolean = false,
     val originalCashImpactMinor: Long = 0, val setAsCurrentPrice: Boolean = false, val priceUpdatedAtMs: Long? = null,
-    val originalOccurredAtMs: Long? = null)
+    val originalOccurredAtMs: Long? = null,
+    /** Its price updates daily from Finnhub, so a trade cannot set it. */
+    val priceSynced: Boolean = false,
+    /** The latest close a service gave, as the current price, and the start of its trading day; null for a typed price. */
+    val lastCloseE5: Long? = null, val lastCloseAtMs: Long? = null)
 
 /**
  * The time to store: the record's own while the local time shown is unchanged. When clocks fall back, one local
@@ -51,7 +55,8 @@ class TradeFormViewModel(initialAccountId: Long, mode: TradeFormMode, instrument
         saved["linked"] ?: false, saved["cashAccountId"], saved["name"] ?: "",
         saved["loaded"] ?: false, originalCashImpactMinor = saved["originalCashImpact"] ?: 0,
         setAsCurrentPrice = saved["setAsCurrentPrice"] ?: false, priceUpdatedAtMs = saved["priceUpdatedAt"],
-        originalOccurredAtMs = saved["originalOccurredAt"]))
+        originalOccurredAtMs = saved["originalOccurredAt"], priceSynced = saved["priceSynced"] ?: false,
+        lastCloseE5 = saved["lastClose"], lastCloseAtMs = saved["lastCloseAt"]))
     val state = mutable.asStateFlow()
     private val account = MutableStateFlow(saved.get<Long>("accountId") ?: initialAccountId)
     /** The account it is recorded in; a new trade from an instrument's page may move to another before saving. */
@@ -84,7 +89,9 @@ class TradeFormViewModel(initialAccountId: Long, mode: TradeFormMode, instrument
                 occurredAt = trade?.let { Instant.ofEpochMilli(it.occurred_at_ms).atZone(clock.zone).toLocalDateTime() } ?: input.occurredAt,
                 cashLinked = trade?.cash_linked ?: false, cashAccountId = trade?.cashAccountId,
                 name = instrument?.name.orEmpty(), loaded = true, priceUpdatedAtMs = instrument?.priceUpdatedAtMs,
-                originalOccurredAtMs = trade?.occurred_at_ms,
+                originalOccurredAtMs = trade?.occurred_at_ms, priceSynced = instrument?.priceSynced == true,
+                lastCloseE5 = instrument?.takeIf { it.priceSource.quoted() }?.currentPriceE5,
+                lastCloseAtMs = instrument?.takeIf { it.priceSource.quoted() }?.priceUpdatedAtMs,
                 originalCashImpactMinor = if (trade?.cash_linked == true)
                     if (trade.direction == Direction.BUY) -tradeAmountWithFee(trade.direction, trade.amount_minor, trade.fee_minor)
                     else tradeAmountWithFee(trade.direction, trade.amount_minor, trade.fee_minor) else 0))
@@ -110,12 +117,16 @@ class TradeFormViewModel(initialAccountId: Long, mode: TradeFormMode, instrument
         saved["setAsCurrentPrice"] = value.setAsCurrentPrice
         saved["priceUpdatedAt"] = value.priceUpdatedAtMs
         saved["originalOccurredAt"] = value.originalOccurredAtMs
+        saved["priceSynced"] = value.priceSynced
+        saved["lastClose"] = value.lastCloseE5
+        saved["lastCloseAt"] = value.lastCloseAtMs
     }
     /**
      * A new buy or sell may set its price as the current one, unless it is older than the current price: that would
-     * put an old price over a newer update.
+     * put an old price over a newer update. A price updated daily from Finnhub is never set this way.
      */
     fun canSetCurrentPrice(value: TradeFormUiState = state.value): Boolean = value.mode == TradeFormMode.CREATE &&
+        !value.priceSynced &&
         value.direction != Direction.DIVIDEND && value.priceUpdatedAtMs != null &&
         value.occurredAt.atZone(clock.zone).toInstant().toEpochMilli() >= value.priceUpdatedAtMs
     /** When the current price was last updated, in local time, for the reason the option is off. */

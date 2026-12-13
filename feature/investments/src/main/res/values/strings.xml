@@ -179,4 +179,19 @@
     <string name="realized_in_base">≈ %1$s</string>
     <string name="realized_empty">No realized P/L yet</string>
     <string name="realized_footer">Largest first · tap an instrument for details</string>
+    <string name="instrument_per_unit_close">Per unit · close %1$s</string>
+    <string name="instrument_price_close">Close %1$s · %2$s</string>
+    <string name="instrument_quote_title">Price data</string>
+    <string name="instrument_quote_auto">Updates every trading day from Finnhub.</string>
+    <string name="instrument_quote_auto_off">Daily updates are off. To change the price by hand, turn off this instrument\'s daily update.</string>
+    <string name="instrument_quote_no_key">No Finnhub key saved, so prices are paused.</string>
+    <string name="instrument_quote_failed">Last update failed: %1$s</string>
+    <string name="instrument_quote_checked">Last checked %1$s</string>
+    <string name="instrument_quote_manual">Updated from EODHD when you ask; you can also type the price.</string>
+    <string name="instrument_eodhd_update">Update from EODHD</string>
+    <string name="instrument_eodhd_needs_key">Needs an EODHD key.</string>
+    <string name="instrument_eodhd_update_after">Gets the closes after %1$s. Prices typed by hand from the first new day on are replaced.</string>
+    <string name="instrument_eodhd_update_all">Gets every close EODHD has. Prices typed by hand in that span are replaced.</string>
+    <string name="instrument_price_overwrite_hint">Updating from EODHD or turning on daily updates replaces the prices typed for that span.</string>
+    <string name="trade_last_close">Last close %1$s (%2$s)</string>
 </resources>

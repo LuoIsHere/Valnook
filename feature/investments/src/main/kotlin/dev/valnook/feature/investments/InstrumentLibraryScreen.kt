@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -184,7 +185,11 @@ fun InstrumentLibraryContent(state: InstrumentLibraryState.Ready, onOpen: (Long)
                     withStyle(SpanStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, color = muted)) { append(currency.code) }
                 }, Modifier.testTag("library-price-${instrument.id}"), style = style.copy(fontFeatureSettings = "tnum"),
                     maxLines = 1, textAlign = TextAlign.End)
-                Text(stringResource(R.string.instrument_per_unit), style = MaterialTheme.typography.bodySmall, color = muted)
+                // A service's close says which trading day it is.
+                Text(if (instrument.priceSource.quoted()) stringResource(R.string.instrument_per_unit_close,
+                    shortDateText(instrument.priceUpdatedAtMs, LocalConfiguration.current.locales[0]))
+                    else stringResource(R.string.instrument_per_unit), Modifier.testTag("library-unit-${instrument.id}"),
+                    style = MaterialTheme.typography.bodySmall, color = muted)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

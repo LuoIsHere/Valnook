@@ -8,9 +8,19 @@ import dev.valnook.domain.calculation.PriceSummary
 import dev.valnook.domain.calculation.PriceTrend
 import dev.valnook.domain.command.SubmissionPhase
 import dev.valnook.domain.command.SubmissionSession
+import dev.valnook.domain.coroutines.runCatchingCancellable
 import dev.valnook.domain.model.*
 import dev.valnook.domain.money.DecimalRules
+import dev.valnook.domain.quote.PriceSource
+import dev.valnook.domain.quote.QuoteAccount
+import dev.valnook.domain.quote.QuoteFetchResult
+import dev.valnook.domain.quote.QuoteSync
+import dev.valnook.domain.quote.QuoteSyncError
+import dev.valnook.domain.quote.QuoteSyncException
+import dev.valnook.domain.quote.QuoteSyncStatus
+import dev.valnook.domain.quote.UnavailableQuoteSync
 import dev.valnook.domain.repository.*
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
@@ -45,10 +55,12 @@ sealed interface InstrumentDetailState {
  * The price trend as drawn: [range] is the one shown, which is [PriceRange.ALL] when the chosen range holds fewer than
  * two prices; [points] are oldest first and thinned to at most [PriceTrend.MAX_DRAWN_POINTS]; [summary] covers every
  * price in the range, so thinning never changes what is read out. [choosable] is false while one price is all there is
- * and every range would look the same.
+ * and every range would look the same. [tradingDays] spaces the points evenly, as market closes come one per trading
+ * day and weekends would otherwise show as gaps; it is set when the range holds a close from a service. [sources] are
+ * where the range's prices came from, for naming the services.
  */
 data class PriceTrendView(val range: PriceRange, val points: List<InstrumentPricePoint>, val summary: PriceSummary?,
-    val choosable: Boolean) {
+    val choosable: Boolean, val tradingDays: Boolean = false, val sources: Set<PriceSource> = emptySet()) {
     companion object { val EMPTY = PriceTrendView(PriceRange.ALL, emptyList(), null, false) }
 }
 
@@ -67,6 +79,20 @@ interface PriceRangeMemory {
 /** The range a trend opens at before one is chosen for the instrument. */
 val DEFAULT_PRICE_RANGE = PriceRange.ONE_YEAR
 
+/**
+ * Updating from EODHD, which spends one of the user's calls: the calls left are read first (free), the user confirms,
+ * then the update runs and its result stays shown until dismissed.
+ */
+sealed interface EodhdUpdateStep {
+    data object Idle : EodhdUpdateStep
+    data object Checking : EodhdUpdateStep
+    /** [account] is null when the calls left could not be read; the user may still go on. */
+    data class Confirm(val account: QuoteAccount?) : EodhdUpdateStep
+    data object Running : EodhdUpdateStep
+    data class Done(val result: QuoteFetchResult) : EodhdUpdateStep
+    data class Failed(val error: QuoteSyncError) : EodhdUpdateStep
+}
+
 /** The price dialog's input and its one request. */
 class PriceEditor(val operationId: String, val instrument: Instrument, val session: SubmissionSession) {
     val input = MutableStateFlow(priceText(instrument.currentPriceE5))
@@ -83,7 +109,8 @@ data class InstrumentTradesState(val rows: List<Trade> = emptyList(), val hasMor
 class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewRepository,
     private val investments: InvestmentRepository, instruments: InstrumentRepository,
     private val saved: SavedStateHandle, private val clock: Clock = Clock.systemDefaultZone(),
-    private val commands: FinancialCommands? = null, private val ranges: PriceRangeMemory = PriceRangeMemory.None) : ViewModel() {
+    private val commands: FinancialCommands? = null, private val ranges: PriceRangeMemory = PriceRangeMemory.None,
+    private val quotes: QuoteSync = UnavailableQuoteSync) : ViewModel() {
     val month = saved.getStateFlow("ledgerMonth", YearMonth.now(clock).toString())
     /** The account whose trades are shown, or null for all of them. */
     val accountFilter = saved.getStateFlow<Long?>("accountFilter", null)
@@ -134,8 +161,10 @@ class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewReposi
         val oldestFirst = prices.ifEmpty { listOf(InstrumentPricePoint(instrument.priceUpdatedAtMs, instrument.currentPriceE5)) }
             .asReversed().sortedBy { it.atMs }
         val window = PriceTrend.window(oldestFirst, range, clock.millis())
+        val sources = window.points.mapTo(mutableSetOf()) { it.source }
         return PriceTrendView(window.range, PriceTrend.sample(window.points), PriceTrend.summary(window.points),
-            choosable = oldestFirst.size >= 2)
+            choosable = oldestFirst.size >= 2,
+            tradingDays = PriceSource.EODHD in sources || PriceSource.FINNHUB in sources, sources = sources)
     }
 
     private fun totals(holdings: List<InstrumentHolding>): InstrumentTotals {
@@ -195,11 +224,44 @@ class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewReposi
 
     fun loadMore() { requests.value++ }
 
+    /** The keys, the daily update's switch and each linked instrument's last update, for the price data card. */
+    val quoteStatus: StateFlow<QuoteSyncStatus> = quotes.observeStatus().catch { emit(QuoteSyncStatus()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), QuoteSyncStatus())
+
+    val eodhdUpdate = MutableStateFlow<EodhdUpdateStep>(EodhdUpdateStep.Idle)
+
+    /** Reads the calls left, then asks to confirm; see [confirmEodhdUpdate]. */
+    fun askEodhdUpdate() {
+        if (eodhdUpdate.value != EodhdUpdateStep.Idle) return
+        eodhdUpdate.value = EodhdUpdateStep.Checking
+        viewModelScope.launch {
+            eodhdUpdate.value = EodhdUpdateStep.Confirm(runCatchingCancellable { quotes.account() }.getOrNull())
+        }
+    }
+
+    fun confirmEodhdUpdate() {
+        if (eodhdUpdate.value !is EodhdUpdateStep.Confirm) return
+        eodhdUpdate.value = EodhdUpdateStep.Running
+        viewModelScope.launch {
+            val result = runCatchingCancellable { quotes.updateFromEodhd(instrumentId) }
+            eodhdUpdate.value = result.fold({ EodhdUpdateStep.Done(it) }, {
+                EodhdUpdateStep.Failed((it as? QuoteSyncException)?.error ?: QuoteSyncError.STORAGE)
+            })
+        }
+    }
+
+    /** Cancels the confirmation or closes the result; an update on its way is left to finish. */
+    fun dismissEodhdUpdate() {
+        if (eodhdUpdate.value != EodhdUpdateStep.Running) eodhdUpdate.value = EodhdUpdateStep.Idle
+    }
+
     /** Open while the price dialog is shown; each opening is a new request. */
     val priceEditor = MutableStateFlow<PriceEditor?>(null)
 
     fun openPriceEditor() {
         val ready = state.value as? InstrumentDetailState.Ready ?: return
+        // Its price comes from Finnhub every day and cannot be set by hand.
+        if (ready.instrument.priceSynced) return
         val commands = commands ?: return
         priceEditor.value = PriceEditor(java.util.UUID.randomUUID().toString(), ready.instrument,
             SubmissionSession(commands, viewModelScope))
