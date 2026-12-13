@@ -38,6 +38,13 @@
     <string name="fx_notice_using">正在使用 %1$s 的汇率。</string>
     <string name="fx_notice_using_none">暂时还没有可用的汇率。</string>
     <string name="fx_notice_sentences">%1$s%2$s</string>
+    <string name="quote_notice_failed_title">价格没有自动更新</string>
+    <string name="quote_notice_refused_title">部分品种的价格没有更新</string>
+    <string name="quote_notice_no_key">没有 Finnhub 的 key，自动更新已暂停。点按去「价格数据」填写。</string>
+    <string name="quote_notice_key_invalid">Finnhub 不接受这个 key，自动更新已暂停。点按去「价格数据」检查。</string>
+    <string name="quote_notice_retry">%1$s30 分钟后打开或回到应用时会重试。</string>
+    <string name="quote_notice_instrument">%1$s：%2$s</string>
+    <string name="quote_notice_join"></string>
     <string name="nav_expand_bar">当前页面：%1$s，点按展开导航栏</string>
     <string name="nav_bills">记账</string>
     <string name="nav_bill_categories">分类</string>

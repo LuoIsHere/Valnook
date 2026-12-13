@@ -83,4 +83,20 @@
     <string name="prices_guide_link_history">获取历史收盘价：需要 EODHD key。取到的这段时间里的手动价格会被替换。</string>
     <string name="prices_guide_link_note">没有关联的品种，价格照旧由你手动填写。</string>
     <string name="prices_guide_done">去填写 key</string>
+
+    <!-- 每日更新可能漏掉的工作日 -->
+    <string name="prices_gap_title">可能缺了以下几天的数据，如果当天休市可以忽略</string>
+    <string name="prices_gap_separator">、</string>
+    <plurals name="prices_gap_range">
+        <item quantity="other">%2$s 至 %3$s 的 %1$d 个工作日</item>
+    </plurals>
+    <string name="prices_gap_needs_key">在「设置 → 价格数据」填写 EODHD 的 key 后可以补齐。</string>
+    <string name="prices_gap_no_code">没有 EODHD 代码的品种不能补齐。</string>
+    <string name="prices_gap_working">正在补齐…</string>
+    <string name="prices_gap_fill">用 EODHD 补齐</string>
+    <string name="prices_gap_ignore">忽略</string>
+    <string name="prices_gap_later">稍后</string>
+    <string name="prices_gap_detail">从 EODHD 获取这几天的收盘价，每个品种 1 次。</string>
+    <string name="prices_gap_result_title">缺少的收盘价</string>
+    <string name="prices_gap_holidays">EODHD 在这几天也没有收盘价，应是休市，之后不再提示。</string>
 </resources>

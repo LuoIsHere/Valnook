@@ -86,4 +86,21 @@
     <string name="prices_guide_link_history">Fetch history: with an EODHD key. Typed prices in the fetched period are replaced.</string>
     <string name="prices_guide_link_note">Without a link, an instrument\'s price stays as you enter it.</string>
     <string name="prices_guide_done">Set up keys</string>
+
+    <!-- Weekdays the daily update may have missed -->
+    <string name="prices_gap_title">Some days may be missing. If the market was closed on them, you can ignore this.</string>
+    <string name="prices_gap_separator">", "</string>
+    <plurals name="prices_gap_range">
+        <item quantity="one">%1$d weekday, %2$s to %3$s</item>
+        <item quantity="other">%1$d weekdays, %2$s to %3$s</item>
+    </plurals>
+    <string name="prices_gap_needs_key">Add an EODHD key in Settings → Price data to fill them in.</string>
+    <string name="prices_gap_no_code">Instruments without an EODHD code can\'t be filled in.</string>
+    <string name="prices_gap_working">Filling in…</string>
+    <string name="prices_gap_fill">Fill in from EODHD</string>
+    <string name="prices_gap_ignore">Ignore</string>
+    <string name="prices_gap_later">Later</string>
+    <string name="prices_gap_detail">Gets the closes for these days from EODHD, one call per instrument.</string>
+    <string name="prices_gap_result_title">Missing days</string>
+    <string name="prices_gap_holidays">EODHD has no closes for these days either, so the market was closed. They won\'t be asked about again.</string>
 </resources>

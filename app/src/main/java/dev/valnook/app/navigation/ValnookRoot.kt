@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.*
 import androidx.navigation3.ui.NavDisplay
@@ -123,6 +124,8 @@ import dev.valnook.feature.bills.reimbursementSummaryText
 import dev.valnook.feature.cash.LocalCreditCycles
 import dev.valnook.feature.encryption.encryptionSummaryText
 import dev.valnook.feature.investments.InstrumentDeletionDialog
+import dev.valnook.feature.prices.QuoteGapPrompt
+import dev.valnook.feature.prices.QuoteGapViewModel
 import dev.valnook.feature.settings.AppThemeMode
 import dev.valnook.feature.settings.FxToolbarState
 import dev.valnook.feature.settings.NavigationToolbarState
@@ -135,6 +138,7 @@ import dev.valnook.feature.statistics.StatisticsViewModel
 import dev.valnook.feature.wallet.*
 import dev.valnook.feature.webadmin.WebAdminLockScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -176,8 +180,13 @@ fun ValnookRoot(
                     active.graph.fxSync) {
                     // The gate's AnimatedContent passes full-screen min constraints; this Box loosens them for the banner.
                     Box(Modifier.fillMaxSize()) {
-                        SessionRoot(active, loadedSettings, sessions, webAdmin, themeMode, onThemeChange, launchRequests, onExit)
+                        // Pages asked for from outside the session's navigation, such as by a notice below.
+                        val pageRequests = remember(active.id) { MutableStateFlow<NavKey?>(null) }
+                        SessionRoot(active, loadedSettings, sessions, webAdmin, themeMode, onThemeChange, launchRequests,
+                            pageRequests, onExit)
                         val fxNotice by remember(active.id) { active.graph.fxSync.observeNotice() }
+                            .collectAsStateWithLifecycle(null)
+                        val quoteNotice by remember(active.id) { active.graph.quoteSync.observeNotice() }
                             .collectAsStateWithLifecycle(null)
                         val noticeScope = rememberCoroutineScope()
                         // Background failures stack under the status bar, above every page.
@@ -186,6 +195,12 @@ fun ValnookRoot(
                             verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                             CloudFailureBanner(cloudState, sessions)
                             FxNoticeBanner(fxNotice, { id -> noticeScope.launch { active.graph.fxSync.consumeNotice(id) } })
+                            QuoteNoticeBanner(quoteNotice, { id -> noticeScope.launch { active.graph.quoteSync.consumeNotice(id) } },
+                                { pageRequests.value = PriceSettingsKey })
+                        }
+                        // Weekdays the daily price update may have missed, asked about once each time the app opens.
+                        if (active.mode == DataMode.REAL) {
+                            QuoteGapPrompt(viewModel(key = "quote-gaps-${active.id}") { QuoteGapViewModel(active.graph.quoteSync) })
                         }
                     }
                 }
@@ -249,6 +264,7 @@ private fun SessionRoot(
     themeMode: AppThemeMode,
     onThemeChange: suspend (AppThemeMode) -> Boolean,
     launchRequests: LaunchRequests,
+    pageRequests: MutableStateFlow<NavKey?>,
     onExit: () -> Unit
 ) {
     val graph = active.graph
@@ -332,6 +348,14 @@ private fun SessionRoot(
     // A pinned "AI bookkeeping" shortcut outlives turning the AI off; its bill page then says why it is not the chat.
     var aiShortcutNotice by remember(graph.sessionId) { mutableStateOf(false) }
     QuickLaunchEffects(active, launchRequests, open) { aiShortcutNotice = true }
+    LaunchedEffect(graph.sessionId) {
+        pageRequests.collect { route ->
+            if (route != null) {
+                pageRequests.value = null
+                open(route)
+            }
+        }
+    }
     val pop: () -> Unit = {
         if (stack.last() == BackupKey) scope.launch { sessions.cancelPendingRestore(active.id) }
         if (!stack.last().isRoot()) stack.removeAt(stack.lastIndex)

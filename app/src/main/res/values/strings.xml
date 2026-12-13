@@ -38,6 +38,13 @@
     <string name="fx_notice_using">Using rates from %1$s.</string>
     <string name="fx_notice_using_none">No rates are available yet.</string>
     <string name="fx_notice_sentences">%1$s %2$s</string>
+    <string name="quote_notice_failed_title">Prices not updated</string>
+    <string name="quote_notice_refused_title">Some prices were not updated</string>
+    <string name="quote_notice_no_key">There is no Finnhub key, so daily updates are paused. Tap to add one in Price data.</string>
+    <string name="quote_notice_key_invalid">Finnhub refused the key, so daily updates are paused. Tap to check it in Price data.</string>
+    <string name="quote_notice_retry">%1$s The app tries again when you open or return to it after 30 minutes.</string>
+    <string name="quote_notice_instrument">%1$s: %2$s</string>
+    <string name="quote_notice_join">" "</string>
     <string name="nav_expand_bar">Current page: %1$s. Tap to show the navigation bar</string>
     <string name="nav_bills">Bills</string>
     <string name="nav_bill_categories">Categories</string>
