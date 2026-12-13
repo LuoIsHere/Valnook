@@ -43,8 +43,9 @@ interface FxSyncEngine {
     fun observeNotice(): Flow<FxSyncNotice?>
     fun consumeNotice(id: String)
     /**
-     * Supplies the gate for every sync write and starts keeping `fx_rates` covering newly used currencies while
-     * automatic rates are on (plan 3.1). Called once by the session owner.
+     * Supplies the gate for every sync write. While automatic rates are on, a currency that comes into use (an account,
+     * deposit or trade in it) and has no `fx_rates` row yet gets one from its latest stored day, without going online,
+     * so totals count it at once instead of waiting for the next sync. Called once by the session owner.
      */
     fun attach(gate: FxWriteGate)
     /** Starts a sync in the background, for triggers nobody waits on. Failures end up in the status. */
