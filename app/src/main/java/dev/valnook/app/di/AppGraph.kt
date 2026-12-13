@@ -69,6 +69,8 @@ import dev.valnook.domain.webadmin.WebAdminReadRepository
 import dev.valnook.feature.backup.CloudAuthorization
 import dev.valnook.fx.FxSyncEngine
 import dev.valnook.fx.createFxSyncCoordinator
+import dev.valnook.quote.QuoteSyncEngine
+import dev.valnook.quote.createQuoteSyncCoordinator
 import dev.valnook.webadmin.RoomWebAdminReadRepository
 import java.io.File
 import java.time.Clock
@@ -108,6 +110,8 @@ class AppGraph(
     val accountGroupWriter: AccountGroupWriter? = null,
     val walletPrivate: WalletPrivateRepository? = null,
     val fxSync: FxRateSync = UnavailableFxRateSync,
+    /** Price data; real data only, the demo never goes online. */
+    val quoteSync: dev.valnook.domain.quote.QuoteSync = dev.valnook.domain.quote.UnavailableQuoteSync,
     /** Reads only; bills are written through [commands]. */
     val bills: BillRepository? = null,
     val billImages: BillImageLibrary? = null,
@@ -326,6 +330,11 @@ object AppModule {
     @Singleton
     fun fxSyncEngine(database: ValnookDatabase, clock: Clock): FxSyncEngine =
         createFxSyncCoordinator(database, clock)
+
+    @Provides
+    @Singleton
+    internal fun quoteSyncEngine(database: ValnookDatabase, graph: DatabaseGraph, clock: Clock): QuoteSyncEngine =
+        createQuoteSyncCoordinator(database, graph.quoteKeys, clock)
 
     @Provides
     @Singleton

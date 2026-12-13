@@ -82,6 +82,7 @@ object TestModule {
     @Provides @Singleton fun cloudAuthorization(): CloudAuthorization = UnavailableCloudAuthorization
     // UI tests never go online; automatic rates stay inert unless a test supplies its own engine.
     @Provides @Singleton fun fxSyncEngine(): dev.valnook.fx.FxSyncEngine = dev.valnook.fx.DisabledFxSyncEngine
+    @Provides @Singleton fun quoteSyncEngine(): dev.valnook.quote.QuoteSyncEngine = dev.valnook.quote.DisabledQuoteSyncEngine
 }
 
 /** The test's real database graph, for what pages cannot reach (the AI check report). */

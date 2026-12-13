@@ -48,6 +48,9 @@ interface QuoteDao {
     @Query("SELECT * FROM instrument_quote_state ORDER BY instrument_id")
     fun observeInstrumentStates(): Flow<List<InstrumentQuoteStateEntity>>
 
+    @Query("SELECT * FROM instrument_quote_state ORDER BY instrument_id")
+    suspend fun instrumentStates(): List<InstrumentQuoteStateEntity>
+
     @Upsert
     suspend fun saveInstrumentState(value: InstrumentQuoteStateEntity)
 
@@ -59,6 +62,14 @@ interface QuoteDao {
 
     @Query("SELECT * FROM quote_gaps WHERE status='PENDING' ORDER BY instrument_id,from_day")
     suspend fun pendingGaps(): List<QuoteGapEntity>
+
+    @Query("SELECT * FROM quote_gaps WHERE id IN (:ids) AND status='PENDING' ORDER BY instrument_id,from_day")
+    suspend fun pendingGaps(ids: List<Long>): List<QuoteGapEntity>
+
+    /** Pending gaps of one instrument lying wholly within [fromDay]..[toDay], once closes for those days came in. */
+    @Query("""UPDATE quote_gaps SET status='FILLED' WHERE instrument_id=:instrumentId AND status='PENDING'
+        AND from_day>=:fromDay AND to_day<=:toDay""")
+    suspend fun fillGapsWithin(instrumentId: Long, fromDay: Long, toDay: Long): Int
 
     /** Only pending gaps change, so a gap filled or dismissed elsewhere meanwhile keeps its status. */
     @Query("UPDATE quote_gaps SET status=:status WHERE id IN (:ids) AND status='PENDING'")
@@ -93,6 +104,11 @@ interface QuoteDao {
     @Query("""SELECT * FROM instrument_price_history WHERE instrument_id=:instrumentId AND is_deleted=0
         ORDER BY effective_at_ms DESC,id DESC LIMIT 1""")
     suspend fun latestPrice(instrumentId: Long): InstrumentPriceEntity?
+
+    /** When the newest close from either service takes effect; null when the instrument has none. */
+    @Query("""SELECT MAX(effective_at_ms) FROM instrument_price_history WHERE instrument_id=:instrumentId
+        AND is_deleted=0 AND source IN ('EODHD','FINNHUB')""")
+    suspend fun latestQuotedPriceAt(instrumentId: Long): Long?
 
     @Query("DELETE FROM instrument_quote_state WHERE instrument_id=:instrumentId")
     suspend fun deleteInstrumentState(instrumentId: Long): Int

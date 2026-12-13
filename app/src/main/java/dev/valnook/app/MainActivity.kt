@@ -150,6 +150,7 @@ class MainActivity:ComponentActivity() {
         followLock(lock.state.value)
         lifecycleScope.launch { sessions.reconcileCloudSchedule() }
         sessions.requestFxSync()
+        sessions.requestQuoteSync()
     }
     override fun onResume() {
         super.onResume()

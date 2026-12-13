@@ -54,6 +54,10 @@ import dev.valnook.feature.backup.CloudAuthorization
 import dev.valnook.feature.backup.UnavailableCloudAuthorization
 import dev.valnook.fx.DisabledFxSyncEngine
 import dev.valnook.fx.FxSyncEngine
+import dev.valnook.domain.quote.UnavailableQuoteSync
+import dev.valnook.quote.DisabledQuoteSyncEngine
+import dev.valnook.quote.QuoteSyncEngine
+import dev.valnook.quote.QuoteSyncTrigger
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -95,6 +99,7 @@ class AppSessionManager @Inject internal constructor(
     val onboarding: OnboardingStorage =
         OnboardingPreferences(context),
     private val fxEngine: FxSyncEngine = DisabledFxSyncEngine,
+    private val quoteEngine: QuoteSyncEngine = DisabledQuoteSyncEngine,
     private val encryption: BackupEncryptionService =
         UnavailableBackupEncryptionService,
     private val cardBacks: CardBackRecovery? = null,
@@ -125,6 +130,7 @@ class AppSessionManager @Inject internal constructor(
     init {
         // Sync writes wait for restore, clear and other local writes; web admin leases do not block them.
         fxEngine.attach { block -> writeMutex.withLock { block() } }
+        quoteEngine.attach { block -> writeMutex.withLock { block() } }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Reconcile unreferenced ciphertext after interrupted deletion/restore; no values are decoded.
             runCatching { writeMutex.withLock { realDatabaseGraph.walletPrivate.cleanup() } }
@@ -173,6 +179,11 @@ class AppSessionManager @Inject internal constructor(
     /** Daily automatic exchange rates, for the real dataset only. */
     fun requestFxSync() {
         if (mutable.value.mode == DataMode.REAL) fxEngine.request(FxSyncTrigger.START)
+    }
+
+    /** The daily price update for the real data; it decides on its own whether a new trading day is due. */
+    fun requestQuoteSync() {
+        if (mutable.value.mode == DataMode.REAL) quoteEngine.request(QuoteSyncTrigger.START)
     }
 
     suspend fun enterDemo() = writeMutex.withLock {
@@ -445,6 +456,8 @@ class AppSessionManager @Inject internal constructor(
             else UnavailableBackupEncryptionService,
         cardBacks = if (mode == DataMode.REAL) cardBacks?.let { SessionCardBacks(sessionId, it, gate) } else null,
         fxSync = SessionFxSync(sessionId, mode, fxEngine, gate),
+        quoteSync = if (mode == DataMode.REAL) quoteEngine.actions { block -> gate.mobileWrite(sessionId) { block() } }
+            else UnavailableQuoteSync,
         bills = source.bills,
         billImageStorage = source.imageStorage,
         ai = if (mode == DataMode.REAL) source.ai else null,

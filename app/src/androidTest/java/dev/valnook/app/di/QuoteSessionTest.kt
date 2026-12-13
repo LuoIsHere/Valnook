@@ -1,0 +1,132 @@
+package dev.valnook.app.di
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.valnook.data.database.QuoteGapEntity
+import dev.valnook.data.database.QuoteGapStatus
+import dev.valnook.data.database.QuoteLocalStateEntity
+import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.domain.model.DomainException
+import dev.valnook.domain.quote.QuoteGap
+import dev.valnook.domain.quote.QuoteProviderId
+import dev.valnook.domain.quote.QuoteSync
+import dev.valnook.domain.quote.QuoteSyncException
+import dev.valnook.domain.quote.QuoteSyncNotice
+import dev.valnook.domain.quote.QuoteSyncStatus
+import dev.valnook.domain.quote.UnavailableQuoteSync
+import dev.valnook.quote.QuoteSyncEngine
+import dev.valnook.quote.QuoteSyncOutcome
+import dev.valnook.quote.QuoteSyncTrigger
+import dev.valnook.quote.QuoteWriteGate
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Price data belongs to the real data: the demo never goes online, and clearing data takes the keys and the state. */
+@RunWith(AndroidJUnit4::class)
+class QuoteSessionTest {
+    /** Records what the session asks of the engine; its actions write through the session's gate and nothing else. */
+    private class RecordingEngine : QuoteSyncEngine {
+        val calls = mutableListOf<String>()
+        override fun observeStatus(): Flow<QuoteSyncStatus> = flowOf(QuoteSyncStatus(available = true))
+        override fun observeNotice(): Flow<QuoteSyncNotice?> = flowOf(null)
+        override fun consumeNotice(id: String) { calls += "consume:$id" }
+        override fun observeGaps(): Flow<List<QuoteGap>> = flowOf(emptyList())
+        override fun attach(gate: QuoteWriteGate) { calls += "attach" }
+        override fun request(trigger: QuoteSyncTrigger) { calls += "request:$trigger" }
+        override suspend fun sync(trigger: QuoteSyncTrigger): QuoteSyncOutcome {
+            calls += "sync:$trigger"
+            return QuoteSyncOutcome.SKIPPED
+        }
+        override fun actions(gate: QuoteWriteGate): QuoteSync = object : QuoteSync by UnavailableQuoteSync {
+            override fun observeStatus() = this@RecordingEngine.observeStatus()
+            override suspend fun setAutoEnabled(on: Boolean) = gate.write { calls += "switch:$on" }
+            override suspend fun saveKey(provider: QuoteProviderId, key: String) = gate.write { calls += "key:$provider" }
+        }
+    }
+
+    private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private val clock = Clock.fixed(Instant.parse("2026-12-08T23:00:00Z"), ZoneOffset.UTC)
+    private lateinit var database: ValnookDatabase
+    private lateinit var graph: DatabaseGraph
+    private val engine = RecordingEngine()
+    private lateinit var manager: AppSessionManager
+
+    @Before
+    fun prepare() {
+        database = Room.inMemoryDatabaseBuilder(context, ValnookDatabase::class.java).addCallback(ValnookDatabase.seed).build()
+        graph = createDatabaseGraph(context, database, clock, currentBuildInfo(), persistentPrivateCards = false)
+        manager = AppSessionManager(context, graph, database, clock, quoteEngine = engine)
+    }
+
+    @After
+    fun close() {
+        runBlocking { manager.exitDemo() }
+        database.close()
+    }
+
+    @Test
+    fun the_real_session_asks_on_start_and_writes_through_its_gate() = runBlocking {
+        assertEquals(listOf("attach"), engine.calls)
+        manager.requestQuoteSync()
+        val sync = manager.session.value.graph.quoteSync
+        sync.setAutoEnabled(true)
+        sync.saveKey(QuoteProviderId.FINNHUB, "synthetic")
+        assertEquals(listOf("attach", "request:START", "switch:true", "key:FINNHUB"), engine.calls)
+        assertTrue(sync.observeStatus().first().available)
+    }
+
+    @Test
+    fun the_demo_never_asks_and_offers_no_action() = runBlocking {
+        manager.enterDemo()
+        engine.calls.clear()
+        val demo = manager.session.value.graph.quoteSync
+        manager.requestQuoteSync()
+        demo.setAutoEnabled(true)
+        demo.refreshNow()
+        assertTrue(runCatching { demo.account() }.exceptionOrNull() is QuoteSyncException)
+        assertTrue(runCatching { demo.fetchHistory(1) }.exceptionOrNull() is QuoteSyncException)
+        assertTrue(engine.calls.toString(), engine.calls.isEmpty())
+        assertFalse(demo.observeStatus().first().available)
+    }
+
+    @Test
+    fun a_write_needs_the_current_session() = runBlocking {
+        val stale = manager.session.value.graph.quoteSync
+        manager.enterDemo()
+        manager.exitDemo()
+        val error = runCatching { stale.setAutoEnabled(true) }.exceptionOrNull()
+        assertTrue(error.toString(), error is DomainException)
+        assertFalse(engine.calls.any { it.startsWith("switch") })
+    }
+
+    @Test
+    fun clearing_data_removes_both_keys_and_the_price_data_state() = runBlocking {
+        graph.quoteKeys.write(QuoteProviderId.EODHD, "synthetic-eodhd")
+        graph.quoteKeys.write(QuoteProviderId.FINNHUB, "synthetic-finnhub")
+        database.quotes().saveLocalState(QuoteLocalStateEntity(auto_enabled = true, finnhub_key_verified = true,
+            last_checked_day = 20_430))
+        database.quotes().insertGaps(listOf(QuoteGapEntity(instrument_id = 1, from_day = 20_428, to_day = 20_429,
+            status = QuoteGapStatus.PENDING, created_at_ms = 0)))
+        val challenge = manager.issueClearChallenge()
+        manager.clearRealData(challenge, challenge)
+        assertTrue(graph.quoteKeys.saved.value.isEmpty())
+        assertNull(graph.quoteKeys.read(QuoteProviderId.EODHD))
+        assertNull(graph.quoteKeys.read(QuoteProviderId.FINNHUB))
+        assertNull(database.quotes().localState())
+        assertTrue(database.quotes().pendingGaps().isEmpty())
+    }
+}

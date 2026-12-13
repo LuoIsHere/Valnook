@@ -112,6 +112,7 @@ dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:webadmin"))
     implementation(project(":core:fx"))
+    implementation(project(":core:quote"))
     implementation(project(":core:designsystem"))
     implementation(project(":feature:accounts"))
     implementation(project(":feature:wallet"))
