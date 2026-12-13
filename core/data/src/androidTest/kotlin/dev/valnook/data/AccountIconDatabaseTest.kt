@@ -75,6 +75,22 @@ class AccountIconDatabaseTest {
         assertEquals(0, count(db))
     }
 
+    @Test fun a_deleted_account_takes_its_photo_once_no_other_account_shows_it() = runBlocking {
+        val db = db(); val commands = RoomFinancialCommands(db, clock)
+        val bytes = image(); val key = AccountIconImages.digest(bytes)
+        val photo = AccountIconChange(AccountIcon(AccountIconType.IMAGE, key), bytes)
+        val first = commands.execute(SaveAccount(operation(), null, null, "Bank", "", emptyList(), photo)).id
+        val second = commands.execute(SaveAccount(operation(), null, null, "Broker", "", emptyList(), photo)).id
+        suspend fun delete(id: Long) {
+            val preview = commands.previewAccountDeletion(id)
+            commands.execute(DeleteAccount(operation(), id, preview.revision, DeletionConfirmation(preview.ticket, preview.code)))
+        }
+        delete(first)
+        assertEquals(1, count(db))
+        delete(second)
+        assertEquals(0, count(db))
+    }
+
     @Test fun image_and_account_roll_back_together_and_invalid_image_is_rejected() = runBlocking {
         val db = db(); val bytes = image()
         val command = SaveAccount(operation(), null, null, "Bank", "", emptyList(),
