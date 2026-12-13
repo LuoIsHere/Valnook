@@ -132,8 +132,9 @@ data class Investment(val id: Long, val account_id: Long, val type_id: Long, val
     val isClosed: Boolean = false)
 /** [DIVIDEND]: income from a holding; it moves no units and adds to realized profit. */
 enum class Direction { BUY, SELL, DIVIDEND }
-/** One recorded price of an instrument, as the price trend draws it. */
-data class InstrumentPricePoint(val atMs: Long, val priceE5: Long)
+/** One recorded price of an instrument, as the price trend draws it, and where it came from. */
+data class InstrumentPricePoint(val atMs: Long, val priceE5: Long,
+    val source: dev.valnook.domain.quote.PriceSource = dev.valnook.domain.quote.PriceSource.MANUAL)
 data class Trade(val id: Long, val investment_id: Long, val direction: Direction,
     val quantity_e8: Long, val execution_price_e8: Long, val amount_minor: Long,
     val currency: Currency, val cash_linked: Boolean, val occurred_at_ms: Long, val revision: Long = 1,
