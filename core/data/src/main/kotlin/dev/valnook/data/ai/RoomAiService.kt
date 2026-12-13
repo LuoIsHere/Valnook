@@ -63,7 +63,7 @@ class RoomAiService(
         val clean = connection.copy(baseUrl = AiConnection.normalizeBaseUrl(connection.baseUrl), model = connection.model.trim(),
             extraParams = connection.extraParams.trim(), thinkingOffParams = connection.thinkingOffParams.trim(),
             thinkingOnParams = connection.thinkingOnParams.trim())
-        require(clean.baseUrl.isEmpty() || AiConnection.validBaseUrl(clean.baseUrl))
+        require(clean.baseUrl.isEmpty() || (AiConnection.validBaseUrl(clean.baseUrl) && !clean.needsHttps))
         require(clean.model.length <= AiRules.MODEL_MAX)
         require(listOf(clean.extraParams, clean.thinkingOffParams, clean.thinkingOnParams).all(AiJson::validParams))
         require(apiKey == null || (apiKey.length <= AiRules.KEY_MAX && apiKey.none { it.isWhitespace() }))

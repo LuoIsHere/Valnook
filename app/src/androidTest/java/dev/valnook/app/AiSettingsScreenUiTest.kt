@@ -177,7 +177,11 @@ class AiSettingsScreenUiTest {
         rule.onNodeWithTag("ai-base-url").performTextReplacement("api.example.test")
         rule.onNodeWithText("请填写以 http:// 或 https:// 开头的地址").assertExists()
         rule.onNodeWithTag("ai-connection-save").assertIsNotEnabled()
-        rule.onNodeWithTag("ai-base-url").performTextReplacement("http://192.0.2.10:11434/v1/chat/completions")
+        // Plain http only to this device or the local network.
+        rule.onNodeWithTag("ai-base-url").performTextReplacement("http://192.0.2.10:11434/v1")
+        rule.onNodeWithText("http:// 地址只能用于本机或局域网，其他地址请使用 https").assertExists()
+        rule.onNodeWithTag("ai-connection-save").assertIsNotEnabled()
+        rule.onNodeWithTag("ai-base-url").performTextReplacement("http://192.168.0.10:11434/v1/chat/completions")
         rule.onNodeWithText("该地址未加密，请仅在可信网络中使用").assertExists()
         rule.scrollToTag("ai-advanced").performClick()
         rule.scrollToTag("ai-extra-params").performTextReplacement("[1]")
@@ -186,7 +190,7 @@ class AiSettingsScreenUiTest {
         rule.onNodeWithTag("ai-extra-params").performTextReplacement("")
         rule.scrollToTag("ai-connection-save").assertIsEnabled().performClick()
         // Saved tidy: the pasted endpoint is cut back to the base, and it is no longer the preset.
-        rule.waitUntil(5_000) { settings.value.connection.baseUrl == "http://192.0.2.10:11434/v1" }
+        rule.waitUntil(5_000) { settings.value.connection.baseUrl == "http://192.168.0.10:11434/v1" }
         assertNull(settings.value.connection.presetId)
     }
 

@@ -5,6 +5,7 @@ import dev.valnook.domain.ai.AiCheck
 import dev.valnook.domain.ai.AiCheckItem
 import dev.valnook.domain.ai.AiCheckReport
 import dev.valnook.domain.ai.AiCheckState
+import dev.valnook.domain.ai.AiCleartext
 import dev.valnook.domain.ai.AiConnection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,6 +30,35 @@ class AiConnectionTest {
         assertFalse(AiConnection.validBaseUrl("https://api.example.test/#x"))
         assertFalse(AiConnection.validBaseUrl("https://api example.test"))
         assertFalse(AiConnection.validBaseUrl("api.example.test"))
+    }
+
+    @Test fun plain_http_goes_only_to_this_device_or_the_local_network() {
+        val allowed = listOf("localhost", "127.0.0.1", "127.255.0.9", "10.0.2.2", "10.255.255.255", "172.16.0.1",
+            "172.31.255.255", "192.168.1.10", "169.254.3.4", "100.64.0.1", "100.127.255.255", "[::1]", "::1",
+            "[fd12:3456::7]", "fc00::1", "fe80::1%wlan0", "febf::1", "::ffff:192.168.1.10", "0:0:0:0:0:0:0:1",
+            // A name is judged once it is looked up.
+            "nas.lan", "api.example.test")
+        allowed.forEach { assertTrue(it, AiCleartext.hostAllowed(it)) }
+        val refused = listOf("8.8.8.8", "192.0.2.10", "172.15.255.255", "172.32.0.1", "192.169.0.1", "169.255.0.1",
+            "100.63.255.255", "100.128.0.1", "11.0.0.1", "0.0.0.0", "[2001:db8::1]", "fec0::1", "::ffff:8.8.8.8", "::")
+        refused.forEach { assertFalse(it, AiCleartext.hostAllowed(it)) }
+        // Not an address literal, so left to the lookup: never mistaken for one.
+        listOf("1.2.3", "1.2.3.4.5", "256.1.1.1", "01234.1.1.1", "+1.2.3.4", "1::2::3", "12345::1", "g::1")
+            .forEach { assertTrue(it, AiCleartext.hostAllowed(it)) }
+        assertTrue(AiCleartext.addressAllowed(byteArrayOf(192.toByte(), 168.toByte(), 0, 1)))
+        assertFalse(AiCleartext.addressAllowed(byteArrayOf(8, 8, 8, 8)))
+        assertFalse(AiCleartext.addressAllowed(ByteArray(5)))
+    }
+
+    @Test fun only_plain_http_beyond_the_local_network_needs_https() {
+        fun needs(url: String) = AiConnection(null, url, "m").needsHttps
+        assertTrue(needs("http://192.0.2.10:11434/v1"))
+        assertTrue(needs("HTTP://[2001:db8::1]:8080"))
+        assertFalse(needs("http://192.168.0.10:11434/v1"))
+        assertFalse(needs("http://[::1]:8080"))
+        assertFalse(needs("http://nas.lan:11434"))
+        assertFalse(needs("https://192.0.2.10"))
+        assertFalse(needs(""))
     }
 
     @Test fun any_change_to_the_address_model_or_parameters_voids_a_check() {

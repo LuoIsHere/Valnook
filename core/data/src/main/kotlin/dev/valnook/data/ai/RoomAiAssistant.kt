@@ -145,8 +145,18 @@ class RoomAiAssistant(
     /**
      * Asks about the conversation's last message and stores what came back; [asked] as for [send]'s thinking,
      * [allowQueries] as for [send]. A share never queries.
+     *
+     * Every round ends in a stored reply or a stored error, so the page always shows an outcome and the message can be
+     * sent again; only a cancel is thrown on. An error row is written even while cancelling.
      */
     private suspend fun answer(conversationId: Long, context: Context, asked: Boolean?, allowQueries: Boolean) {
+        try { ask(conversationId, context, asked, allowQueries) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        // Failed before any request went out (reading the conversation or its pictures), so no usage to record.
+        catch (_: Exception) { withContext(NonCancellable) { storeError(conversationId, AiProblem.INTERNAL, Round(), "CHAT") } }
+    }
+
+    private suspend fun ask(conversationId: Long, context: Context, asked: Boolean?, allowQueries: Boolean) {
         val messages = dao.messages(conversationId)
         val user = messages.last { it.kind == AiMessageKind.USER.name }
         val drafts = dao.drafts(conversationId)
@@ -214,7 +224,10 @@ class RoomAiAssistant(
             withContext(NonCancellable) { storeError(conversationId, null, round, source) }
             throw cancelled
         } catch (error: AiException) {
-            storeError(conversationId, error.problem, round, source)
+            withContext(NonCancellable) { storeError(conversationId, error.problem, round, source) }
+        } catch (_: Exception) {
+            // A failing query, database or the like: the user still sees that this round went wrong.
+            withContext(NonCancellable) { storeError(conversationId, AiProblem.INTERNAL, round, source) }
         } finally {
             querying.value = null
         }

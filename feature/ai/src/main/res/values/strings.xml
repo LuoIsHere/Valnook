@@ -96,6 +96,8 @@
     <string name="ai_problem_unreadable_drafts">The drafts could not be read; try again or record the bill manually</string>
     <string name="ai_problem_truncated">The reply reached the length limit before it was finished; try again, or raise max_tokens under Advanced parameters in AI settings</string>
     <string name="ai_problem_empty_reply">The AI gave no result; try again or record the bill manually</string>
+    <string name="ai_problem_internal">Something went wrong in the app; try again</string>
+    <string name="ai_problem_insecure_address">An http:// address works only for this device or your local network; use https for any other address</string>
 
     <string name="ai_chat_title">AI bookkeeping</string>
     <string name="ai_chat_entry">AI bookkeeping</string>

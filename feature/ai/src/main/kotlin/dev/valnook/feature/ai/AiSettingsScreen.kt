@@ -225,7 +225,11 @@ private fun ConnectionCard(ui: AiSettingsUi, vm: AiSettingsViewModel, onGuide: (
         }
         TextBox(stringResource(R.string.ai_base_url), form.baseUrl, { text -> vm.editConnection { it.copy(baseUrl = text) } },
             "ai-base-url", enabled, placeholder = stringResource(R.string.ai_base_url_hint),
-            error = if (form.baseUrl.isNotBlank() && !ui.urlValid) stringResource(R.string.ai_base_url_invalid) else null,
+            error = when {
+                ui.urlNeedsHttps -> stringResource(R.string.ai_problem_insecure_address)
+                form.baseUrl.isNotBlank() && !ui.urlValid -> stringResource(R.string.ai_base_url_invalid)
+                else -> null
+            },
             supporting = if (ui.urlValid && form.connection().cleartext) stringResource(R.string.ai_cleartext) else null)
         TextBox(stringResource(R.string.ai_api_key), form.apiKey, { text -> vm.editConnection { it.copy(apiKey = text.trim(), removeKey = false) } },
             "ai-api-key", enabled, password = true,
@@ -496,6 +500,8 @@ internal fun problemText(problem: AiProblem, host: String): String = when (probl
     AiProblem.UNREADABLE_DRAFTS -> stringResource(R.string.ai_problem_unreadable_drafts)
     AiProblem.TRUNCATED -> stringResource(R.string.ai_problem_truncated)
     AiProblem.EMPTY_REPLY -> stringResource(R.string.ai_problem_empty_reply)
+    AiProblem.INTERNAL -> stringResource(R.string.ai_problem_internal)
+    AiProblem.INSECURE_ADDRESS -> stringResource(R.string.ai_problem_insecure_address)
 }
 
 /** The settings entry's summary line. */

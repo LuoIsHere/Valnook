@@ -1,6 +1,10 @@
 package dev.valnook.data.ai
 
 import dev.valnook.domain.ai.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -14,7 +18,7 @@ class AiClientTest {
         """{"temperature": 0.2, "thinking": {"budget": 10}}""", """{"thinking": {"type": "disabled"}}""",
         """{"thinking": {"type": "enabled"}}""")
     private val sent = mutableListOf<AiHttpRequest>()
-    private fun client(reply: (AiHttpRequest) -> AiHttpResponse) = AiClient { sent += it; reply(it) }
+    private fun client(reply: (AiHttpRequest) -> AiHttpResponse) = AiClient({ sent += it; reply(it) })
     private fun body() = JsonObject(mapOf("messages" to JsonArray(emptyList())))
 
     @Test fun parameters_lay_over_the_body_extra_first_then_thinking() {
@@ -72,5 +76,35 @@ class AiClientTest {
         assertEquals(AiProblem.BAD_RESPONSE, problem { AiHttpResponse(200, "<html>") })
         assertEquals(AiProblem.OFFLINE, problem { throw IOException() })
         assertEquals(AiProblem.TIMEOUT, problem { throw SocketTimeoutException() })
+    }
+
+    @Test fun a_cancel_while_waiting_stays_a_cancel() = runTest {
+        // Cancelling closes the connection, and the blocked read then fails like a network error.
+        val client = AiClient({ try { awaitCancellation() } finally { throw IOException("closed") } })
+        var thrown: Throwable? = null
+        val job = launch { try { client.chat(connection, "k", body(), false, 1000) } catch (t: Throwable) { thrown = t; throw t } }
+        testScheduler.runCurrent()
+        job.cancelAndJoin()
+        assertTrue(thrown.toString(), thrown is CancellationException)
+    }
+
+    @Test fun plain_http_goes_only_to_this_device_or_the_local_network() = runTest {
+        val ok = """{"choices":[{"message":{"role":"assistant","content":"OK"}}]}"""
+        val local = connection.copy(baseUrl = "http://nas.lan:11434/v1")
+        fun resolving(vararg addresses: ByteArray) = AiClient({ sent += it; AiHttpResponse(200, ok) }, { addresses.toList() })
+        suspend fun problem(client: AiClient, at: AiConnection = local): AiProblem? =
+            try { client.chat(at, "k", body(), false, 1000); null } catch (error: AiException) { error.problem }
+        val home = byteArrayOf(192.toByte(), 168.toByte(), 1, 10)
+        val public = byteArrayOf(8, 8, 8, 8)
+        assertNull(problem(resolving(home)))
+        assertEquals(1, sent.size)
+        // Every address must be local, or the key and the bills would cross the internet unencrypted.
+        assertEquals(AiProblem.INSECURE_ADDRESS, problem(resolving(public)))
+        assertEquals(AiProblem.INSECURE_ADDRESS, problem(resolving(home, public)))
+        assertEquals(AiProblem.INSECURE_ADDRESS, problem(resolving()))
+        assertEquals(1, sent.size)
+        // A name that cannot be looked up is a network problem; https is never looked up here.
+        assertEquals(AiProblem.OFFLINE, problem(AiClient({ AiHttpResponse(200, ok) }, { throw IOException("no such host") })))
+        assertNull(problem(AiClient({ AiHttpResponse(200, ok) }, { error("not looked up") }), connection))
     }
 }

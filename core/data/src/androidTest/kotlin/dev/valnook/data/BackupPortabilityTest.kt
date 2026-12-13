@@ -878,7 +878,7 @@ class BackupPortabilityTest {
         val source = database("ai-source")
         val keys = dev.valnook.data.ai.MemoryAiKeyStore()
         val service = dev.valnook.data.ai.RoomAiService(source, keys, dev.valnook.data.ai.MemoryAiCheckStore(), clock, { true })
-        service.saveConnection(dev.valnook.domain.ai.AiConnection(null, "http://192.0.2.10:11434/v1/", "local-model",
+        service.saveConnection(dev.valnook.domain.ai.AiConnection(null, "http://192.168.0.10:11434/v1/", "local-model",
             "{\"temperature\": 0.1}"), "synthetic-key")
         service.saveDefaults(9 * 60 + 30, false, null, null, null)
         service.savePersonal("Synthetic rule.", "Sam", "Penny")
@@ -900,11 +900,19 @@ class BackupPortabilityTest {
         val target = database("ai-target")
         restore(target, output.toByteArray())
         val restored = target.ai().settings()!!
-        assertEquals("http://192.0.2.10:11434/v1", restored.base_url)
+        assertEquals("http://192.168.0.10:11434/v1", restored.base_url)
         assertEquals("local-model", restored.model)
         assertEquals(570, restored.default_time_minutes)
         assertEquals(listOf("Synthetic rule.", "Sam", "Penny"), listOf(restored.my_rules, restored.user_nickname, restored.ai_nickname))
         assertFalse(restored.default_keep_images)
+
+        // Plain http beyond the local network can no longer be saved, but a backup that holds one still restores:
+        // the address is then refused when a request is made, with a message saying why.
+        source.ai().save(source.ai().settings()!!.copy(base_url = "http://192.0.2.10:11434/v1"))
+        val kept = ByteArrayOutputStream()
+        engine(source).createBackup(testOperationId(), kept) {}
+        restore(target, kept.toByteArray())
+        assertEquals("http://192.0.2.10:11434/v1", target.ai().settings()!!.base_url)
 
         // A backup from before the switch existed keeps pictures, as cards always did.
         restore(target, downgradeToLegacySchema(output.toByteArray(), 14))

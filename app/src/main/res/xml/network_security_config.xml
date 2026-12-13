@@ -2,7 +2,8 @@
 <!--
   Plain http is allowed only because a model on the user's own network rarely has https, and Android cannot allow it
   for "addresses on my network" alone. The AI client is the only code that accepts an http:// address, and only the
-  one the user typed; every other connection (OneDrive, exchange rates) refuses anything but https in its own code.
+  one the user typed, and only when its host resolves to this device or a private, link-local or overlay network
+  address (AiCleartext); every other connection (OneDrive, exchange rates) refuses anything but https in its own code.
 -->
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
     <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">

@@ -8,15 +8,23 @@ import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.ai.*
 import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
+import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Collections
 
 /** Conversations and shares against a scripted service: drafts, corrections, retries, usage and held pictures. */
 @RunWith(AndroidJUnit4::class)
@@ -34,13 +42,17 @@ class AiAssistantTest {
     private lateinit var assistant: RoomAiAssistant
     private val checks = MemoryAiCheckStore()
     private val keys = MemoryAiKeyStore("test-key")
-    private val requests = mutableListOf<JsonObject>()
+    private val requests: MutableList<JsonObject> = Collections.synchronizedList(mutableListOf())
     private val replies = ArrayDeque<() -> AiHttpResponse>()
     private val pinned = mutableMapOf<String, Int>()
     private val released = mutableListOf<String>()
 
+    /** Set to make the service never answer: the request waits until cancelled, then fails as a closed connection does. */
+    @Volatile private var stall = false
+
     private val transport = AiTransport { request ->
         requests += AiJson.format.parseToJsonElement(String(request.body!!)).jsonObject
+        if (stall) try { awaitCancellation() } finally { throw IOException("closed") }
         (replies.removeFirstOrNull() ?: error("no reply scripted"))()
     }
     private val pictures = object : AiPictureSource, AiPicturePins {
@@ -181,6 +193,28 @@ class AiAssistantTest {
         // An answered message is not sent again.
         assistant.retry(id)
         assertEquals(2, requests.size)
+    }
+
+    @Test fun a_failure_in_the_app_is_kept_as_an_error_and_can_be_sent_again() = runBlocking {
+        replies += { throw IllegalStateException("broken") }
+        val id = assistant.send(null, "Taxi 32", emptyList())
+        assertEquals(listOf(AiMessageKind.USER, AiMessageKind.ERROR), messages(id).map { it.kind })
+        assertEquals(AiProblem.INTERNAL, messages(id).last().problem)
+        replies += toolReply("""{"bills":[{"type":"EXPENSE","amount":"32"}]}""")
+        assistant.retry(id)
+        assertEquals(listOf(AiMessageKind.USER, AiMessageKind.ASSISTANT), messages(id).map { it.kind })
+    }
+
+    @Test fun a_cancel_while_waiting_is_kept_as_a_cancel() = runBlocking {
+        stall = true
+        var id = 0L
+        val job = launch(Dispatchers.Default) { assistant.send(null, "Taxi 32", emptyList()) { conversation, _ -> id = conversation } }
+        withTimeout(5_000) { while (requests.isEmpty()) delay(10) }
+        job.cancelAndJoin()
+        // Not a network error: the round ends as cancelled, and the message can be sent again.
+        val last = messages(id).last()
+        assertEquals(AiMessageKind.ERROR, last.kind)
+        assertNull(last.problem)
     }
 
     @Test fun a_retry_reads_the_message_as_when_it_was_sent() = runBlocking {

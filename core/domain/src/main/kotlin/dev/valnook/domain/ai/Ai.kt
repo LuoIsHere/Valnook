@@ -78,6 +78,9 @@ data class AiConnection(
 
     val host: String get() = runCatching { URI(baseUrl).host }.getOrNull().orEmpty()
 
+    /** Plain http:// to an address beyond this device and the user's own network: not saved, https is needed. */
+    val needsHttps: Boolean get() = cleartext && !AiCleartext.hostAllowed(host)
+
     companion object {
         private const val ENDPOINT = "/chat/completions"
 
@@ -185,10 +188,14 @@ enum class AiProblem {
     /** The output limit ended the reply before it was finished; asking the same again would end the same way. */
     TRUNCATED,
     /** The reply had neither words nor drafts. */
-    EMPTY_REPLY;
+    EMPTY_REPLY,
+    /** Something in the app failed while answering (a query, the database); not the service's fault. */
+    INTERNAL,
+    /** A plain http:// address outside this device and the user's own network: the key and data would travel unencrypted. */
+    INSECURE_ADDRESS;
 
     /** Whether trying again later could give another answer, so the capability is left undecided. */
-    val transient: Boolean get() = this in setOf(OFFLINE, TIMEOUT, UNAUTHORIZED, PAYMENT, RATE_LIMITED, SERVER, NO_KEY_STORAGE)
+    val transient: Boolean get() = this in setOf(OFFLINE, TIMEOUT, UNAUTHORIZED, PAYMENT, RATE_LIMITED, SERVER, NO_KEY_STORAGE, INTERNAL)
 }
 
 data class AiCheck(val state: AiCheckState = AiCheckState.NOT_CHECKED, val problem: AiProblem? = null)

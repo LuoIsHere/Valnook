@@ -103,7 +103,7 @@ fun AiChatScreen(vm: AiChatViewModel, onEdit: (prefill: String, operation: Strin
                 val animate = message.createdAtMs >= openedAt && arrived.add(message.id)
                 Arrive(animate, fromRight = message.kind == AiMessageKind.USER) {
                     when (message.kind) {
-                        AiMessageKind.USER -> UserMessage(message, ui, avatars.user)
+                        AiMessageKind.USER -> UserMessage(message, ui, avatars.user, vm)
                         AiMessageKind.ASSISTANT -> AssistantMessage(message, ui, avatars.ai, actions, vm, onOpenBill, onManual,
                             onOpenStats, onOpenSettings)
                         AiMessageKind.ERROR -> ErrorMessage(message, ui, avatars.ai, vm, onManual)
@@ -241,7 +241,7 @@ private fun PendingMessage(pending: AiPendingMessage, ui: AiChatUi, avatar: Imag
 }
 
 @Composable
-private fun UserMessage(message: AiChatMessage, ui: AiChatUi, avatar: ImageBitmap?) {
+private fun UserMessage(message: AiChatMessage, ui: AiChatUi, avatar: ImageBitmap?, vm: AiChatViewModel) {
     Speaker(ui.userNickname.ifBlank { stringResource(R.string.ai_chat_me) }, avatar, right = true) {
         if (message.shared) Text(stringResource(R.string.ai_chat_shared), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("ai-chat-shared-${message.id}"))
@@ -252,6 +252,9 @@ private fun UserMessage(message: AiChatMessage, ui: AiChatUi, avatar: ImageBitma
             }
         }
         if (message.text.isNotBlank()) Bubble(message.text, mine = true, Modifier.testTag("ai-chat-user-${message.id}"))
+        // Left without a reply or an error (the app stopped while it was answered): it can still be sent again.
+        if (ui.canRetry && ui.messages.lastOrNull()?.id == message.id)
+            SecondaryButton(stringResource(R.string.ai_chat_retry), vm::retry, Modifier.testTag("ai-chat-retry"))
     }
 }
 

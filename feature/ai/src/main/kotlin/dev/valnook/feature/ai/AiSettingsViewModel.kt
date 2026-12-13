@@ -70,7 +70,10 @@ data class AiSettingsUi(
 
     val dirty: Boolean get() = connectionDirty || personalDirty
 
-    val urlValid: Boolean get() = AiConnection.validBaseUrl(AiConnection.normalizeBaseUrl(form.baseUrl))
+    /** Plain http:// to an address outside this device and the local network: shown as an error, never saved. */
+    val urlNeedsHttps: Boolean get() = form.connection().needsHttps
+
+    val urlValid: Boolean get() = AiConnection.validBaseUrl(AiConnection.normalizeBaseUrl(form.baseUrl)) && !urlNeedsHttps
 
     val connectionValid: Boolean get() = urlValid && form.model.isNotBlank() && form.model.length <= AiRules.MODEL_MAX &&
         form.apiKey.length <= AiRules.KEY_MAX && form.apiKey.none { it.isWhitespace() } &&

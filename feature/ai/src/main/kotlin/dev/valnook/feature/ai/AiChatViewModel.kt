@@ -69,7 +69,7 @@ data class AiChatUi(
     val typing: Boolean get() = replyPending && messages.lastOrNull()?.kind == AiMessageKind.USER
 
     /** The last message is the user's, waiting for a reply or for a retry after an error. */
-    val canRetry: Boolean get() = !sending && messages.lastOrNull()?.kind == AiMessageKind.ERROR
+    val canRetry: Boolean get() = !sending && messages.lastOrNull()?.kind.let { it == AiMessageKind.ERROR || it == AiMessageKind.USER }
 }
 
 /**
@@ -267,15 +267,18 @@ class AiChatViewModel(
         // The message shows at once; the stored one takes its place, then the reply follows.
         val key = showPending(text, pictures, shared = false)
         sendJob = viewModelScope.launch {
+            var kept = false
             try {
                 setConversation(assistant.send(conversation.value, text, pictures, current.thinking, allowQueries = !restricted) { c, m ->
+                    kept = true
                     stored(key, c, m)
                 })
             }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
-                // Nothing was stored (the features went off meanwhile): the words come back to the box.
-                updateLocal { it.copy(input = text) }
+                // Refused before it was stored (the features went off meanwhile): the words come back to the box. Once
+                // stored, the message stays in the conversation and can be sent again from there.
+                if (!kept) updateLocal { it.copy(input = text) }
             } finally {
                 // Waiting drafts hold their own pictures now; the rest go once nothing holds them.
                 images?.saved(pictures.map { it.key })

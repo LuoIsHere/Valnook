@@ -1,11 +1,14 @@
 package dev.valnook.data.ai
 
+import dev.valnook.domain.ai.AiCleartext
 import dev.valnook.domain.ai.AiConnection
 import dev.valnook.domain.ai.AiException
 import dev.valnook.domain.ai.AiProblem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -13,6 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.URI
 
@@ -76,8 +80,24 @@ class UrlConnectionAiTransport : AiTransport {
     private companion object { const val MAX_RESPONSE = 4 * 1024 * 1024 }
 }
 
-/** Requests to an OpenAI-compatible service. Errors arrive as [AiException]; bodies are never logged. */
-class AiClient(private val transport: AiTransport = UrlConnectionAiTransport()) {
+/** Looks up a host's addresses (4 or 16 bytes each). Replaced in tests; throws [IOException] when it cannot. */
+fun interface AiHostResolver {
+    suspend fun resolve(host: String): List<ByteArray>
+
+    companion object {
+        val SYSTEM = AiHostResolver { host -> withContext(Dispatchers.IO) { InetAddress.getAllByName(host).map { it.address } } }
+    }
+}
+
+/**
+ * Requests to an OpenAI-compatible service. Errors arrive as [AiException]; bodies are never logged. A plain http://
+ * request goes out only when every address its host resolves to is on this device or the user's network
+ * ([AiCleartext]); otherwise it fails with [AiProblem.INSECURE_ADDRESS] before anything is sent.
+ */
+class AiClient(
+    private val transport: AiTransport = UrlConnectionAiTransport(),
+    private val resolver: AiHostResolver = AiHostResolver.SYSTEM,
+) {
 
     suspend fun models(connection: AiConnection, apiKey: String?): List<String> {
         val response = send(AiHttpRequest("GET", "${connection.baseUrl}/models", headers(apiKey, json = false), null, 15_000))
@@ -111,11 +131,25 @@ class AiClient(private val transport: AiTransport = UrlConnectionAiTransport()) 
     }
 
     private suspend fun send(request: AiHttpRequest): AiHttpResponse {
-        val response = try { transport.execute(request) }
-            catch (_: SocketTimeoutException) { throw AiException(AiProblem.TIMEOUT) }
-            catch (_: IOException) { throw AiException(AiProblem.OFFLINE) }
+        // Cancelling closes the connection, so the blocked read fails with an IOException: that stays a cancel, never
+        // a network problem.
+        val response = try { checkCleartext(request.url); transport.execute(request) }
+            catch (_: SocketTimeoutException) { currentCoroutineContext().ensureActive(); throw AiException(AiProblem.TIMEOUT) }
+            catch (_: IOException) { currentCoroutineContext().ensureActive(); throw AiException(AiProblem.OFFLINE) }
         if (response.status in 200..299) return response
         throw AiException(problemOf(response.status, response.body), response.status)
+    }
+
+    /**
+     * The connection resolves the name again, so a name that changes its answer in between could still slip through;
+     * that needs control of the user's DNS, and the request must still have been typed as plain http.
+     */
+    private suspend fun checkCleartext(url: String) {
+        val uri = URI(url)
+        if (!uri.scheme.equals("http", ignoreCase = true)) return
+        val host = uri.host?.removePrefix("[")?.removeSuffix("]") ?: return
+        val addresses = resolver.resolve(host)
+        if (addresses.isEmpty() || !addresses.all(AiCleartext::addressAllowed)) throw AiException(AiProblem.INSECURE_ADDRESS)
     }
 
     internal companion object {
