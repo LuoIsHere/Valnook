@@ -4,7 +4,13 @@ import androidx.room.*
 import dev.valnook.domain.model.AssetTypeRules
 import kotlinx.coroutines.flow.Flow
 
-const val INSTRUMENT_PROJECTION = "SELECT s.*,t.name AS type_name FROM instruments s JOIN asset_types t ON t.id=s.asset_type_id"
+/** An instrument with its class, its price-service codes if it has any, and where its newest price came from. */
+const val INSTRUMENT_PROJECTION = "SELECT s.*,t.name AS type_name,q.eodhd_symbol AS quote_eodhd_symbol," +
+    "q.finnhub_symbol AS quote_finnhub_symbol,q.auto_update AS quote_auto_update," +
+    "(SELECT h.source FROM instrument_price_history h WHERE h.instrument_id=s.id AND h.is_deleted=0 " +
+    "ORDER BY h.effective_at_ms DESC,h.id DESC LIMIT 1) AS latest_price_source " +
+    "FROM instruments s JOIN asset_types t ON t.id=s.asset_type_id " +
+    "LEFT JOIN instrument_quote_links q ON q.instrument_id=s.id"
 
 @Dao
 interface InstrumentDao {
@@ -23,6 +29,9 @@ interface InstrumentDao {
     @Query("""UPDATE instruments SET current_price_e5=:price,price_updated_at_ms=:effective,
         revision=revision+1,updated_at_ms=:now WHERE id=:id""")
     suspend fun updateCurrentPriceFromHistory(id: Long, price: Long, effective: Long, now: Long): Int
+    /** A change beside the row itself (its price-service codes): the revision moves, so stale edits fail. */
+    @Query("UPDATE instruments SET revision=revision+1,updated_at_ms=:now WHERE id=:id AND revision=:expected")
+    suspend fun touch(id: Long, expected: Long, now: Long): Int
     /** The default class last, after the user's own. */
     @Query("SELECT * FROM asset_types ORDER BY normalized_name='" + AssetTypeRules.DEFAULT_KEY + "',normalized_name,id")
     fun types(): Flow<List<TypeEntity>>

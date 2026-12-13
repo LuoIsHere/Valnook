@@ -79,6 +79,8 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
                 is DeleteInstrument -> instrumentDeletion.delete(command, now)
                 is SaveInstrument -> instruments.save(command, now)
                 is UpdateInstrumentPrices -> instruments.updatePrices(command, now)
+                is SetInstrumentQuoteLink -> instruments.setQuoteLink(command, now)
+                is ApplyQuotedCloses -> instruments.applyCloses(command, clock.zone, now)
                 is CreateInvestmentPosition -> positions.create(command, now)
                 is SetCashBalance -> accounts.setBalance(command, now)
                 is EditCashEntry -> accounts.editEntry(command, now)
@@ -131,6 +133,14 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
             is SettleBills -> day(command.occurredAtMs).coerceAtLeast(baseline)
             // Giving up on a reimbursement moves no money.
             is WaiveReimbursement -> null
+            // Closes are dated by trading day, which is the local day they are recorded under.
+            is ApplyQuotedCloses -> command.closes.firstOrNull()?.epochDay
+                ?.let { first -> minOf(first, command.replaceFrom ?: first).coerceAtLeast(baseline) }
+            // Only a replaced code changes prices: those it brought go, from the first of them.
+            is SetInstrumentQuoteLink -> InstrumentCommandHandler
+                .replacedSources(db.quotes().link(command.instrumentId), command.link)
+                .mapNotNull { db.quotes().earliestPriceOf(command.instrumentId, it.name) }
+                .minOrNull()?.let { day(it).coerceAtLeast(baseline) }
             is SaveInstrument -> {
                 val old = command.instrumentId?.let { db.instruments().instrument(it) }
                 if (old == null || old.current_price_e5 != command.currentPriceE5 ||

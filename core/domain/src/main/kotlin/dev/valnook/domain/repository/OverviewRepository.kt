@@ -1,6 +1,9 @@
 package dev.valnook.domain.repository
 
 import dev.valnook.domain.model.*
+import dev.valnook.domain.quote.InstrumentQuoteLink
+import dev.valnook.domain.quote.QuoteProviderId
+import dev.valnook.domain.quote.QuotedClose
 import kotlinx.coroutines.flow.Flow
 
 interface OverviewRepository {
@@ -90,6 +93,23 @@ data class InstrumentPriceChange(val instrumentId: Long, val expectedRevision: L
  */
 data class UpdateInstrumentPrices(override val operation_id: String,
     val changes: List<InstrumentPriceChange>, val recordUnchanged: Boolean = false) : FinancialCommand
+
+/**
+ * Sets which codes the instrument has at the price services, or removes them with a null [link]; prices stay as they
+ * are, except that a code replaced by another takes the prices it brought with it. While a link is set the currency
+ * is locked; while it updates daily ([InstrumentQuoteLink.autoUpdate]) the price can no longer be set by hand.
+ */
+data class SetInstrumentQuoteLink(override val operation_id: String, val instrumentId: Long, val expectedRevision: Long,
+    val link: InstrumentQuoteLink?) : FinancialCommand
+
+/**
+ * Records closes [provider] gave for the instrument, one price per trading day, dated that day's start on this
+ * device. A day's earlier close from either service is replaced. With [replaceFrom] (an epoch day, no later than the
+ * first close), the prices typed by hand or set from trades on that day and after go first: the closes stand for that
+ * whole span. The current price becomes the newest price left. [closes] are in day order, one per day.
+ */
+data class ApplyQuotedCloses(override val operation_id: String, val instrumentId: Long, val expectedRevision: Long,
+    val provider: QuoteProviderId, val closes: List<QuotedClose>, val replaceFrom: Long? = null) : FinancialCommand
 
 data class CreateInvestmentPosition(override val operation_id: String, val accountId: Long,
     val instrumentId: Long) : FinancialCommand

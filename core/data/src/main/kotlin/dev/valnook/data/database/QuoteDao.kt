@@ -72,6 +72,34 @@ interface QuoteDao {
     @Query("UPDATE quote_local_state SET eodhd_key_verified=0,finnhub_key_verified=0 WHERE id=1")
     suspend fun forgetKeyChecks()
 
+    /** The prices either service gave for one day, [fromMs] inclusive to [toMs] exclusive. */
+    @Query("""DELETE FROM instrument_price_history WHERE instrument_id=:instrumentId
+        AND source IN ('EODHD','FINNHUB') AND effective_at_ms>=:fromMs AND effective_at_ms<:toMs""")
+    suspend fun deleteQuotedPrices(instrumentId: Long, fromMs: Long, toMs: Long): Int
+
+    /** The prices typed by hand or set from trades at [fromMs] and after. */
+    @Query("""DELETE FROM instrument_price_history WHERE instrument_id=:instrumentId
+        AND source IN ('MANUAL','TRADE') AND effective_at_ms>=:fromMs""")
+    suspend fun deleteTypedPricesFrom(instrumentId: Long, fromMs: Long): Int
+
+    /** Every price one source gave; used when the code that fetched them is replaced. */
+    @Query("DELETE FROM instrument_price_history WHERE instrument_id=:instrumentId AND source=:source")
+    suspend fun deletePricesOf(instrumentId: Long, source: String): Int
+
+    @Query("SELECT MIN(effective_at_ms) FROM instrument_price_history WHERE instrument_id=:instrumentId AND source=:source")
+    suspend fun earliestPriceOf(instrumentId: Long, source: String): Long?
+
+    /** The newest price left, which the current price follows. */
+    @Query("""SELECT * FROM instrument_price_history WHERE instrument_id=:instrumentId AND is_deleted=0
+        ORDER BY effective_at_ms DESC,id DESC LIMIT 1""")
+    suspend fun latestPrice(instrumentId: Long): InstrumentPriceEntity?
+
+    @Query("DELETE FROM instrument_quote_state WHERE instrument_id=:instrumentId")
+    suspend fun deleteInstrumentState(instrumentId: Long): Int
+
+    @Query("DELETE FROM quote_gaps WHERE instrument_id=:instrumentId")
+    suspend fun deleteGaps(instrumentId: Long): Int
+
     /** Prices whose source this version does not know; a restore refuses an archive with any. */
     @Query("SELECT COUNT(*) FROM instrument_price_history WHERE source NOT IN ('MANUAL','TRADE','EODHD','FINNHUB')")
     suspend fun unknownPriceSources(): Int

@@ -60,7 +60,8 @@ interface FinancialCommands {
     suspend fun operationResult(operationId: String): OperationResult? = null
 }
 
-enum class CommandSource { MOBILE, WEB_ADMIN }
+/** Who asked for a command: the user on the phone or in the web admin, or the app itself (prices fetched daily). */
+enum class CommandSource { MOBILE, WEB_ADMIN, SYSTEM }
 
 sealed interface FinancialCommand { val operation_id: String }
 data class SetCashBalance(override val operation_id: String, val account_id: Long,

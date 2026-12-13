@@ -4,7 +4,11 @@ import dev.valnook.data.database.*
 import dev.valnook.data.repository.valid_name
 import dev.valnook.domain.model.*
 import dev.valnook.domain.money.DecimalRules as R
+import dev.valnook.domain.quote.PriceSource
+import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.repository.*
+import java.time.LocalDate
+import java.time.ZoneId
 
 internal class InstrumentCommandHandler(private val db: ValnookDatabase, private val cash: CashWriter,
     private val fault: (TransactionPoint) -> Unit) {
@@ -18,8 +22,13 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
         R.exact_long(java.math.BigDecimal.valueOf(command.currentPriceE5).multiply(java.math.BigDecimal("1000")))
         val old = command.instrumentId?.let { db.instruments().instrument(it) ?: throw DomainException(ErrorCode.NOT_FOUND) }
         if (old?.revision != command.expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
+        val link = old?.let { db.quotes().link(it.id) }
+        if (link?.auto_update == true && old.current_price_e5 != command.currentPriceE5) {
+            throw DomainException(ErrorCode.PRICE_SYNCED)
+        }
         if (old != null && old.currency_code != currency.code) {
-            if (old.currency_locked) throw DomainException(ErrorCode.CURRENCY_LOCKED)
+            // The services price it in their currency, so a linked instrument keeps that one.
+            if (old.currency_locked || link != null) throw DomainException(ErrorCode.CURRENCY_LOCKED)
             if (!command.currencyPriceConfirmed) throw DomainException(ErrorCode.PRICE_CONFIRMATION)
         }
         if (old != null && old.symbol_locked && old.symbol != command.symbol.trim()) {
@@ -53,6 +62,10 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
         val rows = command.changes.map { change ->
             val old = db.instruments().instrument(change.instrumentId) ?: throw DomainException(ErrorCode.NOT_FOUND)
             if (old.revision != change.expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
+            if (db.quotes().link(old.id)?.auto_update == true &&
+                (old.current_price_e5 != change.priceE5 || command.recordUnchanged)) {
+                throw DomainException(ErrorCode.PRICE_SYNCED)
+            }
             R.check_nonnegative(change.priceE5)
             R.exact_long(java.math.BigDecimal.valueOf(change.priceE5).multiply(java.math.BigDecimal("1000")))
             change to old
@@ -71,5 +84,83 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
             }
         }
         return OperationResult("INSTRUMENT_PRICES", 0)
+    }
+
+    suspend fun setQuoteLink(command: SetInstrumentQuoteLink, now: Long): OperationResult {
+        val old = db.instruments().instrument(command.instrumentId) ?: throw DomainException(ErrorCode.NOT_FOUND)
+        if (old.revision != command.expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
+        val link = command.link
+        if (link != null && listOfNotNull(link.eodhdSymbol, link.finnhubSymbol).any { it.length > MAX_SYMBOL }) {
+            throw DomainException(ErrorCode.FORMAT)
+        }
+        val before = db.quotes().link(old.id)
+        // A code replaced by another takes the prices it brought: they were another instrument's.
+        val replaced = replacedSources(before, link)
+        replaced.forEach { db.quotes().deletePricesOf(old.id, it.name) }
+        if (link == null) {
+            db.quotes().deleteLink(old.id)
+            db.quotes().deleteInstrumentState(old.id)
+        } else {
+            db.quotes().saveLink(InstrumentQuoteLinkEntity(old.id, link.eodhdSymbol, link.finnhubSymbol, link.autoUpdate,
+                revision = R.add(before?.revision ?: 0, 1), updated_at_ms = now))
+        }
+        // Days found missing were for the daily update; without it there is nothing to fill.
+        if (link?.autoUpdate != true) db.quotes().deleteGaps(old.id)
+        if (db.instruments().touch(old.id, old.revision, now) != 1) throw DomainException(ErrorCode.STALE_RECORD)
+        if (replaced.isNotEmpty()) followNewestPrice(old.id, now)
+        fault(TransactionPoint.AFTER_BUSINESS)
+        return OperationResult("INSTRUMENT", old.id)
+    }
+
+    suspend fun applyCloses(command: ApplyQuotedCloses, zone: ZoneId, now: Long): OperationResult {
+        val old = db.instruments().instrument(command.instrumentId) ?: throw DomainException(ErrorCode.NOT_FOUND)
+        if (old.revision != command.expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
+        val closes = command.closes
+        if (closes.isEmpty() || closes.zipWithNext().any { (a, b) -> a.epochDay >= b.epochDay } ||
+            closes.any { it.priceE5 <= 0 } || (command.replaceFrom ?: Long.MIN_VALUE) > closes.first().epochDay) {
+            throw DomainException(ErrorCode.FORMAT)
+        }
+        closes.forEach { R.exact_long(java.math.BigDecimal.valueOf(it.priceE5).multiply(java.math.BigDecimal("1000"))) }
+        // The link may have changed while the closes were being fetched: they count only for the code still set.
+        val link = db.quotes().link(old.id) ?: throw DomainException(ErrorCode.STALE_RECORD)
+        val code = when (command.provider) {
+            QuoteProviderId.EODHD -> link.eodhd_symbol
+            QuoteProviderId.FINNHUB -> link.finnhub_symbol
+        }
+        if (code == null) throw DomainException(ErrorCode.STALE_RECORD)
+        fun start(day: Long) = LocalDate.ofEpochDay(day).atStartOfDay(zone).toInstant().toEpochMilli()
+        command.replaceFrom?.let { db.quotes().deleteTypedPricesFrom(old.id, start(it)) }
+        val source = PriceSource.of(command.provider).name
+        closes.forEach { close ->
+            db.quotes().deleteQuotedPrices(old.id, start(close.epochDay), start(close.epochDay + 1))
+            db.statistics().insertPrice(InstrumentPriceEntity(instrument_id = old.id, price_e5 = close.priceE5,
+                currency_code = old.currency_code, effective_at_ms = start(close.epochDay), created_at_ms = now,
+                source = source))
+        }
+        followNewestPrice(old.id, now)
+        fault(TransactionPoint.AFTER_BUSINESS)
+        return OperationResult("INSTRUMENT", old.id)
+    }
+
+    /** The current price becomes the newest price left in the history, dated as that price is. */
+    private suspend fun followNewestPrice(instrumentId: Long, now: Long) {
+        val current = db.instruments().instrument(instrumentId) ?: throw DomainException(ErrorCode.NOT_FOUND)
+        val newest = db.quotes().latestPrice(instrumentId) ?: return
+        if (newest.price_e5 == current.current_price_e5 && newest.effective_at_ms == current.price_updated_at_ms) return
+        if (db.instruments().updateCurrentPriceFromHistory(instrumentId, newest.price_e5, newest.effective_at_ms, now) != 1)
+            throw DomainException(ErrorCode.STALE_RECORD)
+    }
+
+    companion object {
+        /** The longest code either service is asked for, as long as an instrument's own symbol may be. */
+        const val MAX_SYMBOL = 100
+
+        /** The services whose code [before] had and [after] replaces with another one. */
+        fun replacedSources(before: InstrumentQuoteLinkEntity?, after: dev.valnook.domain.quote.InstrumentQuoteLink?) =
+            listOfNotNull(
+                PriceSource.EODHD.takeIf { before?.eodhd_symbol != null && after?.eodhdSymbol != null &&
+                    before.eodhd_symbol != after.eodhdSymbol },
+                PriceSource.FINNHUB.takeIf { before?.finnhub_symbol != null && after?.finnhubSymbol != null &&
+                    before.finnhub_symbol != after.finnhubSymbol })
     }
 }

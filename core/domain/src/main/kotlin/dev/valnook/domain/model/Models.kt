@@ -91,7 +91,9 @@ enum class ErrorCode { CURRENCY, FORMAT, PRECISION, OVERFLOW, POSITIVE, DATE, IN
     /** More than is left of an expense would come back. */
     SETTLEMENT_LIMIT,
     /** An edit would undo what refunds and reimbursements rely on: the amount below them, or the type or currency. */
-    BILL_SETTLED }
+    BILL_SETTLED,
+    /** The instrument's price updates daily from a price service, so it cannot be set by hand. */
+    PRICE_SYNCED }
 class DomainException(val code: ErrorCode) : IllegalArgumentException(code.name)
 data class SavingsAccount(val id: Long, val name: String, val note: String, val revision: Long = 1, val icon: AccountIcon = AccountIcon(),
     val showDepositSummary: Boolean = true, val showInvestmentSummary: Boolean = true,

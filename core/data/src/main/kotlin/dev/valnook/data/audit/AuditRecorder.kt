@@ -30,6 +30,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         if (command is SaveAccount) return command.accountId?.let(::accountAggregateJson)?.toString()
         if (command is DeleteBalanceAccount) return balanceAccountJson(command.balanceAccountId)?.toString()
         if (command is AccountGroupCommand) return groupLayoutJson().toString()
+        if (command is SetInstrumentQuoteLink) return instrumentLinkJson(command.instrumentId)?.toString()
         val target = targetFor(command) ?: return null
         return rowJson(target.first, target.second)?.toString()
     }
@@ -48,6 +49,12 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
             is DeleteBalanceAccount, is DeleteAccount, is DeleteAssetType, is DeleteInstrument, is DeleteBillCategory,
             is DeleteTermDeposit -> null
             is AccountGroupCommand -> groupLayoutJson()
+            is SetInstrumentQuoteLink -> instrumentLinkJson(result.id)
+            // The closes themselves can be years of days; the event says which span came from where.
+            is ApplyQuotedCloses -> rowJson("instruments", result.id)?.put("quoted_closes", JSONObject()
+                .put("provider", command.provider.name).put("count", command.closes.size)
+                .put("first_day", command.closes.first().epochDay).put("last_day", command.closes.last().epochDay)
+                .put("replace_from", command.replaceFrom ?: JSONObject.NULL))
             // Order and favourites touch several rows; the command itself says what changed.
             is ReorderBillCategories, is SaveBillFavorites, is SettleBills -> null
             else -> rowJson(tableForResult(result.kind), result.id)
@@ -73,7 +80,11 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
             after_json = afterJson,
             changed_fields_json = changedFields(auditedBeforeJson, afterJson),
             cash_effects_json = cashEffects,
-            source = if (source == CommandSource.WEB_ADMIN) "WEB_ADMIN" else "USER"
+            source = when (source) {
+                CommandSource.WEB_ADMIN -> "WEB_ADMIN"
+                CommandSource.SYSTEM -> "SYSTEM"
+                CommandSource.MOBILE -> "USER"
+            }
         ))
         if (accounts.isNotEmpty()) {
             db.audit().insertAccounts(accounts.sorted().map { AuditEventAccountEntity(eventId, it) })
@@ -144,6 +155,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         is DeleteAccount, is DeleteInstrument -> null
         is SaveInstrument -> command.instrumentId?.let { "instruments" to it }
         is UpdateInstrumentPrices -> null
+        is SetInstrumentQuoteLink, is ApplyQuotedCloses -> "instruments" to command.instrumentIdOf()
         is CreateInvestmentPosition -> null
         is SetCashBalance -> null
         is EditCashEntry -> "cash_entries" to command.entry_id
@@ -228,6 +240,8 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
             is UpdateInstrumentPrices -> command.changes.forEach {
                 accountsForInstrument(it.instrumentId).forEach(accounts::add)
             }
+            is SetInstrumentQuoteLink -> accountsForInstrument(command.instrumentId).forEach(accounts::add)
+            is ApplyQuotedCloses -> accountsForInstrument(command.instrumentId).forEach(accounts::add)
             is SaveAssetType -> accountsForType(result.id).forEach(accounts::add)
             is DeleteAssetType -> Unit
             is CreateInvestmentPosition -> accounts.add(command.accountId)
@@ -345,6 +359,19 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         ).use { cursor -> while (cursor.moveToNext()) array.put(cursorObject(cursor)) }
         return array.toString()
     }
+
+    private fun FinancialCommand.instrumentIdOf(): Long = when (this) {
+        is SetInstrumentQuoteLink -> instrumentId
+        is ApplyQuotedCloses -> instrumentId
+        else -> error("Not a price-service command")
+    }
+
+    /** The instrument's row with its price-service codes, which live beside it. */
+    private suspend fun instrumentLinkJson(id: Long): JSONObject? = rowJson("instruments", id)?.put("quote_link",
+        db.quotes().link(id)?.let { link ->
+            JSONObject().put("eodhd_symbol", link.eodhd_symbol ?: JSONObject.NULL)
+                .put("finnhub_symbol", link.finnhub_symbol ?: JSONObject.NULL).put("auto_update", link.auto_update)
+        } ?: JSONObject.NULL)
 
     private fun priceBatchJson(command: UpdateInstrumentPrices): JSONObject = JSONObject().put(
         "instruments", JSONArray().apply {

@@ -3,6 +3,8 @@ package dev.valnook.data.repository
 import dev.valnook.data.database.*
 import dev.valnook.domain.model.*
 import dev.valnook.domain.money.DecimalRules
+import dev.valnook.domain.quote.InstrumentQuoteLink
+import dev.valnook.domain.quote.PriceSource
 
 internal fun InvestmentWithType.toModel(): Investment {
     val position = asset
@@ -40,7 +42,12 @@ internal fun InstrumentWithType.toModel(): Instrument {
     val value = instrument
     return Instrument(value.id, value.name, value.symbol, value.asset_type_id, type_name,
         Currency.of(value.currency_code), value.current_price_e5, value.currency_locked, value.revision,
-        value.price_updated_at_ms, value.symbol_locked)
+        value.price_updated_at_ms, value.symbol_locked,
+        // A link row always names a code; one that somehow does not reads as no link rather than failing the list.
+        quote_auto_update?.let { auto ->
+            runCatching { InstrumentQuoteLink(quote_eodhd_symbol, quote_finnhub_symbol, auto) }.getOrNull()
+        },
+        latest_price_source?.let(::priceSource) ?: PriceSource.MANUAL)
 }
 
 internal fun settingsModel(settings: SettingsEntity?, rates: List<FxRateEntity>): AppSettings = AppSettings(

@@ -75,6 +75,7 @@ internal class PositionCommandHandler(private val db: ValnookDatabase, private v
      */
     private suspend fun setCurrentPrice(instrumentId: Long, executionPriceE8: Long, occurredAtMs: Long, now: Long) {
         val instrument = db.instruments().instrument(instrumentId) ?: throw DomainException(ErrorCode.NOT_FOUND)
+        if (db.quotes().link(instrumentId)?.auto_update == true) throw DomainException(ErrorCode.PRICE_SYNCED)
         if (occurredAtMs < instrument.price_updated_at_ms) throw DomainException(ErrorCode.STALE_RECORD)
         val priceE5 = java.math.BigDecimal.valueOf(executionPriceE8, 8).setScale(5, java.math.RoundingMode.HALF_UP)
             .unscaledValue().longValueExact()

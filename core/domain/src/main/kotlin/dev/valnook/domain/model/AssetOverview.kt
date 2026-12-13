@@ -1,13 +1,19 @@
 package dev.valnook.domain.model
 
 import dev.valnook.domain.quote.InstrumentQuoteLink
+import dev.valnook.domain.quote.PriceSource
 import java.math.BigDecimal
 
 /** [quoteLink]: its codes at the price services, or null when its price is only typed by hand. */
 data class Instrument(val id: Long, val name: String, val symbol: String, val typeId: Long,
     val typeName: String, val currency: Currency, val currentPriceE5: Long,
     val currencyLocked: Boolean, val revision: Long, val priceUpdatedAtMs: Long,
-    val symbolLocked: Boolean = false, val quoteLink: InstrumentQuoteLink? = null)
+    val symbolLocked: Boolean = false, val quoteLink: InstrumentQuoteLink? = null,
+    /** Where the newest price came from; a close's date is the trading day, [priceUpdatedAtMs] its start here. */
+    val priceSource: PriceSource = PriceSource.MANUAL) {
+    /** Its price updates daily from Finnhub, so it cannot be set by hand. */
+    val priceSynced: Boolean get() = quoteLink?.autoUpdate == true
+}
 
 data class FxRate(val sourceCurrency: Currency, val targetCurrency: Currency, val rate: BigDecimal)
 enum class AppLanguage { SYSTEM, ZH_HANS, ENGLISH }
