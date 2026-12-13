@@ -3,7 +3,7 @@ package dev.valnook.app.webadmin
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.valnook.app.di.AppSessionManager
-import dev.valnook.data.webadmin.*
+import dev.valnook.webadmin.*
 import dev.valnook.domain.webadmin.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow

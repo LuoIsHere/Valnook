@@ -361,7 +361,7 @@ class WalletPrivateDataTest {
         commands.execute(SetCashBalance(testOperationId(),account,"USD",100,null))
         val cash=RoomOverview(db).snapshot().cash.single()
         val id=wallet.save(null,null,"Linked card",cash.id,null);val saved=vault.save(id,fixture)
-        val reads=dev.valnook.data.webadmin.RoomWebAdminReadRepository(db,RoomOverview(db),RoomStatistics(db,clock),RoomDeposits(db.deposits()),RoomInvestments(db))
+        val reads=dev.valnook.webadmin.RoomWebAdminReadRepository(db,RoomOverview(db),RoomStatistics(db,clock),RoomDeposits(db.deposits()),RoomInvestments(db))
         val snapshot=reads.snapshot().toString()
         assertFalse(snapshot.contains(fixture.number));assertFalse(snapshot.contains(fixture.cvv1))
         assertNull(reads.accountIconImage(db.walletPrivateIdentity().token(id)!!))

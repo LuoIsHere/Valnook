@@ -32,15 +32,14 @@ dependencies {
 
     implementation(libs.coroutines.core)
     implementation(libs.serialization.json)
-    implementation(libs.ktor.server.core)
-    implementation(libs.ktor.server.cio)
-    implementation(libs.ktor.server.websockets)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     api(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     androidTestImplementation(libs.room.testing)
+    // Two tests check that the web admin's read model never shows what the data layer keeps private.
+    androidTestImplementation(project(":core:webadmin"))
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core)

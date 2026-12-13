@@ -892,7 +892,7 @@ class BackupPortabilityTest {
         val workbook = ByteArrayOutputStream()
         engine(source).exportWorkbook(testOperationId(), AppLanguage.ENGLISH, false, workbook) {}
         assertFalse(zipPayload(workbook.toByteArray()).values.any { it.toString(Charsets.UTF_8).contains("synthetic-key") })
-        val web = dev.valnook.data.webadmin.RoomWebAdminReadRepository(source, RoomOverview(source),
+        val web = dev.valnook.webadmin.RoomWebAdminReadRepository(source, RoomOverview(source),
             dev.valnook.data.repository.RoomStatistics(source, clock), dev.valnook.data.repository.RoomDeposits(source.deposits()),
             dev.valnook.data.repository.RoomInvestments(source))
         assertFalse(web.snapshot().toString().contains("synthetic-key"))

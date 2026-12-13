@@ -2,8 +2,8 @@ package dev.valnook.app.webadmin
 
 import android.content.Context
 import dev.valnook.app.di.AppSessionManager
-import dev.valnook.data.webadmin.WebHttpRequest
-import dev.valnook.data.webadmin.WebHttpResponse
+import dev.valnook.webadmin.WebHttpRequest
+import dev.valnook.webadmin.WebHttpResponse
 import dev.valnook.domain.calculation.AssetValuation
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
 import dev.valnook.domain.calculation.CreditBillingCalendar

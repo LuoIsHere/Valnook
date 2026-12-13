@@ -110,6 +110,7 @@ android {
 dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:data"))
+    implementation(project(":core:webadmin"))
     implementation(project(":core:designsystem"))
     implementation(project(":feature:accounts"))
     implementation(project(":feature:wallet"))

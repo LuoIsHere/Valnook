@@ -1,4 +1,4 @@
-package dev.valnook.data.webadmin
+package dev.valnook.webadmin
 
 import android.content.Context
 import android.net.ConnectivityManager

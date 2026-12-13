@@ -1,4 +1,4 @@
-package dev.valnook.data.webadmin
+package dev.valnook.webadmin
 
 import dev.valnook.domain.webadmin.WEB_DEFAULT_PORT
 import dev.valnook.domain.webadmin.WebAdminError
