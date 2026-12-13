@@ -1,6 +1,5 @@
 package dev.valnook.feature.investments
 
-import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -9,22 +8,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import dev.valnook.designsystem.TrendChart
+import dev.valnook.designsystem.shortDateText
 import dev.valnook.domain.calculation.CurvePoint
 import dev.valnook.domain.calculation.MonotoneCurve
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.InstrumentPricePoint
 import java.math.BigDecimal
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** "1.4521": a price as stored, without trailing zeros. */
 internal fun priceText(priceE5: Long): String = BigDecimal.valueOf(priceE5, 5).stripTrailingZeros().toPlainString()
-
-/** "10月3日" or "Oct 3". */
-internal fun shortDate(atMs: Long, locale: Locale): String = Instant.ofEpochMilli(atMs).atZone(ZoneId.systemDefault())
-    .format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale))
 
 /**
  * The points the trend draws, oldest first, and where each sits across it by its time. One price is drawn as a
@@ -56,15 +48,15 @@ internal fun pricePlot(prices: List<InstrumentPricePoint>): Pair<List<Instrument
     }
     val labels = remember(points, locale) {
         if (points.isEmpty()) emptyList()
-        else listOf(0 to shortDate(points.first().atMs, locale)) +
-            (if (points.last().atMs != points.first().atMs) listOf(points.lastIndex to shortDate(points.last().atMs, locale)) else emptyList())
+        else listOf(0 to shortDateText(points.first().atMs, locale)) +
+            (if (points.last().atMs != points.first().atMs) listOf(points.lastIndex to shortDateText(points.last().atMs, locale)) else emptyList())
     }
     val chosen = (selected ?: points.lastIndex).let(points::getOrNull)
-    val readout = chosen?.let { shortDate(it.atMs, locale) + " · " + priceText(it.priceE5) + " " + currency.code }.orEmpty()
+    val readout = chosen?.let { shortDateText(it.atMs, locale) + " · " + priceText(it.priceE5) + " " + currency.code }.orEmpty()
     val title = stringResource(R.string.instrument_price_trend)
     // Every point read aloud; made once per set of points, not on each frame of a drag.
     val description = remember(points, locale, title) {
-        title + "; " + points.distinct().joinToString("; ") { shortDate(it.atMs, locale) + ": " + priceText(it.priceE5) }
+        title + "; " + points.distinct().joinToString("; ") { shortDateText(it.atMs, locale) + ": " + priceText(it.priceE5) }
     }
     TrendChart(values, labels, selected, onSelect, curvePath = { group ->
         Path().apply {

@@ -166,8 +166,8 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
                 Text(stringResource(R.string.instrument_price_update_action), maxLines = 1) }
         },
         below = { fading ->
-            Text(if (selected != null) shortDate(selected.atMs, locale) + " · " + priceText(selected.priceE5) + " " + currency.code
-                else stringResource(R.string.instrument_price_updated, shortDate(instrument.priceUpdatedAtMs, locale)),
+            Text(if (selected != null) shortDateText(selected.atMs, locale) + " · " + priceText(selected.priceE5) + " " + currency.code
+                else stringResource(R.string.instrument_price_updated, shortDateText(instrument.priceUpdatedAtMs, locale)),
                 fading.fillMaxWidth().heightIn(min = 20.dp).testTag("instrument-header-line"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         },
@@ -409,7 +409,7 @@ private fun dayLabel(date: LocalDate, locale: java.util.Locale): String =
                 }
                 Field(stringResource(R.string.instrument_current_price), input, editor::update, numeric = true,
                     enabled = submission.editable)
-                Text(stringResource(R.string.instrument_price_last, shortDate(instrument.priceUpdatedAtMs, locale),
+                Text(stringResource(R.string.instrument_price_last, shortDateText(instrument.priceUpdatedAtMs, locale),
                     priceText(instrument.currentPriceE5) + " " + instrument.currency.code),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ErrorMessage(submission.error?.name)

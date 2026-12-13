@@ -11,6 +11,7 @@ date-time-formatter	core/data/src/main/kotlin/dev/valnook/data/portability/RoomP
 date-time-formatter	core/data/src/main/kotlin/dev/valnook/data/portability/SpreadsheetWriter.kt	3
 date-time-formatter	core/designsystem/src/main/kotlin/dev/valnook/designsystem/ClockFormat.kt	4
 date-time-formatter	core/designsystem/src/main/kotlin/dev/valnook/designsystem/CreditTags.kt	2
+date-time-formatter	core/designsystem/src/main/kotlin/dev/valnook/designsystem/DateTexts.kt	2
 date-time-formatter	core/designsystem/src/main/kotlin/dev/valnook/designsystem/MonthPager.kt	3
 date-time-formatter	feature/accounts/src/main/kotlin/dev/valnook/feature/accounts/AccountDetailHeader.kt	2
 date-time-formatter	feature/ai/src/main/kotlin/dev/valnook/feature/ai/AiChatScreen.kt	2
@@ -28,7 +29,6 @@ date-time-formatter	feature/cash/src/main/kotlin/dev/valnook/feature/cash/CashDe
 date-time-formatter	feature/cash/src/main/kotlin/dev/valnook/feature/cash/CashLedgerList.kt	3
 date-time-formatter	feature/cash/src/main/kotlin/dev/valnook/feature/cash/CashTrendChart.kt	2
 date-time-formatter	feature/investments/src/main/kotlin/dev/valnook/feature/investments/InstrumentDetailScreen.kt	2
-date-time-formatter	feature/investments/src/main/kotlin/dev/valnook/feature/investments/InstrumentPriceTrend.kt	2
 date-time-formatter	feature/settings/src/main/kotlin/dev/valnook/feature/settings/SettingsScreen.kt	3
 date-time-formatter	feature/statistics/src/main/kotlin/dev/valnook/feature/statistics/StatisticsScreen.kt	2
 date-time-formatter	feature/wallet/src/main/kotlin/dev/valnook/feature/wallet/WalletFaceLibrary.kt	2

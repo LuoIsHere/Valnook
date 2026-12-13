@@ -1,0 +1,33 @@
+package dev.valnook.designsystem
+
+import android.text.format.DateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/*
+ * Dates as the app shows them in short form. New screens format dates here instead of building their own
+ * formatters, so one place decides how a date reads and later ports have one file to replace.
+ */
+
+/** "10月3日" or "Oct 3": the day [atMs] falls on in [zone], month and day in the words and order of [locale]. */
+fun shortDateText(atMs: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String =
+    monthDayText(dayOf(atMs, zone), locale, bestMonthDay(locale))
+
+/**
+ * The same text for a calendar day counted from 1970-01-01, such as a market's trading day. A day has no time zone:
+ * the 11th is shown as the 11th wherever the device is.
+ */
+fun shortDayText(epochDay: Long, locale: Locale): String =
+    monthDayText(LocalDate.ofEpochDay(epochDay), locale, bestMonthDay(locale))
+
+/** The calendar day [atMs] falls on in [zone]. */
+internal fun dayOf(atMs: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate()
+
+/** [pattern] comes from the system's best pattern for the locale; a parameter so JVM tests can pass one. */
+internal fun monthDayText(date: LocalDate, locale: Locale, pattern: String): String =
+    date.format(DateTimeFormatter.ofPattern(pattern, locale))
+
+private fun bestMonthDay(locale: Locale): String = DateFormat.getBestDateTimePattern(locale, "MMMd")
