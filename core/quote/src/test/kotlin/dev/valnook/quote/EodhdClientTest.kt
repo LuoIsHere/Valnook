@@ -1,0 +1,173 @@
+package dev.valnook.quote
+
+import dev.valnook.domain.quote.QuoteAccount
+import dev.valnook.domain.quote.QuoteError
+import dev.valnook.domain.quote.QuoteException
+import dev.valnook.domain.quote.QuoteRules
+import dev.valnook.domain.quote.QuotedClose
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import java.io.IOException
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class EodhdClientTest {
+    private val requests = mutableListOf<HttpRequestData>()
+
+    private fun client(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData) =
+        EodhdClient(QuoteHttp(MockEngine { request -> requests += request; handler(request) }))
+
+    private fun MockRequestHandleScope.json(body: String, status: HttpStatusCode = HttpStatusCode.OK) =
+        respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+
+    private suspend fun failure(block: suspend () -> Unit): QuoteException {
+        try {
+            block()
+        } catch (error: QuoteException) {
+            return error
+        }
+        fail("expected a QuoteException")
+        error("unreachable")
+    }
+
+    @Test
+    fun the_account_is_read_from_the_user_endpoint_with_the_key_as_the_official_parameter() = runTest {
+        val client = client {
+            json("""{"name":"x","subscriptionType":"free","apiRequests":7,"dailyRateLimit":20,"extraLimit":480}""")
+        }
+        assertEquals(QuoteAccount(paid = false, usedToday = 7, dailyLimit = 20, extraLeft = 480), client.user(KEY))
+        assertEquals(33, QuoteAccount(paid = false, usedToday = 7, dailyLimit = 20, extraLeft = 20).remaining)
+        val url = requests.single().url
+        assertEquals("https", url.protocol.name)
+        assertEquals("eodhd.com", url.host)
+        assertEquals("/api/user", url.encodedPath)
+        assertEquals(KEY, url.parameters["api_token"])
+        assertEquals("json", url.parameters["fmt"])
+        val paid = client { json("""{"subscriptionType":"monthly","apiRequests":0,"dailyRateLimit":100000}""") }
+        assertTrue(paid.user(KEY).paid)
+    }
+
+    @Test
+    fun a_search_reads_currency_and_last_close_and_encodes_the_query_as_one_segment() = runTest {
+        val client = client {
+            json("""[{"Code":"SPY","Exchange":"US","Name":"SPDR S&P 500","Type":"ETF","Country":"USA","Currency":"USD",
+                "previousClose":648.43,"previousCloseDate":"2026-12-11"},
+                {"Code":"600519","Exchange":"SHG","Name":"Moutai","Type":"Common Stock","Currency":"CNY"},
+                {"Exchange":"US","Name":"no code"}]""")
+        }
+        val results = client.search(KEY, " a/b ")
+        assertEquals(listOf("SPY.US", "600519.SHG"), results.map { it.symbol })
+        assertEquals("USD", results[0].currency)
+        assertEquals(QuotedClose(QuoteRules.parseIsoDate("2026-12-11")!!, 64_843_000), results[0].previousClose)
+        assertNull(results[1].previousClose)
+        assertEquals("/api/search/a%2Fb", requests.single().url.encodedPath)
+    }
+
+    @Test
+    fun closes_come_from_close_only_in_day_order_with_dates_written_out() = runTest {
+        val client = client {
+            json("""[{"date":"2026-12-10","open":1,"high":2,"low":0.5,"close":647.1,"adjusted_close":600.0,"volume":1},
+                {"date":"2026-12-11","close":648.4321,"adjusted_close":601.0}]""")
+        }
+        val from = QuoteRules.parseIsoDate("2026-12-01")!!
+        val to = QuoteRules.parseIsoDate("2026-12-12")!!
+        val series = client.eod(KEY, "SPY.US", from, to)
+        assertEquals(listOf(QuotedClose(from + 9, 64_710_000), QuotedClose(from + 10, 64_843_210)), series.closes)
+        assertFalse(series.truncated)
+        val url = requests.single().url
+        assertEquals("/api/eod/SPY.US", url.encodedPath)
+        assertEquals("2026-12-01", url.parameters["from"])
+        assertEquals("2026-12-12", url.parameters["to"])
+        assertEquals("a", url.parameters["order"])
+    }
+
+    @Test
+    fun a_warning_row_is_skipped_and_a_warning_on_a_row_keeps_its_price_both_marking_the_series_truncated() = runTest {
+        val alone = client {
+            json("""[{"date":"2026-12-10","close":10},{"warning":"Data is limited by one year"}]""")
+        }.eod(KEY, "SPY.US")
+        assertEquals(1, alone.closes.size)
+        assertTrue(alone.truncated)
+        val attached = client {
+            json("""[{"date":"2026-12-10","close":10},{"date":"2026-12-11","close":11,"warning":"limited"}]""")
+        }.eod(KEY, "SPY.US")
+        assertEquals(listOf(1_000_000L, 1_100_000L), attached.closes.map { it.priceE5 })
+        assertTrue(attached.truncated)
+    }
+
+    @Test
+    fun prices_past_five_places_bad_dates_and_rows_out_of_order_are_parse_errors() = runTest {
+        for (body in listOf(
+            """[{"date":"2026-12-10","close":1.123456}]""",
+            """[{"date":"2026-13-10","close":1}]""",
+            """[{"date":"2026-12-11","close":1},{"date":"2026-12-10","close":1}]""",
+            """[{"date":"2026-12-10","close":"1"}]""",
+            """[{"date":"2026-12-10","close":1e3}]""",
+            """{"date":"2026-12-10"}""",
+            "not json",
+        )) {
+            assertEquals(body, QuoteError.PARSE, failure { client { json(body) }.eod(KEY, "SPY.US") }.error)
+        }
+        // A day with no close is left out rather than failing the series.
+        val gaps = client { json("""[{"date":"2026-12-10","close":0},{"date":"2026-12-11","close":null}]""") }
+        assertTrue(gaps.eod(KEY, "SPY.US").closes.isEmpty())
+    }
+
+    @Test
+    fun statuses_map_to_errors_and_no_error_text_names_the_address_or_the_key() = runTest {
+        val expected = mapOf(
+            401 to QuoteError.KEY_INVALID, 402 to QuoteError.QUOTA_EXCEEDED, 403 to QuoteError.NOT_COVERED,
+            404 to QuoteError.NOT_FOUND, 429 to QuoteError.RATE_LIMITED, 400 to QuoteError.CLIENT,
+            500 to QuoteError.SERVER, 503 to QuoteError.SERVER, 302 to QuoteError.SERVER,
+        )
+        for ((status, error) in expected) {
+            val client = client { json("""{"error":"$KEY"}""", HttpStatusCode.fromValue(status)) }
+            val thrown = failure { client.eod(KEY, "SPY.US") }
+            assertEquals("$status", error, thrown.error)
+            assertEquals(status, thrown.status)
+            assertClean(thrown)
+        }
+        assertClean(failure { client { throw IOException("https://eodhd.com/api/eod/SPY.US?api_token=$KEY") }.user(KEY) })
+        assertFalse(client { json("[]") }.toString().contains("eodhd"))
+    }
+
+    @Test
+    fun a_body_over_the_limit_is_refused_while_reading() = runTest {
+        val huge = "[" + List(70_000) { """{"date":"2026-12-10","close":1}""" }.joinToString(",") + "]"
+        assertEquals(QuoteError.PARSE, failure { client { json(huge) }.search(KEY, "SPY") }.error)
+    }
+
+    @Test
+    fun connection_failures_are_told_apart() = runTest {
+        assertEquals(QuoteError.DNS, failure { client { throw java.net.UnknownHostException("eodhd.com") }.user(KEY) }.error)
+        assertEquals(QuoteError.NETWORK, failure { client { throw IOException("reset") }.user(KEY) }.error)
+        assertEquals(QuoteError.TIMEOUT, failure {
+            client { throw io.ktor.client.network.sockets.SocketTimeoutException("slow", null) }.user(KEY)
+        }.error)
+    }
+
+    private fun assertClean(error: QuoteException) {
+        for (text in listOf(error.message.orEmpty(), error.toString(), error.stackTraceToString())) {
+            assertFalse(text, text.contains(KEY))
+            assertFalse(text, text.contains("eodhd.com"))
+            assertFalse(text, text.contains("api_token"))
+        }
+        assertNull(error.cause)
+    }
+
+    private companion object {
+        // Made up; shaped like a key so a leak would show.
+        const val KEY = "synthetic0key0for0tests.abc123"
+    }
+}

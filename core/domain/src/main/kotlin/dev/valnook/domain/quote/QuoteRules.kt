@@ -50,4 +50,46 @@ object QuoteRules {
      * becomes a dash ("BRK.B" is "BRK-B.US"), since EODHD keeps the dot for the exchange.
      */
     fun eodhdSymbolFor(finnhubSymbol: String): String = finnhubSymbol.trim().uppercase().replace('.', '-') + ".US"
+
+    /** [epochDay] as the services write dates, YYYY-MM-DD (proleptic Gregorian, years 0 to 9999). */
+    fun isoDate(epochDay: Long): String {
+        val (year, month, day) = civil(epochDay)
+        require(year in 0..9999) { "year out of range" }
+        return year.toString().padStart(4, '0') + "-" + month.toString().padStart(2, '0') + "-" +
+            day.toString().padStart(2, '0')
+    }
+
+    /** The day a YYYY-MM-DD date names; null for any other text or a day that does not exist. */
+    fun parseIsoDate(text: String): Long? {
+        if (text.length != 10 || text[4] != '-' || text[7] != '-') return null
+        val parts = listOf(text.substring(0, 4), text.substring(5, 7), text.substring(8, 10))
+        if (parts.any { part -> part.any { it !in '0'..'9' } }) return null
+        val (year, month, day) = parts.map { it.toInt() }
+        if (month !in 1..12 || day < 1) return null
+        val day0 = days(year.toLong(), month, day)
+        return day0.takeIf { civil(it) == Triple(year.toLong(), month, day) }
+    }
+
+    // Civil calendar conversions after Howard Hinnant's "chrono-Compatible Low-Level Date Algorithms".
+    private fun days(year: Long, month: Int, day: Int): Long {
+        val y = if (month <= 2) year - 1 else year
+        val era = y.floorDiv(400L)
+        val yearOfEra = y - era * 400
+        val dayOfYear = (153 * (if (month > 2) month - 3 else month + 9) + 2) / 5 + day - 1
+        val dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+        return era * 146_097 + dayOfEra - 719_468
+    }
+
+    private fun civil(epochDay: Long): Triple<Long, Int, Int> {
+        val z = epochDay + 719_468
+        val era = z.floorDiv(146_097L)
+        val dayOfEra = z - era * 146_097
+        val yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
+        val dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+        val mp = (5 * dayOfYear + 2) / 153
+        val day = (dayOfYear - (153 * mp + 2) / 5 + 1).toInt()
+        val month = (if (mp < 10) mp + 3 else mp - 9).toInt()
+        val year = yearOfEra + era * 400 + if (month <= 2) 1 else 0
+        return Triple(year, month, day)
+    }
 }

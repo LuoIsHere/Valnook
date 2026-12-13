@@ -93,4 +93,18 @@ class QuoteRulesTest {
         assertThrows(IllegalArgumentException::class.java) { InstrumentQuoteLink("600519.SHG", null, autoUpdate = true) }
         assertThrows(IllegalArgumentException::class.java) { InstrumentQuoteLink(" ", "SPY", autoUpdate = false) }
     }
+
+    @Test fun dates_are_written_and_read_as_the_services_write_them() {
+        // Checked against java.time over every day from 1900 to 2100 and a few far ones.
+        val days = (LocalDate.of(1900, 1, 1).toEpochDay()..LocalDate.of(2100, 12, 31).toEpochDay()) +
+            listOf(LocalDate.of(0, 1, 1).toEpochDay(), LocalDate.of(9999, 12, 31).toEpochDay())
+        days.forEach { day ->
+            val text = LocalDate.ofEpochDay(day).toString()
+            assertEquals(text, QuoteRules.isoDate(day))
+            assertEquals(text, day, QuoteRules.parseIsoDate(text))
+        }
+        listOf("2026-02-29", "2026-13-01", "2026-00-10", "2026-12-32", "2026-1-01", "2026/12/11", "2026-12-11T00",
+            "+026-12-11", "２０２６-12-11", "").forEach { assertEquals(it, null, QuoteRules.parseIsoDate(it)) }
+        assertEquals(LocalDate.of(2024, 2, 29).toEpochDay(), QuoteRules.parseIsoDate("2024-02-29"))
+    }
 }
