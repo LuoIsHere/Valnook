@@ -78,7 +78,8 @@ internal fun EntryProviderScope<NavKey>.investmentEntries(graph: AppGraph, open:
         PositionCreateForm(vm, { open(InstrumentKey(it, route.accountId)) }, { open(InstrumentLibraryKey) })
     }
     entry<InstrumentEditKey> { route ->
-        val vm = pageViewModel { InstrumentEditViewModel(route.id, graph.instruments, graph.investments, graph.commands, createSavedStateHandle()) }
+        val vm = pageViewModel { InstrumentEditViewModel(route.id, graph.instruments, graph.investments, graph.commands, createSavedStateHandle(),
+            graph.quoteSync) }
         InstrumentEditScreen(vm, back, onInstrumentToolbar)
     }
     entry<TypesKey> {

@@ -23,6 +23,17 @@ fun shortDateText(atMs: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefaul
 fun shortDayText(epochDay: Long, locale: Locale): String =
     monthDayText(LocalDate.ofEpochDay(epochDay), locale, bestMonthDay(locale))
 
+/**
+ * Two calendar days as a range reads: month and day, with the years as well when the range crosses one, so a year
+ * back from October does not read "Oct 3 to Oct 2".
+ */
+fun dayRangeTexts(first: Long, last: Long, locale: Locale): Pair<String, String> {
+    val from = LocalDate.ofEpochDay(first)
+    val to = LocalDate.ofEpochDay(last)
+    val pattern = if (from.year == to.year) bestMonthDay(locale) else DateFormat.getBestDateTimePattern(locale, "yMMMd")
+    return monthDayText(from, locale, pattern) to monthDayText(to, locale, pattern)
+}
+
 /** The calendar day [atMs] falls on in [zone]. */
 internal fun dayOf(atMs: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate()
 

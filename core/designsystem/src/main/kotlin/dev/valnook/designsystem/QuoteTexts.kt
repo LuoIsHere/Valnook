@@ -110,8 +110,9 @@ fun eodhdResultText(result: QuoteFetchResult): String {
     val first = result.firstDay
     val last = result.lastDay
     val saved = if (result.stored == 0 || first == null || last == null) stringResource(R.string.quote_eodhd_nothing)
-        else pluralStringResource(R.plurals.quote_eodhd_saved, result.stored, result.stored, shortDayText(first, locale),
-            shortDayText(last, locale))
+        else dayRangeTexts(first, last, locale).let { (from, to) ->
+            pluralStringResource(R.plurals.quote_eodhd_saved, result.stored, result.stored, from, to)
+        }
     return if (result.truncated) saved + " " + stringResource(R.string.quote_eodhd_truncated) else saved
 }
 

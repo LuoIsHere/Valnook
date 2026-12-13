@@ -51,6 +51,23 @@ object QuoteRules {
      */
     fun eodhdSymbolFor(finnhubSymbol: String): String = finnhubSymbol.trim().uppercase().replace('.', '-') + ".US"
 
+    /**
+     * The Finnhub code of a US listing EODHD calls [eodhdSymbol] ("SPY.US" is "SPY", "BRK-B.US" is "BRK.B"); null for
+     * other markets, which Finnhub's free plan does not cover.
+     */
+    fun finnhubSymbolFor(eodhdSymbol: String): String? {
+        val code = eodhdSymbol.trim().uppercase()
+        if (!code.endsWith(".US") || code.length <= 3) return null
+        return code.removeSuffix(".US").replace('-', '.')
+    }
+
+    /**
+     * What to search the services for, from an instrument's own code: its market suffix goes, as the services write
+     * markets their own way ("600519.SH" searches "600519"). A class share's letter stays ("BRK.B").
+     */
+    fun searchTextFor(symbol: String): String =
+        symbol.trim().replace(Regex("\\.(SH|SZ|SS|SHG|SHE|HK|US)$", RegexOption.IGNORE_CASE), "")
+
     /** [epochDay] as the services write dates, YYYY-MM-DD (proleptic Gregorian, years 0 to 9999). */
     fun isoDate(epochDay: Long): String {
         val (year, month, day) = civil(epochDay)

@@ -85,6 +85,23 @@ class QuoteRulesTest {
         assertEquals("BRK-B.US", QuoteRules.eodhdSymbolFor("BRK.B"))
     }
 
+    @Test fun eodhd_us_codes_convert_to_finnhub_and_others_have_none() {
+        assertEquals("SPY", QuoteRules.finnhubSymbolFor("SPY.US"))
+        assertEquals("BRK.B", QuoteRules.finnhubSymbolFor("brk-b.us"))
+        assertEquals(null, QuoteRules.finnhubSymbolFor("600519.SHG"))
+        assertEquals(null, QuoteRules.finnhubSymbolFor("0700.HK"))
+        assertEquals(null, QuoteRules.finnhubSymbolFor(".US"))
+    }
+
+    @Test fun the_search_text_drops_the_market_suffix_only() {
+        assertEquals("600519", QuoteRules.searchTextFor(" 600519.SH "))
+        assertEquals("000001", QuoteRules.searchTextFor("000001.sz"))
+        assertEquals("0700", QuoteRules.searchTextFor("0700.HK"))
+        assertEquals("SPY", QuoteRules.searchTextFor("SPY.US"))
+        assertEquals("BRK.B", QuoteRules.searchTextFor("BRK.B"))
+        assertEquals("005827", QuoteRules.searchTextFor("005827"))
+    }
+
     @Test fun a_link_needs_a_code_and_daily_updates_need_finnhub() {
         InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true)
         InstrumentQuoteLink("600519.SHG", null, autoUpdate = false)

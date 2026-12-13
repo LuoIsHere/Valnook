@@ -152,15 +152,18 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
     val state by vm.state.collectAsStateWithLifecycle()
     val submission by vm.submission.collectAsStateWithLifecycle()
     val typeState by vm.types.collectAsStateWithLifecycle()
+    val quote by vm.quote.state.collectAsStateWithLifecycle()
     val types = (typeState as? AssetTypesState.Ready)?.rows.orEmpty()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val busy = submission.phase == SubmissionPhase.WORKING
     // Read during composition, so the title bar follows what is typed and loaded.
-    val canSave = state.loaded && !busy && submission.phase != SubmissionPhase.SUCCEEDED && types.isNotEmpty()
+    val canSave = state.loaded && !busy && submission.phase != SubmissionPhase.SUCCEEDED && types.isNotEmpty() &&
+        !quote.blocking(state.currency) && quote.ask == null
     SideEffect { onToolbar(InstrumentEditToolbarState(busy, canSave) { focus.clearFocus(); keyboard?.hide(); vm.submit() }) }
     DisposableEffect(onToolbar) { onDispose { onToolbar(null) } }
-    LaunchedEffect(submission.phase) { if (vm.consumeSuccess()) onBack() }
+    // A history fetched on saving is shown before the page closes.
+    LaunchedEffect(submission.phase, quote.outcome) { if (vm.consumeSuccess()) onBack() }
     // A new instrument starts in the default class until another is chosen.
     LaunchedEffect(state.loaded, types) {
         if (state.loaded && state.typeId == null) types.firstOrNull { it.isDefault }?.let { type -> vm.update { it.copy(typeId = type.id) } }
@@ -187,14 +190,17 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
         FormSection(stringResource(R.string.instrument_price_section)) {
             Column(Modifier.padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val currencyLabel = stringResource(dev.valnook.core.designsystem.R.string.currency)
-                val currencyEditable = editable && !state.currencyLocked
+                // A linked instrument keeps the currency the services price it in.
+                val currencyEditable = editable && !state.currencyLocked && !quote.currencyLocked
                 CurrencyChoice(state.currency.code, { value -> vm.update {
                     it.copy(currency = Currency.of(value), currencyPriceConfirmed = false)
                 } }, currencyEditable, Currency.options(interfaceLanguage())) { open ->
                     FilledChoiceField(currencyLabel, state.currency.code, open, enabled = currencyEditable)
                 }
+                // Finnhub sets it every day while the daily update stays on.
                 FilledField(stringResource(R.string.instrument_unit_price), state.priceInput,
-                    { value -> vm.update { it.copy(priceInput = value) } }, numeric = true, enabled = editable)
+                    { value -> vm.update { it.copy(priceInput = value) } }, Modifier.testTag("instrument-edit-price"),
+                    numeric = true, enabled = editable && !quote.priceLocked)
             }
             if (!state.currencyLocked && state.expectedRevision != null) {
                 FormDivider()
@@ -204,13 +210,26 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
         }
         Text(stringResource(R.string.instrument_price_hint), Modifier.padding(start = 4.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (quote.shown) InstrumentQuoteSection(vm.quote, quote, state.currency, state.priceInput, editable)
         when (submission.error) {
             ErrorCode.CURRENCY_LOCKED -> Text(stringResource(R.string.instrument_currency_locked_error), color = MaterialTheme.colorScheme.error)
             ErrorCode.SYMBOL_LOCKED -> Text(stringResource(R.string.instrument_symbol_locked_error), color = MaterialTheme.colorScheme.error)
             ErrorCode.PRICE_CONFIRMATION -> Text(stringResource(R.string.instrument_price_confirmation_error), color = MaterialTheme.colorScheme.error)
+            ErrorCode.PRICE_SYNCED -> Text(stringResource(R.string.instrument_price_synced_error), color = MaterialTheme.colorScheme.error)
             else -> ErrorMessage(submission.error?.name)
         }
         if (submission.phase == SubmissionPhase.UNKNOWN) Text(stringResource(R.string.investment_unknown_result))
+    }
+    // Spending an EODHD call on the history is confirmed on saving; its result shows once saved.
+    (quote.ask as? QuoteEodhdAsk.History)?.let { ask ->
+        EodhdConfirmDialog(1, ask.account, stringResource(R.string.instrument_quote_history_detail,
+            quote.link?.eodhdSymbol.orEmpty()), vm.quote::dismissAsk, vm::confirmQuoteAsk)
+    }
+    quote.outcome?.let { outcome ->
+        QuoteResultDialog(stringResource(R.string.instrument_quote_history_title), when (outcome) {
+            is QuoteSaveOutcome.Fetched -> eodhdResultText(outcome.result)
+            is QuoteSaveOutcome.Failed -> eodhdFailureText(outcome.error)
+        }, vm.quote::dismissOutcome)
     }
 }
 /** What the title bar needs: saving the class, and deleting it once it exists. */
