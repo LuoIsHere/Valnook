@@ -39,7 +39,9 @@ data class InstrumentPriceEntity(
     val created_at_ms: Long,
     val updated_at_ms: Long = created_at_ms,
     val revision: Long = 1,
-    val is_deleted: Boolean = false
+    val is_deleted: Boolean = false,
+    /** A PriceSource name. Rows from before sources were recorded read as MANUAL. */
+    @ColumnInfo(defaultValue = "'MANUAL'") val source: String = "MANUAL",
 )
 
 @Entity(tableName = "statistics_state")
