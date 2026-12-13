@@ -1,0 +1,92 @@
+package dev.valnook.app.navigation
+
+import androidx.lifecycle.createSavedStateHandle
+import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavKey
+import dev.valnook.app.di.AppGraph
+import dev.valnook.domain.model.BillType
+import dev.valnook.domain.repository.BillCounter
+import dev.valnook.feature.bills.BillCategoriesScreen
+import dev.valnook.feature.bills.BillCategoriesToolbarState
+import dev.valnook.feature.bills.BillCategoriesViewModel
+import dev.valnook.feature.bills.BillDetailScreen
+import dev.valnook.feature.bills.BillDetailViewModel
+import dev.valnook.feature.bills.BillEditorScreen
+import dev.valnook.feature.bills.BillEditorViewModel
+import dev.valnook.feature.bills.BillSettleScreen
+import dev.valnook.feature.bills.BillSettleViewModel
+import dev.valnook.feature.bills.BillStatsCategoryScreen
+import dev.valnook.feature.bills.BillStatsCategoryViewModel
+import dev.valnook.feature.bills.BillStatsPage
+import dev.valnook.feature.bills.BillStatsViewModel
+import dev.valnook.feature.bills.BillTab
+import dev.valnook.feature.bills.BillsScreen
+import dev.valnook.feature.bills.BillsToolbarState
+import dev.valnook.feature.bills.BillsViewModel
+import dev.valnook.feature.bills.ReimbursementsScreen
+import dev.valnook.feature.bills.ReimbursementsViewModel
+import java.time.LocalDate
+import java.time.YearMonth
+
+/** The bill pages: the list, its statistics, the editor, a bill's detail, reimbursements and categories. */
+internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavKey) -> Unit, pop: () -> Unit,
+    onBillsToolbar: (BillsToolbarState?) -> Unit, onCategoriesToolbar: (BillCategoriesToolbarState?) -> Unit) {
+    // Opened at [day] from the statistics page, on that day's month.
+    val billsPage = @androidx.compose.runtime.Composable { day: LocalDate? ->
+        BillsScreen(pageViewModel {
+            BillsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
+                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), day?.let(YearMonth::from))
+        }, { open(BillDetailKey(it)) }, { open(BillEditorKey(copyFromId = it)) }, onBillsToolbar, day)
+    }
+    entry<BillsKey> { billsPage(null) }
+    entry<HiddenBillsKey> { billsPage(null) }
+    entry<BillsDayKey> { route -> billsPage(LocalDate.parse(route.date)) }
+    entry<BillStatsCategoryKey> { route ->
+        BillStatsCategoryScreen(pageViewModel {
+            BillStatsCategoryViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
+                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), route.categoryId,
+                route.expense, YearMonth.parse(route.month))
+        }, onOpen = { open(BillDetailKey(it)) })
+    }
+    entry<BillStatsMonthKey> { route ->
+        BillStatsPage(pageViewModel {
+            BillStatsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
+                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), YearMonth.parse(route.month))
+        }, route.expense,
+            onCategory = { id, month -> open(BillStatsCategoryKey(id, route.expense, month.toString())) },
+            onDay = { open(BillsDayKey(it.toString())) })
+    }
+    entry<BillEditorKey> { route ->
+        BillEditorScreen(pageViewModel {
+            BillEditorViewModel(route.billId, route.copyFromId, BillTab.valueOf(route.tab), requireNotNull(graph.bills),
+                graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(),
+                graph.clock, createSavedStateHandle(), graph.billImages, route.prefill, route.operation)
+        }, onDone = pop, onManageCategories = { open(BillCategoriesKey) })
+    }
+    entry<BillDetailKey> { route ->
+        BillDetailScreen(pageViewModel {
+            BillDetailViewModel(route.id, requireNotNull(graph.bills), graph.commands,
+                BillCounter(requireNotNull(graph.bills), graph.settings.observeSettings(),
+                    graph.overview.observeFxContext(), graph.clock.zone))
+        }, { open(BillEditorKey(billId = it)) }, { open(BillEditorKey(copyFromId = it)) }, onDeleted = pop,
+            onOpen = { open(BillDetailKey(it)) }, onSettle = { id, type -> open(BillSettleKey(id, type.name)) })
+    }
+    entry<ReimbursementsKey> {
+        ReimbursementsScreen(pageViewModel {
+            ReimbursementsViewModel(requireNotNull(graph.bills), graph.commands, graph.settings.observeSettings(),
+                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle())
+        }, onOpen = { open(BillDetailKey(it)) }, onReimburse = { open(BillSettleKey(it, BillType.REIMBURSEMENT.name)) })
+    }
+    entry<BillSettleKey> { route ->
+        BillSettleScreen(pageViewModel {
+            BillSettleViewModel(route.parentId, BillType.valueOf(route.type), requireNotNull(graph.bills),
+                graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(),
+                graph.clock, createSavedStateHandle())
+        }, onDone = pop)
+    }
+    entry<BillCategoriesKey> {
+        BillCategoriesScreen(pageViewModel {
+            BillCategoriesViewModel(requireNotNull(graph.bills), graph.commands, createSavedStateHandle())
+        }, onCategoriesToolbar)
+    }
+}

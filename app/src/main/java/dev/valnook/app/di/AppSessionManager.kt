@@ -56,6 +56,12 @@ class AppSessionManager @Inject internal constructor(
 ) {
     /** Single non-reentrant boundary for writes, switches, and destructive maintenance. */
     private val writeMutex = Mutex()
+    private val gate = object : SessionGate {
+        override suspend fun <T> locked(block: suspend () -> T): T = writeMutex.withLock { block() }
+        override val mobileOwnsWrites get() = writeOwner is WriteOwner.Mobile
+        override fun requireCurrent(sessionId: String) = this@AppSessionManager.requireCurrent(sessionId)
+        override fun requireMobileWrite(sessionId: String) = this@AppSessionManager.requireMobileWrite(sessionId)
+    }
     private var demoDatabase: ValnookDatabase? = null
     private var demoDatabaseName: String? = null
     @Volatile private var demoDatabaseGraph: DatabaseGraph? = null
@@ -375,23 +381,23 @@ class AppSessionManager @Inject internal constructor(
         cash = source.cash,
         deposits = source.deposits,
         investments = source.investments,
-        commands = SessionCommands(sessionId, source.commands),
+        commands = SessionCommands(sessionId, source.commands, gate),
         clock = source.clock,
         overview = source.overview,
         statistics = dev.valnook.data.repository.RoomStatistics(source.database, source.clock) {
             currentSessionId == sessionId
         },
         settings = source.settings,
-        settingsWriter = SessionSettingsWriter(sessionId, mode, source),
+        settingsWriter = SessionSettingsWriter(sessionId, mode, source, fxEngine, gate),
         instruments = source.instruments,
         cashPages = source.cashPages,
         depositPages = source.depositPages,
         portability = SessionPortability(sessionId, mode, source.portability),
-        cloudBackup = SessionCloudBackup(sessionId, mode, cloudCoordinator),
-        encryption = if (mode == DataMode.REAL && encryption.available) SessionBackupEncryption(sessionId, encryption)
+        cloudBackup = SessionCloudBackup(sessionId, mode, cloudCoordinator, gate),
+        encryption = if (mode == DataMode.REAL && encryption.available) SessionBackupEncryption(sessionId, encryption, gate)
             else dev.valnook.domain.encryption.UnavailableBackupEncryptionService,
-        cardBacks = if (mode == DataMode.REAL) cardBacks?.let { SessionCardBacks(sessionId, it) } else null,
-        fxSync = SessionFxSync(sessionId, mode),
+        cardBacks = if (mode == DataMode.REAL) cardBacks?.let { SessionCardBacks(sessionId, it, gate) } else null,
+        fxSync = SessionFxSync(sessionId, mode, fxEngine, gate),
         bills = source.bills,
         billImageStorage = source.imageStorage,
         ai = if (mode == DataMode.REAL) source.ai else null,
@@ -399,193 +405,14 @@ class AppSessionManager @Inject internal constructor(
         billImages = object : dev.valnook.domain.repository.BillImageLibrary by source.billImages {
             // Pictures come back from OneDrive only for the real data, through this session's checks.
             override suspend fun fetch(keys: Collection<String>): Int = if (mode != DataMode.REAL) 0 else
-                runCatching { SessionCloudBackup(sessionId, mode, cloudCoordinator).fetchImages(keys) }.getOrDefault(0)
+                runCatching { SessionCloudBackup(sessionId, mode, cloudCoordinator, gate).fetchImages(keys) }.getOrDefault(0)
         },
-        wallet = object : dev.valnook.domain.repository.WalletRepository {
-            private val delegate = dev.valnook.data.repository.RoomWallet(source.database,source.clock)
-            override fun observeCards() = delegate.observeCards()
-            override suspend fun image(key: String) = delegate.image(key)
-            override suspend fun save(id: Long?, expectedRevision: Long?, name: String, cashAccountId: Long?, imageKey: String?, image: dev.valnook.domain.model.WalletImage?, faceStyle: dev.valnook.domain.model.WalletFaceStyle?) = writeMutex.withLock {
-                requireMobileWrite(sessionId)
-                delegate.save(id,expectedRevision,name,cashAccountId,imageKey,image,faceStyle)
-            }
-            override suspend fun delete(id: Long, expectedRevision: Long) = writeMutex.withLock {
-                requireMobileWrite(sessionId); delegate.delete(id,expectedRevision)
-                runCatching { source.walletPrivate.cleanup() }
-                Unit
-            }
-            override suspend fun reorder(expected: List<Long>, ordered: List<Long>) = writeMutex.withLock {
-                requireMobileWrite(sessionId); delegate.reorder(expected,ordered)
-            }
-            override fun observeFaces() = delegate.observeFaces()
-            override suspend fun addFace(label: String, image: dev.valnook.domain.model.WalletImage) = writeMutex.withLock {
-                requireMobileWrite(sessionId); delegate.addFace(label,image)
-            }
-            override suspend fun deleteFace(key: String) = writeMutex.withLock {
-                requireMobileWrite(sessionId); delegate.deleteFace(key)
-            }
-        },
-        walletPrivate = if(mode == DataMode.DEMO) null else object : dev.valnook.domain.repository.WalletPrivateRepository {
-            override suspend fun read(cardId: Long) = writeMutex.withLock {
-                requireMobileWrite(sessionId); source.walletPrivate.read(cardId)
-            }
-            override suspend fun save(cardId: Long, content: dev.valnook.domain.repository.WalletPrivateContent) = writeMutex.withLock {
-                requireMobileWrite(sessionId); source.walletPrivate.save(cardId, content)
-            }
-            override suspend fun warningDismissed() = writeMutex.withLock {
-                requireMobileWrite(sessionId); source.walletPrivate.warningDismissed()
-            }
-            override suspend fun dismissWarning() = writeMutex.withLock {
-                requireMobileWrite(sessionId); source.walletPrivate.dismissWarning()
-            }
-        },
-        accountGroupWriter = object : AccountGroupWriter {
-            private val delegate = dev.valnook.data.repository.RoomAccountGroupWriter(source.database, source.clock, source.commands)
-            private suspend fun <T> mobile(block: suspend AccountGroupWriter.() -> T): T = writeMutex.withLock {
-                requireMobileWrite(sessionId); delegate.block()
-            }
-            override suspend fun create(name: String) = mobile { create(name) }
-            override suspend fun rename(groupId: Long, name: String) = mobile { rename(groupId, name) }
-            override suspend fun delete(groupId: Long) = mobile { delete(groupId) }
-            override suspend fun reorderGroups(orderedIds: List<Long>) = mobile { reorderGroups(orderedIds) }
-            override suspend fun moveAccounts(groupId: Long, accountIds: List<Long>) = mobile { moveAccounts(groupId, accountIds) }
-            override suspend fun reorderAccounts(groupId: Long, orderedIds: List<Long>) = mobile { reorderAccounts(groupId, orderedIds) }
-            override suspend fun setCollapsed(groupId: Long, collapsed: Boolean) = mobile { setCollapsed(groupId, collapsed) }
-        }
+        wallet = SessionWallet(sessionId, dev.valnook.data.repository.RoomWallet(source.database, source.clock),
+            { source.walletPrivate.cleanup() }, gate),
+        walletPrivate = if (mode == DataMode.DEMO) null else SessionWalletPrivate(sessionId, source.walletPrivate, gate),
+        accountGroupWriter = SessionAccountGroupWriter(sessionId,
+            dev.valnook.data.repository.RoomAccountGroupWriter(source.database, source.clock, source.commands), gate),
     )
-
-    private inner class SessionCloudBackup(
-        private val sessionId: String,
-        private val mode: DataMode,
-        private val delegate: dev.valnook.domain.cloud.CloudBackupService
-    ) : dev.valnook.domain.cloud.CloudBackupService {
-        override val cloudAllowed: Boolean = mode == DataMode.REAL
-        override fun observeState() = if (mode == DataMode.REAL) delegate.observeState()
-            else kotlinx.coroutines.flow.flowOf(dev.valnook.domain.cloud.CloudBackupRuntimeState())
-        private fun check() {
-            if (writeOwner !is WriteOwner.Mobile) throw dev.valnook.domain.cloud.CloudBackupException(
-                dev.valnook.domain.cloud.CloudBackupError.WEB_ADMIN_ACTIVE)
-            requireCurrent(sessionId)
-            if (mode != DataMode.REAL) throw dev.valnook.domain.cloud.CloudBackupException(
-                dev.valnook.domain.cloud.CloudBackupError.DEMO_RESTRICTED)
-        }
-        override suspend fun connect(grant: dev.valnook.domain.cloud.CloudAuthorizationGrant) { check(); delegate.connect(grant) }
-        override suspend fun disconnect() { check(); delegate.disconnect() }
-        override suspend fun manualBackup() { check(); delegate.manualBackup() }
-        override suspend fun refresh() { check(); delegate.refresh() }
-        override suspend fun setAutomatic(enabled: Boolean) { check(); delegate.setAutomatic(enabled) }
-        override suspend fun setIntervalHours(hours: Int) { check(); delegate.setIntervalHours(hours) }
-        override suspend fun resumeAfterRestore() { check(); delegate.resumeAfterRestore() }
-        override suspend fun reconcileSchedule() { check(); delegate.reconcileSchedule() }
-        override suspend fun downloadOriginal(fileId: String, output: OutputStream) { check(); delegate.downloadOriginal(fileId, output) }
-        override suspend fun stageForRestore(fileId: String): dev.valnook.domain.cloud.CloudRestoreDownload {
-            check(); return delegate.stageForRestore(fileId)
-        }
-        override fun openStagedRestore(localId: String): InputStream { check(); return delegate.openStagedRestore(localId) }
-        override fun releaseStagedRestore(localId: String) { delegate.releaseStagedRestore(localId) }
-        override suspend fun consumeBanner(eventId: String) { check(); delegate.consumeBanner(eventId) }
-        override fun observeImages() = if (mode == DataMode.REAL) delegate.observeImages()
-            else kotlinx.coroutines.flow.flowOf(dev.valnook.domain.cloud.CloudImageStatus())
-        override suspend fun fetchImages(keys: Collection<String>): Int { check(); return delegate.fetchImages(keys) }
-        override suspend fun fetchMissingImages(attachedSinceMs: Long?): Int { check(); return delegate.fetchMissingImages(attachedSinceMs) }
-        override fun stopImageTransfer() = delegate.stopImageTransfer()
-        override fun acknowledgeImageNotice() { if (mode == DataMode.REAL) delegate.acknowledgeImageNotice() }
-        override suspend fun refreshImages() { check(); delegate.refreshImages() }
-    }
-
-    /**
-     * The real data's card back recovery, refused while the web admin holds the data or after a session switch.
-     * Writing the backs back and clearing them wait for the other writes; opening the copies writes nothing.
-     */
-    private inner class SessionCardBacks(
-        private val sessionId: String,
-        private val delegate: dev.valnook.domain.encryption.CardBackRecovery
-    ) : dev.valnook.domain.encryption.CardBackRecovery {
-        override suspend fun status() = delegate.status()
-        override suspend fun open(secret: dev.valnook.domain.encryption.BackupUnlock):
-            dev.valnook.domain.encryption.OpenedCardBacks {
-            try {
-                requireMobileWrite(sessionId)
-            } catch (error: Exception) {
-                when (secret) {
-                    is dev.valnook.domain.encryption.BackupUnlock.Passphrase -> secret.chars.fill('\u0000')
-                    is dev.valnook.domain.encryption.BackupUnlock.RecoveryKey -> secret.chars.fill('\u0000')
-                }
-                throw error
-            }
-            val opened = delegate.open(secret)
-            return object : dev.valnook.domain.encryption.OpenedCardBacks {
-                override val count get() = opened.count
-                override val remaining get() = opened.remaining
-                override suspend fun restore() = writeMutex.withLock {
-                    requireMobileWrite(sessionId); opened.restore()
-                }
-            }
-        }
-        override suspend fun clearLost() = writeMutex.withLock {
-            requireMobileWrite(sessionId); delegate.clearLost()
-        }
-    }
-
-    /** The real data's backup encryption, refused while the web admin holds the data or after a session switch. */
-    private inner class SessionBackupEncryption(
-        private val sessionId: String,
-        private val delegate: dev.valnook.domain.encryption.BackupEncryptionService
-    ) : dev.valnook.domain.encryption.BackupEncryptionService {
-        override val available: Boolean = true
-        override fun observeState() = delegate.observeState()
-        override fun checkPassphrase(passphrase: CharArray) = delegate.checkPassphrase(passphrase)
-        override fun observeRecoveryKeyUnconfirmed() = delegate.observeRecoveryKeyUnconfirmed()
-        override suspend fun confirmRecoveryKeySaved() = delegate.confirmRecoveryKeySaved()
-        override fun observeChangeDropped() = delegate.observeChangeDropped()
-        override suspend fun dismissChangeDropped() = delegate.dismissChangeDropped()
-        override fun observeSensitiveSync() = delegate.observeSensitiveSync()
-        override suspend fun setSensitiveSync(sync: dev.valnook.domain.encryption.SensitiveSync) =
-            checked { delegate.setSensitiveSync(sync) }
-        private fun check() {
-            if (writeOwner !is WriteOwner.Mobile) throw dev.valnook.domain.encryption.EncryptionException(
-                dev.valnook.domain.encryption.EncryptionError.WEB_ADMIN_ACTIVE)
-            requireCurrent(sessionId)
-        }
-        /** Clears [secrets] when the call is refused before reaching the service. */
-        private inline fun <T> checked(vararg secrets: CharArray, block: () -> T): T {
-            try {
-                check()
-            } catch (error: Exception) {
-                secrets.forEach { it.fill('\u0000') }
-                throw error
-            }
-            return block()
-        }
-        private fun dev.valnook.domain.encryption.BackupUnlock.chars() = when (this) {
-            is dev.valnook.domain.encryption.BackupUnlock.Passphrase -> chars
-            is dev.valnook.domain.encryption.BackupUnlock.RecoveryKey -> chars
-        }
-        override suspend fun setupMode() = checked { delegate.setupMode() }
-        override suspend fun enable(passphrase: CharArray, replaceDisabled: Boolean) =
-            checked(passphrase) { delegate.enable(passphrase, replaceDisabled) }
-        override suspend fun reenable(secret: dev.valnook.domain.encryption.BackupUnlock) =
-            checked(secret.chars()) { delegate.reenable(secret) }
-        override suspend fun changePassphrase(old: CharArray, new: CharArray) =
-            checked(old, new) { delegate.changePassphrase(old, new) }
-        override suspend fun resetPassphrase(recoveryKey: CharArray, new: CharArray) =
-            checked(recoveryKey, new) { delegate.resetPassphrase(recoveryKey, new) }
-        override suspend fun regenerateRecoveryKey(passphrase: CharArray) =
-            checked(passphrase) { delegate.regenerateRecoveryKey(passphrase) }
-        override suspend fun disable(passphrase: CharArray) = checked(passphrase) { delegate.disable(passphrase) }
-        override suspend fun keepEncrypting(passphrase: CharArray) =
-            checked(passphrase) { delegate.keepEncrypting(passphrase) }
-        override suspend fun disableHere(passphrase: CharArray) = checked(passphrase) { delegate.disableHere(passphrase) }
-        override suspend fun rotateRootKey(passphrase: CharArray, newPassphrase: CharArray) =
-            checked(passphrase, newPassphrase) { delegate.rotateRootKey(passphrase, newPassphrase) }
-        override suspend fun unlock(secret: dev.valnook.domain.encryption.BackupUnlock) =
-            checked(secret.chars()) { delegate.unlock(secret) }
-        override suspend fun confirmDisabled(secret: dev.valnook.domain.encryption.BackupUnlock) =
-            checked(secret.chars()) { delegate.confirmDisabled(secret) }
-        override suspend fun acceptDisabledUnchecked() = checked { delegate.acceptDisabledUnchecked() }
-        override suspend fun reuploadKeyFile() = checked { delegate.reuploadKeyFile() }
-        override suspend fun resumePending() = delegate.resumePending()
-    }
 
     private fun clearAbandonedDemoDatabases() {
         context.databaseList().filter { it.startsWith(DEMO_DATABASE_PREFIX) }.forEach(context::deleteDatabase)
@@ -607,83 +434,6 @@ class AppSessionManager @Inject internal constructor(
     /** A demo database's pictures go with it. */
     private fun deleteDemoImages(databaseName: String) {
         java.io.File(context.filesDir, "bill_images_${databaseName.removeSuffix(".db")}").deleteRecursively()
-    }
-
-    private inner class SessionCommands(
-        private val sessionId: String,
-        private val delegate: FinancialCommands
-    ) : FinancialCommands {
-        override suspend fun previewAccountDeletion(accountId: Long, balanceAccountId: Long?) = writeMutex.withLock {
-            requireMobileWrite(sessionId)
-            delegate.previewAccountDeletion(accountId, balanceAccountId)
-        }
-        override suspend fun cancelAccountDeletion(ticket: String) = writeMutex.withLock {
-            delegate.cancelAccountDeletion(ticket)
-        }
-        override suspend fun previewInstrumentDeletion(instrumentId: Long) = writeMutex.withLock {
-            requireMobileWrite(sessionId)
-            delegate.previewInstrumentDeletion(instrumentId)
-        }
-        override suspend fun cancelInstrumentDeletion(ticket: String) = writeMutex.withLock {
-            delegate.cancelInstrumentDeletion(ticket)
-        }
-
-        override suspend fun execute(command: FinancialCommand): OperationResult = writeMutex.withLock {
-            requireMobileWrite(sessionId)
-            delegate.execute(command)
-        }
-
-        override suspend fun execute(command: FinancialCommand, source: CommandSource): OperationResult =
-            execute(command)
-
-        override suspend fun operationResult(operationId: String): OperationResult? = writeMutex.withLock {
-            requireMobileWrite(sessionId)
-            delegate.operationResult(operationId)
-        }
-    }
-
-    private inner class SessionSettingsWriter(
-        private val sessionId: String,
-        private val mode: DataMode,
-        private val source: DatabaseGraph
-    ) : SettingsWriter {
-        override suspend fun applyChange(change: SettingsChange): dev.valnook.domain.model.AppSettings {
-            var baseChanged = false
-            val result = writeMutex.withLock {
-                requireMobileWrite(sessionId)
-                val previous = source.database.fx().baseCurrency()
-                source.settingsWriter.applyChange(change).also { baseChanged = it.baseCurrency?.code != previous }
-            }
-            // A new base starts its history over; the sync itself checks whether automatic rates are on.
-            if (baseChanged && mode == DataMode.REAL) fxEngine.request(dev.valnook.domain.fx.FxSyncTrigger.BASE_CHANGED)
-            return result
-        }
-    }
-
-    private inner class SessionFxSync(
-        private val sessionId: String,
-        private val mode: DataMode
-    ) : dev.valnook.domain.fx.FxRateSync {
-        private val real = mode == DataMode.REAL
-        override fun observeStatus() = if (real) fxEngine.observeStatus()
-            else kotlinx.coroutines.flow.flowOf(dev.valnook.domain.fx.FxSyncStatus())
-        override fun observeNotice() = if (real) fxEngine.observeNotice()
-            else kotlinx.coroutines.flow.flowOf(null)
-        override suspend fun consumeNotice(id: String) { if (real) fxEngine.consumeNotice(id) }
-        // The demo never goes online and its switch stays off.
-        override suspend fun refreshNow() {
-            if (!real) return
-            writeMutex.withLock { requireMobileWrite(sessionId) }
-            fxEngine.sync(dev.valnook.domain.fx.FxSyncTrigger.MANUAL)
-        }
-        override suspend fun setAutoEnabled(on: Boolean) {
-            if (!real) return
-            fxEngine.setAutoEnabled(on) { block -> writeMutex.withLock { requireMobileWrite(sessionId); block() } }
-        }
-        override suspend fun dismissNotice() {
-            if (!real) return
-            fxEngine.dismissNotice { block -> writeMutex.withLock { requireMobileWrite(sessionId); block() } }
-        }
     }
 
     private inner class SessionPortability(

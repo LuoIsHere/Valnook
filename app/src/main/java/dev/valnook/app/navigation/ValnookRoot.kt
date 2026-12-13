@@ -87,22 +87,14 @@ import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.LocalPageTitle
 import dev.valnook.domain.model.AppSettings
 import dev.valnook.domain.model.GainLossColorScheme
-import dev.valnook.feature.settings.ClearDataScreen
-import dev.valnook.feature.settings.FxSettingsScreen
-import dev.valnook.feature.settings.GainLossColorsScreen
-import dev.valnook.feature.settings.LanguageSettingsScreen
 import dev.valnook.feature.settings.SettingsHome
 import dev.valnook.feature.settings.AppThemeMode
 import dev.valnook.feature.settings.SettingsViewModel
-import dev.valnook.feature.settings.NavigationSettingsScreen
-import dev.valnook.feature.settings.NavigationSettingsViewModel
 import dev.valnook.feature.settings.NavigationToolbarState
 import dev.valnook.feature.statistics.StatisticsScreen
 import dev.valnook.feature.statistics.StatisticsViewModel
 import dev.valnook.feature.wallet.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
@@ -260,34 +252,8 @@ private fun SessionRoot(
     // A form's account choice comes back here from its page.
     val accountPicks = remember(graph.sessionId) { AccountPicks() }
     var walletToolbar by remember(graph.sessionId) { mutableStateOf<WalletToolbar?>(null) }
-    val walletOverview=androidx.lifecycle.viewmodel.compose.viewModel(key="wallet-overview-${graph.sessionId}") {
-        dev.valnook.feature.wallet.WalletOverviewViewModel(requireNotNull(graph.wallet))
-    }
-    val walletPreloadEdge=with(LocalDensity.current){
-        (androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()-48.dp).coerceAtMost(440.dp).roundToPx()
-    }
-    LaunchedEffect(walletOverview,walletPreloadEdge){
-        androidx.compose.runtime.withFrameNanos { }
-        walletOverview.start(walletPreloadEdge)
-    }
-    val appContext=androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val owner=androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(walletOverview,owner,walletPreloadEdge) {
-        val memory=object:android.content.ComponentCallbacks2 {
-            override fun onConfigurationChanged(configuration:android.content.res.Configuration){}
-            override fun onLowMemory(){walletOverview.trimMemory()}
-            // Not on UI_HIDDEN: every trip to the background would throw the faces away and decode them again on return.
-            override fun onTrimMemory(level:Int){
-                if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW&&
-                    level!=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)walletOverview.trimMemory()
-            }
-        }
-        val lifecycle=androidx.lifecycle.LifecycleEventObserver { _,event->
-            if(event==androidx.lifecycle.Lifecycle.Event.ON_START)walletOverview.start(walletPreloadEdge)
-        }
-        appContext.registerComponentCallbacks(memory);owner.lifecycle.addObserver(lifecycle)
-        onDispose{appContext.unregisterComponentCallbacks(memory);owner.lifecycle.removeObserver(lifecycle);walletOverview.stop()}
-    }
+    val walletOverview = rememberWalletOverview(active)
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     // While the wallet is still in the back stack (a page opened on it, another tab in front), keep the bar it last
     // reported. Coming back, the first frames would otherwise draw the overview's title and navigation bar before
     // the page reports its card detail again.
@@ -324,28 +290,7 @@ private fun SessionRoot(
     val quickSettings by quickEntry.settings.collectAsStateWithLifecycle()
     // A pinned "AI bookkeeping" shortcut outlives turning the AI off; its bill page then says why it is not the chat.
     var aiShortcutNotice by remember(graph.sessionId) { mutableStateOf(false) }
-    // A fresh start with "open to a new bill" on, or a shortcut: on real data, the bill page or the AI chat (the bill
-    // page while the chat cannot be used), above the current page. Demo data drops it and stays where it is.
-    LaunchedEffect(graph.sessionId) {
-        launchRequests.requests.collect {
-            val request = launchRequests.take() ?: return@collect
-            if (active.mode != DataMode.REAL || graph.bills == null) return@collect
-            val wantsChat = request.target == dev.valnook.feature.settings.QuickLaunchTarget.AI
-            val chat = wantsChat && graph.assistant != null && graph.ai?.observeFeatures()?.first()?.chatEntry == true
-            open(if (chat) AiChatKey else BillEditorKey())
-            // Only the shortcut asks out loud: the start-up setting already says it falls back.
-            if (wantsChat && !chat && request.shortcut) aiShortcutNotice = true
-        }
-    }
-    // The icon's long-press menu follows real data: "AI bookkeeping" only while the chat can be used.
-    val shortcutContext = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(graph.sessionId) {
-        if (active.mode != DataMode.REAL || graph.bills == null) return@LaunchedEffect
-        (graph.ai?.observeFeatures() ?: kotlinx.coroutines.flow.flowOf(dev.valnook.domain.ai.AiFeatures()))
-            .map { it.chatEntry && graph.assistant != null }
-            .distinctUntilChanged()
-            .collect { ai -> dev.valnook.app.quick.QuickShortcuts.publish(shortcutContext, ai) }
-    }
+    QuickLaunchEffects(active, launchRequests, open) { aiShortcutNotice = true }
     val pop: () -> Unit = {
         if (stack.last() == BackupKey) scope.launch { sessions.cancelPendingRestore(active.id) }
         if (!stack.last().isRoot()) stack.removeAt(stack.lastIndex)
@@ -550,72 +495,7 @@ private fun SessionRoot(
                                         ({ open(EncryptionKey) }) else null)
                             }
                             entry<WalletKey> { walletPage() }
-                            // Opened at [day] from the statistics page, on that day's month.
-                            val billsPage = @Composable { day: java.time.LocalDate? ->
-                                dev.valnook.feature.bills.BillsScreen(pageViewModel {
-                                    dev.valnook.feature.bills.BillsViewModel(requireNotNull(graph.bills),
-                                        graph.settings.observeSettings(), graph.overview.observeFxContext(), graph.clock,
-                                        createSavedStateHandle(), day?.let(java.time.YearMonth::from))
-                                }, { open(BillDetailKey(it)) }, { open(BillEditorKey(copyFromId = it)) }, toolbars.onBills, day)
-                            }
-                            entry<BillsKey> { billsPage(null) }
-                            entry<HiddenBillsKey> { billsPage(null) }
-                            entry<BillsDayKey> { route -> billsPage(java.time.LocalDate.parse(route.date)) }
-                            entry<BillStatsCategoryKey> { route ->
-                                dev.valnook.feature.bills.BillStatsCategoryScreen(pageViewModel {
-                                    dev.valnook.feature.bills.BillStatsCategoryViewModel(requireNotNull(graph.bills),
-                                        graph.settings.observeSettings(), graph.overview.observeFxContext(), graph.clock,
-                                        createSavedStateHandle(), route.categoryId, route.expense,
-                                        java.time.YearMonth.parse(route.month))
-                                }, onOpen = { open(BillDetailKey(it)) })
-                            }
-                            entry<BillStatsMonthKey> { route ->
-                                dev.valnook.feature.bills.BillStatsPage(pageViewModel {
-                                    dev.valnook.feature.bills.BillStatsViewModel(requireNotNull(graph.bills),
-                                        graph.settings.observeSettings(), graph.overview.observeFxContext(), graph.clock,
-                                        createSavedStateHandle(), java.time.YearMonth.parse(route.month))
-                                }, route.expense,
-                                    onCategory = { id, month -> open(BillStatsCategoryKey(id, route.expense, month.toString())) },
-                                    onDay = { open(BillsDayKey(it.toString())) })
-                            }
-                            entry<BillEditorKey> { route ->
-                                dev.valnook.feature.bills.BillEditorScreen(pageViewModel {
-                                    dev.valnook.feature.bills.BillEditorViewModel(route.billId, route.copyFromId,
-                                        dev.valnook.feature.bills.BillTab.valueOf(route.tab), requireNotNull(graph.bills),
-                                        graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(),
-                                        graph.clock, createSavedStateHandle(), graph.billImages, route.prefill, route.operation)
-                                }, onDone = pop, onManageCategories = { open(BillCategoriesKey) })
-                            }
-                            entry<BillDetailKey> { route ->
-                                dev.valnook.feature.bills.BillDetailScreen(pageViewModel {
-                                    dev.valnook.feature.bills.BillDetailViewModel(route.id, requireNotNull(graph.bills), graph.commands,
-                                        dev.valnook.domain.repository.BillCounter(requireNotNull(graph.bills),
-                                            graph.settings.observeSettings(), graph.overview.observeFxContext(), graph.clock.zone))
-                                }, { open(BillEditorKey(billId = it)) }, { open(BillEditorKey(copyFromId = it)) }, onDeleted = pop,
-                                    onOpen = { open(BillDetailKey(it)) }, onSettle = { id, type -> open(BillSettleKey(id, type.name)) })
-                            }
-                            entry<ReimbursementsKey> {
-                                dev.valnook.feature.bills.ReimbursementsScreen(pageViewModel {
-                                    dev.valnook.feature.bills.ReimbursementsViewModel(requireNotNull(graph.bills), graph.commands,
-                                        graph.settings.observeSettings(), graph.overview.observeFxContext(), graph.clock,
-                                        createSavedStateHandle())
-                                }, onOpen = { open(BillDetailKey(it)) },
-                                    onReimburse = { open(BillSettleKey(it, dev.valnook.domain.model.BillType.REIMBURSEMENT.name)) })
-                            }
-                            entry<BillSettleKey> { route ->
-                                dev.valnook.feature.bills.BillSettleScreen(pageViewModel {
-                                    dev.valnook.feature.bills.BillSettleViewModel(route.parentId,
-                                        dev.valnook.domain.model.BillType.valueOf(route.type), requireNotNull(graph.bills),
-                                        graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(),
-                                        graph.clock, createSavedStateHandle())
-                                }, onDone = pop)
-                            }
-                            entry<BillCategoriesKey> {
-                                dev.valnook.feature.bills.BillCategoriesScreen(pageViewModel {
-                                    dev.valnook.feature.bills.BillCategoriesViewModel(requireNotNull(graph.bills), graph.commands,
-                                        createSavedStateHandle())
-                                }, toolbars.onBillCategories)
-                            }
+                            billEntries(graph, open, pop, toolbars.onBills, toolbars.onBillCategories)
                             entry<HiddenWalletKey> { walletPage() }
                             val statisticsPage = @Composable {
                                 StatisticsScreen(pageViewModel {
@@ -686,129 +566,11 @@ private fun SessionRoot(
                                     onEncryption = if (encryption.available) ({ open(EncryptionKey) }) else null,
                                     encryptionSummary = encryptionState?.let { dev.valnook.feature.encryption.encryptionSummaryText(it) }.orEmpty())
                             }
-                            entry<WalletFaceLibraryKey> {
-                                dev.valnook.feature.wallet.WalletFaceLibraryScreen(pageViewModel {
-                                    dev.valnook.feature.wallet.WalletFaceLibraryViewModel(requireNotNull(graph.wallet))
-                                }, walletOverview.cache, toolbars.onWalletFaces)
-                            }
-                            entry<AboutKey> {
-                                dev.valnook.feature.settings.AboutScreen(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
-                                    { open(PrivacyPolicyKey) },
-                                    { open(LicenseKey) }, BuildConfig.INTERNAL_BUILD_ID, { open(ThirdPartyKey) })
-                            }
-                            entry<LicenseKey> { dev.valnook.feature.settings.LicenseScreen() }
-                            entry<ThirdPartyKey> { dev.valnook.feature.settings.ThirdPartyNoticesScreen() }
-                            entry<PrivacyPolicyKey> {
-                                dev.valnook.feature.settings.PrivacyPolicyScreen()
-                            }
-                            entry<BackupKey> {
-                                dev.valnook.feature.backup.BackupScreen(pageViewModel {
-                                    dev.valnook.feature.backup.BackupViewModel(
-                                        graph.portability, graph.settings, active.mode == DataMode.DEMO,
-                                        graph.cloudBackup, sessions.cloudAuthorization, graph.encryption)
-                                }, active.mode == DataMode.DEMO,
-                                    onBillImages = if (graph.billImageStorage != null) ({ open(BillImagesKey) }) else null,
-                                    onEncryption = if (graph.encryption.available) ({ open(EncryptionKey) }) else null)
-                            }
-                            entry<EncryptionKey> {
-                                dev.valnook.feature.encryption.EncryptionScreen(pageViewModel {
-                                    dev.valnook.feature.encryption.EncryptionViewModel(graph.encryption, graph.cloudBackup,
-                                        graph.cardBacks, dev.valnook.app.lock.AppLock.of(appContext))
-                                }, LocalWalletAuthenticator.current)
-                            }
-                            entry<AiSettingsKey> {
-                                val ai = graph.ai
-                                if (ai != null) dev.valnook.feature.ai.AiSettingsScreen(pageViewModel {
-                                    dev.valnook.feature.ai.AiSettingsViewModel(ai,
-                                        dev.valnook.feature.ai.AiAvatars(dev.valnook.feature.ai.AiAvatars.directory(appContext)),
-                                        graph.assistant)
-                                }, onPrompt = { open(AiPromptKey) }, onDirtyChange = { aiDirty = it },
-                                    onGuide = { open(AiGuideKey) }, fillExample = aiGuideFill, onFillHandled = { aiGuideFill = false })
-                            }
-                            entry<AiGuideKey> {
-                                dev.valnook.feature.ai.AiGuideScreen(onFill = { aiGuideFill = true; pop() })
-                            }
-                            entry<QuickEntryKey> {
-                                dev.valnook.feature.settings.QuickEntrySettingsScreen(quickSettings, aiFeatures.chatEntry,
-                                    quickEntry::setLaunch, quickEntry::setTarget, quickEntry::setShare)
-                            }
-                            entry<AiChatKey> {
-                                val ai = graph.ai
-                                val assistant = graph.assistant
-                                val bills = graph.bills
-                                if (ai != null && assistant != null && bills != null) dev.valnook.feature.ai.AiChatScreen(pageViewModel {
-                                    dev.valnook.feature.ai.AiChatViewModel(assistant, ai, bills,
-                                        dev.valnook.feature.ai.AiDraftSaver(bills, graph.commands, graph.settings.observeSettings(),
-                                            graph.overview.observeFxContext(), graph.clock, graph.billImages,
-                                            dev.valnook.feature.bills.BillPrefill),
-                                        graph.billImages, createSavedStateHandle())
-                                }, onEdit = { prefill, operation -> open(BillEditorKey(prefill = prefill, operation = operation)) },
-                                    onOpenBill = { open(BillDetailKey(it)) },
-                                    onManual = { prefill -> open(BillEditorKey(prefill = prefill)) }, onToolbar = toolbars.onAiChat,
-                                    onRates = { open(FxSettingsKey) }, onEditBill = { open(BillEditorKey(billId = it)) },
-                                    onOpenStats = { target ->
-                                        open(when (target) {
-                                            is dev.valnook.feature.ai.AiStatsTarget.Category ->
-                                                BillStatsCategoryKey(target.categoryId, target.expense, target.month.toString())
-                                            is dev.valnook.feature.ai.AiStatsTarget.Day -> BillsDayKey(target.date.toString())
-                                            is dev.valnook.feature.ai.AiStatsTarget.Month -> BillStatsMonthKey(target.expense, target.month.toString())
-                                            // A page of its own, which opens on the assets tab.
-                                            dev.valnook.feature.ai.AiStatsTarget.Assets -> HiddenStatisticsKey
-                                        })
-                                    }, onOpenSettings = { open(AiSettingsKey) })
-                            }
-                            entry<AiPromptKey> {
-                                graph.ai?.let { dev.valnook.feature.ai.AiPromptScreen(it) }
-                            }
-                            entry<BillImagesKey> {
-                                dev.valnook.feature.backup.BillImagesScreen(pageViewModel {
-                                    dev.valnook.feature.backup.BillImagesViewModel(requireNotNull(graph.billImageStorage),
-                                        graph.cloudBackup, graph.clock)
-                                })
-                            }
-                            entry<WebAdminKey> {
-                                dev.valnook.feature.webadmin.WebAdminScreen(pageViewModel {
-                                    dev.valnook.feature.webadmin.WebAdminViewModel(webAdmin)
-                                }, active.mode == DataMode.DEMO)
-                            }
-                            entry<NavigationSettingsKey> {
-                                NavigationSettingsScreen(pageViewModel {
-                                    NavigationSettingsViewModel(graph.settings, graph.settingsWriter,
-                                        createSavedStateHandle())
-                                }, onToolbarChange = updateNavigationToolbar,
-                                    // Saved: back to settings, unless the page was already left.
-                                    onSaved = { if (stack.last() == NavigationSettingsKey) pop() })
-                            }
-                            entry<FxSettingsKey> {
-                                FxSettingsScreen(pageViewModel {
-                                    SettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle(), graph.fxSync)
-                                }, onToolbarChange = updateFxToolbar)
-                            }
-                            entry<LanguageSettingsKey> {
-                                LanguageSettingsScreen(pageViewModel {
-                                    SettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle())
-                                }, onClose = back)
-                            }
-                            entry<GainLossColorsKey> {
-                                GainLossColorsScreen(pageViewModel {
-                                    SettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle())
-                                }, onClose = back)
-                            }
-                            entry<ClearDataKey> {
-                                var challenge by remember(active.id) { mutableStateOf<String?>(null) }
-                                var unavailable by remember(active.id) { mutableStateOf(false) }
-                                LaunchedEffect(active.id) {
-                                    runCatching { sessions.issueClearChallenge() }
-                                        .onSuccess { challenge = it }
-                                        .onFailure { unavailable = true }
-                                }
-                                challenge?.let { value ->
-                                    ClearDataScreen(value, { input -> sessions.clearRealData(value, input) },
-                                        { scope.launch { sessions.cancelClearChallenge(value) } }, back)
-                                }
-                                if(unavailable) Text(stringResource(dev.valnook.feature.settings.R.string.settings_clear_failed),
-                                    color=MaterialTheme.colorScheme.error)
-                            }
+                            aiEntries(graph, open, pop, appContext, toolbars, { aiGuideFill }, { aiGuideFill = it },
+                                { aiDirty = it })
+                            settingsEntries(active, sessions, webAdmin, open, back, pop, appContext, scope, toolbars,
+                                walletOverview.cache, quickEntry, { quickSettings }, { aiFeatures.chatEntry },
+                                { stack.last() }, updateNavigationToolbar, updateFxToolbar)
                         })
                 }
             }
