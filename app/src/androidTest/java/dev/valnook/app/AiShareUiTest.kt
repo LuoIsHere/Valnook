@@ -25,6 +25,7 @@ import dev.valnook.app.share.ShareActivity
 import dev.valnook.app.share.EntryRoot
 import dev.valnook.app.share.EntryStart
 import dev.valnook.app.share.SharedContent
+import dev.valnook.core.designsystem.R as DesignR
 import dev.valnook.data.ai.AiHttpResponse
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.ai.*
@@ -432,6 +433,25 @@ class AiShareUiTest {
         assertTrue(ScriptedAiTransport.requests.isEmpty())
         val bill = runBlocking { graph.bills!!.observeSearch("合成停车费").first().single() }
         assertEquals(1_500L, bill.amountMinor)
+    }
+
+    /** The bill page's currency picker names the base currency set up before, not that none is set. */
+    private fun assertPickerNamesTheBase() {
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-currency").performClick()
+        waitTag("currency-list")
+        rule.onNodeWithText(context.getString(DesignR.string.currency_rate_to, "CNY")).assertExists()
+        rule.onNodeWithText(context.getString(DesignR.string.currency_rate_no_base)).assertDoesNotExist()
+    }
+
+    @Test fun a_shared_bill_page_names_the_base_currency_in_its_currency_picker() {
+        share("合成停车费 15")
+        assertPickerNamesTheBase()
+    }
+
+    @Test fun a_bill_page_asked_for_while_locked_names_the_base_currency_in_its_currency_picker() {
+        pageWhileLocked(QuickLaunchTarget.MANUAL)
+        assertPickerNamesTheBase()
     }
 
     @Test fun pictures_the_model_cannot_read_go_onto_the_bill() {

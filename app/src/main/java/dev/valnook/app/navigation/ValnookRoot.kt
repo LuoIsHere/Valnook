@@ -86,7 +86,6 @@ import dev.valnook.app.quick.QuickEntryPreferences
 import dev.valnook.designsystem.AccountAvatar
 import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
-import dev.valnook.designsystem.CurrencyPickerRates
 import dev.valnook.designsystem.GlassSurface
 import dev.valnook.designsystem.LocalAccountImageLoader
 import dev.valnook.designsystem.LocalBillImages
@@ -106,9 +105,7 @@ import dev.valnook.domain.ai.AiFeatures
 import dev.valnook.domain.cloud.CloudBackupError
 import dev.valnook.domain.cloud.CloudBackupRuntimeState
 import dev.valnook.domain.fx.FxContext
-import dev.valnook.domain.fx.FxRateResolver
 import dev.valnook.domain.model.AppSettings
-import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.GainLossColorScheme
 import dev.valnook.domain.webadmin.WebAdminPhase
 import dev.valnook.domain.webadmin.WebAdminService
@@ -297,12 +294,7 @@ private fun SessionRoot(
     val accounts by remember(graph) { graph.accounts.observe_accounts() }.collectAsStateWithLifecycle(emptyList())
     val fxContext by remember(graph) { graph.overview.observeFxContext() }
         .collectAsStateWithLifecycle(FxContext())
-    val pickerRates = remember(settings, fxContext) {
-        // Today's rate per currency: the current rate, else the latest stored day.
-        val rates = FxRateResolver(settings, fxContext)
-        CurrencyPickerRates(settings.baseCurrency?.code, Currency.supported
-            .mapNotNull { currency -> rates.display(currency.code)?.let { currency.code to it.toPlainString() } }.toMap())
-    }
+    val pickerRates = remember(settings, fxContext) { currencyPickerRates(settings, fxContext) }
     val accountName: (Long) -> String = { id -> accounts.firstOrNull { it.id == id }?.name.orEmpty() }
     val scope = rememberCoroutineScope()
     val open: (NavKey) -> Unit = { route -> if (stack.last() != route) stack.add(route) }

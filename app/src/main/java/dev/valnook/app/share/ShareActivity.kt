@@ -29,16 +29,20 @@ import dev.valnook.app.appearance.ThemePreferences
 import dev.valnook.app.appearance.configurationOverride
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.lock.AppLock
+import dev.valnook.app.navigation.currencyPickerRates
 import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
 import dev.valnook.designsystem.BillImageCodec
+import dev.valnook.designsystem.CurrencyPickerRates
 import dev.valnook.designsystem.LocalAccountImageLoader
 import dev.valnook.designsystem.LocalBillImages
+import dev.valnook.designsystem.LocalCurrencyPickerRates
 import dev.valnook.designsystem.LocalPageBottomSpace
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.ai.AiBillDraft
 import dev.valnook.domain.ai.AiFeatures
+import dev.valnook.domain.fx.FxContext
 import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillImageRules
 import dev.valnook.domain.model.BillType
@@ -208,6 +212,12 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
     val active by sessions.session.collectAsStateWithLifecycle()
     val graph = active.graph
     val settings by graph.settings.observeSettings().collectAsStateWithLifecycle(null)
+    val fxContext by remember(graph) { graph.overview.observeFxContext() }.collectAsStateWithLifecycle(FxContext())
+    // The currency picker names the base currency and today's rates as in the app; until the settings are read it
+    // shows no rate line rather than saying no base currency is set.
+    val pickerRates = remember(settings, fxContext) {
+        settings?.let { currencyPickerRates(it, fxContext) } ?: CurrencyPickerRates(shown = false)
+    }
     val features by remember(graph.ai) { graph.ai?.observeFeatures() ?: flowOf(AiFeatures()) }.collectAsStateWithLifecycle(null)
     val bills = graph.bills
     ValnookTheme(redGain = settings?.gainLossColors == GainLossColorScheme.RED_GAIN) {
@@ -275,7 +285,8 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
         }) { padding ->
             val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             CompositionLocalProvider(LocalBillImages provides graph.billImages,
-                LocalAccountImageLoader provides accountImages, LocalPageBottomSpace provides bottom) {
+                LocalAccountImageLoader provides accountImages, LocalPageBottomSpace provides bottom,
+                LocalCurrencyPickerRates provides pickerRates) {
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
                     .testTag("share-root")) {
                     if (request != null) {
