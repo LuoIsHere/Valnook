@@ -26,8 +26,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -239,8 +241,16 @@ class BackupViewModelTest {
 
     /** Restores read files on a real IO thread, so their results are waited for in real time. */
     private suspend fun BackupViewModel.await(condition: (BackupUiState) -> Boolean): BackupUiState =
+        state.awaitInRealTime(condition)
+
+    /**
+     * Waits off the test clock. The test then carries on inside the event loop of the thread this waited on, so a
+     * job it starts next only runs once the test suspends again: the state before that job may still satisfy the
+     * next wait, which must therefore be for something only the job brings.
+     */
+    private suspend fun <T> StateFlow<T>.awaitInRealTime(condition: (T) -> Boolean): T =
         kotlinx.coroutines.withContext(Dispatchers.Default.limitedParallelism(1)) {
-            withTimeout(5_000) { state.first(condition) }
+            withTimeout(5_000) { first(condition) }
         }
 
     private fun preview(keyChange: RestoreKeyChange = RestoreKeyChange.NONE) = RestorePreview("candidate",
@@ -358,24 +368,28 @@ class BackupViewModelTest {
     }
 
     @Test fun disconnecting_also_signs_out_with_or_without_fetching_first() = runTest(dispatcher) {
-        val steps = mutableListOf<String>()
+        // Written by the jobs and read by the test, which may run on different threads.
+        val steps = MutableStateFlow(emptyList<String>())
         val cloud = object : CloudBackupService by UnavailableCloudBackupService {
             override val cloudAllowed = true
             override fun observeState() = flowOf(CloudBackupRuntimeState(connected = true))
-            override suspend fun fetchMissingImages(attachedSinceMs: Long?): Int { steps += "fetch"; return 1 }
-            override suspend fun disconnect() { steps += "disconnect" }
+            override suspend fun fetchMissingImages(attachedSinceMs: Long?): Int { steps.update { it + "fetch" }; return 1 }
+            override suspend fun disconnect() { steps.update { it + "disconnect" } }
         }
         val auth = object : CloudAuthorization by UnavailableCloudAuthorization {
-            override suspend fun disconnect(): Boolean { steps += "sign out"; return true }
+            override suspend fun disconnect(): Boolean { steps.update { it + "sign out" }; return true }
         }
         val vm = BackupViewModel(UnavailableDataPortability, settings, demo = false, cloudBackup = cloud, authorization = auth)
-        vm.fetchThenDisconnect()
-        vm.await { !it.cloudBusy }
-        assertEquals(listOf("fetch", "disconnect", "sign out"), steps)
-        steps.clear()
-        vm.disconnect()
-        vm.await { !it.cloudBusy }
-        assertEquals(listOf("disconnect", "sign out"), steps)
+        // Not busy is also the state before a job starts, so the job's last step is waited for first.
+        suspend fun stepsOf(action: () -> Unit): List<String> {
+            steps.value = emptyList()
+            action()
+            steps.awaitInRealTime { "sign out" in it }
+            vm.await { !it.cloudBusy }
+            return steps.value
+        }
+        assertEquals(listOf("fetch", "disconnect", "sign out"), stepsOf(vm::fetchThenDisconnect))
+        assertEquals(listOf("disconnect", "sign out"), stepsOf(vm::disconnect))
     }
 
     @Test fun fetching_before_disconnecting_stays_connected_while_pictures_are_left() = runTest(dispatcher) {
