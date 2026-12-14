@@ -148,7 +148,8 @@
     <string name="bill_settle_received">到账金额（%1$s）</string>
     <string name="bill_settle_no_rate">没有 %1$s→%2$s 的汇率，请输入实际到账金额</string>
     <string name="bill_settle_use_rate">按汇率计算</string>
-    <string name="bill_settle_over">超过了这笔账单还能退回或报销的金额。</string>
+    <string name="bill_settle_over">超过了这笔账单还能退回的金额。</string>
+    <string name="bill_settle_beyond">比还剩的多 %1$s %2$s，多出的部分不计入收支。</string>
     <string name="bill_settle_choose_account">请选择到账账户。</string>
     <string name="bill_settle_account">到账账户</string>
     <string name="bill_parent">原账单</string>
@@ -166,6 +167,7 @@
     <string name="bill_reimbursed">已回款</string>
     <string name="bill_reimbursable">报销状态</string>
     <string name="bill_left">还剩</string>
+    <string name="bill_beyond">多报销</string>
     <string name="bill_state_pending">待回款</string>
     <string name="bill_state_partial">部分回款</string>
     <string name="bill_state_done">已回款</string>
@@ -183,7 +185,7 @@
     <string name="reimbursements_day">%1$d月%2$d日</string>
     <string name="reimbursements_batch_next">下一步（%1$d 笔）</string>
     <string name="reimbursements_batch_title">批量回款 · %1$d 笔</string>
-    <string name="reimbursements_batch_amount">回款金额（%1$s，最多 %2$s）</string>
+    <string name="reimbursements_batch_amount">回款金额（%1$s，还剩 %2$s）</string>
     <string name="reimbursements_batch_received">到账 %1$s %2$s</string>
     <string name="reimbursements_batch_no_rate">没有 %1$s→%2$s 的汇率，请单独回款这一笔</string>
     <string name="bills_scope_current">当月</string>

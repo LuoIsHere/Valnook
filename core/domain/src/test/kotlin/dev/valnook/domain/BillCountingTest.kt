@@ -83,6 +83,17 @@ class BillCountingTest {
         assertFalse(counting().counts(moved))
     }
 
+    @Test fun paid_back_beyond_what_it_paid_counts_as_nothing_not_as_income() {
+        // 80 paid with a coupon the bill does not record, 100 paid back: no expense left, and the extra 20 is not income.
+        val lunch = bill(BillType.EXPENSE, 8_000, day1).copy(reimbursable = true, reimburseState = ReimburseState.DONE,
+            reimbursedMinor = 10_000)
+        assertEquals(2_000L, lunch.reimbursedBeyondMinor)
+        val totals = counting(lunch, bill(BillType.REIMBURSEMENT, 10_000, day3).copy(parentId = lunch.id)).totals()
+        decimal("0.00", totals.expense)
+        decimal("0.00", totals.income)
+        assertEquals(0, BigDecimal.ZERO.compareTo(counting(lunch).valueOf(lunch)))
+    }
+
     @Test fun bills_left_out_still_have_a_value_to_show() {
         val left = bill(BillType.EXPENSE, 4_000, day2, usd, counted = false)
         val counting = counting(left)

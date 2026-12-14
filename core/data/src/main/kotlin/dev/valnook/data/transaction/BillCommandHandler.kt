@@ -52,9 +52,10 @@ internal class BillCommandHandler(
         val refunded = settled.filter { it.type == BillType.REFUND.name }.sumOf { it.amount_minor }
         val reimbursed = settled.filter { it.type == BillType.REIMBURSEMENT.name }.sumOf { it.amount_minor }
         resolved.entity.let { next ->
-            // What came back was counted in this expense's currency against what it paid, so those stay put.
+            // What came back was counted in this expense's currency against what it paid, so those stay put. Refunds
+            // never give back more than it paid; reimbursements may, as when they are added.
             if (settled.isNotEmpty() && (next.type != BillType.EXPENSE.name || next.currency_code != old?.currency_code ||
-                    next.amount_minor - next.discount_minor < refunded + reimbursed || (!next.reimbursable && reimbursed > 0)))
+                    next.amount_minor - next.discount_minor < refunded || (!next.reimbursable && reimbursed > 0)))
                 throw DomainException(ErrorCode.BILL_SETTLED)
         }
         val entity = resolved.entity.copy(
@@ -143,8 +144,12 @@ internal class BillCommandHandler(
         if (type == BillType.REIMBURSEMENT && (!parent.reimbursable || parent.reimburse_state == ReimburseState.WAIVED.name))
             throw DomainException(ErrorCode.FORMAT)
         R.check_nonnegative(draft.amountMinor, positive = true)
-        val left = parent.amount_minor - parent.discount_minor - dao.children(parent.id).sumOf { it.amount_minor }
-        if (draft.amountMinor > left) throw DomainException(ErrorCode.SETTLEMENT_LIMIT)
+        // A refund gives back only what is left of what was paid. A reimbursement may go beyond it: a coupon the bill
+        // does not record can leave the full price paid back.
+        if (type == BillType.REFUND) {
+            val left = parent.amount_minor - parent.discount_minor - dao.children(parent.id).sumOf { it.amount_minor }
+            if (draft.amountMinor > left) throw DomainException(ErrorCode.SETTLEMENT_LIMIT)
+        }
         val account = account(draft.cashAccountId)
         val currency = cash.currency(parent.currency_code)
         val accountCurrency = cash.currency(account.currency_code)

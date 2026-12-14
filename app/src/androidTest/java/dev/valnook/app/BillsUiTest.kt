@@ -77,6 +77,15 @@ class BillsUiTest {
 
     private fun balance() = runBlocking { db.cash().cashAccount(cashId)!!.balance_minor }
 
+    /** A business trip expense of [amount] paid from the account, to be paid back by [payer]. */
+    private fun owed(amount: Long, payer: String) = runBlocking {
+        val categories = graph.bills!!.observeCategories().first()
+        fun key(value: String) = categories.single { it.builtinKey == value }.id
+        graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE,
+            graph.clock.millis() - 60_000, amount, "CNY", 0, cashId, amount, categoryId = key("business"),
+            subCategoryId = key("business.travel"), countInStats = false, reimbursable = true, counterparty = payer))).id
+    }
+
     @Test fun an_expense_typed_as_a_sum_is_listed_edited_and_deleted() {
         rule.onNodeWithTag("add-bill").performClick()
         waitTag("bill-editor")
@@ -460,13 +469,6 @@ class BillsUiTest {
 
     /** Settings sums up what is owed; several expenses are paid back at once, one of them in part. */
     @Test fun several_expenses_are_paid_back_at_once_from_settings() {
-        val categories = runBlocking { graph.bills!!.observeCategories().first() }
-        fun key(value: String) = categories.single { it.builtinKey == value }.id
-        fun owed(amount: Long, payer: String) = runBlocking {
-            graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE,
-                graph.clock.millis() - 60_000, amount, "CNY", 0, cashId, amount, categoryId = key("business"),
-                subCategoryId = key("business.travel"), countInStats = false, reimbursable = true, counterparty = payer))).id
-        }
         val trip = owed(5_000, "合成公司")
         val dinner = owed(3_000, "合成朋友")
         recordLunch(1_000)
@@ -499,6 +501,48 @@ class BillsUiTest {
         waitTag("reimbursements")
         rule.waitUntil(8_000) { rule.onAllNodesWithTag("reimbursement-$trip").fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithTag("reimbursement-$dinner").assertExists()
+    }
+
+    /** Paid with a coupon the bill does not record, the full price comes back: the extra is said, not refused. */
+    @Test fun more_than_was_paid_can_come_back_for_a_bill_paid_with_a_coupon() {
+        val lunch = owed(8_000, "合成公司")
+        waitTag("bill-row-$lunch")
+        rule.onNodeWithTag("bill-row-$lunch").performClick()
+        waitTag("bill-reimburse")
+        rule.onNodeWithTag("bill-reimburse").performScrollTo().performClick()
+        waitTag("bill-settle")
+        rule.onNodeWithTag("bill-settle-amount").assertTextContains("80.00", substring = true)
+        rule.onNodeWithTag("bill-settle-beyond").assertDoesNotExist()
+        rule.onNodeWithTag("bill-key-BACKSPACE").performTouchInput { longClick() }
+        keys("100")
+        rule.onNodeWithTag("bill-settle-beyond").assertTextEquals("比还剩的多 20.00 CNY，多出的部分不计入收支。")
+        rule.onNodeWithTag("bill-settle-problem").assertDoesNotExist()
+        rule.onNodeWithTag("bill-confirm").performClick()
+        rule.waitUntil(8_000) { balance() == 100_000L - 8_000 + 10_000 }
+        waitTag("bill-settlements")
+        // Nothing is left to pay back; the detail says how much more came back.
+        rule.onNodeWithText("多报销").assertExists()
+        rule.onNodeWithText("还剩").assertDoesNotExist()
+        assertTrue(rule.onAllNodesWithTag("bill-reimburse").fetchSemanticsNodes().isEmpty())
+        assertEquals("DONE", runBlocking { db.bills().bill(lunch)!!.reimburse_state })
+    }
+
+    /** In a batch too, one may come back beyond what is left of it. */
+    @Test fun a_batch_may_pay_one_back_beyond_what_is_left() {
+        val taxi = owed(3_000, "合成公司")
+        rule.onNodeWithTag("nav-settings").performClick()
+        waitTag("settings-reimbursements")
+        rule.onNodeWithTag("settings-reimbursements").performClick()
+        waitTag("reimbursement-$taxi")
+        rule.onNodeWithTag("reimbursements-select").performClick()
+        rule.onNodeWithTag("reimbursement-$taxi").performClick()
+        rule.onNodeWithTag("reimbursements-batch-next").performClick()
+        waitTag("reimbursements-batch")
+        rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("reimbursements-batch-amount-$taxi"))).performTextReplacement("35")
+        rule.onNodeWithTag("reimbursements-batch-beyond-$taxi").assertTextEquals("比还剩的多 5.00 CNY，多出的部分不计入收支。")
+        rule.onNodeWithTag("reimbursements-batch-confirm").performClick()
+        rule.waitUntil(8_000) { balance() == 100_000L - 3_000 + 3_500 }
+        assertEquals("DONE", runBlocking { db.bills().bill(taxi)!!.reimburse_state })
     }
 
     /** What is left of an expense to be paid back can be given up, and waited for again. */

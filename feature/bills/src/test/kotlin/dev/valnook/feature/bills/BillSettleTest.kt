@@ -24,8 +24,8 @@ class BillSettleTest {
         feeMinor = 0, counterparty = "", categoryId = 1, subCategoryId = null, countInStats = true, reimbursable = false,
         reimburseState = ReimburseState.NONE, parentId = null, note = "", revision = 1, createdAtMs = 0, updatedAtMs = 0)
 
-    private fun settle(amount: String, rates: AppSettings = settings) = BillSettleViewModel.compute(
-        SettleState(BillType.REFUND, loaded = true, parent = parent, accounts = accounts,
+    private fun settle(amount: String, rates: AppSettings = settings, type: BillType = BillType.REFUND) = BillSettleViewModel.compute(
+        SettleState(type, loaded = true, parent = parent, accounts = accounts,
             form = SettleForm(BillExpression(amount), cashAccountId = 1, occurredAt = time)), rates, FxContext(), emptyMap())
 
     @Test fun an_empty_or_zero_amount_is_missing_the_amount_not_the_rate() {
@@ -41,5 +41,16 @@ class BillSettleTest {
         // With no rate at all the rate is what is missing, whatever the amount.
         assertNull(settle("", AppSettings(Currency.of("CNY"))).rate)
         assertEquals(SettleProblem.RATE, settle("5", AppSettings(Currency.of("CNY"))).problem)
+    }
+
+    @Test fun a_reimbursement_may_go_beyond_what_is_left_and_a_refund_may_not() {
+        // 10.00 left: a refund of 12.00 is too much, a reimbursement of 12.00 goes 2.00 beyond it.
+        assertEquals(SettleProblem.OVER, settle("12").problem)
+        assertEquals(0L, settle("12").beyondMinor)
+        val back = settle("12", type = BillType.REIMBURSEMENT)
+        assertNull(back.problem)
+        assertEquals(200L, back.beyondMinor)
+        assertEquals(8640L, back.receivedMinor)
+        assertEquals(0L, settle("10", type = BillType.REIMBURSEMENT).beyondMinor)
     }
 }

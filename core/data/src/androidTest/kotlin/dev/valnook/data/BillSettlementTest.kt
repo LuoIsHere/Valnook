@@ -21,7 +21,10 @@ import java.math.BigDecimal
 import java.time.*
 import java.util.UUID
 
-/** Refunds and reimbursements come back to an expense, never past what it paid, and go with it. Synthetic data only. */
+/**
+ * Refunds come back to an expense up to what it paid, reimbursements past it too, and both go with it. Synthetic data
+ * only.
+ */
 @RunWith(AndroidJUnit4::class)
 class BillSettlementTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
@@ -136,7 +139,8 @@ class BillSettlementTest {
             "SELECT COUNT(DISTINCT batch_id),COUNT(*) FROM bill_entries WHERE type='REIMBURSEMENT' AND batch_id IS NOT NULL").use {
             it.moveToFirst(); it.getInt(0) to it.getInt(1) }
         assertEquals(1 to 2, batch)
-        expect(ErrorCode.SETTLEMENT_LIMIT) { settle(taxi, BillType.REIMBURSEMENT, 1, b) }
+        // Nothing is left of the taxi to refund.
+        expect(ErrorCode.SETTLEMENT_LIMIT) { settle(taxi, BillType.REFUND, 1, b) }
 
         // What is left of the hotel is given up, which stops reimbursements until taken back.
         expect(ErrorCode.FORMAT) { commands.execute(WaiveReimbursement(id(), taxi, bill(taxi).revision, true)) }
@@ -159,7 +163,8 @@ class BillSettlementTest {
         settle(trip, BillType.REIMBURSEMENT, 3_000, a)
         val draft = bill(trip).toDraft()
         fun edit(change: BillDraft) = SaveBill(id(), trip, runBlocking { bill(trip).revision }, change)
-        expect(ErrorCode.BILL_SETTLED) { commands.execute(edit(draft.copy(amountMinor = 4_999, accountAmountMinor = 4_999))) }
+        // Never below what was refunded.
+        expect(ErrorCode.BILL_SETTLED) { commands.execute(edit(draft.copy(amountMinor = 1_999, accountAmountMinor = 1_999))) }
         expect(ErrorCode.BILL_SETTLED) { commands.execute(edit(draft.copy(reimbursable = false))) }
         expect(ErrorCode.BILL_SETTLED) { commands.execute(edit(draft.copy(type = BillType.INCOME, reimbursable = false,
             categoryId = category("income.other"), subCategoryId = null))) }
@@ -168,6 +173,36 @@ class BillSettlementTest {
         assertEquals(ReimburseState.DONE, bill(trip).reimburseState)
         assertEquals(1_000_000L - 5_000 + 5_000, balance(a))
         assertTrue(bills.observeChildren(trip).first().all { it.subCategoryId == category("food.dinner") })
+        // Below what came back is fine too: the reimbursement then went beyond what it paid.
+        commands.execute(edit(bill(trip).toDraft().copy(amountMinor = 4_000, accountAmountMinor = 4_000)))
+        assertEquals(ReimburseState.DONE, bill(trip).reimburseState)
+        assertEquals(listOf(-1_000L, 1_000L), bill(trip).let { listOf(it.remainingMinor, it.reimbursedBeyondMinor) })
+    }
+
+    @Test fun a_reimbursement_may_go_beyond_what_the_expense_paid() = runBlocking {
+        accounts()
+        // Paid 80.00 with a coupon the bill does not record; the full 100.00 comes back.
+        val lunch = expense(a, 8_000, reimbursable = true)
+        val back = settle(lunch, BillType.REIMBURSEMENT, 10_000, b)
+        assertEquals(500_000L + 10_000, balance(b))
+        assertEquals(ReimburseState.DONE, bill(lunch).reimburseState)
+        assertEquals(listOf(10_000L, -2_000L, 2_000L), bill(lunch).let { listOf(it.reimbursedMinor, it.remainingMinor, it.reimbursedBeyondMinor) })
+        // A refund still cannot give back more than is left.
+        expect(ErrorCode.SETTLEMENT_LIMIT) { settle(lunch, BillType.REFUND, 1, a) }
+        // Undone, the bill is owed again in full.
+        commands.execute(DeleteBill(id(), back, bill(back).revision))
+        assertEquals(ReimburseState.PENDING, bill(lunch).reimburseState)
+        assertEquals(500_000L, balance(b))
+
+        // In a batch too, after part already came back.
+        val taxi = expense(a, 3_000, reimbursable = true)
+        settle(taxi, BillType.REIMBURSEMENT, 1_000, b)
+        commands.execute(SettleBills(id(), b, now + 120_000, listOf(
+            SettlementItem(lunch, bill(lunch).revision, 10_000, 10_000, BigDecimal.ONE, BillRateSource.SAME),
+            SettlementItem(taxi, bill(taxi).revision, 2_500, 2_500, BigDecimal.ONE, BillRateSource.SAME))))
+        assertEquals(500_000L + 1_000 + 12_500, balance(b))
+        assertEquals(listOf(2_000L, 500L), listOf(lunch, taxi).map { bill(it).reimbursedBeyondMinor })
+        assertEquals(listOf(ReimburseState.DONE, ReimburseState.DONE), listOf(lunch, taxi).map { bill(it).reimburseState })
     }
 
     @Test fun refunds_and_reimbursements_survive_a_backup_and_restore() = runBlocking {

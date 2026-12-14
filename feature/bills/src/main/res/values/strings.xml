@@ -150,7 +150,8 @@
     <string name="bill_settle_received">Received (%1$s)</string>
     <string name="bill_settle_no_rate">No %1$s→%2$s rate: type the amount received</string>
     <string name="bill_settle_use_rate">Use the rate</string>
-    <string name="bill_settle_over">That is more than is left of this bill.</string>
+    <string name="bill_settle_over">That is more than is left of this bill to refund.</string>
+    <string name="bill_settle_beyond">%1$s %2$s more than is left; the extra is not counted as income.</string>
     <string name="bill_settle_choose_account">Choose the account it comes back to.</string>
     <string name="bill_settle_account">Received in</string>
     <string name="bill_parent">Original bill</string>
@@ -169,6 +170,7 @@
     <string name="bill_reimbursed">Paid back</string>
     <string name="bill_reimbursable">Reimbursement status</string>
     <string name="bill_left">Left</string>
+    <string name="bill_beyond">Extra paid back</string>
     <string name="bill_state_pending">Owed</string>
     <string name="bill_state_partial">Partly paid back</string>
     <string name="bill_state_done">Paid back</string>
@@ -187,7 +189,7 @@
     <string name="reimbursements_day">%1$d/%2$d</string>
     <string name="reimbursements_batch_next">Next (%1$d)</string>
     <string name="reimbursements_batch_title">Paying back %1$d</string>
-    <string name="reimbursements_batch_amount">Amount (%1$s, at most %2$s)</string>
+    <string name="reimbursements_batch_amount">Amount (%1$s, %2$s left)</string>
     <string name="reimbursements_batch_received">Received %1$s %2$s</string>
     <string name="reimbursements_batch_no_rate">No %1$s→%2$s rate: pay this one back on its own</string>
     <string name="bills_scope_current">This month</string>

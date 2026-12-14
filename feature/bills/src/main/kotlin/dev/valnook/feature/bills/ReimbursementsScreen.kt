@@ -71,7 +71,7 @@ data class ReimbursementsState(
 ) {
     val owed: (Bill) -> Boolean = { it.reimburseState == ReimburseState.PENDING || it.reimburseState == ReimburseState.PARTIAL }
     val batchReady: Boolean get() = !busy && batchAccountId != null && lines.isNotEmpty() && lines.all {
-        it.amountMinor != null && it.amountMinor in 1..it.bill.remainingMinor && it.receivedMinor != null && it.receivedMinor > 0 && it.rate != null
+        it.amountMinor != null && it.amountMinor > 0 && it.receivedMinor != null && it.receivedMinor > 0 && it.rate != null
     }
 }
 
@@ -353,7 +353,13 @@ fun pendingText(summary: ReimbursementSummary): String {
                         stringResource(R.string.reimbursements_batch_amount, line.bill.currency.code,
                             plainAmount(line.bill.remainingMinor, line.bill.currency.fraction_digits)),
                         Modifier.fillMaxWidth().testTag("reimbursements-batch-amount-${line.bill.id}"), keyboardType = KeyboardType.Decimal,
-                        isError = line.amountMinor == null || line.amountMinor > line.bill.remainingMinor)
+                        isError = line.amountMinor == null)
+                    // More than is left may come back, as for a bill paid with a coupon it does not record.
+                    val beyond = (line.amountMinor ?: 0) - line.bill.remainingMinor.coerceAtLeast(0)
+                    if (beyond > 0) Text(stringResource(R.string.bill_settle_beyond,
+                        plainAmount(beyond, line.bill.currency.fraction_digits), line.bill.currency.code),
+                        Modifier.testTag("reimbursements-batch-beyond-${line.bill.id}"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // Without an amount nothing is received yet; the amount field already shows the error.
                     if (to != null && to != line.bill.currency) when {
                         line.rate == null -> Text(stringResource(R.string.reimbursements_batch_no_rate, line.bill.currency.code, to.code),

@@ -87,8 +87,8 @@
     <string name="error_default_type">Uncategorized is the default class and cannot be renamed or deleted.</string>
     <string name="error_category_protected">This category can\'t be deleted, so every bill always has a category. You can rename or hide it.</string>
     <string name="error_category_has_subcategories">Delete its subcategories first, hidden ones included.</string>
-    <string name="error_settlement_limit">This is more than what is left of this expense to refund or pay back.</string>
-    <string name="error_bill_settled">This bill has refunds or reimbursements: the amount cannot go below them, and its type and currency cannot change. Undo them first.</string>
+    <string name="error_settlement_limit">This is more than what is left of this expense to refund.</string>
+    <string name="error_bill_settled">This bill has refunds or reimbursements: the amount cannot go below what was refunded, and its type and currency cannot change. Undo them first.</string>
     <string name="error_small">The trade amount is below the smallest currency unit.</string>
     <string name="error_date">Invalid date. The maturity date must be after the start date.</string>
     <string name="error_positive">Values can\'t be negative; principal, price and quantity must be greater than zero.</string>

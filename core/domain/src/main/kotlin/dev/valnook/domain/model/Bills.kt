@@ -132,12 +132,19 @@ data class Bill(
 ) {
     val paidMinor: Long get() = amountMinor - discountMinor
 
-    /** What can still be refunded or paid back: paid less what already was. */
+    /**
+     * What can still be refunded or paid back: paid less what already was. Below zero once reimbursements went beyond
+     * what it paid, which they may (a coupon that was not recorded, the full price paid back); refunds never do.
+     */
     val remainingMinor: Long get() = paidMinor - refundedMinor - reimbursedMinor
+
+    /** What was paid back beyond what it paid; 0 unless reimbursements went past it. */
+    val reimbursedBeyondMinor: Long get() = (-remainingMinor).coerceAtLeast(0)
 
     /**
      * Whether it counts in income and expense: as marked, or once paying it back was given up, when what was not paid
-     * back is the user's own spending. Either way only [remainingMinor] of what it paid counts.
+     * back is the user's own spending. Either way only [remainingMinor] of what it paid counts, and never less than
+     * nothing: what was paid back beyond it is neither income nor a smaller expense.
      */
     val counted: Boolean get() = countInStats || reimburseState == ReimburseState.WAIVED
 

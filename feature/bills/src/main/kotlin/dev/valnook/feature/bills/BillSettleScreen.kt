@@ -65,9 +65,16 @@ data class SettleState(
     val done: Boolean = false,
 ) {
     val crossCurrency: Boolean get() = parent != null && accountCurrency != null && accountCurrency != parent.currency
+
+    /** How far a reimbursement goes beyond what is left of the bill; 0 for a refund, which cannot. */
+    val beyondMinor: Long get() = if (type != BillType.REIMBURSEMENT || parent == null || amountMinor == null) 0
+        else (amountMinor - parent.remainingMinor.coerceAtLeast(0)).coerceAtLeast(0)
 }
 
-/** Money coming back for an expense ([type] REFUND or REIMBURSEMENT), up to what is left of it. */
+/**
+ * Money coming back for an expense ([type] REFUND or REIMBURSEMENT): a refund up to what is left of it, a
+ * reimbursement beyond that too.
+ */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class BillSettleViewModel(
     private val parentId: Long,
@@ -211,7 +218,7 @@ class BillSettleViewModel(
             }
             val problem = when {
                 amount == null || f.amount.hasOperator -> SettleProblem.AMOUNT
-                amount > parent.remainingMinor -> SettleProblem.OVER
+                s.type == BillType.REFUND && amount > parent.remainingMinor -> SettleProblem.OVER
                 account == null -> SettleProblem.ACCOUNT
                 rate == null || received == null || received <= 0 -> SettleProblem.RATE
                 else -> null
@@ -243,6 +250,10 @@ class BillSettleViewModel(
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(vm::full, Modifier.testTag("bill-settle-full")) { Text(stringResource(R.string.bill_settle_full)) }
         }
+        // Not a problem: the full price can come back for a bill paid with a coupon it does not record.
+        if (state.beyondMinor > 0) Text(stringResource(R.string.bill_settle_beyond,
+            plainAmount(state.beyondMinor, currency.fraction_digits), currency.code), Modifier.testTag("bill-settle-beyond"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val to = state.accountCurrency
         if (state.crossCurrency && to != null) {
             val typed = f.received

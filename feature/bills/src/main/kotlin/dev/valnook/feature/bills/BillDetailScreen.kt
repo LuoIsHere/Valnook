@@ -255,7 +255,10 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
                 if (bill.counterparty.isNotBlank()) rows += stringResource(R.string.bill_payer) to bill.counterparty
                 rows += stringResource(R.string.bill_reimbursed) to money(bill.reimbursedMinor, bill.currency)
             }
-            if (bill.refundedMinor + bill.reimbursedMinor > 0) rows += stringResource(R.string.bill_left) to money(bill.remainingMinor, bill.currency)
+            // Reimbursements that went beyond what it paid leave nothing, and say by how much they went beyond.
+            if (bill.refundedMinor + bill.reimbursedMinor > 0) rows += if (bill.reimbursedBeyondMinor > 0)
+                stringResource(R.string.bill_beyond) to money(bill.reimbursedBeyondMinor, bill.currency)
+                else stringResource(R.string.bill_left) to money(bill.remainingMinor, bill.currency)
         }
     }
     val crossed = bill.rateSource != BillRateSource.SAME
