@@ -76,7 +76,7 @@
     <string name="prices_guide_eodhd_step_1">Sign up at eodhd.com. The free plan is enough to start.</string>
     <string name="prices_guide_eodhd_step_2">In your dashboard, copy the API token.</string>
     <string name="prices_guide_step_paste">Come back here, tap Paste, then Save and check.</string>
-    <string name="prices_guide_eodhd_free">Free: 20 calls a day, reset at 08:00 Beijing time, plus a one-time bonus; one year of history.</string>
+    <string name="prices_guide_eodhd_free">Free: 20 calls a day, reset at %1$s, plus a one-time bonus; one year of history.</string>
     <string name="prices_guide_finnhub_title">Finnhub</string>
     <string name="prices_guide_finnhub_body">US stocks and ETFs: each trading day\'s close, fetched by itself.</string>
     <string name="prices_guide_finnhub_step_1">Sign up at finnhub.io. The free plan is enough.</string>

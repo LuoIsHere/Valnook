@@ -7,7 +7,7 @@ package dev.valnook.domain.quote
 enum class QuoteError {
     /** 401: the key is wrong or was revoked. */
     KEY_INVALID,
-    /** EODHD's 402: today's calls are used up; they start again at 08:00 Beijing time. */
+    /** EODHD's 402: today's calls are used up; they start again at 00:00 UTC. */
     QUOTA_EXCEEDED,
     /** EODHD's 404, or Finnhub's answer of all zeros: the service does not know the code. */
     NOT_FOUND,

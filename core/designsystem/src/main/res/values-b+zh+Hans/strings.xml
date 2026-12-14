@@ -167,7 +167,7 @@
     <string name="quote_eodhd_calls_unknown">今天剩余次数未知。</string>
     <string name="quote_error_no_key">未填写 key。</string>
     <string name="quote_error_key_invalid">key 无效。</string>
-    <string name="quote_error_quota">今天的 EODHD 次数已用完，北京时间 8 点重置。</string>
+    <string name="quote_error_quota">今天的 EODHD 次数已用完，%1$s 重置。</string>
     <string name="quote_error_not_found">数据源里没有这个代码。</string>
     <string name="quote_error_not_covered">Finnhub 免费档不覆盖这个市场。</string>
     <string name="quote_error_rate_limited">请求太频繁，请稍后再试。</string>

@@ -28,6 +28,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.designsystem.ValnookTheme
+import dev.valnook.designsystem.quoteErrorText
 import dev.valnook.domain.quote.QuoteAccount
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
@@ -216,6 +217,13 @@ class PriceSettingsUiTest {
         rule.runOnIdle { sync.status.update { it.copy(lastError = null) } }
         rule.onNodeWithTag("price-last-run")
             .assertTextContains(text(PricesR.string.prices_last_run_ok, "").trimEnd(), substring = true)
+    }
+
+    @Test fun used_up_calls_name_the_reset_on_this_devices_clock() {
+        rule.setContent {
+            ValnookTheme(dark_theme = false) { Text(quoteErrorText(QuoteSyncError.QUOTA_EXCEEDED), Modifier.testTag("quota")) }
+        }
+        rule.onNodeWithTag("quota").assertTextEquals(text(DesignR.string.quote_error_quota, eodhdResetOnThisDevice(context)))
     }
 
     @Test fun the_settings_line_lists_the_saved_services_in_each_language() {

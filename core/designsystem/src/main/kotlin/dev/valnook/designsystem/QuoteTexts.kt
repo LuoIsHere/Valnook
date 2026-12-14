@@ -19,9 +19,14 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 
-/** What went wrong with a price data action, in a sentence for the screen. */
+/**
+ * What went wrong with a price data action, in a sentence for the screen. Used-up EODHD calls name the hour they start
+ * again on this device's clock, as the calls left elsewhere do.
+ */
 @Composable
-fun quoteErrorText(error: QuoteSyncError): String = stringResource(when (error) {
+fun quoteErrorText(error: QuoteSyncError): String = if (error == QuoteSyncError.QUOTA_EXCEEDED)
+    stringResource(R.string.quote_error_quota, utcHourText(EODHD_RESET_UTC_HOUR))
+else stringResource(when (error) {
     QuoteSyncError.NO_KEY -> R.string.quote_error_no_key
     QuoteSyncError.KEY_INVALID -> R.string.quote_error_key_invalid
     QuoteSyncError.QUOTA_EXCEEDED -> R.string.quote_error_quota

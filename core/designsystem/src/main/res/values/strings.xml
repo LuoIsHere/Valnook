@@ -175,7 +175,7 @@
     <string name="quote_source_both" translatable="false">Price data from EODHD, Finnhub</string>
     <string name="quote_error_no_key">No key saved.</string>
     <string name="quote_error_key_invalid">The key was refused.</string>
-    <string name="quote_error_quota">Today\'s EODHD calls are used up. They reset at 08:00 Beijing time.</string>
+    <string name="quote_error_quota">Today\'s EODHD calls are used up. They reset at %1$s.</string>
     <string name="quote_error_not_found">The service doesn\'t know this code.</string>
     <string name="quote_error_not_covered">Finnhub\'s free plan doesn\'t cover this market.</string>
     <string name="quote_error_rate_limited">Too many requests. Try again in a minute.</string>

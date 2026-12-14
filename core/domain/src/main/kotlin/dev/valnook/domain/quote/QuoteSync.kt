@@ -8,7 +8,7 @@ enum class QuoteSyncError {
     /** No key saved for the service the action needs. */
     NO_KEY,
     KEY_INVALID,
-    /** EODHD's calls for today are used up; they start again at 08:00 Beijing time. */
+    /** EODHD's calls for today are used up; they start again at 00:00 UTC. */
     QUOTA_EXCEEDED,
     /** The service does not know the instrument's code. */
     NOT_FOUND,

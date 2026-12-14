@@ -13,7 +13,9 @@ import dev.valnook.designsystem.GuidePager
 import dev.valnook.designsystem.GuidePoints
 import dev.valnook.designsystem.GuideSmall
 import dev.valnook.designsystem.GuideTitle
+import dev.valnook.designsystem.EODHD_RESET_UTC_HOUR
 import dev.valnook.designsystem.PrimaryButton
+import dev.valnook.designsystem.utcHourText
 
 /** Whether the price data guide has opened once on this device; the settings page opens it by itself the first time. */
 object PriceGuidePrefs {
@@ -41,13 +43,15 @@ fun PriceGuideScreen(onDone: () -> Unit) {
     GuidePager(PAGES, "price-guide") { page ->
         when (page) {
             0 -> NoticePage()
+            // The free calls start again at 00:00 UTC, named on this device's clock.
             1 -> ServicePage(R.string.prices_guide_eodhd_title, R.string.prices_guide_eodhd_body,
                 listOf(R.string.prices_guide_eodhd_step_1, R.string.prices_guide_eodhd_step_2,
-                    R.string.prices_guide_step_paste), R.string.prices_guide_eodhd_free,
+                    R.string.prices_guide_step_paste),
+                stringResource(R.string.prices_guide_eodhd_free, utcHourText(EODHD_RESET_UTC_HOUR)),
                 PriceGuideLinks.EODHD, "price-guide-link-eodhd")
             2 -> ServicePage(R.string.prices_guide_finnhub_title, R.string.prices_guide_finnhub_body,
                 listOf(R.string.prices_guide_finnhub_step_1, R.string.prices_guide_finnhub_step_2,
-                    R.string.prices_guide_step_paste), R.string.prices_guide_finnhub_free,
+                    R.string.prices_guide_step_paste), stringResource(R.string.prices_guide_finnhub_free),
                 PriceGuideLinks.FINNHUB, "price-guide-link-finnhub")
             else -> LinkPage(onDone)
         }
@@ -63,11 +67,11 @@ private fun NoticePage() {
 }
 
 @Composable
-private fun ServicePage(title: Int, body: Int, steps: List<Int>, free: Int, link: String, linkTag: String) {
+private fun ServicePage(title: Int, body: Int, steps: List<Int>, free: String, link: String, linkTag: String) {
     GuideTitle(stringResource(title))
     GuideBody(stringResource(body))
     GuidePoints(steps.map { stringResource(it) }, numbered = true)
-    GuideSmall(stringResource(free))
+    GuideSmall(free)
     GuideLink(link.removePrefix("https://").removeSuffix("/"), link, linkTag)
 }
 
