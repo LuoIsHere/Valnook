@@ -251,7 +251,9 @@ function instrumentDetail(id, prices) {
 }
 
 let priceChartSeq = 0;
-const shortDay = ms => new Date(ms).toLocaleDateString(state.locale, { month: "numeric", day: "numeric" });
+/** A chart day by month and day, with the year when the chart's days cross one so a range is never misread. */
+const chartDay = (ms, withYear) => new Date(ms).toLocaleDateString(state.locale,
+  withYear ? { year: "numeric", month: "numeric", day: "numeric" } : { month: "numeric", day: "numeric" });
 /** The latest days' prices, placed by date as on the phone; hover or the arrow keys read a day's price. */
 function priceChart(items, currency) {
   if (!items.length) return el("p", { class: "faint small", text: t("noPriceHistory") });
@@ -266,9 +268,10 @@ function priceChart(items, currency) {
     const x = p => span ? L + (p.t - t0) / span * (W - L - R) : W / 2, y = v => T + (max - v) / (max - min) * (H - T - Bm);
     const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
     const last = pts.at(-1), lx = x(last), ly = y(last.v);
+    const years = new Date(pts[0].t).getFullYear() !== new Date(last.t).getFullYear();
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H }, chartDefs(id),
-      el("g", { class: "axis" }, el("text", { x: pts.length > 1 ? L : W / 2, y: H - 6, "text-anchor": pts.length > 1 ? "start" : "middle" }, shortDay(pts[0].t)),
-        pts.length > 1 ? el("text", { x: W - R, y: H - 6, "text-anchor": "end" }, shortDay(last.t)) : null),
+      el("g", { class: "axis" }, el("text", { x: pts.length > 1 ? L : W / 2, y: H - 6, "text-anchor": pts.length > 1 ? "start" : "middle" }, chartDay(pts[0].t, years)),
+        pts.length > 1 ? el("text", { x: W - R, y: H - 6, "text-anchor": "end" }, chartDay(last.t, years)) : null),
       el("g", { class: "draw" },
         pts.length > 1 ? el("path", { d: `${line}L${lx},${H - Bm}L${x(pts[0])},${H - Bm}Z`, fill: `url(#${id}-f)` }) : null,
         pts.length > 1 ? el("path", { class: "glow", d: line, stroke: `url(#${id}-s)`, filter: `url(#${id}-b)` }) : null,

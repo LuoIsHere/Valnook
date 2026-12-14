@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -244,10 +245,14 @@ class InstrumentDetailUiTest {
         // A year by default: the price from two years ago is left out of the reading.
         rule.onNodeWithTag("instrument-trend-range-ONE_YEAR").assertIsSelected()
         assertTrue(spoken(), spoken().contains("最高 120 CNY，最低 90 CNY，最新 120 CNY"))
+        // Within one year the dates are month and day only.
+        assertFalse(spoken(), spoken().contains("2026年"))
         save("trend-range-year")
         rule.onNodeWithTag("instrument-trend-range-ALL").performClick()
         rule.waitForIdle()
         assertTrue(spoken(), spoken().contains("最高 150 CNY，最低 90 CNY，最新 120 CNY"))
+        // Across years both ends name their year.
+        assertTrue(spoken(), spoken().contains("2024年8月11日") && spoken().contains("2026年10月19日"))
         rule.onNodeWithTag("instrument-trend-range-ONE_MONTH").performClick()
         rule.waitForIdle()
         assertTrue(spoken(), spoken().contains("最高 120 CNY，最低 110 CNY，最新 120 CNY"))

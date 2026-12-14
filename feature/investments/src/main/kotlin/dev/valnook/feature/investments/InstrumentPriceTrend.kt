@@ -15,7 +15,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.CapsuleChoiceRow
 import dev.valnook.designsystem.TrendChart
-import dev.valnook.designsystem.shortDateText
+import dev.valnook.designsystem.rangeDateText
 import dev.valnook.domain.calculation.CurvePoint
 import dev.valnook.domain.calculation.MonotoneCurve
 import dev.valnook.domain.calculation.PriceRange
@@ -54,19 +54,27 @@ internal fun pricePlot(points: List<InstrumentPricePoint>, evenly: Boolean = fal
         val high = points.maxOfOrNull { it.priceE5 } ?: 0L
         points.map { point -> if (high == low) .5f else .08f + .84f * (1f - (point.priceE5 - low).toFloat() / (high - low)) }
     }
-    val labels = remember(points, locale) {
-        if (points.isEmpty()) emptyList()
-        else listOf(0 to shortDateText(points.first().atMs, locale)) +
-            (if (points.last().atMs != points.first().atMs) listOf(points.lastIndex to shortDateText(points.last().atMs, locale)) else emptyList())
+    // Dates name their year when the shown range crosses one, so a year back from December does not read
+    // "Dec 15 ... Dec 11" on the axis, in the touched readout or to a screen reader.
+    val dateText = remember(points, locale) {
+        if (points.isEmpty()) null else rangeDateText(points.first().atMs, points.last().atMs, locale)
+    }
+    val labels = remember(points, dateText) {
+        if (dateText == null) emptyList()
+        else listOf(0 to dateText(points.first().atMs)) +
+            (if (points.last().atMs != points.first().atMs) listOf(points.lastIndex to dateText(points.last().atMs)) else emptyList())
     }
     val chosen = (selected ?: points.lastIndex).let(points::getOrNull)
-    val readout = chosen?.let { shortDateText(it.atMs, locale) + " · " + priceText(it.priceE5) + " " + currency.code }.orEmpty()
+    val readout = chosen?.let { point ->
+        dateText?.let { date -> date(point.atMs) + " · " + priceText(point.priceE5) + " " + currency.code }
+    }.orEmpty()
     val title = stringResource(R.string.instrument_price_trend)
     // A range can hold years of prices, so it is read as its span and extremes, not point by point.
     fun price(point: InstrumentPricePoint) = priceText(point.priceE5) + " " + currency.code
     val text = summary?.let {
-        stringResource(R.string.instrument_price_trend_summary, shortDateText(it.first.atMs, locale),
-            shortDateText(it.last.atMs, locale), price(it.high), price(it.low), price(it.last))
+        val spokenDate = rangeDateText(it.first.atMs, it.last.atMs, locale)
+        stringResource(R.string.instrument_price_trend_summary, spokenDate(it.first.atMs), spokenDate(it.last.atMs),
+            price(it.high), price(it.low), price(it.last))
     }
     val description = if (text == null) title else "$title; $text"
     TrendChart(values, labels, selected, onSelect, curvePath = { group ->
