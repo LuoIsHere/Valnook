@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,6 +80,7 @@ import dev.valnook.app.R
 import dev.valnook.app.di.ActiveSession
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.di.DataMode
+import dev.valnook.app.lock.LocalContentCovered
 import dev.valnook.app.onboarding.OnboardingGate
 import dev.valnook.app.quick.LaunchRequests
 import dev.valnook.app.quick.QuickEntryPreferences
@@ -187,7 +189,7 @@ fun ValnookRoot(
                         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                             verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            CloudFailureBanner(cloudState, sessions)
+                            CloudFailureBanner(cloudState, sessions::consumeCloudBanner)
                             FxNoticeBanner(fxNotice, { id -> noticeScope.launch { active.graph.fxSync.consumeNotice(id) } })
                             QuoteNoticeBanner(quoteNotice, { id -> noticeScope.launch { active.graph.quoteSync.consumeNotice(id) } },
                                 { pageRequests.value = PriceSettingsKey })
@@ -199,16 +201,20 @@ fun ValnookRoot(
     }
 }
 
+/** Why the last background cloud backup failed. Shown once: consumed when it hides, after three seconds in view. */
 @Composable
-private fun CloudFailureBanner(
+internal fun CloudFailureBanner(
     state: CloudBackupRuntimeState,
-    sessions: AppSessionManager,
+    onConsume: suspend (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val eventId = state.pendingBannerEventId ?: return
     val accessibility = LocalAccessibilityManager.current
     var visible by remember(eventId) { mutableStateOf(true) }
-    LaunchedEffect(eventId) {
+    val consume by rememberUpdatedState(onConsume)
+    val covered = LocalContentCovered.current
+    LaunchedEffect(eventId, covered) {
+        if (covered) return@LaunchedEffect
         val timeout = accessibility?.calculateRecommendedTimeoutMillis(
             originalTimeoutMillis = 3_000,
             containsIcons = false,
@@ -217,7 +223,7 @@ private fun CloudFailureBanner(
         ) ?: 3_000L
         delay(timeout)
         visible = false
-        sessions.consumeCloudBanner(eventId)
+        consume(eventId)
     }
     if (visible) Surface(
         modifier = modifier.fillMaxWidth().padding(start = Space.md, end = Space.md).testTag("cloud-failure-banner"),

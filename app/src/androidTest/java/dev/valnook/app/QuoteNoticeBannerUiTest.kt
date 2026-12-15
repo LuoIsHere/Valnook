@@ -13,10 +13,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.app.lock.LocalContentCovered
+import dev.valnook.app.navigation.CloudFailureBanner
 import dev.valnook.app.navigation.FxNoticeBanner
 import dev.valnook.app.navigation.QuoteNoticeBanner
 import dev.valnook.core.designsystem.R as DesignR
 import dev.valnook.designsystem.ValnookTheme
+import dev.valnook.domain.cloud.CloudBackupRuntimeState
 import dev.valnook.domain.fx.FxSyncError
 import dev.valnook.domain.fx.FxSyncNotice
 import dev.valnook.domain.quote.QuoteSyncError
@@ -99,6 +101,7 @@ class QuoteNoticeBannerUiTest {
                     Column {
                         QuoteNoticeBanner(QuoteSyncNotice("q1", QuoteSyncError.NETWORK, emptyMap()), { consumed += it }, {})
                         FxNoticeBanner(FxSyncNotice("f1", FxSyncError.NETWORK, emptyList(), null), { consumed += it })
+                        CloudFailureBanner(CloudBackupRuntimeState(pendingBannerEventId = "c1"), { consumed += it })
                     }
                 }
             }
@@ -107,7 +110,7 @@ class QuoteNoticeBannerUiTest {
         rule.runOnIdle { assertEquals(emptyList<String>(), consumed) }
         rule.runOnUiThread { covered = false }
         rule.mainClock.advanceTimeBy(60_000)
-        rule.runOnIdle { assertEquals(setOf("q1", "f1"), consumed.toSet()) }
+        rule.runOnIdle { assertEquals(setOf("q1", "f1", "c1"), consumed.toSet()) }
     }
 
     @Test fun nothing_without_a_notice() {
