@@ -447,13 +447,13 @@ const v3 = {
   cycleNoRecord: ["出账时还没有这个子账户", "Added after that statement"],
   cycleEstimate: ["按记录推算，以银行账单为准。", "Worked out from your records. Your bank statement is what counts."],
   // Prices from EODHD and Finnhub. The services and codes are set on the phone; the web only shows them.
-  closeOn: ["{date} 收盘", "Close {date}"], closeFrom: ["{date} 收盘 · {source}", "Close {date} · {source}"], priceData: ["价格数据", "Price data"],
-  priceAuto: ["每个交易日由 Finnhub 自动更新，不能手动改价。", "Updates every trading day from Finnhub, so it can't be set by hand."],
-  priceAutoShort: ["自动更新", "Updated daily"],
-  priceLinked: ["可以在手机上用 EODHD 更新，也可以手动改价。用 EODHD 更新或开启自动更新时，这段时间的手动价格会被覆盖。",
-    "It can be updated from EODHD on the phone, or typed. Updating from EODHD or turning on daily updates replaces typed prices for that time."],
-  currencyLinked: ["已关联价格数据，币种以数据源为准", "Linked to price data; the service sets the currency"],
-  PRICE_SYNCED: ["这个价格由 Finnhub 每天更新，不能手动修改。", "Finnhub updates this price every day, so it can't be changed by hand."],
+  closeOn: ["{date} 收盘", "Close {date}"], closeFrom: ["{date} 收盘 · {source}", "Close {date} · {source}"], priceData: ["价格数据源", "Price sources"],
+  priceAuto: ["价格由 Finnhub 每日更新（在手机上设置），不能手动修改。", "Finnhub updates this price daily, as set on the phone, so it can't be changed by hand."],
+  priceAutoShort: ["每日更新", "Updated daily"],
+  priceLinked: ["可以手动修改价格，也可以在手机上从 EODHD 获取收盘价。获取后，从取到的第一天起，手动填写的价格和由成交价设定的价格都会被替换。",
+    "You can change the price by hand, or get closes from EODHD on the phone. Those replace prices typed or set from trades, from the first day fetched."],
+  currencyLinked: ["已关联价格数据源，币种不能更改", "Linked to price sources, so the currency can't change"],
+  PRICE_SYNCED: ["价格由 Finnhub 每日更新，不能手动修改。", "Finnhub updates this price daily, so it can't be changed by hand."],
 };
 Object.entries(v3).forEach(([key, [zh, en, enOne]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; if (enOne) singular.en[key] = enOne; });
 // The built-in class is stored under its Chinese name; other classes read as the user named them.
