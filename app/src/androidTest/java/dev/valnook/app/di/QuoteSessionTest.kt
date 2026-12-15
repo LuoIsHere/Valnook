@@ -11,6 +11,7 @@ import dev.valnook.data.database.QuoteGapStatus
 import dev.valnook.data.database.QuoteLocalStateEntity
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.model.DomainException
+import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.quote.QuoteGap
 import dev.valnook.domain.quote.QuoteKeySave
 import dev.valnook.domain.quote.QuoteProviderId
@@ -19,17 +20,23 @@ import dev.valnook.domain.quote.QuoteSyncException
 import dev.valnook.domain.quote.QuoteSyncNotice
 import dev.valnook.domain.quote.QuoteSyncStatus
 import dev.valnook.domain.quote.UnavailableQuoteSync
+import dev.valnook.domain.repository.SaveAccount
 import dev.valnook.quote.QuoteSyncEngine
 import dev.valnook.quote.QuoteSyncOutcome
 import dev.valnook.quote.QuoteSyncTrigger
 import dev.valnook.quote.QuoteWriteGate
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -47,11 +54,12 @@ class QuoteSessionTest {
     /** Records what the session asks of the engine; its actions write through the session's gate and nothing else. */
     private class RecordingEngine : QuoteSyncEngine {
         val calls = mutableListOf<String>()
+        lateinit var background: QuoteWriteGate
         override fun observeStatus(): Flow<QuoteSyncStatus> = flowOf(QuoteSyncStatus(available = true))
         override fun observeNotice(): Flow<QuoteSyncNotice?> = flowOf(null)
         override fun consumeNotice(id: String) { calls += "consume:$id" }
         override fun observeGaps(): Flow<List<QuoteGap>> = flowOf(emptyList())
-        override fun attach(gate: QuoteWriteGate) { calls += "attach" }
+        override fun attach(gate: QuoteWriteGate) { calls += "attach"; background = gate }
         override fun request(trigger: QuoteSyncTrigger) { calls += "request:$trigger" }
         override suspend fun sync(trigger: QuoteSyncTrigger): QuoteSyncOutcome {
             calls += "sync:$trigger"
@@ -120,6 +128,59 @@ class QuoteSessionTest {
         val error = runCatching { stale.setAutoEnabled(true) }.exceptionOrNull()
         assertTrue(error.toString(), error is DomainException)
         assertFalse(engine.calls.any { it.startsWith("switch") })
+    }
+
+    private fun account(name: String) = SaveAccount(UUID.randomUUID().toString(), null, null, name, "", emptyList())
+
+    /** A background update: it moves the data on, as a stored price does. */
+    private suspend fun update(onWrite: () -> Unit = {}) = engine.background.write {
+        onWrite()
+        database.audit().advanceGeneration(clock.millis())
+    }
+
+    @Test
+    fun an_update_waits_while_a_restore_asks_for_its_code() = runBlocking {
+        val portability = manager.session.value.graph.portability
+        val file = ByteArrayOutputStream().also { portability.createBackup(UUID.randomUUID().toString(), it) }.toByteArray()
+        val preview = portability.prepareRestore(ByteArrayInputStream(file), "synthetic.val_backup")
+        update()
+        val challenge = portability.issueRestoreChallenge(preview.candidateId)
+        var wrote = false
+        val waiting = launch(Dispatchers.IO) { update { wrote = true } }
+        delay(500)
+        assertFalse(wrote)
+        // The code still holds, and the update goes on once the restore is through.
+        portability.commitRestore(preview.candidateId, challenge.value, challenge.value)
+        withTimeout(10_000) { waiting.join() }
+        assertTrue(wrote)
+
+        // Cancelled instead of answered: it goes on as well.
+        val current = manager.session.value.graph.portability
+        val second = current.prepareRestore(ByteArrayInputStream(file), "synthetic.val_backup")
+        current.issueRestoreChallenge(second.candidateId)
+        val next = launch(Dispatchers.IO) { update() }
+        delay(200)
+        assertTrue(next.isActive)
+        current.cancelRestore(second.candidateId)
+        withTimeout(10_000) { next.join() }
+    }
+
+    @Test
+    fun a_web_page_opened_before_an_update_can_still_be_saved() = runBlocking {
+        manager.reserveWebAdminServer("server")
+        val lease = manager.acquireWebWriteLease("web")
+        update()
+        update()
+        val saved = manager.executeWebCommand("web", lease.dataGeneration, account("Synthetic web account"))
+        // Behind another change made on the web itself, the page is out of date as before.
+        val error = runCatching {
+            manager.executeWebCommand("web", lease.dataGeneration, account("Synthetic late account"))
+        }.exceptionOrNull()
+        assertEquals(ErrorCode.STALE_RECORD, (error as DomainException).code)
+        update()
+        manager.executeWebCommand("web", saved.dataGeneration, account("Synthetic second account"))
+        manager.releaseWebWriteLease("web")
+        manager.releaseWebAdminServer("server")
     }
 
     @Test

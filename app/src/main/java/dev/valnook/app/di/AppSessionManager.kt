@@ -72,6 +72,8 @@ import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -83,6 +85,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class DataMode { REAL, DEMO }
 
@@ -122,6 +125,10 @@ class AppSessionManager @Inject internal constructor(
     @Volatile private var demoDatabaseGraph: DatabaseGraph? = null
     private var pendingClear: PendingClear? = null
     private var pendingRestore: PendingRestore? = null
+    /** A restore has asked for its code and waits for the answer. */
+    private val confirmingRestore = MutableStateFlow(false)
+    /** The real data's generations that background updates brought about since the web admin took over writing. */
+    private val backgroundGenerations = mutableSetOf<Long>()
     private var activeFileJob: ActiveFileJob? = null
     @Volatile private var writeOwner: WriteOwner = WriteOwner.Mobile
     @Volatile private var webAdminReservation: WebAdminReservation? = null
@@ -133,9 +140,8 @@ class AppSessionManager @Inject internal constructor(
         bind(realDatabaseGraph, initialId, DataMode.REAL)))
     val session = mutable.asStateFlow()
     init {
-        // Sync writes wait for restore, clear and other local writes; web admin leases do not block them.
-        fxEngine.attach { block -> writeMutex.withLock { block() } }
-        quoteEngine.attach { block -> writeMutex.withLock { block() } }
+        fxEngine.attach(::backgroundWrite)
+        quoteEngine.attach(::backgroundWrite)
         val zoneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         zoneScope.launch { alignCloses() }
         ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
@@ -180,6 +186,27 @@ class AppSessionManager @Inject internal constructor(
                     runCatching { writeMutex.withLock { realDatabaseGraph.walletPrivate.cleanup() } }
                 }
                 wasOn = summary.enabled
+            }
+        }
+    }
+
+    /**
+     * A write of the exchange rate or price update. It waits for restore, clear and other local writes, and also while
+     * a restore asks for its code, which is refused once the data has moved on; a code never answered holds it for
+     * [CONFIRM_WAIT] at most. The web admin's lease does not hold it: the generations it brings about are remembered
+     * for [executeWebCommand] instead.
+     */
+    private suspend fun backgroundWrite(block: suspend () -> Unit) {
+        val deadline = TimeSource.Monotonic.markNow() + CONFIRM_WAIT
+        while (true) {
+            withTimeoutOrNull(-deadline.elapsedNow()) { confirmingRestore.first { !it } }
+            writeMutex.withLock {
+                if (confirmingRestore.value && deadline.hasNotPassedNow()) return@withLock
+                val audit = realDatabaseGraph.database.audit()
+                val before = audit.generation()
+                block()
+                backgroundGenerations.addAll(before + 1..audit.generation())
+                return
             }
         }
     }
@@ -371,6 +398,7 @@ class AppSessionManager @Inject internal constructor(
             }
             val graph = databaseGraphFor(reservation.mode)
             writeOwner = WriteOwner.Web(webSessionId)
+            backgroundGenerations.clear()
             publishSession(graph, reservation.mode)
             WebWriteLease(webSessionId, graph.database.audit().generation())
         }
@@ -429,7 +457,13 @@ class AppSessionManager @Inject internal constructor(
     ): WebMutationReceipt = writeMutex.withLock {
         requireWebOwner(webSessionId)
         val graph = webAdminGraph()
-        if (graph.database.audit().generation() != expectedGeneration) throw DomainException(ErrorCode.STALE_RECORD)
+        // A page made before a background update can still be saved: the command checks the revision of each record
+        // it changes, so only one that was updated is refused.
+        val generation = graph.database.audit().generation()
+        val current = generation == expectedGeneration || (expectedGeneration < generation &&
+            webAdminReservation?.mode == DataMode.REAL &&
+            (expectedGeneration + 1..generation).all(backgroundGenerations::contains))
+        if (!current) throw DomainException(ErrorCode.STALE_RECORD)
         val result = graph.commands.execute(command, CommandSource.WEB_ADMIN)
         WebMutationReceipt(result, graph.database.audit().generation())
     }
@@ -570,6 +604,7 @@ class AppSessionManager @Inject internal constructor(
                 val challenge = randomChallenge()
                 pending.challenge = challenge
                 pending.challengeGeneration = generation
+                confirmingRestore.value = true
                 RestoreChallenge(candidateId, challenge)
             }
 
@@ -586,6 +621,7 @@ class AppSessionManager @Inject internal constructor(
             } ?: expired()
             val expected = pending.challenge
             pending.challenge = null
+            confirmingRestore.value = false
             if (expected == null || expected != challenge) expired()
             if (confirmation != expected) throw PortabilityException(
                 PortabilityErrorCode.CONFIRMATION_MISMATCH)
@@ -658,6 +694,7 @@ class AppSessionManager @Inject internal constructor(
     private fun cancelPendingRestoreLocked() {
         pendingRestore?.let { it.engineClose() }
         pendingRestore = null
+        confirmingRestore.value = false
     }
 
     private fun PendingRestore.engineClose() = realDatabaseGraph.portability.close(staged)
@@ -727,5 +764,7 @@ class AppSessionManager @Inject internal constructor(
         private const val DEMO_DATABASE_ASSET = "database/valnook-demo-v30.db"
         private const val DEMO_IMAGES_ASSET = "database/demo-bill-images"
         private const val DEMO_DATABASE_PREFIX = "valnook-demo-"
+        /** How long a restore's unanswered code holds up background updates. */
+        private val CONFIRM_WAIT = 10.minutes
     }
 }
