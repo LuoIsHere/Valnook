@@ -30,18 +30,19 @@ class FinnhubClient(
     private val sent = ArrayDeque<Long>()
 
     /**
-     * The latest price of [symbol] ("SPY") and its time; after the close that is the day's close. Finnhub answers an
-     * unknown code with 200 and zeros, which is reported as [QuoteError.NOT_FOUND].
+     * The latest price of [symbol] ("SPY") and its time, after the close that is the day's close, and the close of the
+     * trading day before. Finnhub answers an unknown code with 200 and zeros, which is reported as
+     * [QuoteError.NOT_FOUND].
      */
     suspend fun quote(key: String, symbol: String): FinnhubQuote {
         val text = symbol.trim()
         require(text.isNotEmpty() && text.length <= MAX_SYMBOL)
         val row = QuoteJson.obj(QuoteJson.parse(fetch(key, "quote", listOf("symbol" to text))))
-        val price = QuoteJson.number(row, "c")?.let { priceE5(it, round = true) } ?: QuoteJson.fail()
+        val price = QuoteJson.number(row, "c")?.let(::priceE5) ?: QuoteJson.fail()
         val time = QuoteJson.long(row, "t") ?: QuoteJson.fail()
         if (price == 0L || time == 0L) throw QuoteException(QuoteError.NOT_FOUND)
         if (time < 0) QuoteJson.fail()
-        return FinnhubQuote(price, time)
+        return FinnhubQuote(price, time, QuoteJson.number(row, "pc")?.let(::priceE5)?.takeIf { it > 0 })
     }
 
     /**

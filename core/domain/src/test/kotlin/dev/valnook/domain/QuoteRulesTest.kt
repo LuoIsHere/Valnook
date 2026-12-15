@@ -1,7 +1,9 @@
 package dev.valnook.domain
 
+import dev.valnook.domain.quote.FinnhubQuote
 import dev.valnook.domain.quote.InstrumentQuoteLink
 import dev.valnook.domain.quote.QuoteRules
+import dev.valnook.domain.quote.QuotedClose
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -57,26 +59,58 @@ class QuoteRulesTest {
         assertTrue(QuoteRules.isFinal(dayAfterThanksgiving, ms("2026-11-30T08:00:00")))
     }
 
-    @Test fun missing_days_are_the_weekdays_in_between() {
-        // Monday's close stored, Thursday's arrives: Tuesday and Wednesday are missing.
-        assertEquals(listOf(day("2026-12-08"), day("2026-12-09")),
-            QuoteRules.missingWeekdays(day("2026-12-07"), day("2026-12-10")))
-        // Friday to Monday skips only the weekend.
-        assertEquals(emptyList<Long>(), QuoteRules.missingWeekdays(day("2026-12-11"), day("2026-12-14")))
-        // Thursday to the next Tuesday: Friday and Monday.
-        assertEquals(listOf(day("2026-12-11"), day("2026-12-14")),
-            QuoteRules.missingWeekdays(day("2026-12-10"), day("2026-12-15")))
-        // Neighbours, the same day, or going back: nothing.
-        assertEquals(emptyList<Long>(), QuoteRules.missingWeekdays(day("2026-12-10"), day("2026-12-11")))
-        assertEquals(emptyList<Long>(), QuoteRules.missingWeekdays(day("2026-12-10"), day("2026-12-10")))
-        assertEquals(emptyList<Long>(), QuoteRules.missingWeekdays(day("2026-12-10"), day("2026-12-08")))
+    @Test fun a_holiday_is_passed_over_like_a_weekend() {
+        // Christmas Day 2026 is a Friday: its evening and the weekend still wait for Thursday's close.
+        val thursday = day("2026-12-24")
+        assertEquals(thursday, QuoteRules.eligibleTradingDay(ms("2026-12-25T23:00:00")))
+        assertEquals(thursday, QuoteRules.eligibleTradingDay(ms("2026-12-28T15:00:00")))
+        assertEquals(day("2026-12-31"), QuoteRules.eligibleTradingDay(ms("2027-01-01T23:00:00")))
+        // The next close comes on Monday night.
+        assertEquals(ms("2026-12-28T22:00:00"), QuoteRules.nextCloseAt(ms("2026-12-25T23:00:00")))
+        assertEquals(ms("2026-12-15T22:00:00"), QuoteRules.nextCloseAt(ms("2026-12-15T21:59:59")))
+        assertEquals(ms("2026-12-16T22:00:00"), QuoteRules.nextCloseAt(ms("2026-12-15T22:00:00")))
     }
 
-    @Test fun missing_days_run_across_the_new_year() {
-        // Christmas Day and New Year's Day are holidays, but no calendar is kept: they are reported as possibly missing.
-        assertEquals(listOf("2026-12-25", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01").map(::day),
-            QuoteRules.missingWeekdays(day("2026-12-24"), day("2027-01-04")))
-        assertEquals(day("2026-12-31"), QuoteRules.eligibleTradingDay(ms("2027-01-01T05:00:00")))
+    @Test fun a_quote_gives_its_own_close_once_final_and_the_one_before_while_the_session_runs() {
+        val friday = FinnhubQuote(70_529_000, seconds("2026-12-11T21:00:00"), 70_011_000)
+        assertEquals(QuotedClose(day("2026-12-11"), 70_529_000), QuoteRules.finalClose(friday, ms("2026-12-11T22:00:00")))
+        // Before Monday opens the quote still is Friday's.
+        assertEquals(QuotedClose(day("2026-12-11"), 70_529_000), QuoteRules.finalClose(friday, ms("2026-12-14T12:00:00")))
+        // An hour after the close it is not final yet: Thursday's is the latest that is.
+        assertEquals(QuotedClose(day("2026-12-10"), 70_011_000), QuoteRules.finalClose(friday, ms("2026-12-11T21:30:00")))
+        // During Monday's session, Friday's close is the previous one.
+        val running = FinnhubQuote(69_800_000, seconds("2026-12-14T15:10:00"), 70_529_000)
+        assertEquals(QuotedClose(day("2026-12-11"), 70_529_000), QuoteRules.finalClose(running, ms("2026-12-14T15:10:05")))
+        // After a holiday it belongs to the last day that traded.
+        val afterChristmas = FinnhubQuote(69_800_000, seconds("2026-12-28T15:10:00"), 70_100_000)
+        assertEquals(QuotedClose(day("2026-12-24"), 70_100_000),
+            QuoteRules.finalClose(afterChristmas, ms("2026-12-28T15:10:05")))
+        assertEquals(null, QuoteRules.finalClose(running.copy(previousCloseE5 = null), ms("2026-12-14T15:10:05")))
+    }
+
+    @Test fun missing_days_are_the_trading_days_in_between() {
+        // Monday's close stored, Thursday's arrives: Tuesday and Wednesday are missing.
+        assertEquals(listOf(day("2026-12-08"), day("2026-12-09")),
+            QuoteRules.missingTradingDays(day("2026-12-07"), day("2026-12-10")))
+        // Friday to Monday skips only the weekend.
+        assertEquals(emptyList<Long>(), QuoteRules.missingTradingDays(day("2026-12-11"), day("2026-12-14")))
+        // Thursday to the next Tuesday: Friday and Monday.
+        assertEquals(listOf(day("2026-12-11"), day("2026-12-14")),
+            QuoteRules.missingTradingDays(day("2026-12-10"), day("2026-12-15")))
+        // Neighbours, the same day, or going back: nothing.
+        assertEquals(emptyList<Long>(), QuoteRules.missingTradingDays(day("2026-12-10"), day("2026-12-11")))
+        assertEquals(emptyList<Long>(), QuoteRules.missingTradingDays(day("2026-12-10"), day("2026-12-10")))
+        assertEquals(emptyList<Long>(), QuoteRules.missingTradingDays(day("2026-12-10"), day("2026-12-08")))
+        // Across the new year, Christmas Day and New Year's Day are holidays, not missing.
+        assertEquals(listOf("2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31").map(::day),
+            QuoteRules.missingTradingDays(day("2026-12-24"), day("2027-01-04")))
+    }
+
+    @Test fun a_key_is_visible_ascii_only() {
+        assertTrue(QuoteRules.isKey("synthetic0key.12345678"))
+        assertTrue(QuoteRules.isKey("!~"))
+        listOf("", " ", "two words", "line\nbreak", "bell\u0007", "\u5bc6\u94a5", "nbsp\u00a0", "k".repeat(257))
+            .forEach { assertFalse(it, QuoteRules.isKey(it)) }
     }
 
     @Test fun us_codes_convert_to_eodhd() {
@@ -88,6 +122,8 @@ class QuoteRulesTest {
     @Test fun eodhd_us_codes_convert_to_finnhub_and_others_have_none() {
         assertEquals("SPY", QuoteRules.finnhubSymbolFor("SPY.US"))
         assertEquals("BRK.B", QuoteRules.finnhubSymbolFor("brk-b.us"))
+        // A preferred share is not a share class: the services write those in unrelated ways.
+        assertEquals(null, QuoteRules.finnhubSymbolFor("BAC-PL.US"))
         assertEquals(null, QuoteRules.finnhubSymbolFor("600519.SHG"))
         assertEquals(null, QuoteRules.finnhubSymbolFor("0700.HK"))
         assertEquals(null, QuoteRules.finnhubSymbolFor(".US"))

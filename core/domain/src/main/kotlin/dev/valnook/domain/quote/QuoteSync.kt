@@ -64,7 +64,7 @@ data class QuoteSyncStatus(
     /** "Don't show again" for the note on what the daily update sends. */
     val noticeDismissed: Boolean = false,
     val running: Boolean = false,
-    /** The latest trading day the daily update has asked about. */
+    /** The latest trading day the daily update is done with: every close stored, or refused by the service. */
     val lastCheckedDay: Long? = null,
     val lastRunAtMs: Long? = null,
     /** Why the last daily update stopped; null after one that finished. */
@@ -79,14 +79,26 @@ data class QuoteSyncStatus(
 data class QuoteSyncNotice(val id: String, val error: QuoteSyncError?, val instruments: Map<String, QuoteSyncError>)
 
 /**
- * Weekdays an instrument set to update daily may have no close for, because the app was not opened on them. Some
- * may be market holidays. [eodhdSymbol] is set when the instrument has an EODHD code to fill them from.
+ * US trading days an instrument set to update daily has no close for, because the app was not opened on them.
+ * [eodhdSymbol] is set when the instrument has an EODHD code to fill them from.
  */
 data class QuoteGap(val ids: List<Long>, val instrumentId: Long, val instrumentName: String, val days: List<Long>,
     val eodhdSymbol: String?)
 
 /** What an EODHD fetch stored: [stored] closes from [firstDay] to [lastDay]; [truncated] when EODHD left days out. */
 data class QuoteFetchResult(val stored: Int, val firstDay: Long?, val lastDay: Long?, val truncated: Boolean)
+
+/**
+ * What filling gaps came to: [filled] instruments were asked about and [left] were not, because of [error]. [result]
+ * adds up what the first ones got.
+ */
+data class QuoteGapFill(val filled: Int, val left: Int, val result: QuoteFetchResult, val error: QuoteSyncError? = null)
+
+/**
+ * A key that was saved. [unchecked] is why the service could not be asked about it, in which case it waits unchecked;
+ * null once the service took it, with EODHD's [account].
+ */
+data class QuoteKeySave(val unchecked: QuoteSyncError? = null, val account: QuoteAccount? = null)
 
 /**
  * Price data for the real data: the two keys, the daily Finnhub update and the EODHD actions. Every EODHD call but
@@ -101,8 +113,14 @@ interface QuoteSync {
     /** Pending gaps, one entry per instrument. */
     fun observeGaps(): Flow<List<QuoteGap>>
 
-    /** Saves [key] for [provider] as unchecked; a blank key or one with spaces is refused. */
-    suspend fun saveKey(provider: QuoteProviderId, key: String)
+    /**
+     * Asks [provider] whether it takes [key], with one free request, and saves it then. A refused key, or one no
+     * service could have given, throws [QuoteSyncError.KEY_INVALID] and changes nothing. When the service cannot be
+     * asked, a first key is saved unchecked, but one already saved stays and the reason is thrown: a key that may be
+     * wrong never takes the place of one that works.
+     */
+    suspend fun saveKey(provider: QuoteProviderId, key: String): QuoteKeySave
+    /** Removes [provider]'s key; without Finnhub's the daily update is turned off too, as it could only fail. */
     suspend fun clearKey(provider: QuoteProviderId)
     /**
      * Checks the saved key with one free request: EODHD's account, Finnhub's quote for SPY. Returns the EODHD account,
@@ -113,6 +131,11 @@ interface QuoteSync {
     suspend fun dismissNotice()
     /** Runs the daily update now, even when today's has run. */
     suspend fun refreshNow()
+    /**
+     * The first update of an instrument just set to update daily. Returns why it has no close yet; null when it does,
+     * or when the switch for all daily updates is off and nothing is asked.
+     */
+    suspend fun startDaily(instrumentId: Long): QuoteSyncError?
 
     /** EODHD's account and today's calls left. Free. */
     suspend fun account(): QuoteAccount
@@ -130,8 +153,11 @@ interface QuoteSync {
     suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult
     /** EODHD's closes after the latest one stored, replacing typed prices from the first new day on. One call. */
     suspend fun updateFromEodhd(instrumentId: Long): QuoteFetchResult
-    /** Fills the gaps [ids] from EODHD, one call per instrument; the days EODHD has no close for were holidays. */
-    suspend fun fillGaps(ids: List<Long>): QuoteFetchResult
+    /**
+     * Fills the gaps [ids] from EODHD, one call per instrument. Days EODHD has no close for are settled too, unless
+     * the answer stopped before them: those stay missing. Throws when nothing could be filled.
+     */
+    suspend fun fillGaps(ids: List<Long>): QuoteGapFill
     suspend fun ignoreGaps(ids: List<Long>)
 }
 
@@ -141,19 +167,20 @@ object UnavailableQuoteSync : QuoteSync {
     override fun observeNotice(): Flow<QuoteSyncNotice?> = flowOf(null)
     override suspend fun consumeNotice(id: String) = Unit
     override fun observeGaps(): Flow<List<QuoteGap>> = flowOf(emptyList())
-    override suspend fun saveKey(provider: QuoteProviderId, key: String) = unavailable()
+    override suspend fun saveKey(provider: QuoteProviderId, key: String): QuoteKeySave = unavailable()
     override suspend fun clearKey(provider: QuoteProviderId) = Unit
     override suspend fun verifyKey(provider: QuoteProviderId): QuoteAccount? = unavailable()
     override suspend fun setAutoEnabled(on: Boolean) = Unit
     override suspend fun dismissNotice() = Unit
     override suspend fun refreshNow() = Unit
+    override suspend fun startDaily(instrumentId: Long): QuoteSyncError? = null
     override suspend fun account(): QuoteAccount = unavailable()
     override suspend fun searchFinnhub(query: String): List<QuoteSearchResult> = unavailable()
     override suspend fun searchEodhd(query: String): List<QuoteSearchResult> = unavailable()
     override suspend fun finnhubQuote(symbol: String): FinnhubQuote = unavailable()
     override suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult = unavailable()
     override suspend fun updateFromEodhd(instrumentId: Long): QuoteFetchResult = unavailable()
-    override suspend fun fillGaps(ids: List<Long>): QuoteFetchResult = unavailable()
+    override suspend fun fillGaps(ids: List<Long>): QuoteGapFill = unavailable()
     override suspend fun ignoreGaps(ids: List<Long>) = Unit
 
     private fun unavailable(): Nothing = throw QuoteSyncException(QuoteSyncError.NO_KEY)

@@ -11,20 +11,28 @@ import dev.valnook.domain.quote.QuotedSeries
 import io.ktor.http.URLProtocol
 import io.ktor.http.appendPathSegments
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 /**
  * EODHD's end-of-day API. Every call but [user] costs one of the account's daily calls, so the app makes them only
  * when the user asks and has confirmed. The key goes in the `api_token` query parameter, the only way EODHD takes it;
  * that is why no request, address or response of this class is ever logged or put into an exception.
+ *
+ * [nowMs] is the clock, replaced in tests.
  */
-class EodhdClient(private val http: QuoteHttp) {
-    /** The account and today's use. Free: EODHD does not count this call. */
+class EodhdClient(private val http: QuoteHttp, private val nowMs: () -> Long = System::currentTimeMillis) {
+    /**
+     * The account and today's use. Free: EODHD does not count this call. The count EODHD sends is of the day it names,
+     * which stays the last day with a call until the next one is made, so an earlier day's count means none today.
+     */
     suspend fun user(key: String): QuoteAccount {
         val row = QuoteJson.obj(QuoteJson.parse(fetch(key, listOf("api", "user"))))
         val plan = QuoteJson.text(row, "subscriptionType") ?: QuoteJson.fail()
+        val countedDay = QuoteJson.text(row, "apiRequestsDate")?.let(QuoteRules::parseIsoDate)
+        val today = countedDay == null || countedDay >= QuoteRules.utcDay(nowMs())
         return QuoteAccount(
             paid = !plan.equals(FREE_PLAN, ignoreCase = true),
-            usedToday = QuoteJson.int(row, "apiRequests") ?: 0,
+            usedToday = if (today) QuoteJson.int(row, "apiRequests") ?: 0 else 0,
             dailyLimit = QuoteJson.int(row, "dailyRateLimit") ?: QuoteJson.fail(),
             extraLeft = QuoteJson.int(row, "extraLimit") ?: 0,
         )
@@ -39,7 +47,8 @@ class EodhdClient(private val http: QuoteHttp) {
             val row = QuoteJson.obj(element)
             val code = QuoteJson.text(row, "Code")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val exchange = QuoteJson.text(row, "Exchange")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val close = QuoteJson.number(row, "previousClose")?.let { priceE5(it, round = true) }?.takeIf { it > 0 }
+            // Shown beside the match only, so one that cannot be read leaves the match without it.
+            val close = readable { QuoteJson.number(row, "previousClose")?.let(::priceE5) }?.takeIf { it > 0 }
             val closeDay = QuoteJson.text(row, "previousCloseDate")?.let(QuoteRules::parseIsoDate)
             QuoteSearchResult(
                 provider = QuoteProviderId.EODHD,
@@ -57,8 +66,9 @@ class EodhdClient(private val http: QuoteHttp) {
     /**
      * The daily closes of [symbol] ("SPY.US") from [fromDay] to [toDay], both optional, in day order. One call.
      * Only `close` is read, never the adjusted close: the app records what the market printed that day. Days with no
-     * close are left out. A free account gets one year; EODHD then says so in a `warning`, either as a row of its own
-     * or on the last row, and the series is marked truncated.
+     * close are left out, and so is a row that cannot be read, as the call has been spent on the rest; an answer with
+     * no readable row at all is [QuoteError.PARSE]. A free account gets one year; EODHD then says so in a `warning`,
+     * either as a row of its own or on the last row, and the series is marked truncated.
      */
     suspend fun eod(key: String, symbol: String, fromDay: Long? = null, toDay: Long? = null): QuotedSeries {
         require(symbol.isNotBlank() && symbol.length <= MAX_SYMBOL)
@@ -71,21 +81,30 @@ class EodhdClient(private val http: QuoteHttp) {
         }
         val rows = QuoteJson.parse(fetch(key, listOf("api", "eod", symbol.trim()), extra, MAX_SERIES_BYTES))
             as? JsonArray ?: QuoteJson.fail()
+        val closes = mutableMapOf<Long, Long>()
         var truncated = false
-        val closes = mutableListOf<QuotedClose>()
+        var unreadable = false
         for (element in rows) {
-            val row = QuoteJson.obj(element)
+            val row = element as? JsonObject
+            if (row == null) {
+                unreadable = true
+                continue
+            }
             if (row.containsKey("warning")) truncated = true
-            val date = QuoteJson.text(row, "date")
-            val close = QuoteJson.number(row, "close")
-            if (date == null && close == null) continue
-            val day = QuoteRules.parseIsoDate(date ?: QuoteJson.fail()) ?: QuoteJson.fail()
-            val price = priceE5(close ?: continue, round = false)
-            if (price == 0L) continue
-            if (closes.isNotEmpty() && closes.last().epochDay >= day) QuoteJson.fail()
-            closes += QuotedClose(day, price)
+            if (row["date"] == null && row["close"] == null) continue
+            val day = readable { QuoteJson.text(row, "date")?.let(QuoteRules::parseIsoDate) }
+            val price = readable { QuoteJson.number(row, "close")?.let(::priceE5) ?: 0 }
+            if (day == null || price == null) unreadable = true else if (price > 0) closes[day] = price
         }
-        return QuotedSeries(closes, truncated)
+        if (closes.isEmpty() && unreadable) QuoteJson.fail()
+        return QuotedSeries(closes.entries.sortedBy { it.key }.map { QuotedClose(it.key, it.value) }, truncated)
+    }
+
+    /** What [block] reads, or null where the answer has something else in its place. */
+    private inline fun <T> readable(block: () -> T): T? = try {
+        block()
+    } catch (_: QuoteException) {
+        null
     }
 
     private suspend fun fetch(key: String, path: List<String>, extra: List<Pair<String, String>> = emptyList(),

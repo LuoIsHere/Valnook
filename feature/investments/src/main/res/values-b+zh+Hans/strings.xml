@@ -207,6 +207,9 @@
     <string name="instrument_quote_auto_option">自动更新每日收盘价</string>
     <string name="instrument_quote_auto_option_summary">由 Finnhub 更新，限美股和美国 ETF。</string>
     <string name="instrument_quote_auto_needs_key">需要 Finnhub 的 key。</string>
+    <string name="instrument_quote_auto_paused">未保存 Finnhub 的 API Key，每日更新已暂停。关闭此开关后可以手动修改价格。</string>
+    <string name="instrument_quote_auto_all_off">「设置 › 价格数据源」中的每日更新尚未开启。开启前，这个标的的价格不会更新，也不能手动修改。</string>
+    <string name="instrument_quote_first_failed">已保存，但首次更新没有取到收盘价。%1$s</string>
     <string name="instrument_quote_auto_not_us">只有美股和美国 ETF 可以自动更新。</string>
     <string name="instrument_quote_history_option">获取历史收盘价</string>
     <string name="instrument_quote_history_summary">保存时从 EODHD 获取，账户能给多少就存多少（免费账户约 1 年）。这段时间里的手动价格记录会被替换，持仓期间的历史统计会按收盘价重新计算。</string>

@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import dev.valnook.domain.quote.QuoteAccount
 import dev.valnook.domain.quote.QuoteFetchResult
 import dev.valnook.domain.quote.QuoteGap
+import dev.valnook.domain.quote.QuoteGapFill
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
 import dev.valnook.domain.quote.QuoteSyncError
@@ -48,10 +49,10 @@ class QuoteGapViewModelTest {
             calls += "account"
             return ACCOUNT
         }
-        override suspend fun fillGaps(ids: List<Long>): QuoteFetchResult {
+        override suspend fun fillGaps(ids: List<Long>): QuoteGapFill {
             calls += "fill:$ids"
             fillError?.let { throw QuoteSyncException(it) }
-            return QuoteFetchResult(1, 20_370, 20_370, false)
+            return FILLED
         }
         override suspend fun ignoreGaps(ids: List<Long>) { calls += "ignore:$ids" }
     }
@@ -74,7 +75,7 @@ class QuoteGapViewModelTest {
         vm.askFill(); runCurrent()
         vm.confirmFill(); runCurrent()
         assertEquals(listOf("account", "account", "fill:[1, 2]"), sync.calls)
-        assertEquals(QuoteGapStep.Done(QuoteFetchResult(1, 20_370, 20_370, false)), vm.step.value)
+        assertEquals(QuoteGapStep.Done(FILLED), vm.step.value)
         vm.finish()
         assertTrue(vm.closed.value)
         assertEquals(QuoteGapStep.Idle, vm.step.value)
@@ -113,5 +114,6 @@ class QuoteGapViewModelTest {
 
     private companion object {
         val ACCOUNT = QuoteAccount(paid = false, usedToday = 4, dailyLimit = 20, extraLeft = 100)
+        val FILLED = QuoteGapFill(1, 0, QuoteFetchResult(1, 20_370, 20_370, false))
     }
 }

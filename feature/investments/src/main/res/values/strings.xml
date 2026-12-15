@@ -212,6 +212,9 @@
     <string name="instrument_quote_auto_option">Update the close every trading day</string>
     <string name="instrument_quote_auto_option_summary">From Finnhub, for US stocks and ETFs.</string>
     <string name="instrument_quote_auto_needs_key">Needs a Finnhub key.</string>
+    <string name="instrument_quote_auto_paused">No Finnhub API key saved, so daily updates are paused. Turn this off to change the price by hand.</string>
+    <string name="instrument_quote_auto_all_off">Daily updates are off in Settings › Price sources. Until they are turned on there, this price isn\'t updated and can\'t be changed by hand.</string>
+    <string name="instrument_quote_first_failed">Saved, but the first update brought no close. %1$s</string>
     <string name="instrument_quote_auto_not_us">Only US stocks and ETFs update daily.</string>
     <string name="instrument_quote_history_option">Get past closes</string>
     <string name="instrument_quote_history_summary">From EODHD when you save, as far back as your account goes (a year on a free account). Prices typed by hand in that span are replaced, and the statistics while you held it are worked out again from the closes.</string>

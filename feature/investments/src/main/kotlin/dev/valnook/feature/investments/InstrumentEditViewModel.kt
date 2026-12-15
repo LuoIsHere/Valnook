@@ -30,9 +30,17 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
         override val isNew get() = instrumentId == null
         override fun symbol() = state.value.symbol
         override fun prefill(name: String, code: String, currency: Currency?, priceE5: Long?) = update { form ->
-            form.copy(name = form.name.ifBlank { name }, symbol = form.symbol.ifBlank { code },
-                currency = currency ?: form.currency,
-                priceInput = if (priceE5 != null && form.priceInput.isBlank()) priceText(priceE5) else form.priceInput)
+            // A price filled in for the code chosen before is dropped even while the new one's is not known yet.
+            val price = priceE5?.let(::priceText) ?: if (currency != null) "" else form.priceInput
+            form.copy(name = filled("name", form.name, name), symbol = filled("symbol", form.symbol, code),
+                currency = currency ?: form.currency, priceInput = filled("price", form.priceInput, price))
+        }
+
+        /** [value] for a field that is empty or still as filled in before; otherwise what was typed. */
+        private fun filled(field: String, current: String, value: String): String {
+            if (current.isNotBlank() && current != saved.get<String>("filled.$field")) return current
+            saved["filled.$field"] = value
+            return value
         }
     })
     private val session = SubmissionSession(LinkingCommands(commands), viewModelScope,
@@ -53,6 +61,7 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
                 // Daily updates take over from prices typed by hand, which the editor says when they exist.
                 if (instrument != null) quote.load(instrument.quoteLink, instruments.observePriceHistory(instrument.id, Int.MAX_VALUE)
                     .first().any { it.source == PriceSource.MANUAL || it.source == PriceSource.TRADE })
+                saved["loadedPrice"] = instrument?.let { priceText(it.currentPriceE5) }
                 updateInternal(if (instrument == null) state.value.copy(loaded = true) else InstrumentEditUiState(instrument.name,
                     instrument.symbol, instrument.typeId, instrument.currency,
                     priceText(instrument.currentPriceE5),
@@ -107,36 +116,45 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
      * unknown result neither repeats nor skips one. Removing the link or its daily update goes first, as the price and
      * currency it locked may change in the same save; a new link goes after, once the instrument exists. Then the
      * history is fetched once and a daily update just turned on starts.
+     *
+     * A step that goes first still checks the revision the form was loaded with, so a close stored since then is a
+     * conflict and not silently replaced by the form's older price.
      */
     private inner class LinkingCommands(private val real: FinancialCommands) : FinancialCommands {
         override suspend fun execute(command: FinancialCommand): OperationResult {
             val save = command as SaveInstrument
             val plan = quote.state.value
             val link = plan.link
-            val saved = if (!plan.changed) real.operationResult(save.operation_id) ?: real.execute(save) else {
+            val result = if (!plan.changed) real.operationResult(save.operation_id) ?: real.execute(save) else {
                 val original = plan.original
                 val loosening = original != null && (link == null || (original.autoUpdate && !link.autoUpdate))
                 val id = save.instrumentId
-                if (loosening && id != null) setLink(id, link)
-                val result = real.operationResult(save.operation_id)
-                    ?: real.execute(if (loosening && id != null) save.copy(expectedRevision = revision(id)) else save)
-                if (!loosening || id == null) setLink(result.id, link)
-                result
+                if (loosening && id != null) {
+                    if (real.operationResult(linkOperationId) == null) setLink(id, save.expectedRevision, link)
+                    real.operationResult(save.operation_id) ?: real.execute(afterLoosening(save, stored(id)))
+                } else (real.operationResult(save.operation_id) ?: real.execute(save)).also { result ->
+                    if (real.operationResult(linkOperationId) == null) setLink(result.id, stored(result.id).revision, link)
+                }
             }
-            quote.afterSave(saved.id, plan.fetchHistory, plan.autoTurningOn)
-            return saved
+            quote.afterSave(result.id, plan.fetchHistory, plan.autoTurningOn)
+            return result
         }
 
         // Each step checks its own operation, so a retry always runs through them.
         override suspend fun operationResult(operationId: String): OperationResult? = null
 
-        private suspend fun setLink(id: Long, link: dev.valnook.domain.quote.InstrumentQuoteLink?) {
-            if (real.operationResult(linkOperationId) != null) return
-            real.execute(SetInstrumentQuoteLink(linkOperationId, id, revision(id), link))
+        private suspend fun setLink(id: Long, revision: Long?, link: dev.valnook.domain.quote.InstrumentQuoteLink?) {
+            real.execute(SetInstrumentQuoteLink(linkOperationId, id,
+                revision ?: throw DomainException(ErrorCode.STALE_RECORD), link))
         }
 
-        private suspend fun revision(id: Long) =
-            (instruments.observeInstrument(id).first() ?: throw DomainException(ErrorCode.NOT_FOUND)).revision
+        /** [save] on top of the link just changed: a price left as it was loaded follows what the change made of it. */
+        private fun afterLoosening(save: SaveInstrument, now: Instrument) = save.copy(expectedRevision = now.revision,
+            currentPriceE5 = if (state.value.priceInput == saved.get<String>("loadedPrice")) now.currentPriceE5
+                else save.currentPriceE5)
+
+        private suspend fun stored(id: Long): Instrument =
+            instruments.observeInstrument(id).first() ?: throw DomainException(ErrorCode.NOT_FOUND)
     }
 
     /** True once the save succeeded and its history result, if any, has been seen. */

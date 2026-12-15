@@ -24,9 +24,11 @@ import org.junit.Test
 
 class EodhdClientTest {
     private val requests = mutableListOf<HttpRequestData>()
+    /** 2026-12-15 11:55 UTC. */
+    private val now = QuoteRules.parseIsoDate("2026-12-15")!! * QuoteRules.DAY_MS + 42_900_000
 
     private fun client(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData) =
-        EodhdClient(QuoteHttp(MockEngine { request -> requests += request; handler(request) }))
+        EodhdClient(QuoteHttp(MockEngine { request -> requests += request; handler(request) })) { now }
 
     private fun MockRequestHandleScope.json(body: String, status: HttpStatusCode = HttpStatusCode.OK) =
         respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
@@ -47,7 +49,9 @@ class EodhdClientTest {
             json("""{"name":"x","subscriptionType":"free","apiRequests":7,"dailyRateLimit":20,"extraLimit":480}""")
         }
         assertEquals(QuoteAccount(paid = false, usedToday = 7, dailyLimit = 20, extraLeft = 480), client.user(KEY))
-        assertEquals(33, QuoteAccount(paid = false, usedToday = 7, dailyLimit = 20, extraLeft = 20).remaining)
+        // Bonus calls are not today's: they do not come back at the reset.
+        assertEquals(13, QuoteAccount(paid = false, usedToday = 7, dailyLimit = 20, extraLeft = 480).leftToday)
+        assertEquals(0, QuoteAccount(paid = false, usedToday = 25, dailyLimit = 20, extraLeft = 475).leftToday)
         val url = requests.single().url
         assertEquals("https", url.protocol.name)
         assertEquals("eodhd.com", url.host)
@@ -59,15 +63,32 @@ class EodhdClientTest {
     }
 
     @Test
+    fun calls_counted_on_an_earlier_day_are_not_todays() = runTest {
+        suspend fun used(date: String) = client {
+            json("""{"subscriptionType":"free","apiRequests":4,"apiRequestsDate":$date,"dailyRateLimit":20,"extraLimit":494}""")
+        }.user(KEY).usedToday
+        assertEquals(4, used("\"2026-12-15\""))
+        assertEquals(0, used("\"2026-12-14\""))
+        // A device whose clock is behind, or a date that cannot be read, keeps the count.
+        assertEquals(4, used("\"2026-12-16\""))
+        assertEquals(4, used("null"))
+        assertEquals(4, used("\"yesterday\""))
+    }
+
+    @Test
     fun a_search_reads_currency_and_last_close_and_encodes_the_query_as_one_segment() = runTest {
         val client = client {
             json("""[{"Code":"SPY","Exchange":"US","Name":"SPDR S&P 500","Type":"ETF","Country":"USA","Currency":"USD",
                 "previousClose":648.43,"previousCloseDate":"2026-12-11"},
                 {"Code":"600519","Exchange":"SHG","Name":"Moutai","Type":"Common Stock","Currency":"CNY"},
-                {"Exchange":"US","Name":"no code"}]""")
+                {"Exchange":"US","Name":"no code"},
+                {"Code":"ODD","Exchange":"US","Name":"Odd close","Currency":"USD","previousClose":"n/a",
+                "previousCloseDate":"2026-12-11"}]""")
         }
         val results = client.search(KEY, " a/b ")
-        assertEquals(listOf("SPY.US", "600519.SHG"), results.map { it.symbol })
+        // A close that cannot be read leaves its match without one, and the others as they are.
+        assertEquals(listOf("SPY.US", "600519.SHG", "ODD.US"), results.map { it.symbol })
+        assertNull(results[2].previousClose)
         assertEquals("USD", results[0].currency)
         assertEquals(QuotedClose(QuoteRules.parseIsoDate("2026-12-11")!!, 64_843_000), results[0].previousClose)
         assertNull(results[1].previousClose)
@@ -107,13 +128,29 @@ class EodhdClientTest {
     }
 
     @Test
-    fun prices_past_five_places_bad_dates_and_rows_out_of_order_are_parse_errors() = runTest {
+    fun prices_are_rounded_to_five_places_and_those_too_small_to_keep_are_left_out() = runTest {
+        val series = client {
+            json("""[{"date":"2026-12-07","close":1.123456},{"date":"2026-12-08","close":1.234e-2},
+                {"date":"2026-12-09","close":0.00001234},{"date":"2026-12-10","close":1e-9},
+                {"date":"2026-12-11","close":1.5E3}]""")
+        }.eod(KEY, "COIN.CC")
+        val monday = QuoteRules.parseIsoDate("2026-12-07")!!
+        assertEquals(listOf(QuotedClose(monday, 112_346), QuotedClose(monday + 1, 1_234), QuotedClose(monday + 2, 1),
+            QuotedClose(monday + 4, 150_000_000)), series.closes)
+    }
+
+    @Test
+    fun a_row_that_cannot_be_read_is_left_out_and_an_answer_of_nothing_else_is_a_parse_error() = runTest {
+        val series = client {
+            json("""[{"date":"2026-12-11","close":12},{"date":"2026-13-10","close":1},{"date":"2026-12-09","close":"1"},
+                {"date":"2026-12-08","close":-1},{"close":4},7,{"date":"2026-12-10","close":11}]""")
+        }.eod(KEY, "SPY.US")
+        // In day order whatever order they came in.
+        assertEquals(listOf(1_100_000L, 1_200_000L), series.closes.map { it.priceE5 })
         for (body in listOf(
-            """[{"date":"2026-12-10","close":1.123456}]""",
             """[{"date":"2026-13-10","close":1}]""",
-            """[{"date":"2026-12-11","close":1},{"date":"2026-12-10","close":1}]""",
             """[{"date":"2026-12-10","close":"1"}]""",
-            """[{"date":"2026-12-10","close":1e3}]""",
+            """[{"date":"2026-12-10","close":12345678901234567890}]""",
             """{"date":"2026-12-10"}""",
             "not json",
         )) {
@@ -139,6 +176,10 @@ class EodhdClientTest {
             assertClean(thrown)
         }
         assertClean(failure { client { throw IOException("https://eodhd.com/api/eod/SPY.US?api_token=$KEY") }.user(KEY) })
+        // Whatever else goes wrong, such as a certificate that does not check out, is a failed connection.
+        val refused = failure { client { throw IllegalStateException("bad certificate for eodhd.com?api_token=$KEY") }.user(KEY) }
+        assertEquals(QuoteError.NETWORK, refused.error)
+        assertClean(refused)
         assertFalse(client { json("[]") }.toString().contains("eodhd"))
     }
 

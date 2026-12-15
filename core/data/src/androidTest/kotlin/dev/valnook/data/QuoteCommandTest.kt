@@ -3,6 +3,9 @@ package dev.valnook.data
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.data.database.InstrumentPriceEntity
+import dev.valnook.data.database.InstrumentQuoteStateEntity
+import dev.valnook.data.database.QuoteGapEntity
+import dev.valnook.data.database.QuoteGapStatus
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.repository.RoomInstruments
 import dev.valnook.data.repository.RoomSettings
@@ -186,6 +189,37 @@ class QuoteCommandTest {
         assertEquals(listOf("EODHD"), rows(id).map { it.third })
         assertNull(db.quotes().link(id))
         assertNull(RoomInstruments(db).observeInstrument(id).first()!!.quoteLink)
+    }
+
+    @Test fun another_code_linked_after_unlinking_drops_the_old_codes_closes() = runBlocking {
+        val (id, _) = instrument()
+        link(id, InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        closes(id, EODHD, day(12, 2) to 11_000_000, day(12, 3) to 12_000_000, replaceFrom = day(12, 2))
+        // Unlinked and linked to the same code again: its history is still its own.
+        link(id, null)
+        link(id, InstrumentQuoteLink("SPY.US", null, autoUpdate = false))
+        assertEquals(listOf(11_000_000L, 12_000_000L), rows(id).map { it.second })
+        link(id, null)
+        // To another code, the two would be mixed: the old one's closes go. The record of fetching starts over with
+        // what is left, here nothing.
+        link(id, InstrumentQuoteLink("VOO.US", "VOO", autoUpdate = true))
+        assertTrue(rows(id).isEmpty())
+        assertNull(db.quotes().instrumentState(id)!!.last_close_day)
+    }
+
+    @Test fun a_replaced_code_moves_the_last_close_back_to_what_is_left() = runBlocking {
+        val (id, _) = instrument()
+        link(id, InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        closes(id, EODHD, day(12, 2) to 11_000_000, replaceFrom = day(12, 2))
+        closes(id, FINNHUB, day(12, 4) to 12_000_000)
+        db.quotes().saveInstrumentState(InstrumentQuoteStateEntity(id, last_close_day = day(12, 4), last_error = "NOT_FOUND"))
+        db.quotes().insertGaps(listOf(QuoteGapEntity(instrument_id = id, from_day = day(12, 3), to_day = day(12, 3),
+            status = QuoteGapStatus.PENDING, created_at_ms = 1)))
+        link(id, InstrumentQuoteLink("SPY.US", "VOO", autoUpdate = true))
+        val state = db.quotes().instrumentState(id)!!
+        assertEquals(day(12, 2), state.last_close_day)
+        assertNull(state.last_error)
+        assertTrue(db.quotes().pendingGaps().isEmpty())
     }
 
     @Test fun statistics_follow_the_closes_that_replaced_a_typed_price() = runBlocking {

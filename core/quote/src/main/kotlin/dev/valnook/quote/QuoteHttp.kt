@@ -18,7 +18,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.net.UnknownHostException
 import java.nio.channels.UnresolvedAddressException
 import kotlinx.coroutines.CancellationException
@@ -58,7 +57,7 @@ class QuoteHttp(engine: HttpClientEngine = CIO.create()) : AutoCloseable {
      * empty body, since only the status decides the error. Throws [QuoteException] for a failed connection or a body
      * that is too large, and nothing else except cancellation.
      */
-    internal suspend fun get(maxBytes: Int, request: HttpRequestBuilder.() -> Unit): QuoteResponse = try {
+    internal suspend fun get(maxBytes: Int, request: HttpRequestBuilder.() -> Unit): QuoteResponse = runCatching {
         client.prepareGet {
             header(HttpHeaders.Accept, "application/json")
             request()
@@ -68,23 +67,20 @@ class QuoteHttp(engine: HttpClientEngine = CIO.create()) : AutoCloseable {
             val body = if (status in 200..299) readLimited(response.bodyAsChannel(), maxBytes) else ByteArray(0)
             QuoteResponse(status, headers, body)
         }
-    } catch (error: QuoteException) {
-        throw error
-    } catch (_: HttpRequestTimeoutException) {
+    }.getOrElse { throw failure(it) }
+
+    /**
+     * What [error] is to callers. Anything not told apart (a certificate that does not check out, a header the engine
+     * refuses) is a connection that failed: passed on as it came, its text could name the address or the key.
+     */
+    private fun failure(error: Throwable): Throwable = when (error) {
+        is QuoteException -> error
         // Checked before cancellation, in case a timeout ever arrives as one.
-        throw QuoteException(QuoteError.TIMEOUT)
-    } catch (_: ConnectTimeoutException) {
-        throw QuoteException(QuoteError.TIMEOUT)
-    } catch (_: SocketTimeoutException) {
-        throw QuoteException(QuoteError.TIMEOUT)
-    } catch (error: CancellationException) {
-        throw error
-    } catch (_: UnknownHostException) {
-        throw QuoteException(QuoteError.DNS)
-    } catch (_: UnresolvedAddressException) {
-        throw QuoteException(QuoteError.DNS)
-    } catch (_: IOException) {
-        throw QuoteException(QuoteError.NETWORK)
+        is HttpRequestTimeoutException, is ConnectTimeoutException, is SocketTimeoutException ->
+            QuoteException(QuoteError.TIMEOUT)
+        is CancellationException, is Error -> error
+        is UnknownHostException, is UnresolvedAddressException -> QuoteException(QuoteError.DNS)
+        else -> QuoteException(QuoteError.NETWORK)
     }
 
     override fun close() = client.close()
@@ -153,25 +149,25 @@ internal object QuoteJson {
 }
 
 /**
- * A price as the service wrote it, in units of 10^-5. Plain decimals only. EODHD keeps at most four places, so more
- * than five is an answer that cannot be trusted and fails; Finnhub's prices are binary floats that can carry noise in
- * the far places, so with [round] they are rounded half up to five. Returns 0 for a zero price, which callers treat
- * as no price.
+ * A price as the service wrote it, in units of 10^-5, rounded half up: cheap shares, currencies and coins are quoted
+ * to more places than the app keeps, and Finnhub's prices are binary floats that carry noise in the far ones. Plain
+ * and scientific notation are read; a negative price or any other text is [QuoteError.PARSE]. Returns 0 for a zero
+ * price or one too small to keep, which callers treat as no price.
  */
-internal fun priceE5(raw: String, round: Boolean): Long {
+internal fun priceE5(raw: String): Long {
     val match = PRICE.matchEntire(raw) ?: QuoteJson.fail()
-    val whole = match.groupValues[1]
-    var fraction = match.groupValues[2]
-    var carry = 0L
-    if (fraction.length > PRICE_PLACES) {
-        if (!round) QuoteJson.fail()
-        if (fraction[PRICE_PLACES] >= '5') carry = 1
-        fraction = fraction.substring(0, PRICE_PLACES)
-    }
-    val units = (whole + fraction.padEnd(PRICE_PLACES, '0')).trimStart('0').ifEmpty { "0" }
-    return (units.toLongOrNull() ?: QuoteJson.fail()) + carry
+    val (whole, fraction, exponent) = match.destructured
+    val digits = whole + fraction
+    // How many of the digits stand before the point once the price is moved five places.
+    val kept = whole.length + (if (exponent.isEmpty()) 0 else exponent.toInt()) + PRICE_PLACES
+    if (kept < 0) return 0
+    val units = digits.take(kept).padEnd(kept, '0').trimStart('0')
+    if (units.length > MAX_PRICE_DIGITS) QuoteJson.fail()
+    val carry = if ((digits.getOrNull(kept) ?: '0') >= '5') 1 else 0
+    return units.ifEmpty { "0" }.toLong() + carry
 }
 
 private const val PRICE_PLACES = 5
-// Up to 12 whole digits keeps the value far inside a Long once moved five places.
-private val PRICE = Regex("""([0-9]{1,12})(?:\.([0-9]{1,30}))?""")
+// Twelve whole digits and the five places: far inside a Long.
+private const val MAX_PRICE_DIGITS = 17
+private val PRICE = Regex("""([0-9]{1,30})(?:\.([0-9]{1,30}))?(?:[eE]([+-]?[0-9]{1,2}))?""")

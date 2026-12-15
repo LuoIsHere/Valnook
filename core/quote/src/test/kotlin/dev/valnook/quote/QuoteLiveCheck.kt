@@ -33,7 +33,7 @@ class EodhdLiveCheck {
         liveHttp().use { http ->
             val client = EodhdClient(http)
             val account = client.user(key!!)
-            println("EODHD account: paid=${account.paid}, used today=${account.usedToday}, left=${account.remaining}")
+            println("EODHD account: paid=${account.paid}, used today=${account.usedToday}, left=${account.leftToday}, bonus=${account.extraLeft}")
             val (from, to) = lastWeek()
             for (symbol in listOf("SPY.US", "600519.SHG", QuoteRules.eodhdSymbolFor("BRK.B"))) {
                 val series = client.eod(key, symbol, from, to)

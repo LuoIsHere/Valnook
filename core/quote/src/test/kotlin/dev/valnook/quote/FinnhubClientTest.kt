@@ -49,7 +49,7 @@ class FinnhubClientTest {
     @Test
     fun a_quote_sends_the_key_in_the_header_and_rounds_float_noise_to_five_places() = runTest {
         val client = client { json("""{"c":648.4300048828125,"d":1,"dp":0.1,"h":650,"l":640,"o":641,"pc":647.1,"t":1765486800}""") }
-        assertEquals(FinnhubQuote(64_843_000, 1_765_486_800), client.quote(KEY, " SPY "))
+        assertEquals(FinnhubQuote(64_843_000, 1_765_486_800, 64_710_000), client.quote(KEY, " SPY "))
         val request = requests.single()
         assertEquals(KEY, request.headers["X-Finnhub-Token"])
         assertEquals("https", request.url.protocol.name)
@@ -57,7 +57,8 @@ class FinnhubClientTest {
         assertEquals("/api/v1/quote", request.url.encodedPath)
         assertEquals("SPY", request.url.parameters["symbol"])
         assertFalse(request.url.toString().contains(KEY))
-        assertEquals(1_000_001L, client { json("""{"c":10.000005,"t":1}""") }.quote(KEY, "SPY").priceE5)
+        // A new listing has no close before its first day.
+        assertEquals(FinnhubQuote(1_000_001, 1), client { json("""{"c":10.000005,"pc":0,"t":1}""") }.quote(KEY, "SPY"))
     }
 
     @Test
@@ -78,6 +79,15 @@ class FinnhubClientTest {
             assertFalse(thrown.toString().contains(KEY))
             assertFalse(thrown.stackTraceToString().contains("finnhub.io"))
         }
+    }
+
+    @Test
+    fun a_key_that_breaks_the_header_fails_without_being_named() = runTest {
+        val broken = "synthetic\u0007key"
+        val thrown = failure { client { json("{}") }.quote(broken, "SPY") }
+        assertEquals(QuoteError.NETWORK, thrown.error)
+        assertFalse(thrown.stackTraceToString().contains("synthetic"))
+        assertTrue(requests.isEmpty())
     }
 
     @Test

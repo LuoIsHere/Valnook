@@ -142,12 +142,16 @@ import java.math.BigDecimal
     val keys = q.status.savedKeys
     FormDivider(inset = 0.dp)
     val finnhubCode = q.candidate?.finnhubSymbol ?: q.original?.finnhubSymbol.takeIf { q.candidate == null }
-    SwitchRow(stringResource(R.string.instrument_quote_auto_option), q.auto && q.autoAllowed, editor::setAuto,
+    // On without a key or a covered code: it can always be turned off, which unlocks the price.
+    SwitchRow(stringResource(R.string.instrument_quote_auto_option), q.auto, editor::setAuto,
         Modifier.testTag("instrument-quote-auto"), summary = stringResource(when {
             finnhubCode == null || q.candidate?.dailyUpdates == false -> R.string.instrument_quote_auto_not_us
+            QuoteProviderId.FINNHUB !in keys && q.auto -> R.string.instrument_quote_auto_paused
             QuoteProviderId.FINNHUB !in keys -> R.string.instrument_quote_auto_needs_key
             else -> R.string.instrument_quote_auto_option_summary
-        }), enabled = editable && q.autoAllowed, contentPadding = PaddingValues(vertical = 4.dp))
+        }), enabled = editable && (q.autoAllowed || q.auto), contentPadding = PaddingValues(vertical = 4.dp))
+    if (q.auto && q.autoAllowed && !q.status.autoEnabled)
+        Warning(stringResource(R.string.instrument_quote_auto_all_off), "instrument-quote-auto-all-off")
     if (q.autoTurningOn) {
         Warning(stringResource(R.string.instrument_quote_overwrite), "instrument-quote-overwrite")
         if (q.typedPrices) Note(stringResource(R.string.instrument_quote_overwrite_typed), "instrument-quote-overwrite-typed")

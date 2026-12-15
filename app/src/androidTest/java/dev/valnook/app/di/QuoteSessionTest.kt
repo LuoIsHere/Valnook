@@ -9,6 +9,7 @@ import dev.valnook.data.database.QuoteLocalStateEntity
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.model.DomainException
 import dev.valnook.domain.quote.QuoteGap
+import dev.valnook.domain.quote.QuoteKeySave
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
 import dev.valnook.domain.quote.QuoteSyncException
@@ -54,7 +55,10 @@ class QuoteSessionTest {
         override fun actions(gate: QuoteWriteGate): QuoteSync = object : QuoteSync by UnavailableQuoteSync {
             override fun observeStatus() = this@RecordingEngine.observeStatus()
             override suspend fun setAutoEnabled(on: Boolean) = gate.write { calls += "switch:$on" }
-            override suspend fun saveKey(provider: QuoteProviderId, key: String) = gate.write { calls += "key:$provider" }
+            override suspend fun saveKey(provider: QuoteProviderId, key: String): QuoteKeySave {
+                gate.write { calls += "key:$provider" }
+                return QuoteKeySave()
+            }
         }
     }
 

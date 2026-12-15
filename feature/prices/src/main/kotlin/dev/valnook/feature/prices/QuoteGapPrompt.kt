@@ -25,11 +25,12 @@ import dev.valnook.designsystem.ValnookTextButton
 import dev.valnook.designsystem.dayRangeTexts
 import dev.valnook.designsystem.eodhdFailureText
 import dev.valnook.designsystem.eodhdResultText
+import dev.valnook.designsystem.quoteErrorText
 import dev.valnook.designsystem.shortDayText
 import dev.valnook.domain.coroutines.runCatchingCancellable
 import dev.valnook.domain.quote.QuoteAccount
-import dev.valnook.domain.quote.QuoteFetchResult
 import dev.valnook.domain.quote.QuoteGap
+import dev.valnook.domain.quote.QuoteGapFill
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
 import dev.valnook.domain.quote.QuoteSyncError
@@ -50,7 +51,7 @@ sealed interface QuoteGapStep {
     data object Checking : QuoteGapStep
     data class Confirm(val account: QuoteAccount?) : QuoteGapStep
     data object Running : QuoteGapStep
-    data class Done(val result: QuoteFetchResult) : QuoteGapStep
+    data class Done(val fill: QuoteGapFill) : QuoteGapStep
     data class Failed(val error: QuoteSyncError) : QuoteGapStep
 }
 
@@ -122,13 +123,25 @@ fun QuoteGapPrompt(vm: QuoteGapViewModel) {
     when (val current = step) {
         is QuoteGapStep.Confirm -> EodhdConfirmDialog(fillable.size, current.account,
             stringResource(R.string.prices_gap_detail), vm::cancelFill, vm::confirmFill)
-        // EODHD has no close for a holiday, so nothing stored means the market was closed on those days.
-        is QuoteGapStep.Done -> QuoteResultDialog(title, if (current.result.stored == 0)
-            stringResource(R.string.prices_gap_holidays) else eodhdResultText(current.result), vm::finish)
+        is QuoteGapStep.Done -> QuoteResultDialog(title, fillResultText(current.fill), vm::finish)
         is QuoteGapStep.Failed -> QuoteResultDialog(title, eodhdFailureText(current.error), vm::finish)
         else -> if (!closed && gaps.isNotEmpty()) GapDialog(vm, gaps, fillable.size,
             keySaved = QuoteProviderId.EODHD in status.savedKeys, busy = current != QuoteGapStep.Idle)
     }
+}
+
+/** What filling came to, and why it stopped when it did before the last instrument. */
+@Composable
+private fun fillResultText(fill: QuoteGapFill): String {
+    val result = fill.result
+    val got = when {
+        result.stored > 0 -> eodhdResultText(result)
+        // The answer stopped at the history the account gets: those days are still missing.
+        result.truncated -> stringResource(R.string.prices_gap_out_of_range)
+        else -> stringResource(R.string.prices_gap_holidays)
+    }
+    val error = fill.error ?: return got
+    return got + "\n\n" + pluralStringResource(R.plurals.prices_gap_left, fill.left, fill.left, quoteErrorText(error))
 }
 
 /** The gaps EODHD can fill: an EODHD key saved, and an EODHD code for the instrument. */

@@ -37,10 +37,12 @@ sealed interface QuoteEodhdAsk {
     data class History(val account: QuoteAccount?) : QuoteEodhdAsk
 }
 
-/** What fetching the history after saving came to; shown before the page closes. */
+/** What saving went on to ask the services for, and how that came out; shown before the page closes. */
 sealed interface QuoteSaveOutcome {
     data class Fetched(val result: QuoteFetchResult) : QuoteSaveOutcome
     data class Failed(val error: QuoteSyncError) : QuoteSaveOutcome
+    /** Daily updates are on, but the first one brought no close. */
+    data class DailyFailed(val error: QuoteSyncError) : QuoteSaveOutcome
 }
 
 /**
@@ -113,8 +115,12 @@ data class QuoteEditState(
  * each and are confirmed first. Kept in [saved] so a recreated page keeps what was chosen.
  */
 class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quotes: QuoteSync,
-    private val saved: SavedStateHandle, private val form: QuoteFormAccess) {
-    /** The parts of the instrument form a chosen result fills in for a new instrument. */
+    private val saved: SavedStateHandle, private val form: QuoteFormAccess,
+    private val now: () -> Long = System::currentTimeMillis) {
+    /**
+     * The parts of the instrument form a chosen result fills in for a new instrument: the empty ones, and those an
+     * earlier choice filled in and nobody edited since. A null value leaves its field alone.
+     */
     interface QuoteFormAccess {
         val isNew: Boolean
         fun symbol(): String
@@ -198,12 +204,12 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
             candidate.close?.priceE5)
         if (result.provider == QuoteProviderId.FINNHUB) scope.launch {
             val quote = runCatchingCancellable { quotes.finnhubQuote(result.symbol) }
-            val close = quote.getOrNull()?.let { QuotedClose(QuoteRules.closeDay(it.tSeconds), it.priceE5) }
-            change { current ->
-                if (current.candidate?.finnhubSymbol != result.symbol) current
-                else current.copy(candidate = current.candidate.copy(close = close), loadingClose = false,
-                    closeError = quote.exceptionOrNull()?.let(::errorOf))
-            }
+            // While a session runs, the latest close is the day's before it.
+            val close = quote.getOrNull()?.let { QuoteRules.finalClose(it, now()) }
+            // Another result was chosen meanwhile: this one's price is not its.
+            if (state.value.candidate != candidate) return@launch
+            change { it.copy(candidate = candidate.copy(close = close), loadingClose = false,
+                closeError = quote.exceptionOrNull()?.let(::errorOf)) }
             if (form.isNew && close != null) form.prefill(result.name, result.code, null, close.priceE5)
         }
     }
@@ -228,7 +234,11 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
                     { error -> QuoteSaveOutcome.Failed(errorOf(error)) }))
             }
         }
-        if (autoTurnedOn) runCatchingCancellable { quotes.refreshNow() }
+        if (autoTurnedOn && saved.get<Boolean>("q.dailyDone") != true) {
+            val error = runCatchingCancellable { quotes.startDaily(instrumentId) }.fold({ it }, ::errorOf)
+            saved["q.dailyDone"] = true
+            if (error != null) change { it.copy(outcome = it.outcome ?: QuoteSaveOutcome.DailyFailed(error)) }
+        }
     }
 
     fun dismissOutcome() = change { it.copy(outcome = null) }

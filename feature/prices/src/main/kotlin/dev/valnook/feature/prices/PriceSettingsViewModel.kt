@@ -21,7 +21,7 @@ data class PriceSettingsUi(
     val drafts: Map<QuoteProviderId, String> = emptyMap(),
     /** The service whose key is being saved, checked or cleared. */
     val busy: QuoteProviderId? = null,
-    /** Why the last action on a service's key failed. */
+    /** Why the last action on a service's key failed, or why a key just saved could not be checked. */
     val errors: Map<QuoteProviderId, QuoteSyncError> = emptyMap(),
     /** EODHD's account as last read; null before a read or after one failed. */
     val account: QuoteAccount? = null,
@@ -35,8 +35,8 @@ data class PriceSettingsUi(
 
 /**
  * Settings -> Price data: a key per service, EODHD's calls left today and the daily update's switch. A pasted key is
- * saved and checked in one step; checking costs no EODHD call. The calls left are read on entry and on request, which
- * is free too.
+ * checked first and saved once the service takes it; checking costs no EODHD call. The calls left are read on entry
+ * and on request, which is free too.
  */
 class PriceSettingsViewModel(private val sync: QuoteSync) : ViewModel() {
     private val mutable = MutableStateFlow(PriceSettingsUi())
@@ -59,20 +59,26 @@ class PriceSettingsViewModel(private val sync: QuoteSync) : ViewModel() {
         it.copy(drafts = it.drafts + (provider to text.trim()), errors = it.errors - provider)
     }
 
-    /** Saves the pasted key, then checks it; the draft goes once saved, whatever the check says. */
+    /** Checks the pasted key and saves it; a key not saved stays as the draft, with the reason. */
     fun save(provider: QuoteProviderId) {
         val draft = state.value.drafts[provider].orEmpty()
         if (draft.isEmpty() || state.value.busy != null) return
         act(provider) {
-            sync.saveKey(provider, draft)
-            mutable.update { it.copy(drafts = it.drafts - provider) }
-            check(provider)
+            val saved = sync.saveKey(provider, draft)
+            mutable.update {
+                it.copy(drafts = it.drafts - provider, account = saved.account ?: it.account,
+                    accountError = if (saved.account == null) it.accountError else null)
+            }
+            saved.unchecked?.let { throw QuoteSyncException(it) }
         }
     }
 
     fun verify(provider: QuoteProviderId) {
         if (state.value.busy != null || !state.value.saved(provider)) return
-        act(provider) { check(provider) }
+        act(provider) {
+            val account = sync.verifyKey(provider)
+            if (account != null) mutable.update { it.copy(account = account, accountError = null) }
+        }
     }
 
     fun clear(provider: QuoteProviderId) {
@@ -102,11 +108,6 @@ class PriceSettingsViewModel(private val sync: QuoteSync) : ViewModel() {
     fun dismissNotice() = launchQuietly { sync.dismissNotice() }
 
     fun refreshNow() = launchQuietly { sync.refreshNow() }
-
-    private suspend fun check(provider: QuoteProviderId) {
-        val account = sync.verifyKey(provider)
-        if (account != null) mutable.update { it.copy(account = account, accountError = null) }
-    }
 
     private fun act(provider: QuoteProviderId, block: suspend () -> Unit) {
         mutable.update { it.copy(busy = provider, errors = it.errors - provider) }

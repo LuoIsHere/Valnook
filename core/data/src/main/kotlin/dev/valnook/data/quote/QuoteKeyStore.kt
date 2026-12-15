@@ -1,11 +1,14 @@
 package dev.valnook.data.quote
 
 import android.content.Context
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import dev.valnook.data.repository.EncryptedPrivateRecords
+import dev.valnook.data.repository.RecordLostException
 import dev.valnook.domain.quote.QuoteProviderId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import javax.crypto.AEADBadTagException
 
 /**
  * The price data services' keys, one per service, kept on this device. They leave it only inside an encrypted backup,
@@ -15,6 +18,10 @@ import java.io.File
 interface QuoteKeyStore {
     /** The services that have a key saved. */
     val saved: StateFlow<Set<QuoteProviderId>>
+    /**
+     * Null when none is saved. A record that can never be read again is removed and counts as none, so the service
+     * shows as having no key and another can be saved; a failure that may pass is thrown.
+     */
     fun read(provider: QuoteProviderId): String?
     fun write(provider: QuoteProviderId, key: String)
     fun clear(provider: QuoteProviderId)
@@ -36,10 +43,21 @@ class EncryptedQuoteKeyStore(context: Context) : QuoteKeyStore {
     }.getOrDefault(emptySet()))
 
     override fun read(provider: QuoteProviderId): String? = synchronized(this) {
-        records.read(record(provider))?.let { bytes -> try { String(bytes, Charsets.UTF_8) } finally { bytes.fill(0) } }
+        runCatching {
+            records.read(record(provider))?.let { bytes -> try { String(bytes, Charsets.UTF_8) } finally { bytes.fill(0) } }
+        }.getOrElse { error ->
+            if (!lost(error)) throw error
+            clear(provider)
+            null
+        }
     }
     override fun write(provider: QuoteProviderId, key: String) = synchronized(this) {
-        records.write(record(provider), key.toByteArray(Charsets.UTF_8))
+        runCatching { records.write(record(provider), key.toByteArray(Charsets.UTF_8)) }.getOrElse { error ->
+            // The encryption key is gone or unusable, and it is the only one: neither record can be read again.
+            if (!lost(error)) throw error
+            destroy()
+            records.write(record(provider), key.toByteArray(Charsets.UTF_8))
+        }
         saved.value = saved.value + provider
     }
     override fun clear(provider: QuoteProviderId) = synchronized(this) {
@@ -51,6 +69,9 @@ class EncryptedQuoteKeyStore(context: Context) : QuoteKeyStore {
         runCatching { records.destroyKey() }
         saved.value = emptySet()
     }
+
+    private fun lost(error: Throwable) = error is AEADBadTagException || error is RecordLostException ||
+        error is KeyPermanentlyInvalidatedException || runCatching { records.keyLost() }.getOrDefault(false)
 
     private companion object {
         fun record(provider: QuoteProviderId) = provider.name.lowercase()

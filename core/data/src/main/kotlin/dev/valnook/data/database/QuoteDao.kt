@@ -105,6 +105,24 @@ interface QuoteDao {
     @Query("SELECT MIN(effective_at_ms) FROM instrument_price_history WHERE instrument_id=:instrumentId AND source=:source")
     suspend fun earliestPriceOf(instrumentId: Long, source: String): Long?
 
+    /** How many prices typed by hand or set from trades take effect at [fromMs] or after. */
+    @Query("""SELECT COUNT(*) FROM instrument_price_history WHERE instrument_id=:instrumentId AND is_deleted=0
+        AND source IN ('MANUAL','TRADE') AND effective_at_ms>=:fromMs""")
+    suspend fun typedPricesFrom(instrumentId: Long, fromMs: Long): Int
+
+    /** When each close from either service takes effect, from [fromMs] inclusive to [toMs] exclusive. */
+    @Query("""SELECT effective_at_ms FROM instrument_price_history WHERE instrument_id=:instrumentId AND is_deleted=0
+        AND source IN ('EODHD','FINNHUB') AND effective_at_ms>=:fromMs AND effective_at_ms<:toMs""")
+    suspend fun quotedPriceTimes(instrumentId: Long, fromMs: Long, toMs: Long): List<Long>
+
+    /**
+     * The records of the instrument as it was before each change of its codes that started with some, latest first;
+     * each holds them in its `quote_link` object.
+     */
+    @Query("""SELECT before_json FROM audit_events WHERE entity_kind='INSTRUMENT' AND entity_id=:instrumentId
+        AND before_json LIKE '%"quote_link":{%' ORDER BY recorded_at_ms DESC,rowid DESC LIMIT 20""")
+    suspend fun formerLinks(instrumentId: String): List<String>
+
     /** The newest price left, which the current price follows. */
     @Query("""SELECT * FROM instrument_price_history WHERE instrument_id=:instrumentId AND is_deleted=0
         ORDER BY effective_at_ms DESC,id DESC LIMIT 1""")

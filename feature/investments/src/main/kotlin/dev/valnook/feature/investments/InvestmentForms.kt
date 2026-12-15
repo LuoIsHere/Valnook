@@ -226,9 +226,11 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
             quote.link?.eodhdSymbol.orEmpty()), vm.quote::dismissAsk, vm::confirmQuoteAsk)
     }
     quote.outcome?.let { outcome ->
-        QuoteResultDialog(stringResource(R.string.instrument_quote_history_title), when (outcome) {
+        QuoteResultDialog(stringResource(if (outcome is QuoteSaveOutcome.DailyFailed) R.string.instrument_quote_auto_option
+            else R.string.instrument_quote_history_title), when (outcome) {
             is QuoteSaveOutcome.Fetched -> eodhdResultText(outcome.result)
             is QuoteSaveOutcome.Failed -> eodhdFailureText(outcome.error)
+            is QuoteSaveOutcome.DailyFailed -> stringResource(R.string.instrument_quote_first_failed, quoteErrorText(outcome.error))
         }, vm.quote::dismissOutcome)
     }
 }

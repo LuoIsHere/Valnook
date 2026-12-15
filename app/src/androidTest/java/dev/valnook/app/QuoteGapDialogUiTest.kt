@@ -20,6 +20,7 @@ import dev.valnook.designsystem.shortDayText
 import dev.valnook.domain.quote.QuoteAccount
 import dev.valnook.domain.quote.QuoteFetchResult
 import dev.valnook.domain.quote.QuoteGap
+import dev.valnook.domain.quote.QuoteGapFill
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
 import dev.valnook.domain.quote.QuoteSyncStatus
@@ -63,10 +64,10 @@ class QuoteGapDialogUiTest {
             calls += "account"
             return QuoteAccount(paid = false, usedToday = 4, dailyLimit = 20, extraLeft = 100)
         }
-        override suspend fun fillGaps(ids: List<Long>): QuoteFetchResult {
+        override suspend fun fillGaps(ids: List<Long>): QuoteGapFill {
             calls += "fill:$ids"
             gaps.value = gaps.value.filter { gap -> gap.ids.none { it in ids } }
-            return result
+            return QuoteGapFill(1, 0, result)
         }
         override suspend fun ignoreGaps(ids: List<Long>) {
             calls += "ignore:$ids"
@@ -114,7 +115,8 @@ class QuoteGapDialogUiTest {
         waitFor("eodhd-confirm")
         rule.onNodeWithTag("eodhd-confirm-text", useUnmergedTree = true)
             .assertTextContains(context.resources.getQuantityString(DesignR.plurals.quote_eodhd_calls_needed, 1, 1), substring = true)
-            .assertTextContains("116", substring = true)
+            .assertTextContains("16", substring = true)
+            .assertTextContains(text(DesignR.string.quote_eodhd_calls_extra, 100), substring = true)
             .assertTextContains(text(PricesR.string.prices_gap_detail), substring = true)
         rule.onNodeWithTag("eodhd-confirm-ok").performClick()
         waitFor("quote-result")

@@ -68,6 +68,37 @@ class QuoteKeyStoreTest {
         assertEquals("replacement0key", EncryptedQuoteKeyStore(context).read(QuoteProviderId.FINNHUB))
     }
 
+    @Test
+    fun a_damaged_record_counts_as_no_key_and_is_removed() {
+        val store = EncryptedQuoteKeyStore(context)
+        store.write(QuoteProviderId.EODHD, EODHD_KEY)
+        store.write(QuoteProviderId.FINNHUB, FINNHUB_KEY)
+        val record = File(directory, "eodhd.bin")
+        val bytes = record.readBytes()
+        bytes[bytes.size - 1] = (bytes.last() + 1).toByte()
+        record.writeBytes(bytes)
+        assertNull(store.read(QuoteProviderId.EODHD))
+        assertEquals(setOf(QuoteProviderId.FINNHUB), store.saved.value)
+        assertFalse(record.exists())
+        assertEquals(FINNHUB_KEY, store.read(QuoteProviderId.FINNHUB))
+    }
+
+    @Test
+    fun a_new_key_can_be_saved_after_the_encryption_key_is_gone() {
+        val store = EncryptedQuoteKeyStore(context)
+        store.write(QuoteProviderId.EODHD, EODHD_KEY)
+        store.write(QuoteProviderId.FINNHUB, FINNHUB_KEY)
+        // As after a lock screen reset on some devices.
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("valnook_quote_keys_v1") }
+        // Saving one takes the place of both, as neither can be read again.
+        store.write(QuoteProviderId.FINNHUB, "replacement0key")
+        assertEquals(setOf(QuoteProviderId.FINNHUB), store.saved.value)
+        assertEquals("replacement0key", EncryptedQuoteKeyStore(context).read(QuoteProviderId.FINNHUB))
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("valnook_quote_keys_v1") }
+        assertNull(store.read(QuoteProviderId.FINNHUB))
+        assertEquals(emptySet<QuoteProviderId>(), store.saved.value)
+    }
+
     private companion object {
         // Made up.
         const val EODHD_KEY = "synthetic0eodhd0key.12345678"

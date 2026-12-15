@@ -2,7 +2,8 @@ package dev.valnook.domain.quote
 
 /**
  * When a US close counts as final, and which days are missing, worked out in UTC on plain numbers: days count from
- * 1970-01-01, moments are epoch milliseconds, and Finnhub's quote time is epoch seconds.
+ * 1970-01-01, moments are epoch milliseconds, and Finnhub's quote time is epoch seconds. Which days the markets trade
+ * is [UsMarketCalendar]'s.
  *
  * US markets close at 20:00 UTC in summer time and 21:00 UTC in winter time. Two hours after the summer close, 22:00
  * UTC, a day's close is taken as final all year round; before that a quote may still be moving, so it is not stored.
@@ -12,6 +13,7 @@ object QuoteRules {
     private const val DAY_SECONDS = 86_400L
     /** 22:00 UTC: from here a day's close is final. */
     const val FINAL_AFTER_MS = 22L * 60 * 60 * 1000
+    private const val MAX_KEY = 256
 
     /** The UTC calendar day of [atMs]. */
     fun utcDay(atMs: Long): Long = atMs.floorDiv(DAY_MS)
@@ -22,15 +24,18 @@ object QuoteRules {
     fun isWeekday(epochDay: Long): Boolean = dayOfWeek(epochDay) < 5
 
     /**
-     * The latest weekday whose close is final at [nowMs]: today after 22:00 UTC, otherwise the day before, and over a
-     * weekend the Friday. Once this day has been checked, nothing new can be there until it moves on.
+     * The latest US trading day whose close is final at [nowMs]: today after 22:00 UTC, otherwise the trading day
+     * before. Once its close is stored, nothing new can be there until [nextCloseAt].
      */
     fun eligibleTradingDay(nowMs: Long): Long {
-        var day = utcDay(nowMs)
-        if (nowMs - day * DAY_MS < FINAL_AFTER_MS) day--
-        while (!isWeekday(day)) day--
-        return day
+        val today = utcDay(nowMs)
+        return if (UsMarketCalendar.isTradingDay(today) && isFinal(today, nowMs)) today
+            else UsMarketCalendar.tradingDayBefore(today)
     }
+
+    /** When the close after [eligibleTradingDay]'s becomes final. */
+    fun nextCloseAt(nowMs: Long): Long =
+        UsMarketCalendar.tradingDayAfter(eligibleTradingDay(nowMs)) * DAY_MS + FINAL_AFTER_MS
 
     /** The trading day a Finnhub quote belongs to: the UTC day of its time [tSeconds]. */
     fun closeDay(tSeconds: Long): Long = tSeconds.floorDiv(DAY_SECONDS)
@@ -39,11 +44,25 @@ object QuoteRules {
     fun isFinal(epochDay: Long, nowMs: Long): Boolean = nowMs >= epochDay * DAY_MS + FINAL_AFTER_MS
 
     /**
-     * The weekdays strictly between [lastDay] and [newDay] that could have had a close nobody fetched. Market holidays
-     * are counted too, since no holiday calendar is kept; the user is told those can be ignored.
+     * The latest final close [quote] holds at [nowMs]: its own price once that day's close is final. While the day's
+     * session still runs, that price is not a close, but the quote also carries the close before it, which belongs to
+     * the trading day before. Null when it carries none.
      */
-    fun missingWeekdays(lastDay: Long, newDay: Long): List<Long> =
-        if (newDay - lastDay <= 1) emptyList() else (lastDay + 1 until newDay).filter(::isWeekday)
+    fun finalClose(quote: FinnhubQuote, nowMs: Long): QuotedClose? {
+        val day = closeDay(quote.tSeconds)
+        if (isFinal(day, nowMs)) return QuotedClose(day, quote.priceE5)
+        return quote.previousCloseE5?.let { QuotedClose(UsMarketCalendar.tradingDayBefore(day), it) }
+    }
+
+    /** The US trading days strictly between [lastDay] and [newDay]: each had a close nobody fetched. */
+    fun missingTradingDays(lastDay: Long, newDay: Long): List<Long> =
+        if (newDay - lastDay <= 1) emptyList() else (lastDay + 1 until newDay).filter(UsMarketCalendar::isTradingDay)
+
+    /**
+     * Whether [text] could be a service's key: up to [MAX_KEY] visible ASCII characters. Anything else would break the
+     * request's header or address.
+     */
+    fun isKey(text: String): Boolean = text.length in 1..MAX_KEY && text.all { it in '!'..'~' }
 
     /**
      * The EODHD code of a US stock or fund Finnhub calls [finnhubSymbol]: "SPY" is "SPY.US". A class share's dot
@@ -52,13 +71,17 @@ object QuoteRules {
     fun eodhdSymbolFor(finnhubSymbol: String): String = finnhubSymbol.trim().uppercase().replace('.', '-') + ".US"
 
     /**
-     * The Finnhub code of a US listing EODHD calls [eodhdSymbol] ("SPY.US" is "SPY", "BRK-B.US" is "BRK.B"); null for
-     * other markets, which Finnhub's free plan does not cover.
+     * The Finnhub code of a US listing EODHD calls [eodhdSymbol] ("SPY.US" is "SPY", "BRK-B.US" is "BRK.B"). Null for
+     * other markets, which Finnhub's free plan does not cover, and for a dash before more than one letter, as in a
+     * preferred share ("BAC-PL.US"), which the two services write in unrelated ways.
      */
     fun finnhubSymbolFor(eodhdSymbol: String): String? {
         val code = eodhdSymbol.trim().uppercase()
         if (!code.endsWith(".US") || code.length <= 3) return null
-        return code.removeSuffix(".US").replace('-', '.')
+        val bare = code.removeSuffix(".US")
+        val dash = bare.indexOf('-')
+        if (dash >= 0 && dash != bare.length - 2) return null
+        return bare.replace('-', '.')
     }
 
     /**
@@ -70,7 +93,7 @@ object QuoteRules {
 
     /** [epochDay] as the services write dates, YYYY-MM-DD (proleptic Gregorian, years 0 to 9999). */
     fun isoDate(epochDay: Long): String {
-        val (year, month, day) = civil(epochDay)
+        val (year, month, day) = CivilDate.of(epochDay)
         require(year in 0..9999) { "year out of range" }
         return year.toString().padStart(4, '0') + "-" + month.toString().padStart(2, '0') + "-" +
             day.toString().padStart(2, '0')
@@ -83,30 +106,8 @@ object QuoteRules {
         if (parts.any { part -> part.any { it !in '0'..'9' } }) return null
         val (year, month, day) = parts.map { it.toInt() }
         if (month !in 1..12 || day < 1) return null
-        val day0 = days(year.toLong(), month, day)
-        return day0.takeIf { civil(it) == Triple(year.toLong(), month, day) }
-    }
-
-    // Civil calendar conversions after Howard Hinnant's "chrono-Compatible Low-Level Date Algorithms".
-    private fun days(year: Long, month: Int, day: Int): Long {
-        val y = if (month <= 2) year - 1 else year
-        val era = y.floorDiv(400L)
-        val yearOfEra = y - era * 400
-        val dayOfYear = (153 * (if (month > 2) month - 3 else month + 9) + 2) / 5 + day - 1
-        val dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
-        return era * 146_097 + dayOfEra - 719_468
-    }
-
-    private fun civil(epochDay: Long): Triple<Long, Int, Int> {
-        val z = epochDay + 719_468
-        val era = z.floorDiv(146_097L)
-        val dayOfEra = z - era * 146_097
-        val yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
-        val dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
-        val mp = (5 * dayOfYear + 2) / 153
-        val day = (dayOfYear - (153 * mp + 2) / 5 + 1).toInt()
-        val month = (if (mp < 10) mp + 3 else mp - 9).toInt()
-        val year = yearOfEra + era * 400 + if (month <= 2) 1 else 0
-        return Triple(year, month, day)
+        val date = CivilDate(year.toLong(), month, day)
+        // A day its month does not have runs on into the next one, so it comes back as another date.
+        return date.epochDay().takeIf { CivilDate.of(it) == date }
     }
 }

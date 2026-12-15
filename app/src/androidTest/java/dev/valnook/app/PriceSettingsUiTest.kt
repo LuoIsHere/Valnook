@@ -30,6 +30,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.designsystem.quoteErrorText
 import dev.valnook.domain.quote.QuoteAccount
+import dev.valnook.domain.quote.QuoteKeySave
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
 import dev.valnook.domain.quote.QuoteSyncError
@@ -64,7 +65,7 @@ class PriceSettingsUiTest {
 
     private fun text(id: Int, vararg args: Any) = context.getString(id, *args)
 
-    /** Keeps keys like the real service; a key equal to [refused] fails its check. */
+    /** Keeps keys like the real service; a key equal to [refused] is not saved. */
     private class Sync(initial: QuoteSyncStatus) : QuoteSync by UnavailableQuoteSync {
         val status = MutableStateFlow(initial)
         val calls = mutableListOf<String>()
@@ -72,10 +73,12 @@ class PriceSettingsUiTest {
         var refused: String? = null
 
         override fun observeStatus() = status
-        override suspend fun saveKey(provider: QuoteProviderId, key: String) {
+        override suspend fun saveKey(provider: QuoteProviderId, key: String): QuoteKeySave {
             calls += "save:$provider"
+            if (key == refused) throw QuoteSyncException(QuoteSyncError.KEY_INVALID)
             keys[provider] = key
-            status.update { it.copy(savedKeys = it.savedKeys + provider, verifiedKeys = it.verifiedKeys - provider) }
+            status.update { it.copy(savedKeys = it.savedKeys + provider, verifiedKeys = it.verifiedKeys + provider) }
+            return QuoteKeySave(account = ACCOUNT.takeIf { provider == QuoteProviderId.EODHD })
         }
         override suspend fun clearKey(provider: QuoteProviderId) {
             calls += "clear:$provider"
@@ -154,31 +157,42 @@ class PriceSettingsUiTest {
         rule.onNodeWithTag("price-eodhd-save").assertExists()
         tap("price-eodhd-save")
         assertEquals("synthetic-eodhd-key", sync.keys[QuoteProviderId.EODHD])
-        assertEquals(listOf("save:EODHD", "verify:EODHD"), sync.calls.take(2))
+        assertEquals("save:EODHD", sync.calls.first())
         rule.onNodeWithTag("price-eodhd-key").performScrollTo()
         rule.onNodeWithText(text(PricesR.string.prices_key_verified), useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("price-eodhd-usage").performScrollTo()
-            .assertTextContains(text(PricesR.string.prices_account_usage, 3, 517, "\u0000").substringBefore("\u0000"),
+            .assertTextContains(text(PricesR.string.prices_account_usage, 3, 20, "\u0000").substringBefore("\u0000"),
                 substring = true)
+        // The bonus calls do not come back at the reset, so they are a line of their own.
+        rule.onNodeWithTag("price-eodhd-extra").assertTextEquals(text(PricesR.string.prices_account_extra, 500))
         rule.onNodeWithTag("price-guide-hint").assertDoesNotExist()
+        // Removing is confirmed first, saying what stops working.
         tap("price-eodhd-clear")
+        rule.onNodeWithTag("price-clear-text", useUnmergedTree = true)
+            .assertTextEquals(text(PricesR.string.prices_key_clear_eodhd))
+        press("price-clear-cancel")
+        assertTrue(QuoteProviderId.EODHD in sync.keys)
+        tap("price-eodhd-clear")
+        press("price-clear-ok")
         assertTrue(QuoteProviderId.EODHD !in sync.keys)
         rule.onNodeWithTag("price-eodhd-account").assertDoesNotExist()
         rule.onNodeWithTag("price-guide-hint").assertExists()
     }
 
-    @Test fun a_refused_key_says_so_and_stays_saved_to_check_again() {
+    @Test fun a_refused_key_says_so_and_is_not_saved() {
         val sync = Sync(QuoteSyncStatus(available = true)).apply { refused = "synthetic-bad" }
         show(sync)
         copy("synthetic-bad")
         tap("price-finnhub-paste")
         tap("price-finnhub-save")
         rule.onNodeWithTag("price-finnhub-key").performScrollTo()
-        rule.onNodeWithText(text(DesignR.string.quote_error_key_invalid), useUnmergedTree = true).assertExists()
+        val refused = text(PricesR.string.prices_key_not_saved, text(DesignR.string.quote_error_key_invalid))
+        rule.onNodeWithText(refused, useUnmergedTree = true).assertExists()
+        assertTrue(sync.keys.isEmpty())
         sync.refused = null
-        tap("price-finnhub-check")
+        tap("price-finnhub-save")
         rule.onNodeWithText(text(PricesR.string.prices_key_verified), useUnmergedTree = true).assertExists()
-        rule.onNodeWithText(text(DesignR.string.quote_error_key_invalid), useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText(refused, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun daily_updates_need_the_finnhub_key_and_show_the_note_until_skipped() {

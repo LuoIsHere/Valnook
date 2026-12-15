@@ -169,6 +169,7 @@
         <item quantity="other">This takes %1$d calls.</item>
     </plurals>
     <string name="quote_eodhd_calls_left">Left today: %1$d (resets at %2$s).</string>
+    <string name="quote_eodhd_calls_extra">Extra calls: %1$d (they don\'t reset).</string>
     <string name="quote_eodhd_calls_unknown">Calls left today: unknown.</string>
     <string name="quote_source_eodhd" translatable="false">Price data from EODHD</string>
     <string name="quote_source_finnhub" translatable="false">Price data from Finnhub</string>

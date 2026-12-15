@@ -16,6 +16,14 @@
     <string name="prices_key_save">Save and check</string>
     <string name="prices_key_check">Check</string>
     <string name="prices_key_clear">Remove key</string>
+    <string name="prices_key_clear_title">Remove the %1$s API key?</string>
+    <string name="prices_key_clear_finnhub">Daily updates are turned off too. Prices already fetched and the instruments\' codes stay.</string>
+    <string name="prices_key_clear_eodhd">Past closes can no longer be fetched and missing days no longer filled in. Prices already fetched stay.</string>
+    <string name="prices_key_clear_confirm">Remove</string>
+    <!-- %1$s: the reason, a full sentence. -->
+    <string name="prices_key_not_saved">Not saved. %1$s</string>
+    <string name="prices_key_kept">Not saved; the previous key is still in use. %1$s</string>
+    <string name="prices_key_saved_unchecked">Saved, not checked. %1$s</string>
     <string name="prices_key_none">No key saved</string>
     <plurals name="prices_key_pasted">
         <item quantity="one">Pasted, %1$d character</item>
@@ -27,7 +35,8 @@
 
     <string name="prices_account_free">Free account</string>
     <string name="prices_account_paid">Paid account</string>
-    <string name="prices_account_usage">Used today: %1$d · Left: %2$d · Resets at %3$s</string>
+    <string name="prices_account_usage">Used today: %1$d of %2$d · Resets at %3$s</string>
+    <string name="prices_account_extra">Extra calls: %1$d (they don\'t reset)</string>
     <string name="prices_account_unknown">Calls left today: unknown</string>
     <string name="prices_account_loading">Reading calls left…</string>
     <string name="prices_account_refresh">Refresh</string>
@@ -104,5 +113,11 @@
     <string name="prices_gap_later">Later</string>
     <string name="prices_gap_detail">Gets the closes for these days from EODHD, one call per instrument.</string>
     <string name="prices_gap_result_title">Missing days</string>
-    <string name="prices_gap_holidays">EODHD has no closes for these days either, so the market was closed. They won\'t be asked about again.</string>
+    <string name="prices_gap_holidays">EODHD has no closes for these days. The market may have been closed. They won\'t be shown again.</string>
+    <string name="prices_gap_out_of_range">These days are before the history your EODHD account covers, so they are still missing.</string>
+    <!-- %2$s: the reason, a full sentence. -->
+    <plurals name="prices_gap_left">
+        <item quantity="one">%1$d instrument was not filled in. %2$s</item>
+        <item quantity="other">%1$d instruments were not filled in. %2$s</item>
+    </plurals>
 </resources>

@@ -34,11 +34,12 @@ class QuoteException(val error: QuoteError, val status: Int? = null) :
 
 /**
  * An EODHD account as `/api/user` reports it, which costs no call. [usedToday] counts the whole account's calls, so it
- * is right even with several devices on one key; [extraLeft] are bonus calls, spent once the daily ones are gone.
+ * is right even with several devices on one key. [extraLeft] are bonus calls, spent once the daily ones are gone; they
+ * do not come back at the reset, so they are never added to [leftToday].
  */
 data class QuoteAccount(val paid: Boolean, val usedToday: Int, val dailyLimit: Int, val extraLeft: Int) {
-    /** Calls still possible today: what is left of the daily ones, then the bonus ones. */
-    val remaining: Int get() = (dailyLimit - usedToday).coerceAtLeast(0) + extraLeft.coerceAtLeast(0)
+    /** What is left of today's calls until 00:00 UTC. */
+    val leftToday: Int get() = (dailyLimit - usedToday).coerceAtLeast(0)
 }
 
 /**
@@ -63,5 +64,8 @@ data class QuoteSearchResult(
  */
 data class QuotedSeries(val closes: List<QuotedClose>, val truncated: Boolean)
 
-/** Finnhub's quote: the latest price [priceE5] and its time [tSeconds], which is the close once the day is final. */
-data class FinnhubQuote(val priceE5: Long, val tSeconds: Long)
+/**
+ * Finnhub's quote: the latest price [priceE5] and its time [tSeconds], which is the close once the day is final.
+ * [previousCloseE5] is the close of the trading day before; null when Finnhub gave none.
+ */
+data class FinnhubQuote(val priceE5: Long, val tSeconds: Long, val previousCloseE5: Long? = null)

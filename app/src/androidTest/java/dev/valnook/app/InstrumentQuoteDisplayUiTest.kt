@@ -207,7 +207,8 @@ class InstrumentQuoteDisplayUiTest {
         rule.onNodeWithTag("eodhd-confirm-text", useUnmergedTree = true)
             .assertTextContains(zhContext.resources.getQuantityString(DesignR.plurals.quote_eodhd_calls_needed, 1, 1),
                 substring = true)
-            .assertTextContains("116", substring = true)
+            .assertTextContains("16", substring = true)
+            .assertTextContains(text(DesignR.string.quote_eodhd_calls_extra, 100), substring = true)
         rule.onNodeWithTag("eodhd-confirm-cancel").performClick()
         rule.waitForIdle()
         assertEquals(listOf("account"), sync.calls)

@@ -113,7 +113,10 @@ class InstrumentQuoteLinkUiTest {
             calls += "history:$instrumentId"
             return QuoteFetchResult(250, CLOSE_DAY - 364, CLOSE_DAY, truncated = true)
         }
-        override suspend fun refreshNow() { calls += "refresh" }
+        override suspend fun startDaily(instrumentId: Long): QuoteSyncError? {
+            calls += "daily"
+            return null
+        }
     }
 
     @Before fun prepare() {
@@ -206,7 +209,8 @@ class InstrumentQuoteLinkUiTest {
         // Searching EODHD as well costs a call, so it is confirmed with the calls left: 16 daily and 100 bonus.
         node("instrument-quote-search-eodhd").performClick()
         waitFor("eodhd-confirm")
-        confirmText().assertTextContains(oneCall(), substring = true).assertTextContains("116", substring = true)
+        confirmText().assertTextContains(oneCall(), substring = true).assertTextContains("16", substring = true)
+            .assertTextContains(text(DesignR.string.quote_eodhd_calls_extra, 100), substring = true)
             .assertTextContains(text(InvestR.string.instrument_quote_search_detail, "spy"), substring = true)
         rule.onNodeWithTag("eodhd-confirm-cancel").performClick()
         rule.waitForIdle()
@@ -230,7 +234,7 @@ class InstrumentQuoteLinkUiTest {
         val saved = stored(vm.submission.value.result!!.id)
         assertEquals(InstrumentQuoteLink("SPY.US", "SPY", true), saved.quoteLink)
         assertEquals(68_125_000L, saved.currentPriceE5)
-        assertEquals("refresh", sync.calls.last())
+        assertEquals("daily", sync.calls.last())
     }
 
     @Test fun with_only_eodhd_every_search_is_confirmed_and_the_currency_must_match() {
@@ -296,7 +300,7 @@ class InstrumentQuoteLinkUiTest {
         save()
         rule.waitUntil(10_000) { closed }
         assertEquals(InstrumentQuoteLink("SPY.US", "SPY", true), stored(id).quoteLink)
-        assertEquals("refresh", sync.calls.last())
+        assertEquals("daily", sync.calls.last())
         // Opened again, Finnhub sets the price; removing the link lets it be typed in the same save.
         open(id, sync)
         input("instrument-edit-price").assertIsNotEnabled()

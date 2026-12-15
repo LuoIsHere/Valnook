@@ -5,9 +5,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.quote.MemoryQuoteKeyStore
+import dev.valnook.data.quote.QuoteKeyStore
+import dev.valnook.data.repository.RoomDataMaintenance
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.model.Currency
+import dev.valnook.domain.model.DomainException
+import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.quote.InstrumentQuoteLink
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
@@ -30,8 +34,12 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -51,13 +59,20 @@ class QuoteSyncCoordinatorTest {
         override fun instant(): Instant = now
     }
 
-    /** Finnhub's answer per code: a price and its time, or a status. */
+    /** Finnhub's answer per code: a price and its time, the close before it where it gives one, or a status. */
     private val finnhubQuotes = mutableMapOf<String, Pair<String, Long>>()
+    private val finnhubPrevious = mutableMapOf<String, String>()
     private var finnhubStatus = 200
+    private val finnhubStatuses = mutableMapOf<String, Int>()
+    /** Runs as each Finnhub request arrives, before it is answered. */
+    private var onFinnhub: suspend (String) -> Unit = {}
     private val finnhubAsked = mutableListOf<String>()
     /** EODHD's closes per code, by ISO date. */
     private val eodhdCloses = mutableMapOf<String, Map<String, String>>()
     private var eodhdStatus = 200
+    private val eodhdStatuses = mutableMapOf<String, Int>()
+    /** The first day EODHD gives an account; asked for an earlier one, it says the answer stops there. */
+    private var eodhdLimit: String? = null
     private val eodhdAsked = mutableListOf<String>()
     /** The start each EODHD request asked for; null when it asked for none. */
     private val eodhdFrom = mutableListOf<String?>()
@@ -83,18 +98,25 @@ class QuoteSyncCoordinatorTest {
             if (url.host == "finnhub.io") {
                 val symbol = url.parameters["symbol"].orEmpty()
                 finnhubAsked += symbol
-                if (finnhubStatus != 200) return@MockEngine respond("{}", HttpStatusCode.fromValue(finnhubStatus), json)
+                onFinnhub(symbol)
+                val status = finnhubStatuses[symbol] ?: finnhubStatus
+                if (status != 200) return@MockEngine respond("{}", HttpStatusCode.fromValue(status), json)
                 val (price, time) = finnhubQuotes[symbol] ?: ("0" to 0L)
-                respond("""{"c":$price,"pc":1,"t":$time}""", HttpStatusCode.OK, json)
+                respond("""{"c":$price,"pc":${finnhubPrevious[symbol] ?: 0},"t":$time}""", HttpStatusCode.OK, json)
             } else {
                 val symbol = url.encodedPath.substringAfterLast('/')
                 eodhdAsked += symbol
                 eodhdFrom += url.parameters["from"]
-                if (eodhdStatus != 200) return@MockEngine respond("{}", HttpStatusCode.fromValue(eodhdStatus), json)
-                val from = url.parameters["from"] ?: "0000-01-01"
+                val status = eodhdStatuses[symbol] ?: eodhdStatus
+                if (status != 200) return@MockEngine respond("{}", HttpStatusCode.fromValue(status), json)
+                if (symbol == "user") return@MockEngine respond("""{"subscriptionType":"free","apiRequests":3,
+                    "dailyRateLimit":20,"extraLimit":0}""", HttpStatusCode.OK, json)
+                val asked = url.parameters["from"] ?: "0000-01-01"
+                val from = maxOf(asked, eodhdLimit ?: asked)
                 val to = url.parameters["to"] ?: "9999-12-31"
                 val rows = eodhdCloses[symbol].orEmpty().filterKeys { it in from..to }.toSortedMap()
-                    .map { (date, close) -> """{"date":"$date","close":$close,"adjusted_close":1}""" }
+                    .map { (date, close) -> """{"date":"$date","close":$close,"adjusted_close":1}""" } +
+                    if (asked < from) listOf("""{"warning":"limited"}""") else emptyList()
                 respond(rows.joinToString(",", "[", "]"), HttpStatusCode.OK, json)
             }
         }
@@ -115,13 +137,14 @@ class QuoteSyncCoordinatorTest {
 
     private var typeId: Long? = null
 
+    private suspend fun relink(id: Long, link: InstrumentQuoteLink?) {
+        commands.execute(SetInstrumentQuoteLink(op(), id, db.instruments().instrument(id)!!.revision, link))
+    }
+
     private suspend fun instrument(symbol: String, link: InstrumentQuoteLink?): Long {
         val type = typeId ?: commands.execute(SaveAssetType(op(), null, "合成基金")).id.also { typeId = it }
         val id = commands.execute(SaveInstrument(op(), null, null, "合成 $symbol", symbol, type, "USD", 10_000_000)).id
-        if (link != null) {
-            val revision = db.instruments().instrument(id)!!.revision
-            commands.execute(SetInstrumentQuoteLink(op(), id, revision, link))
-        }
+        if (link != null) relink(id, link)
         return id
     }
 
@@ -205,16 +228,111 @@ class QuoteSyncCoordinatorTest {
         coordinator.sync(QuoteSyncTrigger.ENABLED)
         assertEquals(1, prices(spy).count { it.third == "FINNHUB" })
 
-        // Monday 15:00 UTC with a time from Monday's session in progress: not final, not stored.
+        // Monday 15:00 UTC with a time from Monday's session in progress: not final, not stored, and the close before
+        // it is Friday's, which is here already.
         at("2026-12-14T15:00:00Z")
         finnhubQuotes["SPY"] = "701" to Instant.parse("2026-12-14T14:59:00Z").epochSecond
+        finnhubPrevious["SPY"] = "700"
         coordinator.sync(QuoteSyncTrigger.MANUAL)
         assertEquals(1, prices(spy).count { it.third == "FINNHUB" })
         assertNull(db.quotes().instrumentState(spy)!!.last_error)
     }
 
     @Test
-    fun missed_weekdays_become_a_gap_that_eodhd_fills_and_holidays_count_as_filled() = runBlocking {
+    fun opened_only_during_sessions_every_close_still_arrives_from_the_next_days_quote() = runBlocking {
+        val spy = instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        enable()
+        // Monday's session is running: what Finnhub calls the previous close is Friday's.
+        at("2026-12-14T14:40:00Z")
+        finnhubQuotes["SPY"] = "702" to Instant.parse("2026-12-14T14:39:00Z").epochSecond
+        finnhubPrevious["SPY"] = "705.29"
+        assertEquals(QuoteSyncOutcome.SUCCEEDED, coordinator.sync(QuoteSyncTrigger.START))
+        assertEquals(Triple("2026-12-11", 70_529_000L, "FINNHUB"), prices(spy).last())
+        assertEquals(day(12, 11), coordinator.observeStatus().first().lastCheckedDay)
+        // Tuesday's session: Monday's close, and no day is missing in between.
+        at("2026-12-15T15:00:00Z")
+        finnhubQuotes["SPY"] = "698" to Instant.parse("2026-12-15T14:59:00Z").epochSecond
+        finnhubPrevious["SPY"] = "697.43"
+        coordinator.sync(QuoteSyncTrigger.START)
+        assertEquals(listOf("2026-12-11", "2026-12-14"), prices(spy).filter { it.third == "FINNHUB" }.map { it.first })
+        assertTrue(actions.observeGaps().first().isEmpty())
+        // Over Christmas the previous close is the last trading day's, not the holiday's.
+        at("2026-12-28T15:00:00Z")
+        finnhubQuotes["SPY"] = "710" to Instant.parse("2026-12-28T14:59:00Z").epochSecond
+        finnhubPrevious["SPY"] = "709"
+        coordinator.sync(QuoteSyncTrigger.START)
+        assertEquals(Triple("2026-12-24", 70_900_000L, "FINNHUB"), prices(spy).last())
+        assertEquals((15..18).map { day(12, it) } + (21..23).map { day(12, it) }, actions.observeGaps().first().single().days)
+    }
+
+    @Test
+    fun a_close_not_out_yet_leaves_the_day_open_and_only_that_instrument_is_asked_again() = runBlocking {
+        val spy = instrument("SPY", InstrumentQuoteLink(null, "SPY", autoUpdate = true))
+        val late = instrument("LATE", InstrumentQuoteLink(null, "LATE", autoUpdate = true))
+        finnhubQuotes["SPY"] = "700" to closeTime(day(12, 8))
+        // Finnhub still shows Monday for this one.
+        finnhubQuotes["LATE"] = "10" to closeTime(day(12, 7))
+        enable()
+        at("2026-12-08T22:05:00Z")
+        assertEquals(QuoteSyncOutcome.SUCCEEDED, coordinator.sync(QuoteSyncTrigger.START))
+        assertNull(coordinator.observeStatus().first().lastCheckedDay)
+        assertEquals(Triple("2026-12-07", 1_000_000L, "FINNHUB"), prices(late).last())
+        // Not again within half an hour; then only the one still waiting.
+        at("2026-12-08T22:20:00Z")
+        assertEquals(QuoteSyncOutcome.SKIPPED, coordinator.sync(QuoteSyncTrigger.START))
+        at("2026-12-08T22:40:00Z")
+        finnhubQuotes["LATE"] = "11" to closeTime(day(12, 8))
+        coordinator.sync(QuoteSyncTrigger.START)
+        assertEquals(listOf("SPY", "LATE", "LATE"), finnhubAsked)
+        assertEquals(day(12, 8), coordinator.observeStatus().first().lastCheckedDay)
+        assertEquals(Triple("2026-12-08", 1_100_000L, "FINNHUB"), prices(late).last())
+        assertEquals(1, prices(spy).count { it.third == "FINNHUB" })
+    }
+
+    @Test
+    fun the_price_typed_for_a_new_instrument_gives_way_to_its_first_close() = runBlocking {
+        enable()
+        // Tuesday 10:00 in Shanghai: the latest close is Monday's, which took effect before the typed price.
+        at("2026-12-08T02:00:00Z")
+        finnhubQuotes["SPY"] = "700" to closeTime(day(12, 7))
+        val spy = instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        assertNull(actions.startDaily(spy))
+        assertEquals(listOf(Triple("2026-12-07", 70_000_000L, "FINNHUB")), prices(spy))
+        assertEquals(70_000_000L, db.instruments().instrument(spy)!!.current_price_e5)
+        // Turned off, typed and turned on again: the close is here already, but the price follows it again at once.
+        relink(spy, InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = false))
+        commands.execute(UpdateInstrumentPrices(op(), listOf(InstrumentPriceChange(spy,
+            db.instruments().instrument(spy)!!.revision, 12_300_000))))
+        relink(spy, InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        assertNull(actions.startDaily(spy))
+        assertEquals(listOf(Triple("2026-12-07", 70_000_000L, "FINNHUB")), prices(spy))
+        assertEquals(70_000_000L, db.instruments().instrument(spy)!!.current_price_e5)
+    }
+
+    @Test
+    fun another_code_starts_over_from_its_own_closes() = runBlocking {
+        val id = instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        enable()
+        at("2026-12-07T22:30:00Z")
+        finnhubQuotes["SPY"] = "700" to closeTime(day(12, 7))
+        coordinator.sync(QuoteSyncTrigger.START)
+        at("2026-12-09T22:30:00Z")
+        finnhubQuotes["SPY"] = "702" to closeTime(day(12, 9))
+        finnhubQuotes["VOO"] = "640" to closeTime(day(12, 9))
+        coordinator.sync(QuoteSyncTrigger.START)
+        assertEquals(1, actions.observeGaps().first().size)
+        // The other code's close for the same day is stored, not taken for one already here, and the days missing for
+        // the old code go with it.
+        relink(id, InstrumentQuoteLink("VOO.US", "VOO", autoUpdate = true))
+        assertNull(db.quotes().instrumentState(id)!!.last_close_day)
+        assertTrue(actions.observeGaps().first().isEmpty())
+        assertNull(actions.startDaily(id))
+        assertEquals(listOf(Triple("2026-12-09", 64_000_000L, "FINNHUB")), prices(id).filter { it.third == "FINNHUB" })
+        assertTrue(actions.observeGaps().first().isEmpty())
+    }
+
+    @Test
+    fun missed_days_become_a_gap_that_eodhd_fills_and_days_it_has_no_close_for_are_settled() = runBlocking {
         val spy = instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
         enable()
         at("2026-12-07T22:30:00Z")
@@ -230,10 +348,12 @@ class QuoteSyncCoordinatorTest {
         assertEquals("SPY.US", gaps.single().eodhdSymbol)
         assertEquals("合成 SPY", gaps.single().instrumentName)
 
-        // EODHD has Tuesday only: Wednesday was (say) a holiday.
+        // EODHD has Tuesday only: it had no close for Wednesday.
         eodhdCloses["SPY.US"] = mapOf("2026-12-08" to "701.5")
-        val result = actions.fillGaps(gaps.single().ids)
-        assertEquals(1, result.stored)
+        val fill = actions.fillGaps(gaps.single().ids)
+        assertEquals(1, fill.filled)
+        assertEquals(1, fill.result.stored)
+        assertNull(fill.error)
         assertEquals(listOf("SPY.US"), eodhdAsked)
         assertEquals(listOf("2026-12-07", "2026-12-08", "2026-12-10"),
             prices(spy).filter { it.third != "MANUAL" }.map { it.first })
@@ -241,6 +361,51 @@ class QuoteSyncCoordinatorTest {
         assertTrue(actions.observeGaps().first().isEmpty())
         // Filling never moves the current price back to an older day.
         assertEquals(70_300_000L, db.instruments().instrument(spy)!!.current_price_e5)
+    }
+
+    /** Monday's and Thursday's closes for [symbols], which leaves Tuesday and Wednesday missing. */
+    private suspend fun missTuesdayAndWednesday(vararg symbols: String) {
+        symbols.forEach { instrument(it, InstrumentQuoteLink("$it.US", it, autoUpdate = true)) }
+        enable()
+        for (dayOfMonth in listOf(7, 10)) {
+            at("2026-12-${dayOfMonth.toString().padStart(2, '0')}T22:30:00Z")
+            symbols.forEach { finnhubQuotes[it] = "700" to closeTime(day(12, dayOfMonth)) }
+            coordinator.sync(QuoteSyncTrigger.START)
+        }
+    }
+
+    @Test
+    fun days_before_the_history_an_account_gets_stay_missing() = runBlocking {
+        missTuesdayAndWednesday("SPY")
+        eodhdCloses["SPY.US"] = mapOf("2026-12-08" to "701", "2026-12-09" to "702", "2026-12-10" to "703")
+        // The account's history starts after both days: nothing came back, and nothing is settled.
+        eodhdLimit = "2026-12-10"
+        val none = actions.fillGaps(actions.observeGaps().first().single().ids)
+        assertEquals(0, none.result.stored)
+        assertTrue(none.result.truncated)
+        assertEquals(listOf(day(12, 8), day(12, 9)), actions.observeGaps().first().single().days)
+        // It starts on Wednesday: Wednesday is filled, and only Tuesday is still shown as missing.
+        eodhdLimit = "2026-12-09"
+        actions.fillGaps(actions.observeGaps().first().single().ids)
+        assertEquals(listOf(day(12, 8)), actions.observeGaps().first().single().days)
+    }
+
+    @Test
+    fun filling_goes_on_past_one_unknown_code_and_says_what_is_left() = runBlocking {
+        missTuesdayAndWednesday("SPY", "VOO")
+        val ids = actions.observeGaps().first().flatMap { it.ids }
+        eodhdCloses["VOO.US"] = mapOf("2026-12-08" to "600", "2026-12-09" to "601")
+        eodhdStatuses["SPY.US"] = 404
+        val fill = actions.fillGaps(ids)
+        assertEquals(1, fill.filled)
+        assertEquals(1, fill.left)
+        assertEquals(QuoteSyncError.NOT_FOUND, fill.error)
+        assertEquals(2, fill.result.stored)
+        assertEquals("合成 SPY", actions.observeGaps().first().single().instrumentName)
+        // With today's calls used up nothing is left to ask, and nothing filled is a plain failure.
+        eodhdStatuses.clear()
+        eodhdStatus = 402
+        assertEquals(QuoteSyncError.QUOTA_EXCEEDED, failure { actions.fillGaps(ids) })
     }
 
     @Test
@@ -258,7 +423,7 @@ class QuoteSyncCoordinatorTest {
         actions.ignoreGaps(gap.ids)
         assertTrue(actions.observeGaps().first().isEmpty())
         // Filling ignored gaps does nothing and spends no call.
-        assertEquals(0, actions.fillGaps(gap.ids).stored)
+        assertEquals(0, actions.fillGaps(gap.ids).result.stored)
         assertTrue(eodhdAsked.isEmpty())
     }
 
@@ -304,9 +469,166 @@ class QuoteSyncCoordinatorTest {
         assertEquals(1, finnhubAsked.size)
         // A new key lets the next start-up try again.
         finnhubStatus = 200
-        actions.saveKey(QuoteProviderId.FINNHUB, " another-synthetic-key ")
+        assertNull(actions.saveKey(QuoteProviderId.FINNHUB, " another-synthetic-key ").unchecked)
         assertEquals("another-synthetic-key", keys.read(QuoteProviderId.FINNHUB))
-        assertNull(coordinator.observeStatus().first().lastError)
+        assertTrue(QuoteProviderId.FINNHUB in coordinator.observeStatus().first().verifiedKeys)
+    }
+
+    @Test
+    fun one_instruments_unreadable_answer_does_not_stop_the_others_but_a_failing_service_does() = runBlocking {
+        val odd = instrument("ODD", InstrumentQuoteLink(null, "ODD", autoUpdate = true))
+        val bad = instrument("BAD", InstrumentQuoteLink(null, "BAD", autoUpdate = true))
+        val spy = instrument("SPY", InstrumentQuoteLink(null, "SPY", autoUpdate = true))
+        finnhubQuotes["ODD"] = "\"n/a\"" to closeTime(day(12, 8))
+        finnhubStatuses["BAD"] = 422
+        finnhubQuotes["SPY"] = "700" to closeTime(day(12, 8))
+        enable()
+        at("2026-12-08T22:30:00Z")
+        assertEquals(QuoteSyncOutcome.SUCCEEDED, coordinator.sync(QuoteSyncTrigger.START))
+        val status = coordinator.observeStatus().first()
+        assertEquals(QuoteSyncError.PARSE, status.instruments.getValue(odd).lastError)
+        assertEquals(QuoteSyncError.SERVICE, status.instruments.getValue(bad).lastError)
+        assertEquals(1, prices(spy).count { it.third == "FINNHUB" })
+        assertEquals(day(12, 8), status.lastCheckedDay)
+        // A 500 is about the service: the rest is not asked, and the day is tried again half an hour later.
+        finnhubAsked.clear()
+        finnhubStatus = 500
+        finnhubStatuses.clear()
+        at("2026-12-09T22:30:00Z")
+        assertEquals(QuoteSyncOutcome.FAILED, coordinator.sync(QuoteSyncTrigger.START))
+        assertEquals(1, finnhubAsked.size)
+        assertEquals(day(12, 8), coordinator.observeStatus().first().lastCheckedDay)
+        assertEquals(QuoteSyncOutcome.SKIPPED, coordinator.sync(QuoteSyncTrigger.START))
+        at("2026-12-09T23:01:00Z")
+        assertEquals(QuoteSyncOutcome.FAILED, coordinator.sync(QuoteSyncTrigger.START))
+    }
+
+    @Test
+    fun a_close_that_could_not_be_stored_is_fetched_again_the_same_day() = runBlocking {
+        val spy = instrument("SPY", InstrumentQuoteLink(null, "SPY", autoUpdate = true))
+        finnhubQuotes["SPY"] = "700" to closeTime(day(12, 8))
+        enable()
+        var refuse = true
+        coordinator.attach { block ->
+            if (refuse) {
+                refuse = false
+                throw DomainException(ErrorCode.STALE_RECORD)
+            }
+            block()
+        }
+        at("2026-12-08T22:30:00Z")
+        assertEquals(QuoteSyncOutcome.SUCCEEDED, coordinator.sync(QuoteSyncTrigger.START))
+        val status = coordinator.observeStatus().first()
+        assertEquals(QuoteSyncError.CHANGED, status.instruments.getValue(spy).lastError)
+        assertNull(status.lastCheckedDay)
+        at("2026-12-08T23:01:00Z")
+        coordinator.sync(QuoteSyncTrigger.START)
+        assertEquals(1, prices(spy).count { it.third == "FINNHUB" })
+        assertEquals(day(12, 8), coordinator.observeStatus().first().lastCheckedDay)
+    }
+
+    @Test
+    fun an_update_turned_off_or_cleared_midway_asks_no_more_and_records_nothing() = runBlocking {
+        listOf("AAA", "BBB", "CCC").forEach { symbol ->
+            instrument(symbol, InstrumentQuoteLink(null, symbol, autoUpdate = true))
+            finnhubQuotes[symbol] = "10" to closeTime(day(12, 8))
+        }
+        enable()
+        at("2026-12-08T22:30:00Z")
+        onFinnhub = { actions.setAutoEnabled(false) }
+        assertEquals(QuoteSyncOutcome.DISCARDED, coordinator.sync(QuoteSyncTrigger.START))
+        assertEquals(1, finnhubAsked.size)
+        assertNull(coordinator.observeStatus().first().lastRunAtMs)
+        // All data cleared while a request is out: the record stays as a first launch leaves it.
+        finnhubAsked.clear()
+        enable()
+        onFinnhub = { RoomDataMaintenance(db, clock).clearBusinessData() }
+        assertEquals(QuoteSyncOutcome.DISCARDED, coordinator.sync(QuoteSyncTrigger.START))
+        assertEquals(1, finnhubAsked.size)
+        assertNull(db.quotes().localState())
+        assertTrue(db.quotes().instrumentStates().isEmpty())
+    }
+
+    @Test
+    fun a_key_store_that_fails_is_a_recorded_failure() = runBlocking {
+        instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        enable()
+        at("2026-12-08T22:30:00Z")
+        val broken = object : QuoteKeyStore by keys {
+            override fun read(provider: QuoteProviderId): String? = error("keystore busy")
+            override fun write(provider: QuoteProviderId, key: String) = error("keystore busy")
+        }
+        val http = QuoteHttp(MockEngine { _ -> respond("""{"c":700,"t":${closeTime(day(12, 8))}}""", HttpStatusCode.OK,
+            headersOf(HttpHeaders.ContentType, "application/json")) })
+        val local = QuoteSyncCoordinator(db, broken, FinnhubClient(http), EodhdClient(http), clock)
+        assertEquals(QuoteSyncOutcome.FAILED, local.sync(QuoteSyncTrigger.START))
+        assertEquals(QuoteSyncError.STORAGE, local.observeStatus().first().lastError)
+        assertEquals(QuoteSyncError.STORAGE, local.observeNotice().first()!!.error)
+        assertEquals(QuoteSyncOutcome.SKIPPED, local.sync(QuoteSyncTrigger.START))
+        val localActions = local.actions { it() }
+        assertEquals(QuoteSyncError.STORAGE, failure { localActions.finnhubQuote("SPY") })
+        assertEquals(QuoteSyncError.STORAGE, failure { localActions.saveKey(QuoteProviderId.FINNHUB, "synthetic-new") })
+    }
+
+    @Test
+    fun a_key_is_saved_only_once_the_service_took_it() = runBlocking {
+        // Refused, or not a key at all: the one saved stays, and works on.
+        eodhdStatus = 401
+        assertEquals(QuoteSyncError.KEY_INVALID, failure { actions.saveKey(QuoteProviderId.EODHD, "pasted-by-mistake") })
+        assertEquals(QuoteSyncError.KEY_INVALID, failure { actions.saveKey(QuoteProviderId.EODHD, "two words") })
+        assertEquals(1, eodhdAsked.size)
+        assertEquals("synthetic-eodhd", keys.read(QuoteProviderId.EODHD))
+        // The service cannot be asked: a key that may be wrong does not replace the one here, but a first one is kept.
+        eodhdStatus = 503
+        assertEquals(QuoteSyncError.SERVICE, failure { actions.saveKey(QuoteProviderId.EODHD, "new-synthetic") })
+        assertEquals("synthetic-eodhd", keys.read(QuoteProviderId.EODHD))
+        actions.clearKey(QuoteProviderId.EODHD)
+        assertEquals(QuoteSyncError.SERVICE, actions.saveKey(QuoteProviderId.EODHD, "new-synthetic").unchecked)
+        assertEquals("new-synthetic", keys.read(QuoteProviderId.EODHD))
+        assertTrue(QuoteProviderId.EODHD !in coordinator.observeStatus().first().verifiedKeys)
+        // Taken: saved as checked, with the account it belongs to.
+        eodhdStatus = 200
+        val saved = actions.saveKey(QuoteProviderId.EODHD, " newer-synthetic ")
+        assertNull(saved.unchecked)
+        assertEquals(3, saved.account!!.usedToday)
+        assertEquals("newer-synthetic", keys.read(QuoteProviderId.EODHD))
+        assertTrue(QuoteProviderId.EODHD in coordinator.observeStatus().first().verifiedKeys)
+    }
+
+    @Test
+    fun removing_finnhubs_key_turns_daily_updates_off() = runBlocking {
+        enable()
+        actions.clearKey(QuoteProviderId.EODHD)
+        assertTrue(coordinator.observeStatus().first().autoEnabled)
+        actions.clearKey(QuoteProviderId.FINNHUB)
+        val status = coordinator.observeStatus().first()
+        assertTrue(!status.autoEnabled)
+        assertTrue(status.savedKeys.isEmpty())
+    }
+
+    @Test
+    fun a_fetch_already_paid_for_is_stored_though_its_screen_is_gone() = runBlocking {
+        val id = instrument("SPY", InstrumentQuoteLink("SPY.US", null, autoUpdate = false))
+        at("2026-12-09T09:00:00Z")
+        val asked = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<Unit>()
+        val http = QuoteHttp(MockEngine { _ ->
+            asked.complete(Unit)
+            answer.await()
+            respond("""[{"date":"2026-12-07","close":700}]""", HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType, "application/json"))
+        })
+        val local = QuoteSyncCoordinator(db, keys, FinnhubClient(http), EodhdClient(http), clock).actions { it() }
+        val screen = launch { local.fetchHistory(id) }
+        asked.await()
+        screen.cancelAndJoin()
+        answer.complete(Unit)
+        withTimeout(10_000) { db.quotes().observeInstrumentStates().first { rows -> rows.any { it.last_close_day == day(12, 7) } } }
+        assertEquals(1, prices(id).count { it.third == "EODHD" })
+        // A failure is kept with the instrument, for when its page is opened again.
+        eodhdStatus = 402
+        assertEquals(QuoteSyncError.QUOTA_EXCEEDED, failure { actions.fetchHistory(id) })
+        assertEquals(QuoteSyncError.QUOTA_EXCEEDED, coordinator.observeStatus().first().instruments.getValue(id).lastError)
     }
 
     @Test

@@ -79,7 +79,7 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
                 is DeleteInstrument -> instrumentDeletion.delete(command, now)
                 is SaveInstrument -> instruments.save(command, now)
                 is UpdateInstrumentPrices -> instruments.updatePrices(command, now)
-                is SetInstrumentQuoteLink -> instruments.setQuoteLink(command, now)
+                is SetInstrumentQuoteLink -> instruments.setQuoteLink(command, clock.zone, now)
                 is ApplyQuotedCloses -> instruments.applyCloses(command, clock.zone, now)
                 is CreateInvestmentPosition -> positions.create(command, now)
                 is SetCashBalance -> accounts.setBalance(command, now)
@@ -138,7 +138,7 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
                 ?.let { first -> minOf(first, command.replaceFrom ?: first).coerceAtLeast(baseline) }
             // Only a replaced code changes prices: those it brought go, from the first of them.
             is SetInstrumentQuoteLink -> InstrumentCommandHandler
-                .replacedSources(db.quotes().link(command.instrumentId), command.link)
+                .replacedSources(db, command.instrumentId, command.link)
                 .mapNotNull { db.quotes().earliestPriceOf(command.instrumentId, it.name) }
                 .minOrNull()?.let { day(it).coerceAtLeast(baseline) }
             is SaveInstrument -> {

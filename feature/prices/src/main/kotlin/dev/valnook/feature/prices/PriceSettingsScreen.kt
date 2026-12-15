@@ -41,6 +41,8 @@ import dev.valnook.designsystem.PrimaryButton
 import dev.valnook.designsystem.SecondaryButton
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.SwitchRow
+import dev.valnook.designsystem.ValnookDialog
+import dev.valnook.designsystem.ValnookTextButton
 import dev.valnook.designsystem.ValnookTextField
 import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.designsystem.providerName
@@ -49,6 +51,7 @@ import dev.valnook.designsystem.rememberClockFormatter
 import dev.valnook.designsystem.shortDateText
 import dev.valnook.designsystem.utcHourText
 import dev.valnook.domain.quote.QuoteProviderId
+import dev.valnook.domain.quote.QuoteSyncError
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -104,6 +107,7 @@ private fun KeyCard(provider: QuoteProviderId, ui: PriceSettingsUi, vm: PriceSet
     val draft = ui.drafts[provider].orEmpty()
     val busy = ui.busy == provider
     val enabled = ui.busy == null
+    var clearing by remember { mutableStateOf(false) }
     GlassCard(Modifier.testTag("price-$tag")) {
         Column(Modifier.fillMaxWidth().padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Text(providerName(provider), style = MaterialTheme.typography.titleMedium)
@@ -121,7 +125,7 @@ private fun KeyCard(provider: QuoteProviderId, ui: PriceSettingsUi, vm: PriceSet
                     ui.verified(provider) -> stringResource(R.string.prices_key_verified)
                     else -> stringResource(R.string.prices_key_unchecked)
                 },
-                error = ui.errors[provider]?.let { quoteErrorText(it) })
+                error = ui.errors[provider]?.let { keyErrorText(it, ui.saved(provider), draft.isNotEmpty()) })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 SecondaryButton(stringResource(R.string.prices_key_paste), {
                     clipboardText(context)?.let { vm.edit(provider, it) }
@@ -134,10 +138,41 @@ private fun KeyCard(provider: QuoteProviderId, ui: PriceSettingsUi, vm: PriceSet
                 }
             }
             if (ui.saved(provider) && draft.isEmpty()) DangerButton(stringResource(R.string.prices_key_clear),
-                { vm.clear(provider) }, Modifier.fillMaxWidth().testTag("price-$tag-clear"), enabled = enabled)
+                { clearing = true }, Modifier.fillMaxWidth().testTag("price-$tag-clear"), enabled = enabled)
             extra()
         }
     }
+    if (clearing) ClearKeyDialog(provider, { clearing = false }) {
+        clearing = false
+        vm.clear(provider)
+    }
+}
+
+/** Why a key could not be saved or checked, and which key is in use now. */
+@Composable
+private fun keyErrorText(error: QuoteSyncError, saved: Boolean, pasted: Boolean): String = stringResource(when {
+    pasted && saved -> R.string.prices_key_kept
+    pasted -> R.string.prices_key_not_saved
+    else -> R.string.prices_key_saved_unchecked
+}, quoteErrorText(error))
+
+@Composable
+private fun ClearKeyDialog(provider: QuoteProviderId, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    ValnookDialog(onCancel, modifier = Modifier.testTag("price-clear-dialog"),
+        title = { Text(stringResource(R.string.prices_key_clear_title, providerName(provider))) },
+        text = {
+            Text(stringResource(when (provider) {
+                QuoteProviderId.EODHD -> R.string.prices_key_clear_eodhd
+                QuoteProviderId.FINNHUB -> R.string.prices_key_clear_finnhub
+            }), Modifier.testTag("price-clear-text"))
+        },
+        confirmButton = {
+            ValnookTextButton(stringResource(R.string.prices_key_clear_confirm), onConfirm,
+                Modifier.testTag("price-clear-ok"), danger = true)
+        },
+        dismissButton = {
+            ValnookTextButton(stringResource(R.string.prices_cancel), onCancel, Modifier.testTag("price-clear-cancel"))
+        })
 }
 
 /** The first line of text on the clipboard, without spaces; null when there is none. */
@@ -157,9 +192,12 @@ private fun EodhdAccount(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
             if (account != null) {
                 Text(stringResource(if (account.paid) R.string.prices_account_paid else R.string.prices_account_free),
                     style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.prices_account_usage, account.usedToday, account.remaining,
+                Text(stringResource(R.string.prices_account_usage, account.usedToday, account.dailyLimit,
                     utcHourText(EODHD_RESET_UTC_HOUR)), Modifier.testTag("price-eodhd-usage"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (account.extraLeft > 0) Text(stringResource(R.string.prices_account_extra, account.extraLeft),
+                    Modifier.testTag("price-eodhd-extra"), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 Text(stringResource(if (ui.accountLoading) R.string.prices_account_loading else R.string.prices_account_unknown),
                     Modifier.testTag("price-eodhd-usage"), style = MaterialTheme.typography.bodySmall,

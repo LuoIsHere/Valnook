@@ -11,10 +11,12 @@ import dev.valnook.domain.quote.QuoteFetchResult
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSearchResult
 import dev.valnook.domain.quote.QuoteSync
+import dev.valnook.domain.quote.QuoteSyncError
 import dev.valnook.domain.quote.QuoteSyncStatus
 import dev.valnook.domain.quote.QuotedClose
 import dev.valnook.domain.quote.UnavailableQuoteSync
 import dev.valnook.domain.repository.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
@@ -58,6 +60,8 @@ class InstrumentQuoteEditTest {
         val executed = mutableListOf<FinancialCommand>()
         private val results = mutableMapOf<String, OperationResult>()
         var failLinkOnce = false
+        /** The price left once another code's closes are gone. */
+        var priceAfterLink: Long? = null
         override fun observeInstruments() = flowOf(listOf(instrument))
         override fun observeInstrument(id: Long) = flowOf<Instrument?>(instrument)
         override fun observePriceHistory(instrumentId: Long, limit: Int) =
@@ -81,7 +85,8 @@ class InstrumentQuoteEditTest {
                         failLinkOnce = false
                         throw IllegalStateException("lost")
                     }
-                    instrument = instrument.copy(quoteLink = command.link, revision = instrument.revision + 1)
+                    instrument = instrument.copy(quoteLink = command.link, revision = instrument.revision + 1,
+                        currentPriceE5 = priceAfterLink ?: instrument.currentPriceE5)
                 }
                 else -> error("unexpected")
             }
@@ -96,19 +101,26 @@ class InstrumentQuoteEditTest {
         var finnhub = listOf(QuoteSearchResult(QuoteProviderId.FINNHUB, "SPY", "SPY", "SPDR S&P 500 ETF", "ETP", "US", "USD"))
         var eodhd = listOf(QuoteSearchResult(QuoteProviderId.EODHD, "600519.SHG", "600519", "Kweichow Moutai", "Common Stock",
             "SHG", "CNY", QuotedClose(20_430, 150_000_000)))
+        var dailyError: QuoteSyncError? = null
+        /** Holds a quote back until completed. */
+        var held: CompletableDeferred<Unit>? = null
         override fun observeStatus() = status
         override suspend fun account(): QuoteAccount { calls += "account"; return QuoteAccount(false, 1, 20, 0) }
         override suspend fun searchFinnhub(query: String): List<QuoteSearchResult> { calls += "finnhub:$query"; return finnhub }
         override suspend fun searchEodhd(query: String): List<QuoteSearchResult> { calls += "eodhd:$query"; return eodhd }
         override suspend fun finnhubQuote(symbol: String): FinnhubQuote {
             calls += "quote:$symbol"
+            held?.await()
             return FinnhubQuote(68_125_000, 20_431L * 86_400 + 72_000)
         }
         override suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult {
             calls += "history:$instrumentId"
             return QuoteFetchResult(250, 20_066, 20_431, truncated = true)
         }
-        override suspend fun refreshNow() { calls += "refresh" }
+        override suspend fun startDaily(instrumentId: Long): QuoteSyncError? {
+            calls += "daily:$instrumentId"
+            return dailyError
+        }
     }
 
     private val existing = Instrument(7, "Moutai", "600519.SH", 1, "ETF", Currency.of("CNY"), 140_000_000, false, 3, 0)
@@ -144,8 +156,77 @@ class InstrumentQuoteEditTest {
         val link = store.executed[1] as SetInstrumentQuoteLink
         assertEquals(InstrumentQuoteLink("SPY.US", "SPY", true), link.link)
         assertEquals(1L, link.expectedRevision)
-        assertEquals("refresh", quotes.calls.last())
+        assertEquals("daily:9", quotes.calls.last())
         assertTrue(vm.consumeSuccess())
+        vm.end()
+    }
+
+    @Test fun choosing_another_result_replaces_what_the_first_one_filled_in_but_nothing_typed() = runTest(dispatcher) {
+        val store = Store(existing.copy(id = 9, name = "", symbol = "", revision = 0))
+        val quotes = Quotes(QuoteProviderId.entries.toSet()).apply { held = CompletableDeferred() }
+        val vm = editor(store, quotes, id = null)
+        vm.quote.setOn(true)
+        vm.quote.choose(quotes.finnhub.single()); runCurrent()
+        assertEquals("SPY", vm.state.value.symbol)
+        vm.update { it.copy(name = "My fund") }
+        vm.quote.searchAgain()
+        vm.quote.choose(quotes.eodhd.single()); runCurrent()
+        assertEquals("My fund", vm.state.value.name)
+        assertEquals("600519", vm.state.value.symbol)
+        assertEquals("CNY", vm.state.value.currency.code)
+        assertEquals("1500", vm.state.value.priceInput)
+        // The first one's quote arrives late: neither the form nor the chosen result takes it.
+        quotes.held!!.complete(Unit); runCurrent()
+        assertEquals("1500", vm.state.value.priceInput)
+        assertEquals(QuotedClose(20_430, 150_000_000), vm.quote.state.value.candidate?.close)
+        vm.end()
+    }
+
+    @Test fun a_first_update_that_brings_no_close_is_said_before_leaving() = runTest(dispatcher) {
+        val store = Store(existing.copy(symbol = "SPY", currency = Currency.of("USD")))
+        val quotes = Quotes(setOf(QuoteProviderId.FINNHUB)).apply { dailyError = QuoteSyncError.NETWORK }
+        val vm = editor(store, quotes)
+        vm.quote.setOn(true)
+        vm.quote.search(); runCurrent()
+        vm.quote.setAuto(true)
+        vm.submit(); runCurrent()
+        assertEquals(SubmissionPhase.SUCCEEDED, vm.submission.value.phase)
+        assertEquals(QuoteSaveOutcome.DailyFailed(QuoteSyncError.NETWORK), vm.quote.state.value.outcome)
+        assertFalse(vm.consumeSuccess())
+        vm.quote.dismissOutcome()
+        assertTrue(vm.consumeSuccess())
+        vm.end()
+    }
+
+    @Test fun a_daily_update_can_be_turned_off_without_its_key_and_a_newer_close_is_never_overwritten() = runTest(dispatcher) {
+        val linked = existing.copy(symbol = "SPY", currency = Currency.of("USD"),
+            quoteLink = InstrumentQuoteLink("SPY.US", "SPY", true))
+        val store = Store(linked)
+        val vm = editor(store, Quotes(emptySet()))
+        // No key: it cannot be turned on, but it shows as on and turning it off unlocks the price.
+        assertFalse(vm.quote.state.value.autoAllowed)
+        assertTrue(vm.quote.state.value.auto)
+        vm.quote.setAuto(false)
+        assertFalse(vm.quote.state.value.priceLocked)
+        // A close arrived after the form was loaded: saving its older price is a conflict.
+        store.instrument = linked.copy(currentPriceE5 = 141_000_000, revision = 4)
+        vm.submit(); runCurrent()
+        assertEquals(ErrorCode.STALE_RECORD, vm.submission.value.error)
+        assertTrue(store.executed.isEmpty())
+        assertEquals(141_000_000L, store.instrument.currentPriceE5)
+        vm.end()
+    }
+
+    @Test fun a_price_left_alone_follows_what_changing_the_link_makes_of_it() = runTest(dispatcher) {
+        val store = Store(existing.copy(symbol = "SPY", currency = Currency.of("USD"),
+            quoteLink = InstrumentQuoteLink("SPY.US", "SPY", true))).apply { priceAfterLink = 120_000_000 }
+        val vm = editor(store, Quotes(QuoteProviderId.entries.toSet()))
+        vm.quote.setAuto(false)
+        vm.update { it.copy(name = "Index fund") }
+        vm.submit(); runCurrent()
+        assertEquals(SubmissionPhase.SUCCEEDED, vm.submission.value.phase)
+        assertEquals("Index fund", store.instrument.name)
+        assertEquals(120_000_000L, store.instrument.currentPriceE5)
         vm.end()
     }
 

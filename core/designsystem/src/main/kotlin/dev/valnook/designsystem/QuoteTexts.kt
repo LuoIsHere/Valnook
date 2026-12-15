@@ -93,8 +93,12 @@ fun priceSourceLine(sources: Collection<PriceSource>): String? {
 @Composable
 fun EodhdConfirmDialog(calls: Int, account: QuoteAccount?, detail: String?, onCancel: () -> Unit, onConfirm: () -> Unit) {
     val need = pluralStringResource(R.plurals.quote_eodhd_calls_needed, calls, calls)
-    val left = if (account == null) stringResource(R.string.quote_eodhd_calls_unknown)
-        else stringResource(R.string.quote_eodhd_calls_left, account.remaining, utcHourText(EODHD_RESET_UTC_HOUR))
+    val today = if (account == null) stringResource(R.string.quote_eodhd_calls_unknown)
+        else stringResource(R.string.quote_eodhd_calls_left, account.leftToday, utcHourText(EODHD_RESET_UTC_HOUR))
+    // The extra calls are used once today's are gone and never come back, so they are not added to today's.
+    val extra = account?.extraLeft?.takeIf { it > 0 }
+    val left = if (extra == null) today
+        else stringResource(R.string.quote_sentences, today, stringResource(R.string.quote_eodhd_calls_extra, extra))
     ValnookDialog(onCancel, modifier = Modifier.testTag("eodhd-confirm"),
         title = { Text(stringResource(R.string.quote_eodhd_confirm_title)) },
         text = {

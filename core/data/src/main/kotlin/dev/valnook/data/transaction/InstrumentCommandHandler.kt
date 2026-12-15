@@ -4,11 +4,14 @@ import dev.valnook.data.database.*
 import dev.valnook.data.repository.valid_name
 import dev.valnook.domain.model.*
 import dev.valnook.domain.money.DecimalRules as R
+import dev.valnook.domain.quote.InstrumentQuoteLink
 import dev.valnook.domain.quote.PriceSource
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.repository.*
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import org.json.JSONObject
 
 internal class InstrumentCommandHandler(private val db: ValnookDatabase, private val cash: CashWriter,
     private val fault: (TransactionPoint) -> Unit) {
@@ -86,7 +89,7 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
         return OperationResult("INSTRUMENT_PRICES", 0)
     }
 
-    suspend fun setQuoteLink(command: SetInstrumentQuoteLink, now: Long): OperationResult {
+    suspend fun setQuoteLink(command: SetInstrumentQuoteLink, zone: ZoneId, now: Long): OperationResult {
         val old = db.instruments().instrument(command.instrumentId) ?: throw DomainException(ErrorCode.NOT_FOUND)
         if (old.revision != command.expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
         val link = command.link
@@ -95,7 +98,7 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
         }
         val before = db.quotes().link(old.id)
         // A code replaced by another takes the prices it brought: they were another instrument's.
-        val replaced = replacedSources(before, link)
+        val replaced = replacedSources(db, old.id, link)
         replaced.forEach { db.quotes().deletePricesOf(old.id, it.name) }
         if (link == null) {
             db.quotes().deleteLink(old.id)
@@ -104,8 +107,13 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
             db.quotes().saveLink(InstrumentQuoteLinkEntity(old.id, link.eodhdSymbol, link.finnhubSymbol, link.autoUpdate,
                 revision = R.add(before?.revision ?: 0, 1), updated_at_ms = now))
         }
-        // Days found missing were for the daily update; without it there is nothing to fill.
-        if (link?.autoUpdate != true) db.quotes().deleteGaps(old.id)
+        // The fetch record described the old code too: it goes back to the latest close still here.
+        if (link != null && replaced.isNotEmpty()) {
+            val last = db.quotes().latestQuotedPriceAt(old.id)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+            db.quotes().saveInstrumentState(InstrumentQuoteStateEntity(old.id, last_close_day = last))
+        }
+        // Days found missing were for the daily update of the code that had them; without both there is nothing to fill.
+        if (link?.autoUpdate != true || replaced.isNotEmpty()) db.quotes().deleteGaps(old.id)
         if (db.instruments().touch(old.id, old.revision, now) != 1) throw DomainException(ErrorCode.STALE_RECORD)
         if (replaced.isNotEmpty()) followNewestPrice(old.id, now)
         fault(TransactionPoint.AFTER_BUSINESS)
@@ -155,12 +163,30 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
         /** The longest code either service is asked for, as long as an instrument's own symbol may be. */
         const val MAX_SYMBOL = 100
 
-        /** The services whose code [before] had and [after] replaces with another one. */
-        fun replacedSources(before: InstrumentQuoteLinkEntity?, after: dev.valnook.domain.quote.InstrumentQuoteLink?) =
-            listOfNotNull(
-                PriceSource.EODHD.takeIf { before?.eodhd_symbol != null && after?.eodhdSymbol != null &&
-                    before.eodhd_symbol != after.eodhdSymbol },
-                PriceSource.FINNHUB.takeIf { before?.finnhub_symbol != null && after?.finnhubSymbol != null &&
-                    before.finnhub_symbol != after.finnhubSymbol })
+        /**
+         * The services whose closes here belong to another code than the one [link] sets: the code being replaced, or,
+         * when the instrument has none now, the last one it had. Dropping a code keeps its closes, so linking again to
+         * a different one would otherwise mix two instruments' prices. The last code is known from the audit trail; with
+         * its event gone (the history was cleared), the closes stay.
+         */
+        suspend fun replacedSources(db: ValnookDatabase, instrumentId: Long, link: InstrumentQuoteLink?): List<PriceSource> {
+            val before = db.quotes().link(instrumentId)
+            return listOf(
+                Triple(PriceSource.EODHD, before?.eodhd_symbol, link?.eodhdSymbol),
+                Triple(PriceSource.FINNHUB, before?.finnhub_symbol, link?.finnhubSymbol),
+            ).filter { (source, current, next) ->
+                if (next == null) return@filter false
+                val previous = current ?: lastCode(db, instrumentId, source)
+                previous != null && previous != next
+            }.map { it.first }
+        }
+
+        private suspend fun lastCode(db: ValnookDatabase, instrumentId: Long, source: PriceSource): String? {
+            if (db.quotes().earliestPriceOf(instrumentId, source.name) == null) return null
+            val field = if (source == PriceSource.EODHD) "eodhd_symbol" else "finnhub_symbol"
+            return db.quotes().formerLinks(instrumentId.toString()).firstNotNullOfOrNull { record ->
+                JSONObject(record).getJSONObject("quote_link").let { if (it.isNull(field)) null else it.getString(field) }
+            }
+        }
     }
 }
