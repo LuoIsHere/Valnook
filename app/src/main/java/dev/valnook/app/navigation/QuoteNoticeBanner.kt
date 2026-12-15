@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.valnook.app.R
+import dev.valnook.app.lock.LocalContentCovered
 import dev.valnook.designsystem.LocalNoticePalette
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.quoteErrorText
@@ -28,8 +29,9 @@ import kotlinx.coroutines.delay
 
 /**
  * The strip shown over any page when the background daily price update stopped, or the services refused some
- * instruments. Like the exchange rate notice it shows once and is consumed when it hides. A missing or refused
- * Finnhub key is fixed in the price data settings, which a tap on that notice opens.
+ * instruments. Like the exchange rate notice it shows once and is consumed when it hides; its time starts once the
+ * start-up lock no longer covers it. A missing or refused Finnhub key is fixed in the price sources settings, which a
+ * tap on that notice opens.
  */
 @Composable
 internal fun QuoteNoticeBanner(notice: QuoteSyncNotice?, onConsume: (String) -> Unit, onOpenSettings: () -> Unit,
@@ -39,7 +41,9 @@ internal fun QuoteNoticeBanner(notice: QuoteSyncNotice?, onConsume: (String) -> 
     val accessibility = LocalAccessibilityManager.current
     val toSettings = current.error == QuoteSyncError.NO_KEY || current.error == QuoteSyncError.KEY_INVALID
     var visible by remember(current.id) { mutableStateOf(true) }
-    LaunchedEffect(current.id) {
+    val covered = LocalContentCovered.current
+    LaunchedEffect(current.id, covered) {
+        if (covered) return@LaunchedEffect
         delay(accessibility?.calculateRecommendedTimeoutMillis(SHOWN_MS, containsIcons = false, containsText = true,
             containsControls = toSettings) ?: SHOWN_MS)
         visible = false

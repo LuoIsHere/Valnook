@@ -21,7 +21,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -43,6 +45,9 @@ import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.encryption.AppLockState
 import dev.valnook.domain.repository.WalletAuthentication
 import dev.valnook.domain.repository.WalletAuthenticator
+
+/** True while the start-up lock hides the content: something shown for a few seconds then waits until it can be seen. */
+internal val LocalContentCovered = compositionLocalOf { false }
 
 /**
  * Puts the main screen behind the start-up lock. [content] stays composed below, so its pages and unsaved edits are
@@ -69,7 +74,7 @@ internal fun AppLockGate(
                 .focusProperties { onEnter = { if (hidden) cancelFocusChange() } }
                 .focusGroup()
                 .drawWithContent { if (!hidden) drawContent() }
-        ) { content() }
+        ) { CompositionLocalProvider(LocalContentCovered provides hidden, content = content) }
         if (hidden) ValnookTheme {
             if (state.locked) LockScreen(state.failed, onAsk) else Cover()
         }

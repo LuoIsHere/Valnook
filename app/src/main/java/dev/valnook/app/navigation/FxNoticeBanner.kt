@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.valnook.app.R
+import dev.valnook.app.lock.LocalContentCovered
 import dev.valnook.designsystem.LocalNoticePalette
 import dev.valnook.designsystem.Space
 import dev.valnook.domain.fx.FxSyncError
@@ -28,7 +29,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Pink strip over any page after a background exchange rate update failed or left currencies without a rate.
- * Each notice shows once: it is consumed when it hides, after four seconds or a tap. Manual updates never raise one.
+ * Each notice shows once: it is consumed when it hides, after four seconds in view or a tap. Manual updates never
+ * raise one.
  */
 @Composable
 internal fun FxNoticeBanner(notice: FxSyncNotice?, onConsume: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -36,7 +38,9 @@ internal fun FxNoticeBanner(notice: FxSyncNotice?, onConsume: (String) -> Unit, 
     val consume by rememberUpdatedState(onConsume)
     val accessibility = LocalAccessibilityManager.current
     var visible by remember(current.id) { mutableStateOf(true) }
-    LaunchedEffect(current.id) {
+    val covered = LocalContentCovered.current
+    LaunchedEffect(current.id, covered) {
+        if (covered) return@LaunchedEffect
         delay(accessibility?.calculateRecommendedTimeoutMillis(4_000, containsIcons = false, containsText = true,
             containsControls = false) ?: 4_000L)
         visible = false
