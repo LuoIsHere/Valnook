@@ -63,7 +63,8 @@ internal fun EntryProviderScope<NavKey>.investmentEntries(graph: AppGraph, open:
                 direction = Direction.BUY)) },
             onSell = { accountId, positionId -> open(TradeFormKey(accountId, TradeFormMode.CREATE, route.id, positionId,
                 direction = Direction.SELL)) },
-            onDividend = { accountId, positionId -> open(DividendFormKey(accountId, positionId, instrumentId = route.id)) })
+            onDividend = { accountId, positionId -> open(DividendFormKey(accountId, positionId, instrumentId = route.id)) },
+            onPriceSources = { open(PriceSettingsKey) })
     }
     entry<InvestmentAccountPickKey> { route ->
         val vm = pageViewModel { InstrumentDetailViewModel(route.instrumentId, graph.overview, graph.investments, graph.instruments,

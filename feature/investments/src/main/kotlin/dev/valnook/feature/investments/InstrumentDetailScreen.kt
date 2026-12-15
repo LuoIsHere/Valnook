@@ -58,26 +58,28 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
  */
 @Composable fun InstrumentDetail(vm: InstrumentDetailViewModel, contextAccountId: Long?, onTitleReserve: (Int) -> Unit,
     onTrade: (accountId: Long, tradeId: Long, dividend: Boolean) -> Unit, onBuy: (accountId: Long, positionId: Long?) -> Unit,
-    onSell: (accountId: Long, positionId: Long) -> Unit, onDividend: (accountId: Long, positionId: Long) -> Unit = { _, _ -> }) {
+    onSell: (accountId: Long, positionId: Long) -> Unit, onDividend: (accountId: Long, positionId: Long) -> Unit = { _, _ -> },
+    onPriceSources: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     when (val current = state) {
         InstrumentDetailState.Loading -> PageLoading()
         InstrumentDetailState.Failed -> Text(stringResource(R.string.instrument_load_failed))
         InstrumentDetailState.Missing -> EmptyState(stringResource(R.string.instrument_not_found))
         is InstrumentDetailState.Ready -> InstrumentDetailContent(vm, current, contextAccountId, onTitleReserve,
-            onTrade, onBuy, onSell, onDividend)
+            onTrade, onBuy, onSell, onDividend, onPriceSources)
     }
 }
 
 @Composable private fun InstrumentDetailContent(vm: InstrumentDetailViewModel, ready: InstrumentDetailState.Ready,
     contextAccountId: Long?, onTitleReserve: (Int) -> Unit, onTrade: (Long, Long, Boolean) -> Unit,
-    onBuy: (Long, Long?) -> Unit, onSell: (Long, Long) -> Unit, onDividend: (Long, Long) -> Unit) {
+    onBuy: (Long, Long?) -> Unit, onSell: (Long, Long) -> Unit, onDividend: (Long, Long) -> Unit, onPriceSources: () -> Unit) {
     val trades by vm.trades.collectAsStateWithLifecycle()
     // Grouped once per page of trades, not on every recomposition while the header scrolls.
     val tradeDays = remember(trades.rows) { trades.rows.groupBy { it.localDate() } }
     val priceEditor by vm.priceEditor.collectAsStateWithLifecycle()
     val quoteStatus by vm.quoteStatus.collectAsStateWithLifecycle()
-    val eodhdStep by vm.eodhdUpdate.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
+    val missingDays by vm.missingDays.collectAsStateWithLifecycle()
     val month by vm.month.collectAsStateWithLifecycle()
     val filter by vm.accountFilter.collectAsStateWithLifecycle()
     val instrument = ready.instrument
@@ -106,11 +108,6 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
             // Right under the chart while the header is open; scrolls away with the list once it closes.
             if (ready.trend.choosable) item("trend-range") {
                 PriceRangeChoice(ready.trend.range, vm::selectPriceRange, Modifier.padding(bottom = Space.sm)) }
-            // The services whose closes the chart shows, as their terms ask.
-            if (ready.trend.sources.any { it.quoted() }) item("trend-source") {
-                PriceSourceNote(ready.trend.sources, Modifier.padding(bottom = Space.sm).testTag("instrument-trend-source"),
-                    TextAlign.End)
-            }
             item("summary") { HoldingSummary(instrument, ready.totals) }
             item("actions") {
                 Row(Modifier.fillMaxWidth().padding(top = Space.md), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -123,9 +120,8 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
                 }
             }
             if (instrument.quoteLink != null) item("quote") {
-                InstrumentQuoteCard(instrument, quoteStatus,
-                    eodhdStep != EodhdUpdateStep.Idle && eodhdStep !is EodhdUpdateStep.Done &&
-                        eodhdStep !is EodhdUpdateStep.Failed, vm::askEodhdUpdate)
+                InstrumentQuoteCard(instrument, quoteStatus, ready.prices.firstOrNull { it.source.quoted() }, missingDays,
+                    history, vm::askHistory, onPriceSources)
             }
             item("accounts") { AccountHoldings(ready.holdings, currency) }
             item("history-header") {
@@ -157,7 +153,7 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
         }
     }
     priceEditor?.let { editor -> PriceDialog(editor, vm::savePrice, vm::closePriceEditor) }
-    EodhdUpdateDialogs(vm, ready.prices)
+    HistoryDialogs(vm, instrument)
 }
 
 /**
@@ -187,8 +183,9 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
             // A close is dated by its trading day and names its service; a typed price by when it was set.
             val provider = providerOf(instrument.priceSource)
             Text(if (selected != null && pointDate != null) pointDate(selected.atMs) + " · " + priceText(selected.priceE5) + " " + currency.code
-                else if (provider != null) stringResource(R.string.instrument_price_close,
-                    shortDateText(instrument.priceUpdatedAtMs, locale), providerName(provider))
+                // Updated daily, it has no button to change it, which this says.
+                else if (provider != null) stringResource(if (instrument.priceSynced) R.string.instrument_price_close_daily
+                    else R.string.instrument_price_close, shortDateText(instrument.priceUpdatedAtMs, locale), providerName(provider))
                 else stringResource(R.string.instrument_price_updated, shortDateText(instrument.priceUpdatedAtMs, locale)),
                 fading.fillMaxWidth().heightIn(min = 20.dp).testTag("instrument-header-line"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -198,7 +195,7 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
                 fading.fillMaxWidth().testTag("instrument-code"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }) { chartModifier ->
-        InstrumentPriceTrend(points, positions, trend.summary, currency, selectedIndex, { index ->
+        InstrumentPriceTrend(points, positions, trend.summary, trend.sources, currency, selectedIndex, { index ->
             // Ignored while closing: the chart is on its way out and may sit under the finger.
             selectedIndex = index.takeIf { collapse.progress <= 0f }
         }, { (1f - collapse.progress * 7f).coerceAtLeast(0f) }, chartModifier)

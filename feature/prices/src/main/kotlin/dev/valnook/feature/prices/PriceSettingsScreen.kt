@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -21,14 +23,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.CLOSE_FINAL_UTC_HOUR
@@ -52,52 +60,66 @@ import dev.valnook.designsystem.shortDateText
 import dev.valnook.designsystem.utcHourText
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSyncError
+import dev.valnook.domain.quote.QuoteSyncStatus
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Settings -> Price data. Both keys are optional: EODHD for history and other markets, used only when the user acts,
- * and Finnhub for the daily US closes. [onGuide] opens the guide, which the page opens by itself the first time.
+ * Settings -> Price sources. Both keys are optional: EODHD for history and other markets, where each paid request is
+ * confirmed first, and Finnhub for the daily US closes. [onGuide] opens the guide, which the page opens by itself the
+ * first time, unless price data is set up already (a restored key, or a notice that led here).
  */
 @Composable
-fun PriceSettingsScreen(vm: PriceSettingsViewModel, onGuide: () -> Unit) {
+fun PriceSettingsScreen(vm: PriceSettingsViewModel, gaps: QuoteGapViewModel, onGuide: () -> Unit) {
     val ui by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    if (!ui.loaded) return
+    val setUp = ui.status.savedKeys.isNotEmpty() || ui.status.autoEnabled
     LaunchedEffect(Unit) {
-        if (!PriceGuidePrefs.seen(context)) {
+        if (!setUp && !PriceGuidePrefs.seen(context)) {
             PriceGuidePrefs.markSeen(context)
             onGuide()
         }
     }
-    if (!ui.loaded) return
+    val missing by gaps.gaps.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize().testTag("price-settings"), contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
-        if (ui.status.savedKeys.isEmpty()) item {
-            Text(stringResource(R.string.prices_guide_hint), Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                .clickable(role = Role.Button, onClick = onGuide).testTag("price-guide-hint")
-                .padding(horizontal = Space.sm, vertical = Space.xs),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        if (missing.isNotEmpty()) item(key = "gaps") { QuoteGapCard(gaps) }
+        item(key = "intro") {
+            Column {
+                Note(stringResource(R.string.prices_intro), Modifier.padding(horizontal = Space.sm).testTag("price-intro"))
+                if (ui.status.savedKeys.isEmpty()) Text(stringResource(R.string.prices_guide_hint),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onGuide).testTag("price-guide-hint")
+                        .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = Space.sm),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
         }
-        item {
+        item(key = "eodhd") {
             KeyCard(QuoteProviderId.EODHD, ui, vm, listOf(stringResource(R.string.prices_eodhd_use),
                 stringResource(R.string.prices_eodhd_free))) { EodhdAccount(ui, vm) }
         }
-        item {
+        item(key = "finnhub") {
             KeyCard(QuoteProviderId.FINNHUB, ui, vm, listOf(stringResource(R.string.prices_finnhub_use,
                 utcHourText(CLOSE_FINAL_UTC_HOUR)))) { DailyUpdate(ui, vm) }
         }
-        item {
+        item(key = "connection") { ConnectionCard(ui, vm) }
+        item(key = "notes") {
             Column(Modifier.padding(horizontal = Space.sm).testTag("price-notes"),
                 verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 listOf(R.string.prices_note_accuracy, R.string.prices_note_terms, R.string.prices_note_backup).forEach {
-                    Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Note(stringResource(it))
                 }
             }
         }
     }
+    QuoteGapDialogs(gaps)
 }
+
+@Composable
+private fun Note(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = color)
 
 @Composable
 private fun KeyCard(provider: QuoteProviderId, ui: PriceSettingsUi, vm: PriceSettingsViewModel, notes: List<String>,
@@ -105,40 +127,37 @@ private fun KeyCard(provider: QuoteProviderId, ui: PriceSettingsUi, vm: PriceSet
     val tag = provider.name.lowercase()
     val context = LocalContext.current
     val draft = ui.drafts[provider].orEmpty()
-    val busy = ui.busy == provider
-    val enabled = ui.busy == null
+    val enabled = ui.keysEditable
     var clearing by remember { mutableStateOf(false) }
+    // Set by a tap on Paste that found nothing to paste, until the field changes.
+    var nothingToPaste by remember(draft) { mutableStateOf(false) }
     GlassCard(Modifier.testTag("price-$tag")) {
         Column(Modifier.fillMaxWidth().padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Text(providerName(provider), style = MaterialTheme.typography.titleMedium)
-            notes.forEach {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            // A key is pasted, never typed: it is long and random, and the field hides it.
-            ValnookTextField(draft, {}, label = stringResource(R.string.prices_key_label), readOnly = true,
-                password = true, autoCorrect = false, tag = "price-$tag-key",
-                placeholder = stringResource(R.string.prices_key_paste_hint),
+            Text(providerName(provider), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            notes.forEach { Note(it) }
+            ValnookTextField(draft, { vm.edit(provider, it) }, label = stringResource(R.string.prices_key_label),
+                enabled = enabled, password = true, autoCorrect = false, tag = "price-$tag-key",
+                placeholder = stringResource(R.string.prices_key_hint),
                 supporting = when {
-                    busy -> stringResource(R.string.prices_key_checking)
-                    draft.isNotEmpty() -> pluralStringResource(R.plurals.prices_key_pasted, draft.length, draft.length)
-                    !ui.saved(provider) -> stringResource(R.string.prices_key_none)
-                    ui.verified(provider) -> stringResource(R.string.prices_key_verified)
-                    else -> stringResource(R.string.prices_key_unchecked)
+                    nothingToPaste -> stringResource(R.string.prices_key_clipboard_empty)
+                    else -> keyStateText(provider, ui, draft)
                 },
-                error = ui.errors[provider]?.let { keyErrorText(it, ui.saved(provider), draft.isNotEmpty()) })
+                error = if (nothingToPaste) null else keyErrorText(provider, ui, draft.isNotEmpty()))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                SecondaryButton(stringResource(R.string.prices_key_paste), {
-                    clipboardText(context)?.let { vm.edit(provider, it) }
-                }, Modifier.weight(1f).testTag("price-$tag-paste"), enabled = enabled)
-                when {
-                    draft.isNotEmpty() -> PrimaryButton(stringResource(R.string.prices_key_save), { vm.save(provider) },
+                if (draft.isEmpty()) {
+                    SecondaryButton(stringResource(R.string.prices_key_paste), {
+                        val text = clipboardText(context)
+                        if (text == null) nothingToPaste = true else vm.edit(provider, text)
+                    }, Modifier.weight(1f).testTag("price-$tag-paste"), enabled = enabled)
+                    if (ui.saved(provider)) DangerButton(stringResource(R.string.prices_key_clear), { clearing = true },
+                        Modifier.weight(1f).testTag("price-$tag-clear"), enabled = enabled)
+                } else {
+                    SecondaryButton(stringResource(R.string.prices_key_discard), { vm.discard(provider) },
+                        Modifier.weight(1f).testTag("price-$tag-discard"), enabled = enabled)
+                    PrimaryButton(stringResource(R.string.prices_key_save), { vm.save(provider) },
                         Modifier.weight(1f).testTag("price-$tag-save"), enabled = enabled)
-                    ui.saved(provider) -> SecondaryButton(stringResource(R.string.prices_key_check), { vm.verify(provider) },
-                        Modifier.weight(1f).testTag("price-$tag-check"), enabled = enabled)
                 }
             }
-            if (ui.saved(provider) && draft.isEmpty()) DangerButton(stringResource(R.string.prices_key_clear),
-                { clearing = true }, Modifier.fillMaxWidth().testTag("price-$tag-clear"), enabled = enabled)
             extra()
         }
     }
@@ -148,13 +167,38 @@ private fun KeyCard(provider: QuoteProviderId, ui: PriceSettingsUi, vm: PriceSet
     }
 }
 
-/** Why a key could not be saved or checked, and which key is in use now. */
+/** What the field holds: the key entered, by its length and last characters, or whether one is saved. */
 @Composable
-private fun keyErrorText(error: QuoteSyncError, saved: Boolean, pasted: Boolean): String = stringResource(when {
-    pasted && saved -> R.string.prices_key_kept
-    pasted -> R.string.prices_key_not_saved
-    else -> R.string.prices_key_saved_unchecked
-}, quoteErrorText(error))
+private fun keyStateText(provider: QuoteProviderId, ui: PriceSettingsUi, draft: String): String? = when {
+    draft.isNotEmpty() && ui.busy == provider -> stringResource(R.string.prices_key_checking)
+    draft.length >= TAIL_FROM -> pluralStringResource(R.plurals.prices_key_entered_tail, draft.length, draft.length,
+        draft.takeLast(TAIL))
+    draft.isNotEmpty() -> pluralStringResource(R.plurals.prices_key_entered, draft.length, draft.length)
+    !ui.saved(provider) -> null
+    else -> stringResource(if (ui.verified(provider)) R.string.prices_key_verified else R.string.prices_key_unchecked)
+}
+
+/** Why a key could not be saved or checked, and which key is in use now; also when the saved one is known refused. */
+@Composable
+private fun keyErrorText(provider: QuoteProviderId, ui: PriceSettingsUi, entered: Boolean): String? {
+    val saved = ui.saved(provider)
+    val error = ui.errors[provider]
+    val refused = (ui.connections[provider] as? ConnectionCheck.Reached)?.connection?.keyAccepted == false ||
+        provider == QuoteProviderId.FINNHUB && ui.status.lastError == QuoteSyncError.KEY_INVALID
+    return when {
+        error != null -> stringResource(when {
+            entered && saved -> R.string.prices_key_kept
+            entered -> R.string.prices_key_not_saved
+            else -> R.string.prices_key_saved_unchecked
+        }, quoteErrorText(error))
+        saved && !entered && refused && !ui.verified(provider) -> stringResource(R.string.prices_key_refused)
+        else -> null
+    }
+}
+
+/** A key this long is named by its last [TAIL] characters; for a shorter text they would give most of it away. */
+private const val TAIL_FROM = 12
+private const val TAIL = 4
 
 @Composable
 private fun ClearKeyDialog(provider: QuoteProviderId, onCancel: () -> Unit, onConfirm: () -> Unit) {
@@ -187,22 +231,19 @@ private fun clipboardText(context: Context): String? {
 private fun EodhdAccount(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
     if (!ui.saved(QuoteProviderId.EODHD)) return
     val account = ui.account
-    Row(Modifier.fillMaxWidth().testTag("price-eodhd-account"), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+    val error = ui.accountError
+    Row(Modifier.fillMaxWidth().testTag("price-eodhd-account"), horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (account != null) {
                 Text(stringResource(if (account.paid) R.string.prices_account_paid else R.string.prices_account_free),
                     style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.prices_account_usage, account.usedToday, account.dailyLimit,
-                    utcHourText(EODHD_RESET_UTC_HOUR)), Modifier.testTag("price-eodhd-usage"),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (account.extraLeft > 0) Text(stringResource(R.string.prices_account_extra, account.extraLeft),
-                    Modifier.testTag("price-eodhd-extra"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                Text(stringResource(if (ui.accountLoading) R.string.prices_account_loading else R.string.prices_account_unknown),
-                    Modifier.testTag("price-eodhd-usage"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+                Note(stringResource(R.string.prices_account_usage, account.usedToday, account.dailyLimit,
+                    utcHourText(EODHD_RESET_UTC_HOUR)), Modifier.testTag("price-eodhd-usage"))
+                if (account.extraLeft > 0) Note(stringResource(R.string.prices_account_extra, account.extraLeft),
+                    Modifier.testTag("price-eodhd-extra"))
+            } else Note(if (ui.accountLoading || error == null) stringResource(R.string.prices_account_loading)
+                else stringResource(R.string.prices_account_failed, quoteErrorText(error)), Modifier.testTag("price-eodhd-usage"))
         }
         SecondaryButton(stringResource(R.string.prices_account_refresh), vm::refreshAccount,
             Modifier.testTag("price-eodhd-refresh"), enabled = !ui.accountLoading)
@@ -211,7 +252,8 @@ private fun EodhdAccount(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
 
 /**
  * The daily update's switch, with the note on what it sends the first time it is turned on (until "Don't show
- * again"), and how the last update went.
+ * again"), and how the last update went. While it cannot run, instruments set to update daily keep their price locked,
+ * which is said here.
  */
 @Composable
 private fun DailyUpdate(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
@@ -223,19 +265,14 @@ private fun DailyUpdate(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
     }, Modifier.testTag("price-auto"), summary = stringResource(if (hasKey) R.string.prices_auto_summary
         else R.string.prices_auto_needs_key), enabled = hasKey || status.autoEnabled,
         contentPadding = PaddingValues(vertical = Space.xs))
-    if (status.autoEnabled && hasKey) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Text(lastRunText(ui), Modifier.weight(1f).testTag("price-last-run"), style = MaterialTheme.typography.bodySmall,
-                color = if (status.lastError != null) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant)
-            SecondaryButton(stringResource(R.string.prices_update_now), vm::refreshNow,
-                Modifier.testTag("price-update-now"), enabled = !status.running)
-        }
-    }
+    if (status.autoEnabled && hasKey) LastRun(ui, vm)
+    else if (status.daily.isNotEmpty()) Note(pluralStringResource(R.plurals.prices_auto_locked, status.daily.size,
+        status.daily.size), Modifier.testTag("price-auto-locked"))
     if (notice) PolicyNoticeDialog(stringResource(R.string.prices_notice_title),
-        listOf(stringResource(R.string.prices_notice_sent), stringResource(R.string.prices_notice_when,
-            utcHourText(CLOSE_FINAL_UTC_HOUR)), stringResource(R.string.prices_notice_seen),
-            stringResource(R.string.prices_notice_eodhd)),
+        listOf(stringResource(R.string.prices_notice_source), stringResource(R.string.prices_notice_when,
+            utcHourText(CLOSE_FINAL_UTC_HOUR))) + listOf(R.string.prices_notice_sent, R.string.prices_notice_not_sent,
+            R.string.prices_notice_storage, R.string.prices_notice_replace, R.string.prices_notice_eodhd)
+            .map { stringResource(it) },
         stringResource(R.string.prices_notice_disclaimer), stringResource(R.string.prices_cancel),
         stringResource(R.string.prices_notice_skip), stringResource(R.string.prices_notice_enable),
         { notice = false }, { skip ->
@@ -246,13 +283,35 @@ private fun DailyUpdate(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
             "price-notice-ok"))
 }
 
-/** "Updated 06:05" today, "Dec 11 06:05" before, or why the last update stopped. */
 @Composable
-private fun lastRunText(ui: PriceSettingsUi): String {
+private fun LastRun(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
     val status = ui.status
-    val at = status.lastRunAtMs ?: return stringResource(if (status.running) R.string.prices_running
-        else R.string.prices_last_run_never)
+    if (status.daily.isEmpty()) {
+        Note(stringResource(R.string.prices_auto_none), Modifier.testTag("price-last-run"))
+        return
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
+            Note(lastRunText(status), Modifier.testTag("price-last-run"),
+                if (status.lastError != null && !status.running) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant)
+            val failed = ui.failedInstruments
+            // A run that stopped says why itself; this is for one that went through with some instruments refused.
+            if (failed > 0 && status.lastError == null && !status.running) Note(
+                pluralStringResource(R.plurals.prices_last_run_refused, failed, failed),
+                Modifier.testTag("price-last-run-refused"), MaterialTheme.colorScheme.error)
+        }
+        SecondaryButton(stringResource(R.string.prices_update_now), vm::refreshNow,
+            Modifier.testTag("price-update-now"), enabled = !status.running && !ui.justUpdated)
+    }
+}
+
+/** "Last check: 06:05" today, "Dec 11 06:05" before, or why the last update stopped. */
+@Composable
+private fun lastRunText(status: QuoteSyncStatus): String {
     if (status.running) return stringResource(R.string.prices_running)
+    val at = status.lastRunAtMs ?: return stringResource(R.string.prices_last_run_never)
     val locale = LocalConfiguration.current.locales[0]
     val zone = ZoneId.systemDefault()
     val clock = rememberClockFormatter()
@@ -262,4 +321,45 @@ private fun lastRunText(ui: PriceSettingsUi): String {
     val error = status.lastError
     return if (error == null) stringResource(R.string.prices_last_run_ok, text)
         else stringResource(R.string.prices_last_run_failed, text, quoteErrorText(error))
+}
+
+/** Whether this device reaches each service, and whether the saved keys are taken. */
+@Composable
+private fun ConnectionCard(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
+    GlassCard(Modifier.testTag("price-connection")) {
+        Column(Modifier.fillMaxWidth().padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Text(stringResource(R.string.prices_connection_title), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium)
+            Note(stringResource(R.string.prices_connection_body))
+            if (ui.connections.isNotEmpty()) Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                QuoteProviderId.entries.forEach { provider ->
+                    ui.connections[provider]?.let { ConnectionRow(provider, it) }
+                }
+            }
+            SecondaryButton(stringResource(if (ui.connecting) R.string.prices_connection_running
+                else R.string.prices_connection_start), vm::checkConnections,
+                Modifier.fillMaxWidth().testTag("price-connection-start"), enabled = ui.keysEditable)
+        }
+    }
+}
+
+@Composable
+private fun ConnectionRow(provider: QuoteProviderId, check: ConnectionCheck) {
+    val refused = check is ConnectionCheck.Reached && check.connection.keyAccepted == false
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Text(providerName(provider), style = MaterialTheme.typography.titleSmall)
+        Text(when (check) {
+            ConnectionCheck.Running -> stringResource(R.string.prices_connection_waiting)
+            is ConnectionCheck.Failed -> stringResource(R.string.prices_connection_failed, quoteErrorText(check.error))
+            is ConnectionCheck.Reached -> stringResource(R.string.prices_connection_ok, check.connection.millis,
+                stringResource(when (check.connection.keyAccepted) {
+                    null -> R.string.prices_connection_no_key
+                    true -> R.string.prices_connection_key_ok
+                    false -> R.string.prices_connection_key_refused
+                }))
+        }, Modifier.testTag("price-connection-${provider.name.lowercase()}"), style = MaterialTheme.typography.bodyMedium,
+            color = if (refused || check is ConnectionCheck.Failed) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

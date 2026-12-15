@@ -73,6 +73,8 @@ internal class QuoteRecords(private val db: ValnookDatabase, private val clock: 
                 it.instrument_id to InstrumentQuoteStatus(it.last_close_day, it.last_checked_at_ms,
                     QuoteSyncError.named(it.last_error))
             },
+            daily = db.quotes().links().filter { it.auto_update && it.finnhub_symbol != null }
+                .mapTo(mutableSetOf()) { it.instrument_id },
         )
     }
 
@@ -101,7 +103,13 @@ internal class QuoteRecords(private val db: ValnookDatabase, private val clock: 
             return closes.filter { it.epochDay <= today && (!us || QuoteRules.isFinal(it.epochDay, now)) }
         }
 
-        /** The key-related fields after [provider]'s key was saved, cleared or checked. */
+        /** [provider] refused the saved key. What the daily update stopped on stays, so it is not met again today. */
+        fun keyRefused(state: QuoteLocalStateEntity, provider: QuoteProviderId) = when (provider) {
+            QuoteProviderId.EODHD -> state.copy(eodhd_key_verified = false)
+            QuoteProviderId.FINNHUB -> state.copy(finnhub_key_verified = false)
+        }
+
+        /** The key-related fields after [provider]'s key was saved, cleared or accepted. */
         fun keyChanged(state: QuoteLocalStateEntity, provider: QuoteProviderId, verified: Boolean) = when (provider) {
             QuoteProviderId.EODHD -> state.copy(eodhd_key_verified = verified)
             // A key problem the daily update stopped on is solved or changed: let the next start-up try again.

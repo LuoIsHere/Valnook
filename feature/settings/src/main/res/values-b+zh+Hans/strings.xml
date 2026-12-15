@@ -127,7 +127,7 @@
     <string name="settings_third_party_summary">开源库、图标与商标</string>
     <string name="settings_reimbursements">报销回款</string>
     <string name="settings_ai">AI</string>
-    <string name="settings_prices">价格数据</string>
+    <string name="settings_prices">价格数据源</string>
     <string name="settings_bill_images">账单图片</string>
     <string name="settings_quick_entry">快速记账</string>
     <string name="quick_summary_launch_off">打开时不跳转</string>

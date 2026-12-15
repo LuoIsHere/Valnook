@@ -79,18 +79,16 @@ interface PriceRangeMemory {
 /** The range a trend opens at before one is chosen for the instrument. */
 val DEFAULT_PRICE_RANGE = PriceRange.ONE_YEAR
 
-/**
- * Updating from EODHD, which spends one of the user's calls: the calls left are read first (free), the user confirms,
- * then the update runs and its result stays shown until dismissed.
- */
-sealed interface EodhdUpdateStep {
-    data object Idle : EodhdUpdateStep
-    data object Checking : EodhdUpdateStep
+/** Where getting the instrument's past closes from EODHD stands. */
+sealed interface HistoryStep {
+    data object Idle : HistoryStep
+    /** Reading the calls left before asking; free. */
+    data object Checking : HistoryStep
     /** [account] is null when the calls left could not be read; the user may still go on. */
-    data class Confirm(val account: QuoteAccount?) : EodhdUpdateStep
-    data object Running : EodhdUpdateStep
-    data class Done(val result: QuoteFetchResult) : EodhdUpdateStep
-    data class Failed(val error: QuoteSyncError) : EodhdUpdateStep
+    data class Confirm(val account: QuoteAccount?) : HistoryStep
+    data object Running : HistoryStep
+    data class Done(val result: QuoteFetchResult) : HistoryStep
+    data class Failed(val error: QuoteSyncError) : HistoryStep
 }
 
 /** The price dialog's input and its one request. */
@@ -189,7 +187,7 @@ class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewReposi
     private val requests = MutableStateFlow(0)
     private var loadedKey: Triple<Long?, String, String>? = null
     private var loadedRequest = 0
-    private var history = emptyList<Trade>()
+    private var loadedTrades = emptyList<Trade>()
     private var hasMore = false
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -208,51 +206,57 @@ class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewReposi
         }
         val key = Triple(position, revision, month)
         if (key != loadedKey) {
-            history = page(null)
+            loadedTrades = page(null)
             loadedKey = key
             loadedRequest = request
-            hasMore = history.size == PAGE_SIZE
+            hasMore = loadedTrades.size == PAGE_SIZE
         } else if (request != loadedRequest && hasMore) {
-            val next = history.lastOrNull()?.let { page(TradeCursor(it.occurred_at_ms, it.id)) }.orEmpty()
-            history = (history + next).distinctBy { it.id }
+            val next = loadedTrades.lastOrNull()?.let { page(TradeCursor(it.occurred_at_ms, it.id)) }.orEmpty()
+            loadedTrades = (loadedTrades + next).distinctBy { it.id }
             loadedRequest = request
             hasMore = next.size == PAGE_SIZE
         }
-        InstrumentTradesState(history, hasMore, true)
+        InstrumentTradesState(loadedTrades, hasMore, true)
     }.catch { emit(InstrumentTradesState(loaded = true, failed = true)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), InstrumentTradesState())
 
     fun loadMore() { requests.value++ }
 
-    /** The keys, the daily update's switch and each linked instrument's last update, for the price data card. */
+    /** The keys, the daily update's switch and each linked instrument's last update, for the price sources card. */
     val quoteStatus: StateFlow<QuoteSyncStatus> = quotes.observeStatus().catch { emit(QuoteSyncStatus()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), QuoteSyncStatus())
 
-    val eodhdUpdate = MutableStateFlow<EodhdUpdateStep>(EodhdUpdateStep.Idle)
+    /** How many trading days the daily update missed for this instrument. */
+    val missingDays: StateFlow<Int> = quotes.observeGaps().map { gaps ->
+        gaps.filter { it.instrumentId == instrumentId }.sumOf { it.days.size }
+    }.catch { emit(0) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), 0)
 
-    /** Reads the calls left, then asks to confirm; see [confirmEodhdUpdate]. */
-    fun askEodhdUpdate() {
-        if (eodhdUpdate.value != EodhdUpdateStep.Idle) return
-        eodhdUpdate.value = EodhdUpdateStep.Checking
+    val history = MutableStateFlow<HistoryStep>(HistoryStep.Idle)
+
+    /** Reads the calls left, then asks to confirm; see [confirmHistory]. */
+    fun askHistory() {
+        if (history.value != HistoryStep.Idle) return
+        history.value = HistoryStep.Checking
         viewModelScope.launch {
-            eodhdUpdate.value = EodhdUpdateStep.Confirm(runCatchingCancellable { quotes.account() }.getOrNull())
+            history.value = HistoryStep.Confirm(runCatchingCancellable { quotes.account() }.getOrNull())
         }
     }
 
-    fun confirmEodhdUpdate() {
-        if (eodhdUpdate.value !is EodhdUpdateStep.Confirm) return
-        eodhdUpdate.value = EodhdUpdateStep.Running
+    /** Gets every close EODHD has. It runs to its end and is stored even after this page is closed. */
+    fun confirmHistory() {
+        if (history.value !is HistoryStep.Confirm) return
+        history.value = HistoryStep.Running
         viewModelScope.launch {
-            val result = runCatchingCancellable { quotes.updateFromEodhd(instrumentId) }
-            eodhdUpdate.value = result.fold({ EodhdUpdateStep.Done(it) }, {
-                EodhdUpdateStep.Failed((it as? QuoteSyncException)?.error ?: QuoteSyncError.STORAGE)
+            val result = runCatchingCancellable { quotes.fetchHistory(instrumentId) }
+            history.value = result.fold({ HistoryStep.Done(it) }, {
+                HistoryStep.Failed((it as? QuoteSyncException)?.error ?: QuoteSyncError.STORAGE)
             })
         }
     }
 
-    /** Cancels the confirmation or closes the result; an update on its way is left to finish. */
-    fun dismissEodhdUpdate() {
-        if (eodhdUpdate.value != EodhdUpdateStep.Running) eodhdUpdate.value = EodhdUpdateStep.Idle
+    /** Cancels the confirmation or closes the result; a request on its way is left to finish. */
+    fun dismissHistory() {
+        if (history.value != HistoryStep.Running) history.value = HistoryStep.Idle
     }
 
     /** Open while the price dialog is shown; each opening is a new request. */

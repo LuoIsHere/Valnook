@@ -1,6 +1,7 @@
 package dev.valnook.feature.prices
 
 import dev.valnook.domain.quote.QuoteAccount
+import dev.valnook.domain.quote.QuoteConnection
 import dev.valnook.domain.quote.QuoteKeySave
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
@@ -9,11 +10,14 @@ import dev.valnook.domain.quote.QuoteSyncException
 import dev.valnook.domain.quote.QuoteSyncStatus
 import dev.valnook.domain.quote.UnavailableQuoteSync
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -23,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PriceSettingsViewModelTest {
     private val dispatcher = StandardTestDispatcher()
 
@@ -53,12 +58,13 @@ class PriceSettingsViewModelTest {
             keys.remove(provider)
             status.update { it.copy(savedKeys = it.savedKeys - provider, verifiedKeys = it.verifiedKeys - provider) }
         }
-        override suspend fun verifyKey(provider: QuoteProviderId): QuoteAccount? {
-            calls += "verify:$provider"
-            if (keys[provider] == refusedKey) throw QuoteSyncException(QuoteSyncError.KEY_INVALID)
-            status.update { it.copy(verifiedKeys = it.verifiedKeys + provider) }
-            return if (provider == QuoteProviderId.EODHD) ACCOUNT else null
+        override suspend fun checkConnection(provider: QuoteProviderId): QuoteConnection {
+            calls += "check:$provider"
+            unreachable?.let { throw QuoteSyncException(it) }
+            val accepted = keys[provider]?.let { it != refusedKey }
+            return QuoteConnection(120, accepted, ACCOUNT.takeIf { accepted == true && provider == QuoteProviderId.EODHD })
         }
+        override suspend fun refreshNow() { calls += "refresh" }
         override suspend fun account(): QuoteAccount {
             calls += "account"
             accountError?.let { throw QuoteSyncException(it) }
@@ -139,6 +145,65 @@ class PriceSettingsViewModelTest {
         vm.refreshAccount()
         advanceUntilIdle()
         assertTrue(sync.calls.isEmpty())
+    }
+
+    @Test
+    fun a_draft_can_be_discarded_without_touching_the_saved_key() = runTest(dispatcher) {
+        val sync = FakeSync().apply {
+            keys[QuoteProviderId.FINNHUB] = "working"
+            status.value = QuoteSyncStatus(available = true, savedKeys = setOf(QuoteProviderId.FINNHUB))
+            refusedKey = "bad-key"
+        }
+        val vm = PriceSettingsViewModel(sync)
+        vm.edit(QuoteProviderId.FINNHUB, "bad-key")
+        vm.save(QuoteProviderId.FINNHUB)
+        advanceUntilIdle()
+        vm.discard(QuoteProviderId.FINNHUB)
+        assertTrue(vm.state.value.drafts.isEmpty())
+        assertTrue(vm.state.value.errors.isEmpty())
+        assertEquals("working", sync.keys[QuoteProviderId.FINNHUB])
+    }
+
+    @Test
+    fun the_connection_check_asks_both_services_and_keeps_what_each_said() = runTest(dispatcher) {
+        val sync = FakeSync().apply { keys[QuoteProviderId.EODHD] = "synthetic" }
+        val vm = PriceSettingsViewModel(sync)
+        vm.checkConnections()
+        assertTrue(vm.state.value.connecting)
+        // Keys are left alone and a second tap asks nothing while it runs.
+        vm.edit(QuoteProviderId.FINNHUB, "new-key")
+        vm.save(QuoteProviderId.FINNHUB)
+        vm.checkConnections()
+        advanceUntilIdle()
+        assertEquals(listOf("check:EODHD", "check:FINNHUB"), sync.calls)
+        val ui = vm.state.value
+        assertEquals(ConnectionCheck.Reached(QuoteConnection(120, true, ACCOUNT)), ui.connections[QuoteProviderId.EODHD])
+        assertEquals(ConnectionCheck.Reached(QuoteConnection(120, null)), ui.connections[QuoteProviderId.FINNHUB])
+        assertEquals(ACCOUNT, ui.account)
+        // A key saved afterwards is not what was checked.
+        vm.save(QuoteProviderId.FINNHUB)
+        advanceUntilIdle()
+        assertNull(vm.state.value.connections[QuoteProviderId.FINNHUB])
+        sync.unreachable = QuoteSyncError.TIMEOUT
+        vm.checkConnections()
+        advanceUntilIdle()
+        assertEquals(ConnectionCheck.Failed(QuoteSyncError.TIMEOUT), vm.state.value.connections[QuoteProviderId.EODHD])
+        assertTrue(!vm.state.value.connecting)
+    }
+
+    @Test
+    fun update_now_rests_while_a_second_run_would_be_skipped() = runTest(dispatcher) {
+        val sync = FakeSync()
+        val vm = PriceSettingsViewModel(sync)
+        runCurrent()
+        vm.refreshNow()
+        runCurrent()
+        vm.refreshNow()
+        advanceTimeBy(9_000)
+        assertTrue(vm.state.value.justUpdated)
+        assertEquals(listOf("refresh"), sync.calls)
+        advanceTimeBy(2_000)
+        assertTrue(!vm.state.value.justUpdated)
     }
 
     @Test

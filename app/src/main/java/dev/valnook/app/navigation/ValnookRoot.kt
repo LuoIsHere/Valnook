@@ -71,7 +71,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.*
 import androidx.navigation3.ui.NavDisplay
@@ -121,8 +120,6 @@ import dev.valnook.feature.bills.reimbursementSummaryText
 import dev.valnook.feature.cash.LocalCreditCycles
 import dev.valnook.feature.encryption.encryptionSummaryText
 import dev.valnook.feature.investments.InstrumentDeletionDialog
-import dev.valnook.feature.prices.QuoteGapPrompt
-import dev.valnook.feature.prices.QuoteGapViewModel
 import dev.valnook.feature.settings.AppThemeMode
 import dev.valnook.feature.settings.FxToolbarState
 import dev.valnook.feature.settings.NavigationToolbarState
@@ -194,10 +191,6 @@ fun ValnookRoot(
                             FxNoticeBanner(fxNotice, { id -> noticeScope.launch { active.graph.fxSync.consumeNotice(id) } })
                             QuoteNoticeBanner(quoteNotice, { id -> noticeScope.launch { active.graph.quoteSync.consumeNotice(id) } },
                                 { pageRequests.value = PriceSettingsKey })
-                        }
-                        // Weekdays the daily price update may have missed, asked about once each time the app opens.
-                        if (active.mode == DataMode.REAL) {
-                            QuoteGapPrompt(viewModel(key = "quote-gaps-${active.id}") { QuoteGapViewModel(active.graph.quoteSync) })
                         }
                     }
                 }

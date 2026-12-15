@@ -29,7 +29,7 @@ internal fun eodhdResetOnThisDevice(context: Context): String =
     ZonedDateTime.of(LocalDate.now(ZoneOffset.UTC), LocalTime.MIDNIGHT, ZoneOffset.UTC).withZoneSameInstant(ZoneId.systemDefault())
         .format(clockFormatter(context.resources.configuration.locales[0], DateFormat.is24HourFormat(context)))
 
-/** Settings -> Price data -> Guide on its own: links are caught here, so nothing reaches another site. */
+/** Settings -> Price sources -> Quick start on its own: links are caught here, so nothing reaches another site. */
 class PriceGuideUiTest {
     @get:Rule val rule = createComposeRule()
     private val opened = mutableListOf<String>()

@@ -24,6 +24,7 @@ object FaIcons {
     val circleQuestion = R.drawable.fa_circle_question
     val chevronLeft = R.drawable.fa_chevron_left
     val chevronRight = R.drawable.fa_chevron_right
+    val clockRotateLeft = R.drawable.fa_clock_rotate_left
     val cloud = R.drawable.fa_cloud
     val copy = R.drawable.fa_copy
     val download = R.drawable.fa_download

@@ -24,6 +24,7 @@ class EodhdClient(private val http: QuoteHttp, private val nowMs: () -> Long = S
     /**
      * The account and today's use. Free: EODHD does not count this call. The count EODHD sends is of the day it names,
      * which stays the last day with a call until the next one is made, so an earlier day's count means none today.
+     * An empty [key] is sent as none, which EODHD answers with [QuoteError.KEY_INVALID].
      */
     suspend fun user(key: String): QuoteAccount {
         val row = QuoteJson.obj(QuoteJson.parse(fetch(key, listOf("api", "user"))))
@@ -109,14 +110,13 @@ class EodhdClient(private val http: QuoteHttp, private val nowMs: () -> Long = S
 
     private suspend fun fetch(key: String, path: List<String>, extra: List<Pair<String, String>> = emptyList(),
         maxBytes: Int = MAX_BYTES): ByteArray {
-        require(key.isNotBlank())
         val response = http.get(maxBytes) {
             url {
                 protocol = URLProtocol.HTTPS
                 host = HOST
                 // Each part is one segment: a "/" typed into a search is encoded, not a new path level.
                 appendPathSegments(path, encodeSlash = true)
-                parameters.append("api_token", key.trim())
+                if (key.isNotBlank()) parameters.append("api_token", key.trim())
                 parameters.append("fmt", "json")
                 extra.forEach { (name, value) -> parameters.append(name, value) }
             }

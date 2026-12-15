@@ -7,7 +7,6 @@ import dev.valnook.domain.model.*
 import dev.valnook.domain.quote.FinnhubQuote
 import dev.valnook.domain.quote.InstrumentQuoteLink
 import dev.valnook.domain.quote.QuoteAccount
-import dev.valnook.domain.quote.QuoteFetchResult
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSearchResult
 import dev.valnook.domain.quote.QuoteSync
@@ -113,10 +112,6 @@ class InstrumentQuoteEditTest {
             held?.await()
             return FinnhubQuote(68_125_000, 20_431L * 86_400 + 72_000)
         }
-        override suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult {
-            calls += "history:$instrumentId"
-            return QuoteFetchResult(250, 20_066, 20_431, truncated = true)
-        }
         override suspend fun startDaily(instrumentId: Long): QuoteSyncError? {
             calls += "daily:$instrumentId"
             return dailyError
@@ -136,7 +131,7 @@ class InstrumentQuoteEditTest {
         val vm = editor(store, quotes, id = null)
         vm.quote.setOn(true)
         vm.quote.setQuery("spy")
-        vm.quote.search(); runCurrent()
+        vm.quote.searchFinnhub(); runCurrent()
         // One exact match is chosen; its quote fills the price, and the form takes its name, code and currency.
         val q = vm.quote.state.value
         assertEquals("SPY.US", q.candidate?.eodhdSymbol)
@@ -187,13 +182,13 @@ class InstrumentQuoteEditTest {
         val quotes = Quotes(setOf(QuoteProviderId.FINNHUB)).apply { dailyError = QuoteSyncError.NETWORK }
         val vm = editor(store, quotes)
         vm.quote.setOn(true)
-        vm.quote.search(); runCurrent()
+        vm.quote.searchFinnhub(); runCurrent()
         vm.quote.setAuto(true)
         vm.submit(); runCurrent()
         assertEquals(SubmissionPhase.SUCCEEDED, vm.submission.value.phase)
-        assertEquals(QuoteSaveOutcome.DailyFailed(QuoteSyncError.NETWORK), vm.quote.state.value.outcome)
+        assertEquals(QuoteSyncError.NETWORK, vm.quote.state.value.firstUpdateError)
         assertFalse(vm.consumeSuccess())
-        vm.quote.dismissOutcome()
+        vm.quote.dismissFirstUpdateError()
         assertTrue(vm.consumeSuccess())
         vm.end()
     }
@@ -251,7 +246,7 @@ class InstrumentQuoteEditTest {
         val store = Store(existing.copy(symbol = "SPY", currency = Currency.of("USD"))).apply { failLinkOnce = true }
         val vm = editor(store, Quotes(QuoteProviderId.entries.toSet()))
         vm.quote.setOn(true)
-        vm.quote.search(); runCurrent()
+        vm.quote.searchFinnhub(); runCurrent()
         vm.submit(); runCurrent()
         assertEquals(SubmissionPhase.UNKNOWN, vm.submission.value.phase)
         assertEquals(1, store.executed.size)
@@ -262,26 +257,24 @@ class InstrumentQuoteEditTest {
         vm.end()
     }
 
-    @Test fun the_history_is_confirmed_before_saving_and_shown_before_leaving() = runTest(dispatcher) {
+    @Test fun changing_the_code_can_be_called_off_and_says_when_it_drops_the_old_closes() = runTest(dispatcher) {
         val store = Store(existing.copy(quoteLink = InstrumentQuoteLink("600519.SHG", null, false)))
         val quotes = Quotes(QuoteProviderId.entries.toSet())
         val vm = editor(store, quotes)
-        assertFalse(vm.quote.state.value.autoAllowed)
-        vm.quote.setHistory(true)
+        vm.quote.searchAgain()
+        assertTrue(vm.quote.state.value.picking)
+        vm.quote.keepCurrent()
+        assertFalse(vm.quote.state.value.picking)
+        assertFalse(vm.quote.state.value.changed)
+        // The same code again replaces nothing; another one at the same service does.
+        vm.quote.choose(quotes.eodhd.single())
+        assertFalse(vm.quote.state.value.replacesCode)
+        vm.quote.choose(quotes.eodhd.single().copy(symbol = "000858.SHE", code = "000858"))
+        assertTrue(vm.quote.state.value.replacesCode)
+        vm.quote.keepCurrent()
         vm.submit(); runCurrent()
-        assertEquals(QuoteEodhdAsk.History(QuoteAccount(false, 1, 20, 0)), vm.quote.state.value.ask)
-        assertTrue(store.executed.isEmpty())
-        // Cancelled, nothing happens; confirmed, it saves and fetches once.
-        vm.quote.dismissAsk()
-        assertEquals(SubmissionPhase.IDLE, vm.submission.value.phase)
-        vm.submit(); runCurrent()
-        vm.confirmQuoteAsk(); runCurrent()
-        assertEquals(SubmissionPhase.SUCCEEDED, vm.submission.value.phase)
-        assertEquals(listOf("account", "account", "history:7"), quotes.calls)
-        assertEquals(QuoteSaveOutcome.Fetched(QuoteFetchResult(250, 20_066, 20_431, true)), vm.quote.state.value.outcome)
-        assertFalse(vm.consumeSuccess())
-        vm.quote.dismissOutcome()
-        assertTrue(vm.consumeSuccess())
+        assertEquals(InstrumentQuoteLink("600519.SHG", null, false), store.instrument.quoteLink)
+        assertTrue(store.executed.none { it is SetInstrumentQuoteLink })
         vm.end()
     }
 
@@ -291,8 +284,8 @@ class InstrumentQuoteEditTest {
         val vm = editor(store, quotes)
         vm.quote.setOn(true)
         assertEquals("600519", vm.quote.state.value.query)
-        // Only an EODHD key: the search itself is a call, so it asks first.
-        vm.quote.search(); runCurrent()
+        // The search itself is a call, so it asks first.
+        vm.quote.askSearchEodhd(); runCurrent()
         assertEquals(QuoteEodhdAsk.Search("600519", QuoteAccount(false, 1, 20, 0)), vm.quote.state.value.ask)
         vm.quote.confirmAsk(); runCurrent()
         assertEquals(listOf("account", "eodhd:600519"), quotes.calls)

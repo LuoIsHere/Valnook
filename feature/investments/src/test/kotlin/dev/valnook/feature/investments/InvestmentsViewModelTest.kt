@@ -328,14 +328,14 @@ class InvestmentsViewModelTest {
         typed.end()
     }
 
-    @Test fun a_synced_price_has_no_dialog_and_an_eodhd_update_is_confirmed_first()=runTest(dispatcher) {
+    @Test fun a_synced_price_has_no_dialog_and_getting_past_closes_is_confirmed_first()=runTest(dispatcher) {
         val calls=mutableListOf<String>()
         val account=dev.valnook.domain.quote.QuoteAccount(false,2,20,0)
         var refuse:dev.valnook.domain.quote.QuoteSyncError?=null
         val quotes=object:dev.valnook.domain.quote.QuoteSync by dev.valnook.domain.quote.UnavailableQuoteSync {
             override suspend fun account():dev.valnook.domain.quote.QuoteAccount { calls += "account"; return account }
-            override suspend fun updateFromEodhd(instrumentId:Long):dev.valnook.domain.quote.QuoteFetchResult {
-                calls += "update:$instrumentId"
+            override suspend fun fetchHistory(instrumentId:Long):dev.valnook.domain.quote.QuoteFetchResult {
+                calls += "history:$instrumentId"
                 refuse?.let { throw dev.valnook.domain.quote.QuoteSyncException(it) }
                 return dev.valnook.domain.quote.QuoteFetchResult(3,20_000,20_002,false)
             }
@@ -348,18 +348,18 @@ class InvestmentsViewModelTest {
         vm.openPriceEditor()
         assertNull(vm.priceEditor.value)
         // The calls left come first; nothing is spent until confirmed, and cancelling spends nothing.
-        vm.askEodhdUpdate(); runCurrent()
-        assertEquals(EodhdUpdateStep.Confirm(account),vm.eodhdUpdate.value)
-        vm.dismissEodhdUpdate()
+        vm.askHistory(); runCurrent()
+        assertEquals(HistoryStep.Confirm(account),vm.history.value)
+        vm.dismissHistory()
         assertEquals(listOf("account"),calls)
-        vm.askEodhdUpdate(); runCurrent()
-        vm.confirmEodhdUpdate(); runCurrent()
-        assertEquals(EodhdUpdateStep.Done(dev.valnook.domain.quote.QuoteFetchResult(3,20_000,20_002,false)),vm.eodhdUpdate.value)
-        vm.dismissEodhdUpdate()
+        vm.askHistory(); runCurrent()
+        vm.confirmHistory(); runCurrent()
+        assertEquals(HistoryStep.Done(dev.valnook.domain.quote.QuoteFetchResult(3,20_000,20_002,false)),vm.history.value)
+        vm.dismissHistory()
         refuse=dev.valnook.domain.quote.QuoteSyncError.QUOTA_EXCEEDED
-        vm.askEodhdUpdate(); runCurrent(); vm.confirmEodhdUpdate(); runCurrent()
-        assertEquals(EodhdUpdateStep.Failed(dev.valnook.domain.quote.QuoteSyncError.QUOTA_EXCEEDED),vm.eodhdUpdate.value)
-        assertEquals(listOf("account","account","update:1","account","update:1"),calls)
+        vm.askHistory(); runCurrent(); vm.confirmHistory(); runCurrent()
+        assertEquals(HistoryStep.Failed(dev.valnook.domain.quote.QuoteSyncError.QUOTA_EXCEEDED),vm.history.value)
+        assertEquals(listOf("account","account","history:1","account","history:1"),calls)
         vm.end()
     }
 }

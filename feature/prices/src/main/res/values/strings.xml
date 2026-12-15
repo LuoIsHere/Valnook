@@ -1,33 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="prices_title">Price data</string>
-    <string name="prices_guide_title">Price data guide</string>
-    <string name="prices_guide_hint">New to price data? Read the guide</string>
+    <string name="prices_title">Price sources</string>
+    <string name="prices_intro">Daily closing prices, not live quotes. Provided by EODHD and Finnhub through your own accounts.</string>
+    <string name="prices_guide_title">Quick start</string>
+    <string name="prices_guide_hint">First time here? See the quick start</string>
     <string name="prices_cancel">Cancel</string>
-    <string name="prices_continue">Continue</string>
 
-    <string name="prices_eodhd_use">History and other markets. Used only when you ask, and confirmed each time.</string>
-    <string name="prices_eodhd_free">A free account has one year of history and 20 calls a day.</string>
-    <string name="prices_finnhub_use">US stocks and ETFs. Each day after %1$s, the first time the app opens, the last trading day\'s close is fetched.</string>
+    <string name="prices_eodhd_use">For past closes and other markets, such as China A shares and Hong Kong. You confirm every request that uses a call.</string>
+    <string name="prices_eodhd_free">A free account has 20 calls a day and the last year of past closes.</string>
+    <string name="prices_finnhub_use">For US stocks and ETFs. After each US trading day closes (from %1$s), the close is updated the first time you open the app.</string>
 
-    <string name="prices_key_label">Key</string>
-    <string name="prices_key_paste_hint">Paste the key</string>
+    <string name="prices_key_label">API key</string>
+    <string name="prices_key_hint">Paste or type the API key</string>
     <string name="prices_key_paste">Paste</string>
+    <string name="prices_key_clipboard_empty">There is no text on the clipboard</string>
+    <string name="prices_key_discard">Discard</string>
     <string name="prices_key_save">Save and check</string>
-    <string name="prices_key_check">Check</string>
-    <string name="prices_key_clear">Remove key</string>
+    <string name="prices_key_clear">Remove</string>
     <string name="prices_key_clear_title">Remove the %1$s API key?</string>
     <string name="prices_key_clear_finnhub">Daily updates are turned off too. Prices already fetched and the instruments\' codes stay.</string>
     <string name="prices_key_clear_eodhd">Past closes can no longer be fetched and missing days no longer filled in. Prices already fetched stay.</string>
     <string name="prices_key_clear_confirm">Remove</string>
     <!-- %1$s: the reason, a full sentence. -->
     <string name="prices_key_not_saved">Not saved. %1$s</string>
-    <string name="prices_key_kept">Not saved; the previous key is still in use. %1$s</string>
+    <string name="prices_key_kept">Not saved; the previous API key is still in use. %1$s</string>
     <string name="prices_key_saved_unchecked">Saved, not checked. %1$s</string>
-    <string name="prices_key_none">No key saved</string>
-    <plurals name="prices_key_pasted">
-        <item quantity="one">Pasted, %1$d character</item>
-        <item quantity="other">Pasted, %1$d characters</item>
+    <string name="prices_key_refused">Saved, but the service does not accept this API key. Replace it.</string>
+    <plurals name="prices_key_entered">
+        <item quantity="one">%1$d character, not saved yet</item>
+        <item quantity="other">%1$d characters, not saved yet</item>
+    </plurals>
+    <!-- %2$s: the key's last characters. -->
+    <plurals name="prices_key_entered_tail">
+        <item quantity="one">%1$d character ending in …%2$s, not saved yet</item>
+        <item quantity="other">%1$d characters ending in …%2$s, not saved yet</item>
     </plurals>
     <string name="prices_key_verified">Saved and checked</string>
     <string name="prices_key_unchecked">Saved, not checked</string>
@@ -37,82 +43,108 @@
     <string name="prices_account_paid">Paid account</string>
     <string name="prices_account_usage">Used today: %1$d of %2$d · Resets at %3$s</string>
     <string name="prices_account_extra">Extra calls: %1$d (they don\'t reset)</string>
-    <string name="prices_account_unknown">Calls left today: unknown</string>
+    <string name="prices_account_failed">Couldn\'t read the calls left today. %1$s</string>
     <string name="prices_account_loading">Reading calls left…</string>
     <string name="prices_account_refresh">Refresh</string>
 
-    <string name="prices_auto_title">Update daily</string>
-    <string name="prices_auto_summary">Instruments set to update daily get each trading day\'s close.</string>
-    <string name="prices_auto_needs_key">Needs a Finnhub key.</string>
-    <string name="prices_last_run_never">Not updated yet</string>
-    <string name="prices_last_run_ok">Last update: %1$s</string>
-    <string name="prices_last_run_failed">Update at %1$s failed: %2$s</string>
+    <string name="prices_auto_title">Daily updates</string>
+    <string name="prices_auto_summary">Updates every instrument that has daily updates turned on.</string>
+    <string name="prices_auto_needs_key">Save a Finnhub API key first.</string>
+    <string name="prices_auto_none">No instrument has daily updates turned on yet. Turn them on when editing an instrument.</string>
+    <plurals name="prices_auto_locked">
+        <item quantity="one">%1$d instrument is still set to update daily: its price isn\'t updated now and can\'t be edited by hand. Turn on daily updates here, or turn them off when editing the instrument.</item>
+        <item quantity="other">%1$d instruments are still set to update daily: their prices aren\'t updated now and can\'t be edited by hand. Turn on daily updates here, or turn them off when editing each instrument.</item>
+    </plurals>
+    <string name="prices_last_run_never">Not checked yet</string>
+    <string name="prices_last_run_ok">Last check: %1$s</string>
+    <!-- %2$s: the reason, a full sentence. -->
+    <string name="prices_last_run_failed">Last check: %1$s, not updated. %2$s</string>
+    <plurals name="prices_last_run_refused">
+        <item quantity="one">%1$d instrument couldn\'t be updated. See its page for the reason.</item>
+        <item quantity="other">%1$d instruments couldn\'t be updated. See their pages for the reasons.</item>
+    </plurals>
     <string name="prices_running">Updating…</string>
     <string name="prices_update_now">Update now</string>
 
-    <string name="prices_note_accuracy">Prices may contain errors.</string>
-    <string name="prices_note_terms">Data is fetched with your own EODHD and Finnhub accounts; their terms apply.</string>
-    <string name="prices_note_backup">Keys stay on this device. To include them in encrypted backups, turn it on under Encryption.</string>
+    <string name="prices_connection_title">Connection check</string>
+    <string name="prices_connection_body">Checks whether this device can reach EODHD and Finnhub, and whether the saved API keys work. Sends one request to each and uses no EODHD calls.</string>
+    <string name="prices_connection_start">Start check</string>
+    <string name="prices_connection_running">Checking…</string>
+    <string name="prices_connection_waiting">Connecting…</string>
+    <!-- %1$d: milliseconds. %2$s: one of the three phrases below. -->
+    <string name="prices_connection_ok">Connected (%1$d ms), %2$s</string>
+    <string name="prices_connection_no_key">no API key saved</string>
+    <string name="prices_connection_key_ok">API key works</string>
+    <string name="prices_connection_key_refused">API key not accepted, replace it</string>
+    <!-- %1$s: the reason, a full sentence. -->
+    <string name="prices_connection_failed">Check failed. %1$s</string>
 
-    <string name="prices_notice_title">Turn on daily updates</string>
-    <string name="prices_notice_sent">Sent to finnhub.io: each instrument\'s Finnhub code and your Finnhub key.</string>
-    <string name="prices_notice_when">When: the first time the app opens after %1$s each day, once per instrument.</string>
-    <string name="prices_notice_seen">Finnhub sees your IP address and when each request is made.</string>
-    <string name="prices_notice_eodhd">EODHD is asked only when you act, and you confirm each time.</string>
-    <string name="prices_notice_disclaimer">Prices are for reference only.</string>
+    <string name="prices_note_accuracy">Prices are for reference only and may be delayed or inaccurate.</string>
+    <string name="prices_note_terms">The terms of EODHD and Finnhub apply to the data. Their personal plans are for personal use only.</string>
+    <string name="prices_note_backup">API keys are stored encrypted on this device. To include them in encrypted backups, turn on Include the price source API keys in Settings › Encryption.</string>
+
+    <string name="prices_notice_title">About daily updates</string>
+    <string name="prices_notice_source">Source: closing prices of US stocks and ETFs come from Finnhub (finnhub.io) through your own account.</string>
+    <string name="prices_notice_when">When the app connects: each US trading day\'s close is available after %1$s, and the first time you open the app after that it sends one request per instrument. It also sends requests when you turn on daily updates, when an API key is checked, and when you update manually. After a failed request it tries again when you open or return to the app, at least 30 minutes after the last attempt.</string>
+    <string name="prices_notice_sent">What is sent: each instrument\'s Finnhub code and your API key. The service provider and network intermediaries can see your IP address and the time of the request.</string>
+    <string name="prices_notice_not_sent">What is not sent: holdings, costs, accounts, transactions or any other financial records.</string>
+    <string name="prices_notice_storage">Storage: retrieved closes are stored in the database on this device and included in backups.</string>
+    <string name="prices_notice_replace">Price replacement: once an instrument updates daily, its current price comes from the closes. It can\'t be edited by hand or set from a trade.</string>
+    <string name="prices_notice_eodhd">EODHD: requests that use a call are sent only after you confirm them. Reading the calls left uses none and happens when you open Price sources and before each confirmation.</string>
+    <string name="prices_notice_disclaimer">Price data is provided by third parties for reference only and may be delayed or inaccurate. Valnook does not guarantee the accuracy, completeness or timeliness of this data, and neither the data nor any results calculated from it constitute investment, wealth-management or other financial advice.</string>
     <string name="prices_notice_skip">Don\'t show again</string>
     <string name="prices_notice_enable">Turn on</string>
 
     <!-- Between the names of the services with a saved key. -->
     <string name="prices_summary_separator">", "</string>
-    <string name="prices_summary_none">Not set up</string>
+    <string name="prices_summary_none">Not set up · Uses your own EODHD / Finnhub API keys</string>
     <string name="prices_summary_auto">%1$s · Daily updates on</string>
-
-
-    <!-- Named as the services' terms name them, in English in every language. -->
-
+    <string name="prices_summary_no_key">Daily updates are on, but there is no Finnhub API key</string>
+    <string name="prices_summary_key_refused">The Finnhub API key is not accepted</string>
+    <string name="prices_summary_failed">The last daily update failed</string>
 
     <string name="prices_guide_notice_title">Before you start</string>
-    <string name="prices_guide_notice_personal">Prices come from third parties and are for your own use. Don\'t share your keys.</string>
     <string name="prices_guide_notice_closes">Only daily closing prices, not live quotes.</string>
-    <string name="prices_guide_notice_keys">Both keys are optional: EODHD for history and other markets, Finnhub for daily US closes.</string>
-    <string name="prices_guide_notice_us">Daily updates cover US stocks and ETFs only.</string>
-    <string name="prices_guide_notice_funds">Chinese mainland over-the-counter funds aren\'t covered.</string>
-    <string name="prices_guide_notice_storage">Keys stay on this device unless you include them in encrypted backups.</string>
-    <string name="prices_guide_notice_network">Some networks may not reach these services.</string>
+    <string name="prices_guide_notice_keys">Both services are optional: EODHD for past closes and markets outside the US, Finnhub for daily updates of US stocks and ETFs.</string>
+    <string name="prices_guide_notice_funds">Over-the-counter funds from the Chinese mainland aren\'t covered.</string>
+    <string name="prices_guide_notice_personal">Their personal plans are for personal use only. Don\'t share an account or pass the data on.</string>
+    <string name="prices_guide_notice_affiliation">Valnook is not affiliated with EODHD or Finnhub. See their websites for current plans, limits and terms.</string>
+    <string name="prices_guide_notice_storage">An API key works like a password. It is stored encrypted on this device; don\'t share it or send screenshots of it. If it leaks, replace it on the service\'s website or contact its support, then save the new one here.</string>
+    <string name="prices_guide_notice_network">Some networks can\'t reach these services. Use Connection check in Price sources to find out.</string>
     <string name="prices_guide_eodhd_title">EODHD</string>
-    <string name="prices_guide_eodhd_body">History, and prices for markets beyond the US: China A shares, Hong Kong, US mutual funds. Used only when you ask.</string>
+    <string name="prices_guide_eodhd_body">Past closes, and prices for other markets such as China A shares, Hong Kong and US mutual funds. You confirm every request that uses a call.</string>
     <string name="prices_guide_eodhd_step_1">Sign up at eodhd.com. The free plan is enough to start.</string>
-    <string name="prices_guide_eodhd_step_2">In your dashboard, copy the API token.</string>
-    <string name="prices_guide_step_paste">Come back here, tap Paste, then Save and check.</string>
-    <string name="prices_guide_eodhd_free">Free: 20 calls a day, reset at %1$s, plus a one-time bonus; one year of history.</string>
+    <string name="prices_guide_eodhd_step_2">Once signed in, copy the API token from your account page.</string>
+    <string name="prices_guide_step_paste">Back in Price sources, paste it and tap Save and check.</string>
+    <string name="prices_guide_eodhd_free">Free plan: 20 calls a day (reset at %1$s) plus a one-time bonus, with the last year of past closes. Checked in December 2026; the website has the current terms.</string>
     <string name="prices_guide_finnhub_title">Finnhub</string>
-    <string name="prices_guide_finnhub_body">US stocks and ETFs: each trading day\'s close, fetched by itself.</string>
-    <string name="prices_guide_finnhub_step_1">Sign up at finnhub.io. The free plan is enough.</string>
-    <string name="prices_guide_finnhub_step_2">In your dashboard, copy the API key.</string>
-    <string name="prices_guide_finnhub_free">Free: 60 calls a minute and no daily limit; US markets only, no history.</string>
+    <string name="prices_guide_finnhub_body">The close of each trading day for US stocks and ETFs, updated by the app.</string>
+    <string name="prices_guide_finnhub_step_1">Sign up at finnhub.io. The free plan is enough for daily updates.</string>
+    <string name="prices_guide_finnhub_step_2">Once signed in, copy the API key from your account page.</string>
+    <string name="prices_guide_finnhub_free">No past closes. See the website for the free plan\'s limits.</string>
     <string name="prices_guide_link_title">Link instruments</string>
-    <string name="prices_guide_link_body">On an instrument\'s edit page, turn on Price data and search for its code.</string>
-    <string name="prices_guide_link_auto">Update daily: US stocks and ETFs, with a Finnhub key. The price then can\'t be edited by hand.</string>
-    <string name="prices_guide_link_history">Fetch history: with an EODHD key. Typed prices in the fetched period are replaced.</string>
-    <string name="prices_guide_link_note">Without a link, an instrument\'s price stays as you enter it.</string>
-    <string name="prices_guide_done">Set up keys</string>
+    <string name="prices_guide_link_body">When editing an instrument, turn on Link price sources, then search for its code and choose it.</string>
+    <string name="prices_guide_link_auto">Update the close daily: for US stocks and ETFs, with a Finnhub API key. The price can\'t be edited by hand while it is on.</string>
+    <string name="prices_guide_link_history">Get past closes: tap the clock icon next to Price sources on an instrument\'s page. Needs an EODHD API key and uses 1 call each time. Prices typed or set from trades are replaced from the first day fetched.</string>
+    <string name="prices_guide_link_note">You keep entering the price of an instrument that isn\'t linked.</string>
+    <string name="prices_guide_done">Enter API keys</string>
 
-    <!-- Weekdays the daily update may have missed -->
-    <string name="prices_gap_title">Some days may be missing. If the market was closed on them, you can ignore this.</string>
+    <!-- Trading days the daily update missed -->
+    <string name="prices_gap_title">Closes may be missing</string>
+    <string name="prices_gap_body">There is no close for these trading days. If the market was closed unexpectedly, there is nothing to do.</string>
     <string name="prices_gap_separator">", "</string>
     <plurals name="prices_gap_range">
-        <item quantity="one">%1$d weekday, %2$s to %3$s</item>
-        <item quantity="other">%1$d weekdays, %2$s to %3$s</item>
+        <item quantity="one">%1$d trading day, %2$s to %3$s</item>
+        <item quantity="other">%1$d trading days, %2$s to %3$s</item>
     </plurals>
-    <string name="prices_gap_needs_key">Add an EODHD key in Settings → Price data to fill them in.</string>
-    <string name="prices_gap_no_code">Instruments without an EODHD code can\'t be filled in.</string>
-    <string name="prices_gap_working">Filling in…</string>
+    <string name="prices_gap_only_missing">Only the missing days are filled in; prices already there stay. Uses 1 EODHD call per instrument.</string>
+    <string name="prices_gap_needs_key">Save an EODHD API key to fill them in.</string>
+    <string name="prices_gap_no_code">Instruments without an EODHD code can\'t be filled in. Link one when editing the instrument.</string>
+    <string name="prices_gap_working">Getting closes from EODHD…</string>
     <string name="prices_gap_fill">Fill in from EODHD</string>
-    <string name="prices_gap_ignore">Ignore</string>
-    <string name="prices_gap_later">Later</string>
-    <string name="prices_gap_detail">Gets the closes for these days from EODHD, one call per instrument.</string>
-    <string name="prices_gap_result_title">Missing days</string>
+    <string name="prices_gap_ignore">Don\'t show these days again</string>
+    <string name="prices_gap_detail">Gets the closes for these days from EODHD, one call per instrument. Only the missing days are filled in; prices already there stay.</string>
+    <string name="prices_gap_result_title">Fill in closes</string>
     <string name="prices_gap_holidays">EODHD has no closes for these days. The market may have been closed. They won\'t be shown again.</string>
     <string name="prices_gap_out_of_range">These days are before the history your EODHD account covers, so they are still missing.</string>
     <!-- %2$s: the reason, a full sentence. -->

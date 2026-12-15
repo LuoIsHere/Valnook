@@ -3,7 +3,6 @@ package dev.valnook.app
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +24,8 @@ import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
 import dev.valnook.domain.quote.QuoteSyncStatus
 import dev.valnook.domain.quote.UnavailableQuoteSync
-import dev.valnook.feature.prices.QuoteGapPrompt
+import dev.valnook.feature.prices.QuoteGapCard
+import dev.valnook.feature.prices.QuoteGapDialogs
 import dev.valnook.feature.prices.QuoteGapViewModel
 import dev.valnook.feature.prices.R as PricesR
 import java.time.LocalDate
@@ -39,11 +39,11 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * The question about weekdays the daily update may have missed: each instrument and its days, filling from EODHD
- * after confirming the calls, ignoring, and what shows without an EODHD key. The price data service is a recording
- * fake, so nothing goes online.
+ * The trading days the daily update missed: each instrument and its days, filling from EODHD after confirming the
+ * calls, ignoring, and what shows without an EODHD key. The price data service is a recording fake, so nothing goes
+ * online.
  */
-class QuoteGapDialogUiTest {
+class QuoteGapCardUiTest {
     @get:Rule val rule = createComposeRule()
     private val store = ViewModelStore()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -77,7 +77,7 @@ class QuoteGapDialogUiTest {
 
     @After fun close() { rule.runOnIdle { store.clear() } }
 
-    /** A new opening of the app: a new question for [sync]'s gaps. */
+    /** The card and its dialogs for [sync]'s gaps. */
     private fun show(sync: Sync) {
         rule.runOnUiThread { store.put("gaps", QuoteGapViewModel(sync).also { model = it }) }
         if (!started) {
@@ -85,13 +85,17 @@ class QuoteGapDialogUiTest {
             rule.setContent {
                 ValnookTheme {
                     Box(Modifier.fillMaxSize()) {
-                        Text("Any page")
-                        model?.let { key(it) { QuoteGapPrompt(it) } }
+                        model?.let {
+                            key(it) {
+                                QuoteGapCard(it)
+                                QuoteGapDialogs(it)
+                            }
+                        }
                     }
                 }
             }
         }
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("quote-gap-dialog").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("quote-gaps").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun text(res: Int, vararg args: Any) = context.getString(res, *args)
@@ -125,32 +129,30 @@ class QuoteGapDialogUiTest {
             context.resources.getQuantityString(DesignR.plurals.quote_eodhd_saved, 2, 2, shortDayText(MONDAY, locale),
                 shortDayText(MONDAY + 1, locale)))
         rule.onNodeWithTag("quote-result-ok").performClick()
-        // The gaps left are asked about the next time the app opens, not again now.
-        rule.onAllNodesWithTag("quote-gap-dialog").assertCountEquals(0)
         rule.onAllNodesWithTag("quote-result").assertCountEquals(0)
+        // The one filled is gone; the other stays listed, with nothing left to fill.
+        rule.onAllNodesWithTag("quote-gap-10").assertCountEquals(0)
+        shown("quote-gap-days-11").assertExists()
+        rule.onAllNodesWithTag("quote-gap-fill").assertCountEquals(0)
     }
 
-    @Test fun without_an_eodhd_key_the_days_can_only_be_ignored_or_left() {
+    @Test fun without_an_eodhd_key_the_days_can_only_be_ignored() {
         val sync = Sync(setOf(QuoteProviderId.FINNHUB))
         show(sync)
         shown("quote-gap-note").assertTextEquals(text(PricesR.string.prices_gap_needs_key))
         rule.onAllNodesWithTag("quote-gap-fill").assertCountEquals(0)
         rule.onNodeWithTag("quote-gap-ignore").performClick()
         rule.waitForIdle()
-        rule.onAllNodesWithTag("quote-gap-dialog").assertCountEquals(0)
+        rule.onAllNodesWithTag("quote-gaps").assertCountEquals(0)
         rule.waitUntil(5_000) { sync.calls.isNotEmpty() }
         assertEquals(listOf("ignore:[1, 2, 3]"), sync.calls.toList())
     }
 
-    @Test fun later_asks_nothing_now_and_days_eodhd_has_no_close_for_were_holidays() {
+    @Test fun days_eodhd_has_no_close_for_were_holidays() {
         val sync = Sync(QuoteProviderId.entries.toSet()).apply { result = QuoteFetchResult(0, null, null, false) }
         show(sync)
-        rule.onNodeWithTag("quote-gap-later").performClick()
-        rule.waitForIdle()
-        rule.onAllNodesWithTag("quote-gap-dialog").assertCountEquals(0)
+        // Listing them asks nothing.
         assertTrue(sync.calls.isEmpty())
-        // Opened again, a fill that finds no close for those days says the market was closed.
-        show(sync)
         rule.onNodeWithTag("quote-gap-fill").performClick()
         waitFor("eodhd-confirm")
         rule.onNodeWithTag("eodhd-confirm-ok").performClick()
@@ -158,12 +160,12 @@ class QuoteGapDialogUiTest {
         shown("quote-result-text").assertTextEquals(text(PricesR.string.prices_gap_holidays))
     }
 
-    /** Pictures of the question, its confirmation and a result, for looking at by hand. */
+    /** Pictures of the card, its confirmation and a result, for looking at by hand. */
     @Test fun screenshots() {
         assumeTrue(TestShots.enabled)
         val sync = Sync(QuoteProviderId.entries.toSet())
         show(sync)
-        capture("question")
+        capture("card")
         rule.onNodeWithTag("quote-gap-fill").performClick()
         waitFor("eodhd-confirm")
         capture("confirm")

@@ -10,6 +10,7 @@ import dev.valnook.domain.coroutines.runCatchingCancellable
 import dev.valnook.domain.model.DomainException
 import dev.valnook.domain.quote.FinnhubQuote
 import dev.valnook.domain.quote.QuoteAccount
+import dev.valnook.domain.quote.QuoteConnection
 import dev.valnook.domain.quote.QuoteError
 import dev.valnook.domain.quote.QuoteException
 import dev.valnook.domain.quote.QuoteFetchResult
@@ -26,8 +27,11 @@ import dev.valnook.domain.repository.ApplyQuotedCloses
 import dev.valnook.domain.repository.CommandSource
 import java.time.Clock
 import java.util.UUID
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -45,6 +49,8 @@ internal class QuoteServices(
     val commands = RoomFinancialCommands(db, clock)
     /** EODHD actions one at a time, so a second tap never spends a second call on the same days. */
     val eodhdFlight = Mutex()
+    /** The instruments whose history is being fetched. */
+    val fetching = MutableStateFlow<Set<Long>>(emptySet())
 }
 
 /**
@@ -92,11 +98,26 @@ internal class QuoteActions(private val engine: QuoteSyncEngine, private val ser
         }
     }
 
-    override suspend fun verifyKey(provider: QuoteProviderId): QuoteAccount? {
-        val account = call(provider) { key -> check(provider, key) }
-        gate.write { records.update { QuoteRecords.keyChanged(it, provider, verified = true) } }
-        updateIfEnabled(provider)
-        return account
+    override suspend fun checkConnection(provider: QuoteProviderId): QuoteConnection {
+        val key = onDevice { keys.read(provider) }
+        val start = TimeSource.Monotonic.markNow()
+        var account: QuoteAccount? = null
+        val accepted = try {
+            account = check(provider, key.orEmpty())
+            true
+        } catch (error: QuoteException) {
+            if (error.error != QuoteError.KEY_INVALID) throw QuoteSyncException(QuoteSyncError.of(error.error))
+            false
+        }
+        val millis = start.elapsedNow().inWholeMilliseconds
+        if (key == null) return QuoteConnection(millis)
+        gate.write {
+            records.update {
+                if (accepted) QuoteRecords.keyChanged(it, provider, verified = true) else QuoteRecords.keyRefused(it, provider)
+            }
+        }
+        if (accepted) updateIfEnabled(provider)
+        return QuoteConnection(millis, accepted, account)
     }
 
     override suspend fun setAutoEnabled(on: Boolean) {
@@ -130,13 +151,12 @@ internal class QuoteActions(private val engine: QuoteSyncEngine, private val ser
         call(QuoteProviderId.FINNHUB) { key -> services.finnhub.quote(key, symbol) }
 
     override suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult = paid {
-        fetch(instrumentId, replace = true) { key, symbol -> services.eodhd.eod(key, symbol, HISTORY_FROM_DAY) }
-    }
-
-    override suspend fun updateFromEodhd(instrumentId: Long): QuoteFetchResult = paid {
-        val from = records.lastCloseDay(instrumentId)?.plus(1)
-        if (from != null && from > QuoteRules.utcDay(services.clock.millis())) QuoteFetchResult(0, null, null, false)
-        else fetch(instrumentId, replace = true) { key, symbol -> services.eodhd.eod(key, symbol, from) }
+        services.fetching.update { it + instrumentId }
+        try {
+            fetch(instrumentId, replace = true) { key, symbol -> services.eodhd.eod(key, symbol, HISTORY_FROM_DAY) }
+        } finally {
+            services.fetching.update { it - instrumentId }
+        }
     }
 
     override suspend fun fillGaps(ids: List<Long>): QuoteGapFill = paid {
@@ -250,7 +270,7 @@ internal class QuoteActions(private val engine: QuoteSyncEngine, private val ser
             val reason = QuoteSyncError.of(error.error)
             if (reason == QuoteSyncError.KEY_INVALID) {
                 runCatchingCancellable {
-                    gate.write { records.update { QuoteRecords.keyChanged(it, provider, verified = false) } }
+                    gate.write { records.update { QuoteRecords.keyRefused(it, provider) } }
                 }
             }
             throw QuoteSyncException(reason)

@@ -16,7 +16,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.EodhdConfirmDialog
 import dev.valnook.designsystem.FilledField
@@ -36,62 +39,72 @@ import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSearchResult
 import java.math.BigDecimal
 
+/** What the form holds that a chosen code is checked against. */
+internal data class InstrumentQuoteForm(val currency: Currency, val currencyEditable: Boolean, val priceInput: String)
+
 /**
- * The instrument editor's price data section: the switch that links it, the search, the chosen result checked
- * against what is recorded, and the two options. Nothing is linked until the instrument is saved.
+ * The instrument editor's price sources section: the switch that links it, the search, the chosen result checked
+ * against what is recorded, and the daily update. Nothing is linked until the instrument is saved.
  */
-@Composable internal fun InstrumentQuoteSection(editor: InstrumentQuoteEditor, q: QuoteEditState, currency: Currency,
-    priceInput: String, editable: Boolean) {
+@Composable internal fun InstrumentQuoteSection(editor: InstrumentQuoteEditor, q: QuoteEditState, form: InstrumentQuoteForm,
+    editable: Boolean) {
     val keys = q.status.savedKeys
     FormSection(stringResource(R.string.instrument_quote_title)) {
         Column(Modifier.padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Turned off by mistake, a link can be turned on again even without a key.
             SwitchRow(stringResource(R.string.instrument_quote_link), q.on, editor::setOn,
                 Modifier.testTag("instrument-quote-on"),
                 summary = stringResource(if (keys.isEmpty()) R.string.instrument_quote_link_needs_key
                     else R.string.instrument_quote_link_summary),
-                enabled = editable && (keys.isNotEmpty() || q.on), contentPadding = PaddingValues(vertical = 4.dp))
+                enabled = editable && (keys.isNotEmpty() || q.on || q.original != null),
+                contentPadding = PaddingValues(vertical = 4.dp))
             if (!q.on && q.original != null) Note(stringResource(R.string.instrument_quote_unlink), "instrument-quote-unlink")
             if (!q.on) return@Column
+            val original = q.original
             val candidate = q.candidate
-            when {
-                candidate != null -> CandidateCard(editor, q, candidate, currency, priceInput, editable)
-                q.original != null && !q.picking -> {
-                    val link = q.original
-                    Text(listOfNotNull(link.finnhubSymbol?.let { providerName(QuoteProviderId.FINNHUB) + " " + it },
-                        link.eodhdSymbol?.let { providerName(QuoteProviderId.EODHD) + " " + it }).joinToString(" · "),
-                        Modifier.testTag("instrument-quote-linked"), style = MaterialTheme.typography.bodyMedium)
-                    ValnookTextButton(stringResource(R.string.instrument_quote_change), editor::searchAgain,
-                        Modifier.testTag("instrument-quote-change"), enabled = editable)
-                }
-                else -> Search(editor, q, editable)
+            if (original != null) {
+                val codes = listOfNotNull(original.finnhubSymbol?.let { providerName(QuoteProviderId.FINNHUB) + " " + it },
+                    original.eodhdSymbol?.let { providerName(QuoteProviderId.EODHD) + " " + it }).joinToString(" · ")
+                val changing = q.picking || candidate != null
+                Text(if (changing) stringResource(R.string.instrument_quote_current, codes) else codes,
+                    Modifier.testTag("instrument-quote-linked"), style = MaterialTheme.typography.bodyMedium)
+                if (changing) ValnookTextButton(stringResource(R.string.instrument_quote_keep), editor::keepCurrent,
+                    Modifier.testTag("instrument-quote-keep"), enabled = editable)
+                else ValnookTextButton(stringResource(R.string.instrument_quote_replace), editor::searchAgain,
+                    Modifier.testTag("instrument-quote-change"), enabled = editable && keys.isNotEmpty())
             }
+            if (candidate != null) CandidateCard(editor, q, candidate, form, editable)
+            else if (original == null || q.picking) Search(editor, q, editable)
             if (q.link != null) Options(editor, q, editable)
         }
     }
-    when (val ask = q.ask) {
-        is QuoteEodhdAsk.Search -> EodhdConfirmDialog(1, ask.account,
-            stringResource(R.string.instrument_quote_search_detail, ask.query), editor::dismissAsk, editor::confirmAsk)
-        else -> Unit
+    (q.ask as? QuoteEodhdAsk.Search)?.let { ask ->
+        EodhdConfirmDialog(1, ask.account, stringResource(R.string.instrument_quote_search_detail, ask.query),
+            editor::dismissAsk, editor::confirmAsk)
     }
 }
 
+/** The code or name to look for, and a button per service with a key: Finnhub's is free, EODHD's costs a call. */
 @Composable private fun Search(editor: InstrumentQuoteEditor, q: QuoteEditState, editable: Boolean) {
     val keys = q.status.savedKeys
+    val ready = editable && !q.searching && q.ask == null && q.query.isNotBlank()
     FilledField(stringResource(R.string.instrument_quote_code), q.query, editor::setQuery,
         Modifier.testTag("instrument-quote-code"), enabled = editable && !q.searching)
-    SecondaryButton(stringResource(R.string.instrument_quote_search), editor::search,
-        Modifier.fillMaxWidth().testTag("instrument-quote-search"),
-        enabled = editable && !q.searching && q.ask == null && q.query.isNotBlank())
-    // Finnhub searched first, for free; other markets cost an EODHD call.
-    if (QuoteProviderId.FINNHUB in keys && QuoteProviderId.EODHD in keys)
-        ValnookTextButton(stringResource(R.string.instrument_quote_search_eodhd), editor::askSearchEodhd,
-            Modifier.testTag("instrument-quote-search-eodhd"), enabled = editable && !q.searching && q.ask == null &&
-                q.query.isNotBlank())
+    if (QuoteProviderId.FINNHUB in keys) SecondaryButton(stringResource(R.string.instrument_quote_search_finnhub),
+        editor::searchFinnhub, Modifier.fillMaxWidth().testTag("instrument-quote-search-finnhub"), enabled = ready)
+    if (QuoteProviderId.EODHD in keys) SecondaryButton(stringResource(R.string.instrument_quote_search_eodhd),
+        editor::askSearchEodhd, Modifier.fillMaxWidth().testTag("instrument-quote-search-eodhd"), enabled = ready)
     when {
-        q.searching -> Note(stringResource(R.string.instrument_quote_searching), "instrument-quote-searching")
+        q.ask == QuoteEodhdAsk.Checking -> Note(stringResource(R.string.instrument_history_checking), "instrument-quote-checking",
+            live = true)
+        q.searching -> Note(stringResource(R.string.instrument_quote_searching), "instrument-quote-searching", live = true)
         q.searchError != null -> Note(stringResource(R.string.instrument_quote_search_failed, quoteErrorText(q.searchError)),
-            "instrument-quote-search-error", error = true)
-        q.results?.isEmpty() == true -> Note(stringResource(R.string.instrument_quote_none), "instrument-quote-none")
+            "instrument-quote-search-error", error = true, live = true)
+        q.results?.isEmpty() == true -> Note(stringResource(when {
+            q.searched == QuoteProviderId.EODHD -> R.string.instrument_quote_none_eodhd
+            QuoteProviderId.EODHD in keys -> R.string.instrument_quote_none_finnhub
+            else -> R.string.instrument_quote_none_finnhub_only
+        }), "instrument-quote-none", live = true)
     }
     q.results?.forEachIndexed { index, result -> ResultRow(result, index, editable) { editor.choose(result) } }
 }
@@ -109,7 +122,7 @@ import java.math.BigDecimal
 
 /** The chosen result against what is recorded: another currency stops the link; a far price only warns. */
 @Composable private fun CandidateCard(editor: InstrumentQuoteEditor, q: QuoteEditState, candidate: QuoteCandidate,
-    currency: Currency, priceInput: String, editable: Boolean) {
+    form: InstrumentQuoteForm, editable: Boolean) {
     val locale = LocalConfiguration.current.locales[0]
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().testTag("instrument-quote-candidate"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -118,59 +131,66 @@ import java.math.BigDecimal
             .joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted)
         val close = candidate.close
         when {
-            q.loadingClose -> Note(stringResource(R.string.instrument_quote_close_loading), "instrument-quote-close")
-            q.closeError != null -> Note(stringResource(R.string.instrument_quote_close_failed, quoteErrorText(q.closeError)),
-                "instrument-quote-close", error = true)
+            q.loadingClose -> Note(stringResource(R.string.instrument_quote_close_loading), "instrument-quote-close", live = true)
+            q.closeError != null -> Note(stringResource(if (q.codeRefused) R.string.instrument_quote_code_refused
+                else R.string.instrument_quote_close_failed, quoteErrorText(q.closeError)), "instrument-quote-close",
+                error = q.codeRefused, live = true)
             close != null -> Note(stringResource(R.string.trade_last_close, priceText(close.priceE5),
-                shortDayText(close.epochDay, locale)), "instrument-quote-close")
+                shortDayText(close.epochDay, locale)), "instrument-quote-close", live = true)
         }
-        if (priceInput.isNotBlank()) Note(stringResource(R.string.instrument_quote_your_price, priceInput + " " + currency.code),
-            "instrument-quote-your-price")
-        q.currencyMismatch(currency)?.let { other ->
-            Note(stringResource(R.string.instrument_quote_currency_mismatch, currency.code, other),
+        // A new instrument's price was filled in from this close, so there is nothing of the user's to compare.
+        if (!editor.isNew) {
+            if (form.priceInput.isNotBlank()) Note(stringResource(R.string.instrument_quote_your_price,
+                form.priceInput + " " + form.currency.code), "instrument-quote-your-price")
+            if (close != null && q.currencyMismatch(form.currency) == null && farFrom(close.priceE5, form.priceInput))
+                Warning(stringResource(R.string.instrument_quote_price_far), "instrument-quote-price-far")
+        }
+        q.currencyMismatch(form.currency)?.let { other ->
+            Note(if (form.currencyEditable) stringResource(R.string.instrument_quote_currency_change, other)
+                else stringResource(R.string.instrument_quote_currency_mismatch, form.currency.code, other),
                 "instrument-quote-currency-mismatch", error = true)
         }
-        if (close != null && farFrom(close.priceE5, priceInput)) Warning(stringResource(R.string.instrument_quote_price_far),
-            "instrument-quote-price-far")
-        ValnookTextButton(stringResource(R.string.instrument_quote_change), editor::searchAgain,
-            Modifier.testTag("instrument-quote-change"), enabled = editable)
+        if (q.replacesCode) Warning(stringResource(R.string.instrument_quote_replaced), "instrument-quote-replaced")
+        ValnookTextButton(stringResource(R.string.instrument_quote_again), editor::searchAgain,
+            Modifier.testTag("instrument-quote-again"), enabled = editable)
     }
 }
 
-/** Daily updates and the history, each saying what it needs and what it replaces. */
+/** Daily updates, with what they need and what turning them on does, and where past closes are fetched from. */
 @Composable private fun Options(editor: InstrumentQuoteEditor, q: QuoteEditState, editable: Boolean) {
     val keys = q.status.savedKeys
+    val link = q.link ?: return
     FormDivider(inset = 0.dp)
-    val finnhubCode = q.candidate?.finnhubSymbol ?: q.original?.finnhubSymbol.takeIf { q.candidate == null }
     // On without a key or a covered code: it can always be turned off, which unlocks the price.
     SwitchRow(stringResource(R.string.instrument_quote_auto_option), q.auto, editor::setAuto,
         Modifier.testTag("instrument-quote-auto"), summary = stringResource(when {
-            finnhubCode == null || q.candidate?.dailyUpdates == false -> R.string.instrument_quote_auto_not_us
+            link.finnhubSymbol == null || q.candidate?.dailyUpdates == false -> R.string.instrument_quote_auto_not_us
             QuoteProviderId.FINNHUB !in keys && q.auto -> R.string.instrument_quote_auto_paused
             QuoteProviderId.FINNHUB !in keys -> R.string.instrument_quote_auto_needs_key
             else -> R.string.instrument_quote_auto_option_summary
         }), enabled = editable && (q.autoAllowed || q.auto), contentPadding = PaddingValues(vertical = 4.dp))
-    if (q.auto && q.autoAllowed && !q.status.autoEnabled)
-        Warning(stringResource(R.string.instrument_quote_auto_all_off), "instrument-quote-auto-all-off")
-    if (q.autoTurningOn) {
-        Warning(stringResource(R.string.instrument_quote_overwrite), "instrument-quote-overwrite")
-        if (q.typedPrices) Note(stringResource(R.string.instrument_quote_overwrite_typed), "instrument-quote-overwrite-typed")
+    when {
+        q.auto && q.autoAllowed && !q.status.autoEnabled ->
+            Warning(stringResource(R.string.instrument_quote_auto_all_off), "instrument-quote-auto-all-off")
+        q.autoTurningOn -> {
+            Warning(stringResource(R.string.instrument_quote_overwrite), "instrument-quote-overwrite")
+            if (q.typedPrices) Note(stringResource(R.string.instrument_quote_overwrite_typed), "instrument-quote-overwrite-typed")
+        }
     }
-    SwitchRow(stringResource(R.string.instrument_quote_history_option), q.history && q.historyAllowed, editor::setHistory,
-        Modifier.testTag("instrument-quote-history"), summary = stringResource(if (q.historyAllowed)
-            R.string.instrument_quote_history_summary else R.string.instrument_eodhd_needs_key),
-        enabled = editable && q.historyAllowed, contentPadding = PaddingValues(vertical = 4.dp))
+    if (link.eodhdSymbol != null) Note(stringResource(R.string.instrument_quote_history_hint), "instrument-quote-history-hint")
 }
 
-/** Whether a close is more than half away from the typed price; nothing to compare when no price is typed. */
+/** Whether a close is half or more away from the recorded price, as after a split; nothing to compare when no price is typed. */
 private fun farFrom(closeE5: Long, priceInput: String): Boolean {
     val typed = runCatching { DecimalRules.parse_units(priceInput.trim(), 5) }.getOrNull() ?: return false
     if (typed <= 0) return false
-    return BigDecimal.valueOf(closeE5 - typed).abs().multiply(BigDecimal(2)) > BigDecimal.valueOf(typed)
+    return BigDecimal.valueOf(closeE5 - typed).abs().multiply(BigDecimal(2)) >= BigDecimal.valueOf(typed)
 }
 
-@Composable private fun Note(text: String, tag: String, error: Boolean = false) {
-    Text(text, Modifier.testTag(tag), style = MaterialTheme.typography.bodySmall,
+/** [live] for an answer that arrives by itself, which a screen reader then says. */
+@Composable private fun Note(text: String, tag: String, error: Boolean = false, live: Boolean = false) {
+    Text(text, Modifier.testTag(tag).then(if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
+        style = MaterialTheme.typography.bodySmall,
         color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 

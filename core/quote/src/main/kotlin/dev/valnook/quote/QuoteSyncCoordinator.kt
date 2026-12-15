@@ -121,10 +121,13 @@ internal class QuoteSyncCoordinator(
     @Volatile private var gate = QuoteWriteGate { it() }
 
     override fun observeStatus(): Flow<QuoteSyncStatus> = combine(
-        db.invalidationTracker.createFlow("quote_local_state", "instrument_quote_state").map { records.status() },
+        db.invalidationTracker.createFlow("quote_local_state", "instrument_quote_state", "instrument_quote_links")
+            .map { records.status() },
         keys.saved,
         running,
-    ) { status, saved, active -> status.copy(savedKeys = saved, running = active) }.flowOn(Dispatchers.IO)
+        services.fetching,
+    ) { status, saved, active, fetching -> status.copy(savedKeys = saved, running = active, fetching = fetching) }
+        .flowOn(Dispatchers.IO)
 
     override fun observeNotice(): Flow<QuoteSyncNotice?> = notice
 

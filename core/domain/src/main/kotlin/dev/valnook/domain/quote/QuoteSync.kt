@@ -70,6 +70,10 @@ data class QuoteSyncStatus(
     /** Why the last daily update stopped; null after one that finished. */
     val lastError: QuoteSyncError? = null,
     val instruments: Map<Long, InstrumentQuoteStatus> = emptyMap(),
+    /** The instruments set to update daily, whether or not the switch and the key let them. */
+    val daily: Set<Long> = emptySet(),
+    /** The instruments whose history is being fetched from EODHD now, also when the page that asked is gone. */
+    val fetching: Set<Long> = emptySet(),
 )
 
 /**
@@ -101,6 +105,12 @@ data class QuoteGapFill(val filled: Int, val left: Int, val result: QuoteFetchRe
 data class QuoteKeySave(val unchecked: QuoteSyncError? = null, val account: QuoteAccount? = null)
 
 /**
+ * A service that answered a connection check after [millis]. [keyAccepted] tells whether it took the saved key, null
+ * when none is saved; [account] is EODHD's, once it took one.
+ */
+data class QuoteConnection(val millis: Long, val keyAccepted: Boolean? = null, val account: QuoteAccount? = null)
+
+/**
  * Price data for the real data: the two keys, the daily Finnhub update and the EODHD actions. Every EODHD call but
  * [account] counts against the user's daily calls, so the screens confirm each one first, showing what [account]
  * says is left. Actions throw [QuoteSyncException]; none of them is available in the demo.
@@ -123,10 +133,10 @@ interface QuoteSync {
     /** Removes [provider]'s key; without Finnhub's the daily update is turned off too, as it could only fail. */
     suspend fun clearKey(provider: QuoteProviderId)
     /**
-     * Checks the saved key with one free request: EODHD's account, Finnhub's quote for SPY. Returns the EODHD account,
-     * null for Finnhub.
+     * One free request to [provider], with the saved key or with none: any answer about the key shows the service can
+     * be reached. The result is not stored, only whether the key was taken. Throws when no such answer came.
      */
-    suspend fun verifyKey(provider: QuoteProviderId): QuoteAccount?
+    suspend fun checkConnection(provider: QuoteProviderId): QuoteConnection
     suspend fun setAutoEnabled(on: Boolean)
     suspend fun dismissNotice()
     /** Runs the daily update now, even when today's has run. */
@@ -148,11 +158,9 @@ interface QuoteSync {
 
     /**
      * All the history EODHD gives for the instrument's code, replacing the prices typed or set from trades from its
-     * first day on. One call.
+     * first day on. One call, which is stored even when the caller is cancelled meanwhile.
      */
     suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult
-    /** EODHD's closes after the latest one stored, replacing typed prices from the first new day on. One call. */
-    suspend fun updateFromEodhd(instrumentId: Long): QuoteFetchResult
     /**
      * Fills the gaps [ids] from EODHD, one call per instrument. Days EODHD has no close for are settled too, unless
      * the answer stopped before them: those stay missing. Throws when nothing could be filled.
@@ -169,7 +177,7 @@ object UnavailableQuoteSync : QuoteSync {
     override fun observeGaps(): Flow<List<QuoteGap>> = flowOf(emptyList())
     override suspend fun saveKey(provider: QuoteProviderId, key: String): QuoteKeySave = unavailable()
     override suspend fun clearKey(provider: QuoteProviderId) = Unit
-    override suspend fun verifyKey(provider: QuoteProviderId): QuoteAccount? = unavailable()
+    override suspend fun checkConnection(provider: QuoteProviderId): QuoteConnection = unavailable()
     override suspend fun setAutoEnabled(on: Boolean) = Unit
     override suspend fun dismissNotice() = Unit
     override suspend fun refreshNow() = Unit
@@ -179,7 +187,6 @@ object UnavailableQuoteSync : QuoteSync {
     override suspend fun searchEodhd(query: String): List<QuoteSearchResult> = unavailable()
     override suspend fun finnhubQuote(symbol: String): FinnhubQuote = unavailable()
     override suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult = unavailable()
-    override suspend fun updateFromEodhd(instrumentId: Long): QuoteFetchResult = unavailable()
     override suspend fun fillGaps(ids: List<Long>): QuoteGapFill = unavailable()
     override suspend fun ignoreGaps(ids: List<Long>) = Unit
 

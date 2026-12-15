@@ -36,13 +36,11 @@ import dev.valnook.app.di.AppSessionManager
 import dev.valnook.core.designsystem.R as DesignR
 import dev.valnook.designsystem.LocalPageTopBarHeight
 import dev.valnook.designsystem.ValnookTheme
-import dev.valnook.designsystem.dayRangeTexts
 import dev.valnook.designsystem.shortDayText
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.quote.FinnhubQuote
 import dev.valnook.domain.quote.InstrumentQuoteLink
 import dev.valnook.domain.quote.QuoteAccount
-import dev.valnook.domain.quote.QuoteFetchResult
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSearchResult
 import dev.valnook.domain.quote.QuoteSync
@@ -68,7 +66,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -77,7 +74,7 @@ import org.junit.Test
 
 /**
  * Linking an instrument to the price services from its editor: each key combination, the free Finnhub search, the
- * EODHD calls confirmed first, the checks against what is recorded, and saving the link. The data is real; the price
+ * EODHD searches confirmed first, the checks against what is recorded, and saving the link. The data is real; the price
  * data service is a recording fake, so nothing goes online.
  */
 @HiltAndroidTest
@@ -92,7 +89,7 @@ class InstrumentQuoteLinkUiTest {
     @Volatile private var closed = false
 
     private class Sync(keys: Set<QuoteProviderId>) : QuoteSync by UnavailableQuoteSync {
-        val status = MutableStateFlow(QuoteSyncStatus(available = true, savedKeys = keys))
+        val status = MutableStateFlow(QuoteSyncStatus(available = true, savedKeys = keys, autoEnabled = true))
         val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
         /** Null when the account cannot be read, so the calls left are unknown. */
         var account: QuoteAccount? = QuoteAccount(paid = false, usedToday = 4, dailyLimit = 20, extraLeft = 100)
@@ -108,10 +105,6 @@ class InstrumentQuoteLinkUiTest {
         override suspend fun finnhubQuote(symbol: String): FinnhubQuote {
             calls += "quote:$symbol"
             return FinnhubQuote(68_125_000, CLOSE_DAY * 86_400 + 72_000)
-        }
-        override suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult {
-            calls += "history:$instrumentId"
-            return QuoteFetchResult(250, CLOSE_DAY - 364, CLOSE_DAY, truncated = true)
         }
         override suspend fun startDaily(instrumentId: Long): QuoteSyncError? {
             calls += "daily"
@@ -203,7 +196,7 @@ class InstrumentQuoteLinkUiTest {
         node("instrument-quote-on").performClick()
         input("instrument-quote-code").performTextReplacement("spy")
         finishInput()
-        node("instrument-quote-search").performClick()
+        node("instrument-quote-search-finnhub").performClick()
         waitFor("instrument-quote-result-1")
         assertEquals(listOf("finnhub:spy"), sync.calls.toList())
         // Searching EODHD as well costs a call, so it is confirmed with the calls left: 16 daily and 100 bonus.
@@ -224,6 +217,8 @@ class InstrumentQuoteLinkUiTest {
             assertEquals(listOf(US_FUND.name, "SPY", "USD", "681.25"), listOf(form.name, form.symbol, form.currency.code, form.priceInput))
         }
         rule.onNodeWithTag("instrument-quote-price-far").assertDoesNotExist()
+        // The price was filled in from that close, so there is none of the user's to compare.
+        rule.onNodeWithTag("instrument-quote-your-price").assertDoesNotExist()
         // Daily updates hand the price to Finnhub, which is said before saving; nothing was typed to replace.
         rule.onNodeWithTag("instrument-quote-overwrite").assertDoesNotExist()
         node("instrument-quote-auto").assertIsEnabled().performClick()
@@ -243,8 +238,8 @@ class InstrumentQuoteLinkUiTest {
         val vm = open(id, sync)
         node("instrument-quote-on").performClick()
         rule.runOnIdle { assertEquals("600519", vm.quote.state.value.query) }
-        rule.onNodeWithTag("instrument-quote-search-eodhd").assertDoesNotExist()
-        node("instrument-quote-search").performClick()
+        rule.onNodeWithTag("instrument-quote-search-finnhub").assertDoesNotExist()
+        node("instrument-quote-search-eodhd").performClick()
         waitFor("eodhd-confirm")
         // The account could not be read, so the calls left are not known.
         confirmText().assertTextContains(oneCall(), substring = true)
@@ -253,34 +248,24 @@ class InstrumentQuoteLinkUiTest {
         // One exact match is chosen without a tap.
         waitFor("instrument-quote-candidate")
         assertEquals(listOf("account", "eodhd:600519"), sync.calls.toList())
-        node("instrument-quote-currency-mismatch").assertTextEquals(text(InvestR.string.instrument_quote_currency_mismatch, "HKD", "CNY"))
-        node("instrument-quote-price-far").assertTextEquals(text(InvestR.string.instrument_quote_price_far))
+        node("instrument-quote-currency-mismatch").assertTextEquals(text(InvestR.string.instrument_quote_currency_change, "CNY"))
+        // Amounts in two currencies are not compared.
+        rule.onNodeWithTag("instrument-quote-price-far").assertDoesNotExist()
         rule.onNodeWithTag("instrument-edit-save").assertIsNotEnabled()
         node("instrument-quote-auto").assertIsNotEnabled()
             .assertTextContains(text(InvestR.string.instrument_quote_auto_not_us), substring = true)
         // Nothing is linked yet, so the currency can still change to match.
-        rule.runOnIdle { vm.update { it.copy(currency = Currency.of("CNY"), currencyPriceConfirmed = true, priceInput = "2043") } }
+        rule.runOnIdle { vm.update { it.copy(currency = Currency.of("CNY"), currencyPriceConfirmed = true, priceInput = "1021.5") } }
         rule.onNodeWithTag("instrument-quote-currency-mismatch").assertDoesNotExist()
+        // Exactly half of the close, as after a two-for-one split.
+        node("instrument-quote-price-far").assertTextEquals(text(InvestR.string.instrument_quote_price_far))
+        rule.runOnIdle { vm.update { it.copy(priceInput = "2043") } }
         rule.onNodeWithTag("instrument-quote-price-far").assertDoesNotExist()
-        // The history is one more call, confirmed on saving; its result shows before the page closes.
-        node("instrument-quote-history").assertIsEnabled().performClick().assertIsOn()
+        // Saving asks for nothing more: past closes are fetched from the instrument's page.
+        node("instrument-quote-history-hint").assertExists()
         save()
-        waitFor("eodhd-confirm")
-        confirmText().assertTextContains(text(InvestR.string.instrument_quote_history_detail, "600519.SHG"), substring = true)
-            .assertTextContains(text(DesignR.string.quote_eodhd_calls_unknown), substring = true)
-        rule.onNodeWithTag("eodhd-confirm-ok").performClick()
-        waitFor("quote-result")
-        // A year back crosses into the year before, which the dates then name.
-        val (from, to) = dayRangeTexts(CLOSE_DAY - 364, CLOSE_DAY, zh)
-        assertTrue(from.contains("2025") && to.contains("2026"))
-        // In Chinese the two sentences follow each other with no space between them.
-        rule.onNodeWithTag("quote-result-text", useUnmergedTree = true).assertTextEquals(
-            zhContext.resources.getQuantityString(DesignR.plurals.quote_eodhd_saved, 250, 250, from, to) +
-                text(DesignR.string.quote_eodhd_truncated))
-        assertFalse(closed)
-        rule.onNodeWithTag("quote-result-ok").performClick()
-        rule.waitUntil(5_000) { closed }
-        assertEquals(listOf("account", "eodhd:600519", "account", "history:$id"), sync.calls.toList())
+        rule.waitUntil(10_000) { closed }
+        assertEquals(listOf("account", "eodhd:600519"), sync.calls.toList())
         val saved = stored(id)
         assertEquals(InstrumentQuoteLink("600519.SHG", null, false), saved.quoteLink)
         assertEquals("CNY", saved.currency.code)
@@ -304,6 +289,8 @@ class InstrumentQuoteLinkUiTest {
         // Opened again, Finnhub sets the price; removing the link lets it be typed in the same save.
         open(id, sync)
         input("instrument-edit-price").assertIsNotEnabled()
+        node("instrument-edit-price-synced").assertTextEquals(text(InvestR.string.instrument_price_synced_note))
+        node("instrument-edit-currency-linked").assertTextEquals(text(InvestR.string.instrument_currency_linked))
         node("instrument-quote-on").performClick().assertIsOff()
         node("instrument-quote-unlink").assertTextEquals(text(InvestR.string.instrument_quote_unlink))
         input("instrument-edit-price").assertIsEnabled().performTextReplacement("505")
@@ -326,16 +313,43 @@ class InstrumentQuoteLinkUiTest {
             .assertTextContains(text(InvestR.string.instrument_quote_link_needs_key), substring = true)
         node("instrument-quote-auto").assertIsNotEnabled()
             .assertTextContains(text(InvestR.string.instrument_quote_auto_needs_key), substring = true)
-        node("instrument-quote-history").assertIsNotEnabled()
-            .assertTextContains(text(InvestR.string.instrument_eodhd_needs_key), substring = true)
-        // Finnhub only: daily updates, no history, and a search that stays free.
+        node("instrument-quote-change").assertIsNotEnabled()
+        // Turned off by mistake, the link can be turned on again.
+        node("instrument-quote-on").performClick().assertIsOff()
+        node("instrument-quote-on").assertIsEnabled().performClick().assertIsOn()
+        // Finnhub only: daily updates and a search that stays free.
         rule.runOnIdle { sync.status.update { it.copy(savedKeys = setOf(QuoteProviderId.FINNHUB)) } }
         node("instrument-quote-auto").assertIsEnabled()
-        node("instrument-quote-history").assertIsNotEnabled()
         node("instrument-quote-change").performClick()
-        node("instrument-quote-search").assertExists()
+        node("instrument-quote-search-finnhub").assertExists()
         rule.onNodeWithTag("instrument-quote-search-eodhd").assertDoesNotExist()
         assertTrue(sync.calls.isEmpty())
+    }
+
+    @Test fun another_code_says_what_it_replaces_and_the_current_one_can_be_kept() {
+        val sync = Sync(QuoteProviderId.entries.toSet()).apply { finnhub = emptyList() }
+        val id = instrument("Example index fund", "SPY", "USD", 50_000_000, InstrumentQuoteLink("SPY.US", "SPY", false))
+        val vm = open(id, sync)
+        node("instrument-quote-change").performClick()
+        node("instrument-quote-linked")
+            .assertTextEquals(text(InvestR.string.instrument_quote_current, "Finnhub SPY · EODHD SPY.US"))
+        // Nothing at Finnhub points to EODHD, which has the other markets.
+        input("instrument-quote-code").performTextReplacement("600519")
+        finishInput()
+        node("instrument-quote-search-finnhub").performClick()
+        waitFor("instrument-quote-none")
+        node("instrument-quote-none").assertTextEquals(text(InvestR.string.instrument_quote_none_finnhub))
+        // The link's currency stays, so a code priced in another one cannot take its place.
+        rule.runOnIdle { vm.quote.choose(A_SHARE) }
+        node("instrument-quote-replaced").assertTextEquals(text(InvestR.string.instrument_quote_replaced))
+        node("instrument-quote-currency-mismatch")
+            .assertTextEquals(text(InvestR.string.instrument_quote_currency_mismatch, "USD", "CNY"))
+        node("instrument-quote-keep").performClick()
+        node("instrument-quote-linked").assertTextEquals("Finnhub SPY · EODHD SPY.US")
+        rule.onNodeWithTag("instrument-quote-candidate").assertDoesNotExist()
+        save()
+        rule.waitUntil(10_000) { closed }
+        assertEquals(InstrumentQuoteLink("SPY.US", "SPY", false), stored(id).quoteLink)
     }
 
     /** Pictures of the section in Chinese, for looking at by hand. */
@@ -347,7 +361,7 @@ class InstrumentQuoteLinkUiTest {
         node("instrument-quote-on").performClick()
         input("instrument-quote-code").performTextReplacement("spy")
         finishInput()
-        node("instrument-quote-search").performClick()
+        node("instrument-quote-search-finnhub").performClick()
         waitFor("instrument-quote-result-1")
         node("instrument-quote-result-1")
         capture("results")
@@ -360,16 +374,11 @@ class InstrumentQuoteLinkUiTest {
         val edit = open(other, Sync(setOf(QuoteProviderId.EODHD)))
         node("instrument-quote-on").performClick()
         rule.runOnIdle { edit.quote.choose(A_SHARE) }
-        node("instrument-quote-price-far")
+        node("instrument-quote-currency-mismatch")
         capture("mismatch")
         rule.runOnIdle { edit.update { it.copy(currency = Currency.of("CNY"), currencyPriceConfirmed = true, priceInput = "2043") } }
-        node("instrument-quote-history").performClick()
-        save()
-        waitFor("eodhd-confirm")
-        capture("history-confirm")
-        rule.onNodeWithTag("eodhd-confirm-ok").performClick()
-        waitFor("quote-result")
-        capture("history-result")
+        node("instrument-quote-history-hint")
+        capture("linked")
     }
 
     private fun capture(name: String) {

@@ -32,7 +32,7 @@ class FinnhubClient(
     /**
      * The latest price of [symbol] ("SPY") and its time, after the close that is the day's close, and the close of the
      * trading day before. Finnhub answers an unknown code with 200 and zeros, which is reported as
-     * [QuoteError.NOT_FOUND].
+     * [QuoteError.NOT_FOUND]. An empty [key] is sent as none, which Finnhub answers with [QuoteError.KEY_INVALID].
      */
     suspend fun quote(key: String, symbol: String): FinnhubQuote {
         val text = symbol.trim()
@@ -71,7 +71,6 @@ class FinnhubClient(
     }
 
     private suspend fun fetch(key: String, endpoint: String, query: List<Pair<String, String>>): ByteArray {
-        require(key.isNotBlank())
         repeat(2) { attempt ->
             awaitSlot()
             val response = http.get(MAX_BYTES) {
@@ -81,7 +80,7 @@ class FinnhubClient(
                     appendPathSegments("api", "v1", endpoint)
                     query.forEach { (name, value) -> parameters.append(name, value) }
                 }
-                header(TOKEN_HEADER, key.trim())
+                if (key.isNotBlank()) header(TOKEN_HEADER, key.trim())
             }
             val status = response.status
             when {

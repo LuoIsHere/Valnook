@@ -35,8 +35,8 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * The daily price update's notices and gap question over the whole app: shown above the pages of the real data, and
- * a missing key's notice leading to the price data settings. The engine is a fake, so nothing goes online.
+ * The daily price update's notices over the whole app: shown above the pages of the real data, and leading to the
+ * price sources settings, where missing days are listed. The engine is a fake, so nothing goes online.
  */
 @HiltAndroidTest
 class QuoteRootUiTest {
@@ -84,27 +84,25 @@ class QuoteRootUiTest {
     private fun waitFor(tag: String) =
         rule.waitUntil(10_000) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
-    @Test fun a_missing_key_notice_opens_the_price_data_settings() {
+    @Test fun a_missing_key_notice_opens_the_price_sources_settings() {
         root()
         engine.notice.value = QuoteSyncNotice("k1", QuoteSyncError.NO_KEY, emptyMap())
         waitFor("quote-notice-banner")
         rule.onNodeWithTag("quote-notice-banner").performClick()
-        waitFor("price-notes")
+        waitFor("price-intro")
         rule.onAllNodesWithTag("quote-notice-banner").assertCountEquals(0)
         assertEquals(listOf("k1"), engine.consumed.toList())
     }
 
-    @Test fun missing_days_are_asked_about_over_the_pages_once_per_opening() {
+    @Test fun missing_days_wait_in_the_settings_without_covering_the_pages() {
         val day = LocalDate.of(2026, 10, 1).toEpochDay()
         engine.gaps.value = listOf(QuoteGap(listOf(1), 1, "Example index fund", listOf(day), "SPY.US"))
         root()
-        waitFor("quote-gap-dialog")
-        rule.onNodeWithTag("quote-gap-later").performClick()
-        rule.waitForIdle()
-        rule.onAllNodesWithTag("quote-gap-dialog").assertCountEquals(0)
-        // Days found later in the same opening wait for the next one.
-        engine.gaps.update { it + QuoteGap(listOf(2), 2, "Example growth fund", listOf(day), "VOO.US") }
-        rule.waitForIdle()
-        rule.onAllNodesWithTag("quote-gap-dialog").assertCountEquals(0)
+        rule.onAllNodesWithTag("quote-gaps").assertCountEquals(0)
+        engine.notice.value = QuoteSyncNotice("k2", QuoteSyncError.KEY_INVALID, emptyMap())
+        waitFor("quote-notice-banner")
+        rule.onNodeWithTag("quote-notice-banner").performClick()
+        waitFor("quote-gaps")
+        rule.onNodeWithTag("quote-gap-fill").assertExists()
     }
 }

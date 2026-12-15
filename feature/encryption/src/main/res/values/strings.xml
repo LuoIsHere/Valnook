@@ -175,8 +175,8 @@
     <string name="sync_cvv_label">Include CVVs</string>
     <string name="sync_ai_key_label">Include the AI key</string>
     <string name="sync_ai_key_description">In encrypted backups only. A restore replaces this device\'s AI key with it.</string>
-    <string name="sync_quote_keys_label">Include the price data keys</string>
-    <string name="sync_quote_keys_description">The EODHD and Finnhub keys, in encrypted backups only. A restore replaces this device\'s keys with the ones in the backup.</string>
+    <string name="sync_quote_keys_label">Include the price source API keys</string>
+    <string name="sync_quote_keys_description">The EODHD and Finnhub API keys, in encrypted backups only. A restore replaces this device\'s keys with the ones in the backup.</string>
     <string name="sync_needs_encryption">Available once backup encryption is on.</string>
     <!-- The count is how many backups OneDrive keeps, always more than one. -->
     <string name="notice_sync_stopped" tools:ignore="PluralsCandidate">Backups made before still hold it. In OneDrive they are replaced over the next %1$d backups.</string>

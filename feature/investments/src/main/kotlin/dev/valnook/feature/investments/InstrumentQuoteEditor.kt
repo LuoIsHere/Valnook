@@ -5,7 +5,6 @@ import dev.valnook.domain.coroutines.runCatchingCancellable
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.quote.InstrumentQuoteLink
 import dev.valnook.domain.quote.QuoteAccount
-import dev.valnook.domain.quote.QuoteFetchResult
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteRules
 import dev.valnook.domain.quote.QuoteSearchResult
@@ -34,19 +33,10 @@ data class QuoteCandidate(val eodhdSymbol: String?, val finnhubSymbol: String?, 
 sealed interface QuoteEodhdAsk {
     data object Checking : QuoteEodhdAsk
     data class Search(val query: String, val account: QuoteAccount?) : QuoteEodhdAsk
-    data class History(val account: QuoteAccount?) : QuoteEodhdAsk
-}
-
-/** What saving went on to ask the services for, and how that came out; shown before the page closes. */
-sealed interface QuoteSaveOutcome {
-    data class Fetched(val result: QuoteFetchResult) : QuoteSaveOutcome
-    data class Failed(val error: QuoteSyncError) : QuoteSaveOutcome
-    /** Daily updates are on, but the first one brought no close. */
-    data class DailyFailed(val error: QuoteSyncError) : QuoteSaveOutcome
 }
 
 /**
- * The instrument editor's price data section. [on] links the instrument; [candidate] is a new code chosen from a search,
+ * The instrument editor's price sources section. [on] links the instrument; [candidate] is a new code chosen from a search,
  * otherwise [original], the link it had, stays. [results] is null before any search. [typedPrices] is set when the
  * instrument has prices typed by hand or set from trades, which daily updates will follow.
  */
@@ -60,14 +50,16 @@ data class QuoteEditState(
     val picking: Boolean = false,
     val searching: Boolean = false,
     val results: List<QuoteSearchResult>? = null,
+    /** The service [results] or [searchError] came from. */
+    val searched: QuoteProviderId? = null,
     val searchError: QuoteSyncError? = null,
     val candidate: QuoteCandidate? = null,
     val loadingClose: Boolean = false,
     val closeError: QuoteSyncError? = null,
     val auto: Boolean = false,
-    val history: Boolean = false,
     val ask: QuoteEodhdAsk? = null,
-    val outcome: QuoteSaveOutcome? = null,
+    /** Saved with daily updates on, but the first one brought no close; shown before the page closes. */
+    val firstUpdateError: QuoteSyncError? = null,
 ) {
     private val eodhdSymbol get() = candidate?.eodhdSymbol ?: original?.eodhdSymbol.takeIf { candidate == null }
     private val finnhubSymbol get() = candidate?.finnhubSymbol ?: original?.finnhubSymbol.takeIf { candidate == null }
@@ -79,9 +71,6 @@ data class QuoteEditState(
     val autoAllowed: Boolean get() = finnhubSymbol != null && candidate?.dailyUpdates != false &&
         QuoteProviderId.FINNHUB in status.savedKeys
 
-    /** Fetching the history needs an EODHD code and the EODHD key. */
-    val historyAllowed: Boolean get() = eodhdSymbol != null && QuoteProviderId.EODHD in status.savedKeys
-
     /** The link as it would be saved; null removes it, or keeps none. */
     val link: InstrumentQuoteLink? get() {
         if (!on || (eodhdSymbol == null && finnhubSymbol == null)) return null
@@ -89,6 +78,12 @@ data class QuoteEditState(
     }
 
     val changed: Boolean get() = link != original
+    /** The chosen code takes another one's place at a service, whose closes are then deleted on saving. */
+    val replacesCode: Boolean get() {
+        fun other(old: String?, new: String?) = old != null && new != null && old != new
+        return on && candidate != null && (other(original?.eodhdSymbol, candidate.eodhdSymbol) ||
+            other(original?.finnhubSymbol, candidate.finnhubSymbol))
+    }
     /** Turning daily updates on, which hands the price over to Finnhub from then on. */
     val autoTurningOn: Boolean get() = link?.autoUpdate == true && original?.autoUpdate != true
     /** The stored price comes from Finnhub daily and stays that way, so it cannot be typed. */
@@ -98,21 +93,23 @@ data class QuoteEditState(
      * against the currency instead, which can still change to match it.
      */
     val currencyLocked: Boolean get() = original != null && on
-    val fetchHistory: Boolean get() = history && historyAllowed && link != null
 
     /** The chosen code prices the instrument in another currency than [currency], so it cannot be linked. */
     fun currencyMismatch(currency: Currency): String? =
         candidate?.currency?.takeIf { on && !it.equals(currency.code, ignoreCase = true) }
 
+    /** The service does not know the chosen code or its market, so it cannot be linked. */
+    val codeRefused: Boolean get() = closeError == QuoteSyncError.NOT_FOUND || closeError == QuoteSyncError.NOT_COVERED
+
     /** Why saving would link the wrong thing: another currency, or a code the service does not know. */
     fun blocking(currency: Currency): Boolean = on && candidate != null && (currencyMismatch(currency) != null ||
-        closeError == QuoteSyncError.NOT_FOUND || closeError == QuoteSyncError.NOT_COVERED || loadingClose)
+        codeRefused || loadingClose)
 }
 
 /**
- * The price data section's actions: searching each service, choosing a result, the options, and the EODHD
- * confirmations. Searching Finnhub and reading its quote are free; an EODHD search and the history cost one call
- * each and are confirmed first. Kept in [saved] so a recreated page keeps what was chosen.
+ * The price sources section's actions: searching each service, choosing a result and the daily update. Searching
+ * Finnhub and reading its quote are free; an EODHD search costs one call and is confirmed first. Kept in [saved] so a
+ * recreated page keeps what was chosen.
  */
 class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quotes: QuoteSync,
     private val saved: SavedStateHandle, private val form: QuoteFormAccess,
@@ -127,6 +124,7 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
         fun prefill(name: String, code: String, currency: Currency?, priceE5: Long?)
     }
 
+    val isNew: Boolean get() = form.isNew
     private val mutable = MutableStateFlow(restore())
     val state: StateFlow<QuoteEditState> = mutable.asStateFlow()
 
@@ -147,21 +145,15 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
 
     fun setQuery(value: String) = change { it.copy(query = value) }
     fun setAuto(on: Boolean) = change { it.copy(auto = on && it.autoAllowed) }
-    fun setHistory(on: Boolean) {
-        // A choice made again is confirmed again.
-        historyConfirmed = false
-        change { it.copy(history = on && it.historyAllowed) }
+
+    /** Searches Finnhub's US listings; free. */
+    fun searchFinnhub() {
+        val query = state.value.query.trim()
+        if (query.isEmpty() || state.value.searching) return
+        run(QuoteProviderId.FINNHUB, query) { quotes.searchFinnhub(query) }
     }
 
-    /** Searches Finnhub when its key is saved (free), otherwise asks to spend an EODHD call. */
-    fun search() {
-        val current = state.value
-        val query = current.query.trim()
-        if (query.isEmpty() || current.searching) return
-        if (QuoteProviderId.FINNHUB in current.status.savedKeys) run(query) { quotes.searchFinnhub(query) }
-        else askSearchEodhd()
-    }
-
+    /** Asks to spend an EODHD call on searching every market. */
     fun askSearchEodhd() {
         val query = state.value.query.trim()
         if (query.isEmpty() || state.value.ask != null) return
@@ -169,24 +161,22 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
     }
 
     fun confirmAsk() {
-        when (val ask = state.value.ask) {
-            is QuoteEodhdAsk.Search -> {
-                change { it.copy(ask = null) }
-                run(ask.query) { quotes.searchEodhd(ask.query) }
-            }
-            is QuoteEodhdAsk.History -> {
-                historyConfirmed = true
-                change { it.copy(ask = null) }
-            }
-            else -> Unit
-        }
+        val ask = state.value.ask as? QuoteEodhdAsk.Search ?: return
+        change { it.copy(ask = null) }
+        run(QuoteProviderId.EODHD, ask.query) { quotes.searchEodhd(ask.query) }
     }
 
     fun dismissAsk() = change { it.copy(ask = null) }
 
     /** Searches again for another code, leaving the link as it was until a result is chosen. */
     fun searchAgain() = change {
-        it.copy(candidate = null, closeError = null, results = null, searchError = null, picking = true)
+        it.copy(candidate = null, loadingClose = false, closeError = null, results = null, searchError = null, picking = true)
+    }
+
+    /** Stops looking for another code and stays with the one linked. */
+    fun keepCurrent() = change {
+        it.copy(candidate = null, loadingClose = false, closeError = null, results = null, searchError = null, picking = false,
+            auto = it.original?.autoUpdate == true)
     }
 
     fun choose(result: QuoteSearchResult) {
@@ -214,37 +204,18 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
         }
     }
 
-    /** Set once the user has confirmed spending a call on the history for this save. */
-    var historyConfirmed: Boolean
-        get() = saved["q.historyConfirmed"] ?: false
-        private set(value) { saved["q.historyConfirmed"] = value }
-
-    /** Asks before saving with the history chosen; [InstrumentEditViewModel.submit] runs again once confirmed. */
-    fun askHistory() {
-        if (state.value.ask == null) ask { QuoteEodhdAsk.History(it) }
+    /** After the instrument and its link are saved: start a daily update just turned on, once. */
+    suspend fun afterSave(instrumentId: Long, autoTurnedOn: Boolean) {
+        if (!autoTurnedOn || saved.get<Boolean>("q.dailyDone") == true) return
+        val error = runCatchingCancellable { quotes.startDaily(instrumentId) }.fold({ it }, ::errorOf)
+        saved["q.dailyDone"] = true
+        if (error != null) change { it.copy(firstUpdateError = error) }
     }
 
-    /** After the instrument and its link are saved: fetch the history once, and start a daily update just turned on. */
-    suspend fun afterSave(instrumentId: Long, fetchHistory: Boolean, autoTurnedOn: Boolean) {
-        if (fetchHistory && saved.get<Boolean>("q.historyDone") != true) {
-            val result = runCatchingCancellable { quotes.fetchHistory(instrumentId) }
-            saved["q.historyDone"] = true
-            change {
-                it.copy(outcome = result.fold({ fetched -> QuoteSaveOutcome.Fetched(fetched) },
-                    { error -> QuoteSaveOutcome.Failed(errorOf(error)) }))
-            }
-        }
-        if (autoTurnedOn && saved.get<Boolean>("q.dailyDone") != true) {
-            val error = runCatchingCancellable { quotes.startDaily(instrumentId) }.fold({ it }, ::errorOf)
-            saved["q.dailyDone"] = true
-            if (error != null) change { it.copy(outcome = it.outcome ?: QuoteSaveOutcome.DailyFailed(error)) }
-        }
-    }
+    fun dismissFirstUpdateError() = change { it.copy(firstUpdateError = null) }
 
-    fun dismissOutcome() = change { it.copy(outcome = null) }
-
-    private fun run(query: String, search: suspend () -> List<QuoteSearchResult>) {
-        change { it.copy(searching = true, searchError = null) }
+    private fun run(provider: QuoteProviderId, query: String, search: suspend () -> List<QuoteSearchResult>) {
+        change { it.copy(searching = true, searched = provider, results = null, searchError = null) }
         scope.launch {
             val result = runCatchingCancellable { search() }
             val rows = result.getOrNull()
@@ -279,7 +250,7 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
         saved["q.on"] = value.on
         saved["q.query"] = value.query
         saved["q.auto"] = value.auto
-        saved["q.history"] = value.history
+        saved["q.picking"] = value.picking
         val candidate = value.candidate
         saved["q.cand"] = candidate != null
         saved["q.cE"] = candidate?.eodhdSymbol
@@ -306,7 +277,7 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
             saved["q.cCurrency"], if (day != null && price != null) QuotedClose(day, price) else null,
             saved["q.cDaily"] ?: false) else null
         return QuoteEditState(original = original, typedPrices = saved["q.typed"] ?: false, on = saved["q.on"] ?: false,
-            query = saved["q.query"] ?: "", candidate = candidate, auto = saved["q.auto"] ?: false,
-            history = saved["q.history"] ?: false)
+            query = saved["q.query"] ?: "", picking = saved["q.picking"] ?: false, candidate = candidate,
+            auto = saved["q.auto"] ?: false)
     }
 }

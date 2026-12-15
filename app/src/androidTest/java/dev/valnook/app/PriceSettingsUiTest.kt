@@ -29,7 +29,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.designsystem.quoteErrorText
+import dev.valnook.domain.quote.InstrumentQuoteStatus
 import dev.valnook.domain.quote.QuoteAccount
+import dev.valnook.domain.quote.QuoteConnection
 import dev.valnook.domain.quote.QuoteKeySave
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
@@ -41,6 +43,7 @@ import dev.valnook.feature.prices.PriceGuidePrefs
 import dev.valnook.feature.prices.PriceGuideScreen
 import dev.valnook.feature.prices.PriceSettingsScreen
 import dev.valnook.feature.prices.PriceSettingsViewModel
+import dev.valnook.feature.prices.QuoteGapViewModel
 import dev.valnook.feature.prices.priceSummaryText
 import dev.valnook.core.designsystem.R as DesignR
 import dev.valnook.feature.prices.R as PricesR
@@ -56,12 +59,18 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Settings -> Price data against a recording sync: nothing here goes online. */
+/** Settings -> Price sources against a recording sync: nothing here goes online. */
 class PriceSettingsUiTest {
     @get:Rule val rule = createComposeRule()
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val models = mutableListOf<PriceSettingsViewModel>()
+    private val gaps = mutableListOf<QuoteGapViewModel>()
     private var guides = 0
+
+    private fun add(sync: Sync) {
+        models += PriceSettingsViewModel(sync)
+        gaps += QuoteGapViewModel(sync)
+    }
 
     private fun text(id: Int, vararg args: Any) = context.getString(id, *args)
 
@@ -85,11 +94,10 @@ class PriceSettingsUiTest {
             keys.remove(provider)
             status.update { it.copy(savedKeys = it.savedKeys - provider, verifiedKeys = it.verifiedKeys - provider) }
         }
-        override suspend fun verifyKey(provider: QuoteProviderId): QuoteAccount? {
-            calls += "verify:$provider"
-            if (keys[provider] == refused) throw QuoteSyncException(QuoteSyncError.KEY_INVALID)
-            status.update { it.copy(verifiedKeys = it.verifiedKeys + provider) }
-            return if (provider == QuoteProviderId.EODHD) ACCOUNT else null
+        override suspend fun checkConnection(provider: QuoteProviderId): QuoteConnection {
+            calls += "check:$provider"
+            if (provider == QuoteProviderId.FINNHUB) throw QuoteSyncException(QuoteSyncError.TIMEOUT)
+            return QuoteConnection(320, keys[provider]?.let { it != refused })
         }
         override suspend fun account(): QuoteAccount {
             calls += "account"
@@ -109,14 +117,17 @@ class PriceSettingsUiTest {
     @Before fun seenGuide() = PriceGuidePrefs.markSeen(context)
 
     @After fun close() {
-        rule.runOnIdle { models.forEach { it.viewModelScope.cancel() } }
+        rule.runOnIdle {
+            models.forEach { it.viewModelScope.cancel() }
+            gaps.forEach { it.viewModelScope.cancel() }
+        }
         PriceGuidePrefs.markSeen(context)
     }
 
     private fun show(sync: Sync) {
-        rule.runOnIdle { models += PriceSettingsViewModel(sync) }
+        rule.runOnIdle { add(sync) }
         rule.setContent {
-            ValnookTheme(dark_theme = false) { PriceSettingsScreen(models.last(), onGuide = { guides++ }) }
+            ValnookTheme(dark_theme = false) { PriceSettingsScreen(models.last(), gaps.last(), onGuide = { guides++ }) }
         }
         rule.waitForIdle()
     }
@@ -145,6 +156,14 @@ class PriceSettingsUiTest {
         // Without keys the page points to the guide as well.
         rule.onNodeWithTag("price-guide-hint").assertTextEquals(text(PricesR.string.prices_guide_hint)).performClick()
         assertEquals(2, guides)
+    }
+
+    @Test fun the_guide_stays_closed_when_price_sources_are_set_up_already() {
+        context.getSharedPreferences("price_guide", Context.MODE_PRIVATE).edit().clear().commit()
+        // Restored from a backup, or opened from the notice that the key is missing.
+        show(Sync(QuoteSyncStatus(available = true, autoEnabled = true)))
+        assertEquals(0, guides)
+        assertTrue(!PriceGuidePrefs.seen(context))
     }
 
     @Test fun a_pasted_eodhd_key_is_saved_checked_and_shows_the_calls_left() {
@@ -179,6 +198,51 @@ class PriceSettingsUiTest {
         rule.onNodeWithTag("price-guide-hint").assertExists()
     }
 
+    @Test fun a_key_can_be_typed_named_by_its_end_and_discarded() {
+        val sync = Sync(QuoteSyncStatus(available = true))
+        show(sync)
+        rule.onNodeWithTag("price-eodhd-key").performScrollTo().performTextInput("synthetic-key-9876")
+        rule.waitForIdle()
+        val entered = context.resources.getQuantityString(PricesR.plurals.prices_key_entered_tail, 18, 18, "9876")
+        rule.onNodeWithText(entered, useUnmergedTree = true).assertExists()
+        tap("price-eodhd-discard")
+        rule.onNodeWithText(entered, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("price-eodhd-save").assertDoesNotExist()
+        rule.onNodeWithTag("price-eodhd-paste").assertExists()
+        assertTrue(sync.calls.isEmpty())
+    }
+
+    @Test fun the_connection_check_shows_each_services_answer() {
+        val sync = Sync(QuoteSyncStatus(available = true))
+        show(sync)
+        rule.onNodeWithTag("price-settings").performScrollToNode(hasTestTag("price-connection"))
+        tap("price-connection-start")
+        assertEquals(setOf("check:EODHD", "check:FINNHUB"), sync.calls.toSet())
+        rule.onNodeWithTag("price-connection-eodhd", useUnmergedTree = true).assertTextEquals(
+            text(PricesR.string.prices_connection_ok, 320, text(PricesR.string.prices_connection_no_key)))
+        rule.onNodeWithTag("price-connection-finnhub", useUnmergedTree = true).assertTextEquals(
+            text(PricesR.string.prices_connection_failed, text(DesignR.string.quote_error_timeout)))
+    }
+
+    @Test fun turned_off_daily_updates_say_which_prices_stay_locked() {
+        val sync = Sync(QuoteSyncStatus(available = true, savedKeys = setOf(QuoteProviderId.FINNHUB),
+            noticeDismissed = true, daily = setOf(1, 2)))
+        show(sync)
+        rule.onNodeWithTag("price-settings").performScrollToNode(hasTestTag("price-finnhub"))
+        rule.onNodeWithTag("price-auto-locked").performScrollTo()
+            .assertTextEquals(context.resources.getQuantityString(PricesR.plurals.prices_auto_locked, 2, 2))
+        // On, one of them refused by the service: the last check went through, and the count says one did not.
+        rule.runOnIdle { sync.status.update { it.copy(autoEnabled = true, lastRunAtMs = System.currentTimeMillis(),
+            instruments = mapOf(1L to InstrumentQuoteStatus(lastError = QuoteSyncError.NOT_FOUND))) } }
+        rule.onNodeWithTag("price-auto-locked").assertDoesNotExist()
+        rule.onNodeWithTag("price-last-run-refused", useUnmergedTree = true)
+            .assertTextEquals(context.resources.getQuantityString(PricesR.plurals.prices_last_run_refused, 1, 1))
+        // With none set to update daily there is nothing to update.
+        rule.runOnIdle { sync.status.update { it.copy(daily = emptySet()) } }
+        rule.onNodeWithTag("price-last-run", useUnmergedTree = true).assertTextEquals(text(PricesR.string.prices_auto_none))
+        rule.onNodeWithTag("price-update-now").assertDoesNotExist()
+    }
+
     @Test fun a_refused_key_says_so_and_is_not_saved() {
         val sync = Sync(QuoteSyncStatus(available = true)).apply { refused = "synthetic-bad" }
         show(sync)
@@ -196,8 +260,9 @@ class PriceSettingsUiTest {
     }
 
     @Test fun daily_updates_need_the_finnhub_key_and_show_the_note_until_skipped() {
-        val sync = Sync(QuoteSyncStatus(available = true, savedKeys = setOf(QuoteProviderId.EODHD)))
+        val sync = Sync(QuoteSyncStatus(available = true, savedKeys = setOf(QuoteProviderId.EODHD), daily = setOf(1)))
         show(sync)
+        rule.onNodeWithTag("price-settings").performScrollToNode(hasTestTag("price-finnhub"))
         rule.onNodeWithTag("price-auto").performScrollTo().assertIsNotEnabled()
         rule.runOnIdle { sync.status.update { it.copy(savedKeys = it.savedKeys + QuoteProviderId.FINNHUB) } }
         rule.waitForIdle()
@@ -211,9 +276,12 @@ class PriceSettingsUiTest {
         press("price-notice-skip")
         press("price-notice-ok")
         assertTrue(sync.calls.containsAll(listOf("dismiss", "auto:true")))
-        rule.onNodeWithTag("price-last-run").assertTextEquals(text(PricesR.string.prices_last_run_never))
+        rule.onNodeWithTag("price-last-run", useUnmergedTree = true)
+            .assertTextEquals(text(PricesR.string.prices_last_run_never))
         tap("price-update-now")
         assertTrue("refresh" in sync.calls)
+        // Asked again this soon nothing would happen, so the button rests.
+        rule.onNodeWithTag("price-update-now").assertIsNotEnabled()
         // Off and on again goes straight through.
         tap("price-auto")
         tap("price-auto")
@@ -223,13 +291,14 @@ class PriceSettingsUiTest {
 
     @Test fun a_failed_update_shows_why() {
         val sync = Sync(QuoteSyncStatus(available = true, savedKeys = setOf(QuoteProviderId.FINNHUB),
-            verifiedKeys = setOf(QuoteProviderId.FINNHUB), autoEnabled = true, noticeDismissed = true,
+            verifiedKeys = setOf(QuoteProviderId.FINNHUB), autoEnabled = true, noticeDismissed = true, daily = setOf(1),
             lastRunAtMs = System.currentTimeMillis(), lastError = QuoteSyncError.RATE_LIMITED))
         show(sync)
-        rule.onNodeWithTag("price-last-run").performScrollTo()
+        rule.onNodeWithTag("price-settings").performScrollToNode(hasTestTag("price-finnhub"))
+        rule.onNodeWithTag("price-last-run", useUnmergedTree = true).performScrollTo()
             .assertTextContains(text(DesignR.string.quote_error_rate_limited), substring = true)
         rule.runOnIdle { sync.status.update { it.copy(lastError = null) } }
-        rule.onNodeWithTag("price-last-run")
+        rule.onNodeWithTag("price-last-run", useUnmergedTree = true)
             .assertTextContains(text(PricesR.string.prices_last_run_ok, "").trimEnd(), substring = true)
     }
 
@@ -255,7 +324,9 @@ class PriceSettingsUiTest {
                 Text(priceSummaryText(current), Modifier.testTag("summary"))
             }
         }
-        rule.onNodeWithTag("summary").assertTextEquals("EODHD、Finnhub · 自动更新已开启")
+        rule.onNodeWithTag("summary").assertTextEquals("EODHD、Finnhub · 每日更新已开启")
+        rule.runOnIdle { status.update { it.copy(lastError = QuoteSyncError.KEY_INVALID) } }
+        rule.onNodeWithTag("summary").assertTextEquals("Finnhub 的 API Key 无效")
         rule.runOnIdle { status.update { it.copy(autoEnabled = false) } }
         rule.onNodeWithTag("summary").assertTextEquals("EODHD、Finnhub")
         rule.runOnIdle { chinese = false }
@@ -266,12 +337,12 @@ class PriceSettingsUiTest {
     @Test fun screenshots() {
         assumeTrue(TestShots.enabled)
         val full = Sync(QuoteSyncStatus(available = true, savedKeys = QuoteProviderId.entries.toSet(),
-            verifiedKeys = QuoteProviderId.entries.toSet(), autoEnabled = true, noticeDismissed = true,
+            verifiedKeys = QuoteProviderId.entries.toSet(), autoEnabled = true, noticeDismissed = true, daily = setOf(1),
             lastRunAtMs = System.currentTimeMillis()))
         val empty = Sync(QuoteSyncStatus(available = true))
         val notice = Sync(QuoteSyncStatus(available = true, savedKeys = setOf(QuoteProviderId.FINNHUB),
             verifiedKeys = setOf(QuoteProviderId.FINNHUB)))
-        rule.runOnIdle { listOf(full, empty, notice).forEach { models += PriceSettingsViewModel(it) } }
+        rule.runOnIdle { listOf(full, empty, notice).forEach(::add) }
         var chinese by mutableStateOf(true)
         var page by mutableStateOf(0)
         rule.setContent {
@@ -288,7 +359,7 @@ class PriceSettingsUiTest {
                 ValnookTheme(dark_theme = !chinese) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                         key(chinese, page) {
-                            if (page < models.size) PriceSettingsScreen(models[page], onGuide = {})
+                            if (page < models.size) PriceSettingsScreen(models[page], gaps[page], onGuide = {})
                             else PriceGuideScreen(onDone = {})
                         }
                     }
@@ -300,13 +371,14 @@ class PriceSettingsUiTest {
             rule.runOnIdle { chinese = zh; page = 0 }
             rule.waitForIdle()
             capture("$language-settings")
-            rule.onNodeWithTag("price-notes").performScrollTo()
+            rule.onNodeWithTag("price-settings").performScrollToNode(hasTestTag("price-notes"))
             capture("$language-settings-end")
             rule.runOnIdle { page = 1 }
             rule.waitForIdle()
             capture("$language-settings-empty")
             rule.runOnIdle { page = 2 }
             rule.waitForIdle()
+            rule.onNodeWithTag("price-settings").performScrollToNode(hasTestTag("price-finnhub"))
             rule.onNodeWithTag("price-auto").performScrollTo().performClick()
             rule.waitForIdle()
             capture("$language-notice")

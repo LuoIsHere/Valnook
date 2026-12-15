@@ -37,7 +37,7 @@ internal object PriceGuideLinks {
 
 private const val PAGES = 4
 
-/** Settings -> Price data -> Guide: what to know first, each service's key, then linking instruments. */
+/** Settings -> Price sources -> Quick start: what to know first, each service's key, then linking instruments. */
 @Composable
 fun PriceGuideScreen(onDone: () -> Unit) {
     GuidePager(PAGES, "price-guide") { page ->
@@ -61,9 +61,10 @@ fun PriceGuideScreen(onDone: () -> Unit) {
 @Composable
 private fun NoticePage() {
     GuideTitle(stringResource(R.string.prices_guide_notice_title))
-    GuidePoints(listOf(R.string.prices_guide_notice_personal, R.string.prices_guide_notice_closes,
-        R.string.prices_guide_notice_keys, R.string.prices_guide_notice_us, R.string.prices_guide_notice_funds,
-        R.string.prices_guide_notice_storage, R.string.prices_guide_notice_network).map { stringResource(it) })
+    GuidePoints(listOf(R.string.prices_guide_notice_closes, R.string.prices_guide_notice_keys,
+        R.string.prices_guide_notice_funds, R.string.prices_guide_notice_personal,
+        R.string.prices_guide_notice_affiliation, R.string.prices_guide_notice_storage,
+        R.string.prices_guide_notice_network).map { stringResource(it) })
 }
 
 @Composable

@@ -29,7 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** The question about missing days: filled from EODHD after confirming, ignored, or left for the next opening. */
+/** The missing days: filled from EODHD after confirming, ignored, or left listed. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class QuoteGapViewModelTest {
     private val dispatcher = StandardTestDispatcher()
@@ -68,48 +68,41 @@ class QuoteGapViewModelTest {
         assertEquals(QuoteGapStep.Checking, vm.step.value)
         runCurrent()
         assertEquals(QuoteGapStep.Confirm(ACCOUNT), vm.step.value)
-        // Cancelled, the question stays.
+        // Cancelled, the days stay listed.
         vm.cancelFill()
         assertEquals(QuoteGapStep.Idle, vm.step.value)
-        assertFalse(vm.closed.value)
         vm.askFill(); runCurrent()
         vm.confirmFill(); runCurrent()
         assertEquals(listOf("account", "account", "fill:[1, 2]"), sync.calls)
         assertEquals(QuoteGapStep.Done(FILLED), vm.step.value)
         vm.finish()
-        assertTrue(vm.closed.value)
         assertEquals(QuoteGapStep.Idle, vm.step.value)
         vm.end()
     }
 
-    @Test fun a_failed_fill_is_shown_and_its_gaps_wait_for_the_next_opening() = runTest(dispatcher) {
+    @Test fun a_failed_fill_is_shown_and_its_days_stay_listed() = runTest(dispatcher) {
         val sync = FakeSync(QuoteProviderId.entries.toSet()).apply { fillError = QuoteSyncError.QUOTA_EXCEEDED }
         val vm = model(sync)
         vm.askFill(); runCurrent()
         vm.confirmFill(); runCurrent()
         assertEquals(QuoteGapStep.Failed(QuoteSyncError.QUOTA_EXCEEDED), vm.step.value)
         vm.finish()
-        assertTrue(vm.closed.value)
+        assertEquals(2, vm.gaps.value.size)
         assertFalse(sync.calls.any { it.startsWith("ignore") })
         vm.end()
     }
 
-    @Test fun ignoring_covers_every_gap_and_later_changes_nothing() = runTest(dispatcher) {
+    @Test fun ignoring_covers_every_gap() = runTest(dispatcher) {
         val sync = FakeSync(setOf(QuoteProviderId.FINNHUB))
         val vm = model(sync)
         // Without an EODHD key nothing can be filled, so filling is not even asked.
         assertTrue(fillableGaps(vm.gaps.value, vm.status.value).isEmpty())
         vm.askFill(); runCurrent()
         assertEquals(QuoteGapStep.Idle, vm.step.value)
-        vm.later()
-        assertTrue(vm.closed.value)
         assertTrue(sync.calls.isEmpty())
-        val again = model(sync)
-        again.ignore(); runCurrent()
-        assertTrue(again.closed.value)
+        vm.ignore(); runCurrent()
         assertEquals(listOf("ignore:[1, 2, 3]"), sync.calls)
         vm.end()
-        again.end()
     }
 
     private companion object {

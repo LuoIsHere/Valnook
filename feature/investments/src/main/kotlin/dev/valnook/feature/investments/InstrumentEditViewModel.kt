@@ -86,22 +86,8 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
     fun update(transform: (InstrumentEditUiState) -> InstrumentEditUiState) {
         if (submission.value.editable) updateInternal(transform(state.value))
     }
-    /** Saves; with the history chosen, the EODHD call is confirmed first and this runs again from the confirmation. */
     fun submit() {
-        val link = quote.state.value
-        if (link.blocking(state.value.currency)) return
-        if (link.fetchHistory && !quote.historyConfirmed) {
-            quote.askHistory()
-            return
-        }
-        session.submit { saveCommand() }
-    }
-
-    /** Confirms the EODHD call asked about; a confirmed history goes on to save. */
-    fun confirmQuoteAsk() {
-        val history = quote.state.value.ask is QuoteEodhdAsk.History
-        quote.confirmAsk()
-        if (history) submit()
+        if (!quote.state.value.blocking(state.value.currency)) session.submit { saveCommand() }
     }
 
     private fun saveCommand(): SaveInstrument {
@@ -114,8 +100,8 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
     /**
      * Saves the instrument and sets its link as one request, each step with its own operation so a retry after an
      * unknown result neither repeats nor skips one. Removing the link or its daily update goes first, as the price and
-     * currency it locked may change in the same save; a new link goes after, once the instrument exists. Then the
-     * history is fetched once and a daily update just turned on starts.
+     * currency it locked may change in the same save; a new link goes after, once the instrument exists. Then a daily
+     * update just turned on starts.
      *
      * A step that goes first still checks the revision the form was loaded with, so a close stored since then is a
      * conflict and not silently replaced by the form's older price.
@@ -136,7 +122,7 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
                     if (real.operationResult(linkOperationId) == null) setLink(result.id, stored(result.id).revision, link)
                 }
             }
-            quote.afterSave(result.id, plan.fetchHistory, plan.autoTurningOn)
+            quote.afterSave(result.id, plan.autoTurningOn)
             return result
         }
 
@@ -157,9 +143,9 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
             instruments.observeInstrument(id).first() ?: throw DomainException(ErrorCode.NOT_FOUND)
     }
 
-    /** True once the save succeeded and its history result, if any, has been seen. */
+    /** True once the save succeeded and why its first daily update failed, if it did, has been seen. */
     fun consumeSuccess(): Boolean {
-        if (quote.state.value.outcome != null) return false
+        if (quote.state.value.firstUpdateError != null) return false
         if (submission.value.phase != SubmissionPhase.SUCCEEDED || saved.get<Boolean>("consumed") == true) return false
         saved["consumed"] = true
         return true

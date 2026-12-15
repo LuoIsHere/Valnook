@@ -596,6 +596,28 @@ class QuoteSyncCoordinatorTest {
     }
 
     @Test
+    fun a_connection_check_works_without_a_key_and_keeps_why_the_update_stopped() = runBlocking {
+        instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        enable()
+        at("2026-12-08T22:30:00Z")
+        finnhubStatus = 401
+        coordinator.sync(QuoteSyncTrigger.START)
+        assertEquals(false, actions.checkConnection(QuoteProviderId.FINNHUB).keyAccepted)
+        assertEquals(QuoteSyncError.KEY_INVALID, coordinator.observeStatus().first().lastError)
+        // Without a key the same answer only says that the service can be reached.
+        actions.clearKey(QuoteProviderId.FINNHUB)
+        assertNull(actions.checkConnection(QuoteProviderId.FINNHUB).keyAccepted)
+        eodhdStatus = 503
+        assertEquals(QuoteSyncError.SERVICE, failure { actions.checkConnection(QuoteProviderId.EODHD) })
+        eodhdStatus = 200
+        val reached = actions.checkConnection(QuoteProviderId.EODHD)
+        assertEquals(true, reached.keyAccepted)
+        assertEquals(20, reached.account?.dailyLimit)
+        assertTrue(QuoteProviderId.EODHD in coordinator.observeStatus().first().verifiedKeys)
+        assertEquals(1, coordinator.observeStatus().first().daily.size)
+    }
+
+    @Test
     fun removing_finnhubs_key_turns_daily_updates_off() = runBlocking {
         enable()
         actions.clearKey(QuoteProviderId.EODHD)
@@ -661,16 +683,10 @@ class QuoteSyncCoordinatorTest {
         assertEquals(listOf(153_288_000L, 150_200_000L, 152_300_000L), prices(id).filter { it.third == "EODHD" }.map { it.second })
         assertEquals(152_300_000L, db.instruments().instrument(id)!!.current_price_e5)
 
-        // The next update asks only for the days after the latest one stored.
-        at("2026-12-10T09:00:00Z")
-        eodhdCloses["600519.SHG"] = eodhdCloses.getValue("600519.SHG") + ("2026-12-10" to "1525.52")
-        assertEquals(1, actions.updateFromEodhd(id).stored)
-        // Nothing can be newer than today: no call is spent.
-        assertEquals(0, actions.updateFromEodhd(id).stored)
-        assertEquals(2, eodhdAsked.size)
         at("2026-12-11T09:00:00Z")
         eodhdStatus = 402
-        assertEquals(QuoteSyncError.QUOTA_EXCEEDED, failure { actions.updateFromEodhd(id) })
+        assertEquals(QuoteSyncError.QUOTA_EXCEEDED, failure { actions.fetchHistory(id) })
+        assertTrue(coordinator.observeStatus().first().fetching.isEmpty())
         assertEquals(QuoteSyncError.QUOTA_EXCEEDED, failure { actions.account() })
         eodhdStatus = 401
         assertEquals(QuoteSyncError.KEY_INVALID, failure { actions.searchEodhd("moutai") })

@@ -2,25 +2,30 @@ package dev.valnook.feature.prices
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dev.valnook.designsystem.EodhdConfirmDialog
+import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.QuoteResultDialog
-import dev.valnook.designsystem.ValnookDialog
+import dev.valnook.designsystem.SecondaryButton
+import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.ValnookTextButton
 import dev.valnook.designsystem.dayRangeTexts
 import dev.valnook.designsystem.eodhdFailureText
@@ -56,28 +61,23 @@ sealed interface QuoteGapStep {
 }
 
 /**
- * The weekdays the daily update may have missed, asked about once each time the app opens: kept for the activity, so
- * a rotation neither asks again nor stops a fill. Filling costs one EODHD call per instrument and is confirmed first;
- * ignoring stops these days being asked about; "Later" asks again the next time the app opens.
+ * The trading days the daily update missed. Filling them costs one EODHD call per instrument and is confirmed first;
+ * ignoring them stops them being listed. Nothing is asked until the user acts.
  */
 class QuoteGapViewModel(private val quotes: QuoteSync) : ViewModel() {
     val gaps: StateFlow<List<QuoteGap>> = quotes.observeGaps().catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val status: StateFlow<QuoteSyncStatus> = quotes.observeStatus().catch { emit(QuoteSyncStatus()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, QuoteSyncStatus())
-    private val closedState = MutableStateFlow(false)
-    /** Answered for this opening of the app. */
-    val closed: StateFlow<Boolean> = closedState.asStateFlow()
     private val stepState = MutableStateFlow<QuoteGapStep>(QuoteGapStep.Idle)
     val step: StateFlow<QuoteGapStep> = stepState.asStateFlow()
 
     private fun fillable() = fillableGaps(gaps.value, status.value)
 
-    fun later() { closedState.value = true }
-
+    /** Stops every day listed now being listed again. */
     fun ignore() {
+        if (stepState.value != QuoteGapStep.Idle) return
         val ids = gaps.value.flatMap { it.ids }
-        closedState.value = true
         viewModelScope.launch { runCatchingCancellable { quotes.ignoreGaps(ids) } }
     }
 
@@ -103,32 +103,67 @@ class QuoteGapViewModel(private val quotes: QuoteSync) : ViewModel() {
         }
     }
 
-    /** The result has been read; gaps a failure left are asked about the next time the app opens. */
-    fun finish() {
-        stepState.value = QuoteGapStep.Idle
-        closedState.value = true
+    /** The result has been read; days still missing stay listed. */
+    fun finish() { stepState.value = QuoteGapStep.Idle }
+}
+
+/** The instruments and days missing, with what can be done about them; shows nothing while there are none. */
+@Composable
+fun QuoteGapCard(vm: QuoteGapViewModel) {
+    val gaps by vm.gaps.collectAsStateWithLifecycle()
+    val step by vm.step.collectAsStateWithLifecycle()
+    // The buttons follow a key saved or cleared on the same page.
+    val status by vm.status.collectAsStateWithLifecycle()
+    if (gaps.isEmpty()) return
+    val fillable = fillableGaps(gaps, status).size
+    val idle = step == QuoteGapStep.Idle
+    GlassCard(Modifier.testTag("quote-gaps")) {
+        Column(Modifier.fillMaxWidth().padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Text(stringResource(R.string.prices_gap_title), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium)
+            GapNote(stringResource(R.string.prices_gap_body))
+            gaps.forEach { gap ->
+                Column(Modifier.testTag("quote-gap-${gap.instrumentId}")) {
+                    Text(gap.instrumentName, style = MaterialTheme.typography.titleSmall)
+                    Text(daysText(gap.days), Modifier.testTag("quote-gap-days-${gap.instrumentId}"),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            GapNote(stringResource(when {
+                QuoteProviderId.EODHD !in status.savedKeys -> R.string.prices_gap_needs_key
+                fillable < gaps.size -> R.string.prices_gap_no_code
+                else -> R.string.prices_gap_only_missing
+            }), Modifier.testTag("quote-gap-note"))
+            if (!idle) GapNote(stringResource(if (step == QuoteGapStep.Running) R.string.prices_gap_working
+                else R.string.prices_account_loading), Modifier.testTag("quote-gap-progress")
+                .semantics { liveRegion = LiveRegionMode.Polite })
+            if (fillable > 0) SecondaryButton(stringResource(R.string.prices_gap_fill), vm::askFill,
+                Modifier.fillMaxWidth().testTag("quote-gap-fill"), enabled = idle)
+            ValnookTextButton(stringResource(R.string.prices_gap_ignore), vm::ignore,
+                Modifier.align(Alignment.End).testTag("quote-gap-ignore"), enabled = idle)
+        }
     }
 }
 
-/** The gap question and what follows it; shows nothing once answered or while there are no gaps. */
+/** The questions and results of filling; apart from [QuoteGapCard], which may be scrolled away or gone once filled. */
 @Composable
-fun QuoteGapPrompt(vm: QuoteGapViewModel) {
+fun QuoteGapDialogs(vm: QuoteGapViewModel) {
     val gaps by vm.gaps.collectAsStateWithLifecycle()
-    val closed by vm.closed.collectAsStateWithLifecycle()
     val step by vm.step.collectAsStateWithLifecycle()
-    // The buttons follow a key saved or cleared while the question is open.
     val status by vm.status.collectAsStateWithLifecycle()
-    val fillable = fillableGaps(gaps, status)
     val title = stringResource(R.string.prices_gap_result_title)
     when (val current = step) {
-        is QuoteGapStep.Confirm -> EodhdConfirmDialog(fillable.size, current.account,
+        is QuoteGapStep.Confirm -> EodhdConfirmDialog(fillableGaps(gaps, status).size, current.account,
             stringResource(R.string.prices_gap_detail), vm::cancelFill, vm::confirmFill)
         is QuoteGapStep.Done -> QuoteResultDialog(title, fillResultText(current.fill), vm::finish)
         is QuoteGapStep.Failed -> QuoteResultDialog(title, eodhdFailureText(current.error), vm::finish)
-        else -> if (!closed && gaps.isNotEmpty()) GapDialog(vm, gaps, fillable.size,
-            keySaved = QuoteProviderId.EODHD in status.savedKeys, busy = current != QuoteGapStep.Idle)
+        QuoteGapStep.Idle, QuoteGapStep.Checking, QuoteGapStep.Running -> Unit
     }
 }
+
+@Composable
+private fun GapNote(text: String, modifier: Modifier = Modifier) = Text(text, modifier,
+    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** What filling came to, and why it stopped when it did before the last instrument. */
 @Composable
@@ -148,46 +183,7 @@ private fun fillResultText(fill: QuoteGapFill): String {
 internal fun fillableGaps(gaps: List<QuoteGap>, status: QuoteSyncStatus): List<QuoteGap> =
     if (QuoteProviderId.EODHD in status.savedKeys) gaps.filter { it.eodhdSymbol != null } else emptyList()
 
-@Composable
-private fun GapDialog(vm: QuoteGapViewModel, gaps: List<QuoteGap>, fillable: Int, keySaved: Boolean, busy: Boolean) {
-    ValnookDialog(vm::later, modifier = Modifier.testTag("quote-gap-dialog"),
-        title = { Text(stringResource(R.string.prices_gap_title)) },
-        text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                gaps.forEach { gap ->
-                    Column(Modifier.testTag("quote-gap-${gap.instrumentId}")) {
-                        Text(gap.instrumentName, style = MaterialTheme.typography.titleSmall)
-                        Text(daysText(gap.days), Modifier.testTag("quote-gap-days-${gap.instrumentId}"),
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                val note = when {
-                    !keySaved -> stringResource(R.string.prices_gap_needs_key)
-                    fillable < gaps.size -> stringResource(R.string.prices_gap_no_code)
-                    else -> null
-                }
-                if (note != null) Text(note, Modifier.testTag("quote-gap-note"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (busy) Text(stringResource(R.string.prices_gap_working), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = {
-            if (fillable > 0) ValnookTextButton(stringResource(R.string.prices_gap_fill), vm::askFill,
-                Modifier.testTag("quote-gap-fill"), enabled = !busy)
-            else ValnookTextButton(stringResource(R.string.prices_gap_ignore), vm::ignore,
-                Modifier.testTag("quote-gap-ignore"), enabled = !busy)
-        },
-        dismissButton = {
-            ValnookTextButton(stringResource(R.string.prices_gap_later), vm::later, Modifier.testTag("quote-gap-later"),
-                enabled = !busy)
-            if (fillable > 0) ValnookTextButton(stringResource(R.string.prices_gap_ignore), vm::ignore,
-                Modifier.testTag("quote-gap-ignore"), enabled = !busy)
-        })
-}
-
-/** A few days listed; a longer run as its first and last day and how many weekdays it holds. */
+/** A few days listed; a longer run as its first and last day and how many trading days it holds. */
 @Composable
 private fun daysText(days: List<Long>): String {
     val locale = LocalConfiguration.current.locales[0]

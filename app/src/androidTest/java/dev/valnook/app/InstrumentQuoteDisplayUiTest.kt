@@ -2,6 +2,7 @@ package dev.valnook.app
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -35,6 +36,7 @@ import dev.valnook.domain.money.DecimalRules as R
 import dev.valnook.domain.quote.InstrumentQuoteLink
 import dev.valnook.domain.quote.QuoteAccount
 import dev.valnook.domain.quote.QuoteFetchResult
+import dev.valnook.domain.quote.QuoteGap
 import dev.valnook.domain.quote.QuoteProviderId
 import dev.valnook.domain.quote.QuoteSync
 import dev.valnook.domain.quote.QuoteSyncError
@@ -63,13 +65,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /**
- * An instrument linked to the price services, as the pages show it: the close's day and service, the price data
- * card, "Update from EODHD", and the services named under charts and holdings. The data is real; the price data
+ * An instrument linked to the price services, as the pages show it: the close's day and service, the price sources
+ * card, getting the past closes, and the services named under charts and holdings. The data is real; the price data
  * service is a recording fake, so nothing goes online.
  */
 @HiltAndroidTest
@@ -80,6 +84,7 @@ class InstrumentQuoteDisplayUiTest {
     private val store = ViewModelStore()
     private val graph get() = sessions.session.value.graph
     private val zh = Locale.SIMPLIFIED_CHINESE
+    private var settings = 0
     private var instrument = 0L
     private var account = 0L
     private var position = 0L
@@ -95,10 +100,12 @@ class InstrumentQuoteDisplayUiTest {
             calls += "account"
             return QuoteAccount(paid = false, usedToday = 4, dailyLimit = 20, extraLeft = 100)
         }
-        override suspend fun updateFromEodhd(instrumentId: Long): QuoteFetchResult {
-            calls += "update:$instrumentId"
+        override suspend fun fetchHistory(instrumentId: Long): QuoteFetchResult {
+            calls += "history:$instrumentId"
             return result
         }
+        val gaps = MutableStateFlow<List<QuoteGap>>(emptyList())
+        override fun observeGaps() = gaps
     }
 
     @Before fun prepare() { hilt.inject(); rule.useAppWindow(); rule.waitForIdle(); seed() }
@@ -151,7 +158,8 @@ class InstrumentQuoteDisplayUiTest {
             store.put("detail", vm)
         }
         page {
-            InstrumentDetail(store["detail"] as InstrumentDetailViewModel, null, {}, { _, _, _ -> }, { _, _ -> }, { _, _ -> })
+            InstrumentDetail(store["detail"] as InstrumentDetailViewModel, null, {}, { _, _, _ -> }, { _, _ -> }, { _, _ -> },
+                onPriceSources = { settings++ })
         }
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("instrument-summary").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
@@ -173,22 +181,44 @@ class InstrumentQuoteDisplayUiTest {
         // Set by Finnhub, not by hand: no update button, and the header names the day and the service.
         rule.onNodeWithTag("instrument-price-update").assertDoesNotExist()
         rule.onNodeWithTag("instrument-header-line", useUnmergedTree = true)
-            .assertTextEquals(text(InvestR.string.instrument_price_close, closeDay(), "Finnhub"))
-        // A year's range holds closes from both services.
-        scrollTo("instrument-trend-source")
+            .assertTextEquals(text(InvestR.string.instrument_price_close_daily, closeDay(), "Finnhub"))
+        // A year's range holds closes from both services, named inside the chart's lower right corner.
         rule.onNodeWithTag("instrument-trend-source").assertTextEquals("Price data from EODHD, Finnhub")
+        val chart = rule.onNodeWithTag("instrument-price-trend").fetchSemanticsNode().boundsInRoot
+        val line = rule.onNodeWithTag("instrument-trend-source").fetchSemanticsNode().boundsInRoot
+        assertTrue("$line in $chart", line.right <= chart.right && line.bottom <= chart.bottom &&
+            line.left > chart.center.x - line.width / 2 && line.top > chart.center.y)
         scrollTo("instrument-quote")
         rule.onNodeWithTag("instrument-quote-codes", useUnmergedTree = true).assertTextEquals("Finnhub SPY · EODHD SPY.US")
         status().assertTextEquals(text(InvestR.string.instrument_quote_auto))
         rule.onNodeWithTag("instrument-quote-checked", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("instrument-quote-last", useUnmergedTree = true)
+            .assertTextEquals(text(InvestR.string.instrument_quote_last, closeDay(), "Finnhub"))
+        rule.onNodeWithTag("instrument-quote-next", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("instrument-quote-settings").assertDoesNotExist()
         // Each reason the price is not moving.
         rule.runOnIdle { sync.status.update { it.copy(autoEnabled = false) } }
         status().assertTextEquals(text(InvestR.string.instrument_quote_auto_off))
+        rule.onNodeWithTag("instrument-quote-next", useUnmergedTree = true).assertDoesNotExist()
         rule.runOnIdle { sync.status.update { it.copy(autoEnabled = true, savedKeys = setOf(QuoteProviderId.EODHD)) } }
         status().assertTextEquals(text(InvestR.string.instrument_quote_no_key))
         rule.runOnIdle { sync.status.update { it.copy(savedKeys = QuoteProviderId.entries.toSet(),
             instruments = mapOf(instrument to InstrumentQuoteStatus(today - 1, System.currentTimeMillis(), QuoteSyncError.NOT_FOUND))) } }
         status().assertTextEquals(text(InvestR.string.instrument_quote_failed, text(DesignR.string.quote_error_not_found)))
+        // The whole update stopped, which this instrument's own record does not say.
+        rule.runOnIdle { sync.status.update { it.copy(lastError = QuoteSyncError.NETWORK, instruments = emptyMap()) } }
+        status().assertTextEquals(text(InvestR.string.instrument_quote_run_failed, text(DesignR.string.quote_error_network)))
+        // Days missed lead to the settings, where they can be filled in.
+        rule.runOnIdle {
+            sync.status.update { it.copy(lastError = null) }
+            sync.gaps.value = listOf(QuoteGap(listOf(1), instrument, "Example index fund", listOf(today - 4, today - 3), "SPY.US"))
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("instrument-quote-missing", useUnmergedTree = true)
+            .assertTextEquals(zhContext.resources.getQuantityString(InvestR.plurals.instrument_quote_missing, 2, 2))
+        scrollTo("instrument-quote-settings")
+        rule.onNodeWithTag("instrument-quote-settings").performClick()
+        rule.runOnIdle { assertEquals(1, settings) }
         // A month back holds only Finnhub's close.
         rule.onNodeWithTag("instrument-detail-list").performScrollToNode(hasTestTag("instrument-trend-range"))
         rule.onNodeWithTag("instrument-trend-range-ONE_MONTH").performClick()
@@ -196,12 +226,12 @@ class InstrumentQuoteDisplayUiTest {
         rule.onNodeWithTag("instrument-trend-source").assertTextEquals("Price data from Finnhub")
     }
 
-    @Test fun update_from_eodhd_shows_the_calls_left_before_spending_one() {
+    @Test fun getting_past_closes_shows_the_calls_left_before_spending_one() {
         val sync = Sync(QuoteSyncStatus(available = true, savedKeys = QuoteProviderId.entries.toSet(), autoEnabled = true))
         sync.result = QuoteFetchResult(2, today - 3, today - 2, truncated = false)
         showDetail(sync)
-        scrollTo("instrument-eodhd-update")
-        rule.onNodeWithTag("instrument-eodhd-update").performClick()
+        scrollTo("instrument-quote")
+        rule.onNodeWithTag("instrument-history").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("eodhd-confirm").fetchSemanticsNodes().isNotEmpty() }
         // One call; 16 daily and 100 bonus calls left.
         rule.onNodeWithTag("eodhd-confirm-text", useUnmergedTree = true)
@@ -212,18 +242,24 @@ class InstrumentQuoteDisplayUiTest {
         rule.onNodeWithTag("eodhd-confirm-cancel").performClick()
         rule.waitForIdle()
         assertEquals(listOf("account"), sync.calls)
-        rule.onNodeWithTag("instrument-eodhd-update").performClick()
+        rule.onNodeWithTag("instrument-history").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("eodhd-confirm").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("eodhd-confirm-ok").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("quote-result").fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(listOf("account", "account", "update:$instrument"), sync.calls)
+        assertEquals(listOf("account", "account", "history:$instrument"), sync.calls)
         rule.onNodeWithTag("quote-result-text", useUnmergedTree = true).assertTextContains("2", substring = true)
         rule.onNodeWithTag("quote-result-ok").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("quote-result").assertDoesNotExist()
+        // A request from before the page was opened again is still out.
+        rule.runOnIdle { sync.status.update { it.copy(fetching = setOf(instrument)) } }
+        rule.onNodeWithTag("instrument-history").assertIsNotEnabled()
+        rule.onNodeWithTag("instrument-history-progress", useUnmergedTree = true)
+            .assertTextEquals(text(InvestR.string.instrument_history_running))
         // Without an EODHD key the button stays, but cannot be used.
-        rule.runOnIdle { sync.status.update { it.copy(savedKeys = setOf(QuoteProviderId.FINNHUB)) } }
-        rule.onNodeWithTag("instrument-eodhd-update").assertIsNotEnabled()
+        rule.runOnIdle { sync.status.update { it.copy(savedKeys = setOf(QuoteProviderId.FINNHUB), fetching = emptySet()) } }
+        rule.onNodeWithTag("instrument-history").assertIsNotEnabled()
+        rule.onNodeWithTag("instrument-history-needs-key", useUnmergedTree = true).assertExists()
     }
 
     @Test fun the_library_the_trade_form_and_the_holdings_name_the_close() {
@@ -244,10 +280,43 @@ class InstrumentQuoteDisplayUiTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("trade-last-close").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("trade-last-close").assertTextEquals(text(InvestR.string.trade_last_close, "501.25", closeDay()))
         rule.onNodeWithTag("trade-set-current-price").assertDoesNotExist()
+        rule.onNodeWithTag("trade-price-synced").assertTextEquals(text(InvestR.string.trade_price_synced))
         // The account's holdings name the service of their current prices.
         rule.runOnUiThread { store.put("portfolio", PortfolioViewModel(graph.overview)) }
         page { AccountInvestments(store["portfolio"] as PortfolioViewModel, account, false, {}, {}, {}) }
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("account-investments-sources").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("account-investments-sources").assertTextEquals("Price data from Finnhub")
+    }
+
+    /** Pictures of the header, the trend and the price sources card, for looking at by hand. */
+    @Test fun screenshots() {
+        assumeTrue(TestShots.enabled)
+        val sync = Sync(QuoteSyncStatus(available = true, savedKeys = QuoteProviderId.entries.toSet(),
+            autoEnabled = true, instruments = mapOf(instrument to InstrumentQuoteStatus(today - 1,
+                System.currentTimeMillis(), null))))
+        showDetail(sync)
+        capture("top")
+        rule.runOnIdle {
+            sync.gaps.value = listOf(QuoteGap(listOf(1), instrument, "Example index fund", listOf(today - 4, today - 3), "SPY.US"))
+        }
+        scrollTo("instrument-quote")
+        capture("card")
+        rule.runOnIdle { sync.status.update { it.copy(savedKeys = setOf(QuoteProviderId.FINNHUB), autoEnabled = false) } }
+        capture("off")
+    }
+
+    private fun capture(name: String) {
+        rule.waitForIdle()
+        // Idle compose is not yet a drawn frame on screen; the screen grab needs the frame to have reached the display.
+        Thread.sleep(SHOT_SETTLE_MS)
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        // The app's own external folder, which adb can read back without test services.
+        val folder = java.io.File(rule.activity.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        java.io.File(folder, "quote-display-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+    }
+
+    private companion object {
+        const val SHOT_SETTLE_MS = 600L
     }
 }

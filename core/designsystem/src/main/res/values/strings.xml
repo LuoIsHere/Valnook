@@ -174,21 +174,21 @@
     <string name="quote_source_eodhd" translatable="false">Price data from EODHD</string>
     <string name="quote_source_finnhub" translatable="false">Price data from Finnhub</string>
     <string name="quote_source_both" translatable="false">Price data from EODHD, Finnhub</string>
-    <string name="quote_error_no_key">No key saved.</string>
-    <string name="quote_error_key_invalid">The key was refused.</string>
-    <string name="quote_error_quota">Today\'s EODHD calls are used up. They reset at %1$s.</string>
-    <string name="quote_error_not_found">The service doesn\'t know this code.</string>
-    <string name="quote_error_not_covered">Finnhub\'s free plan doesn\'t cover this market.</string>
+    <string name="quote_error_no_key">No API key is saved for this service. Add one in Settings › Price sources.</string>
+    <string name="quote_error_key_invalid">The service does not accept this API key. Check it or replace it.</string>
+    <string name="quote_error_quota">Today\'s EODHD calls are used up. Try again after they reset at %1$s.</string>
+    <string name="quote_error_not_found">The service has no such code. Choose another one.</string>
+    <string name="quote_error_not_covered">Finnhub\'s free plan doesn\'t cover this market. Use EODHD instead.</string>
     <string name="quote_error_rate_limited">Too many requests. Try again in a minute.</string>
-    <string name="quote_error_network">Couldn\'t connect.</string>
-    <string name="quote_error_timeout">The service didn\'t answer in time.</string>
-    <string name="quote_error_service">The service had a problem.</string>
-    <string name="quote_error_parse">The service\'s answer couldn\'t be read.</string>
-    <string name="quote_error_storage">Couldn\'t save.</string>
-    <string name="quote_error_changed">The instrument changed meanwhile. Nothing was saved.</string>
-    <string name="quote_eodhd_nothing">EODHD has no newer closes.</string>
+    <string name="quote_error_network">Couldn\'t reach the service. Check the network and try again.</string>
+    <string name="quote_error_timeout">The service didn\'t answer in time. Try again later.</string>
+    <string name="quote_error_service">The service has a problem. Try again later.</string>
+    <string name="quote_error_parse">The service\'s answer couldn\'t be read. Try again later.</string>
+    <string name="quote_error_storage">Couldn\'t read or write data on this device. Try again.</string>
+    <string name="quote_error_changed">The instrument changed meanwhile, so nothing was saved. Try again.</string>
+    <string name="quote_eodhd_nothing">EODHD returned no closes.</string>
     <string name="quote_eodhd_truncated">A free account gets only the last year.</string>
-    <string name="quote_eodhd_failed">Not updated: %1$s</string>
+    <string name="quote_eodhd_failed">No closes were fetched. %1$s</string>
     <plurals name="quote_eodhd_saved">
         <item quantity="one">Saved %1$d close, %2$s to %3$s.</item>
         <item quantity="other">Saved %1$d closes, %2$s to %3$s.</item>

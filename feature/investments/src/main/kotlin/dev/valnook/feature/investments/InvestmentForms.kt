@@ -99,7 +99,10 @@ import java.time.*
                         Modifier.testTag("trade-last-close"), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                // A price updated daily from Finnhub is not set by a trade, so the option is left out.
+                // A price updated daily from Finnhub is not set by a trade, which stands in for the option.
+                if (state.mode == TradeFormMode.CREATE && state.priceSynced) Text(
+                    stringResource(R.string.trade_price_synced), Modifier.testTag("trade-price-synced"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (state.mode == TradeFormMode.CREATE && !state.priceSynced) {
                     // Off by default; an older trade cannot set it, and says why.
                     val allowed = vm.canSetCurrentPrice(state)
@@ -162,8 +165,8 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
         !quote.blocking(state.currency) && quote.ask == null
     SideEffect { onToolbar(InstrumentEditToolbarState(busy, canSave) { focus.clearFocus(); keyboard?.hide(); vm.submit() }) }
     DisposableEffect(onToolbar) { onDispose { onToolbar(null) } }
-    // A history fetched on saving is shown before the page closes.
-    LaunchedEffect(submission.phase, quote.outcome) { if (vm.consumeSuccess()) onBack() }
+    // Why a first daily update failed is shown before the page closes.
+    LaunchedEffect(submission.phase, quote.firstUpdateError) { if (vm.consumeSuccess()) onBack() }
     // A new instrument starts in the default class until another is chosen.
     LaunchedEffect(state.loaded, types) {
         if (state.loaded && state.typeId == null) types.firstOrNull { it.isDefault }?.let { type -> vm.update { it.copy(typeId = type.id) } }
@@ -187,20 +190,23 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
                 }
             }
         }
+        // A linked instrument keeps the currency the services price it in.
+        val currencyEditable = editable && !state.currencyLocked && !quote.currencyLocked
         FormSection(stringResource(R.string.instrument_price_section)) {
             Column(Modifier.padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val currencyLabel = stringResource(dev.valnook.core.designsystem.R.string.currency)
-                // A linked instrument keeps the currency the services price it in.
-                val currencyEditable = editable && !state.currencyLocked && !quote.currencyLocked
                 CurrencyChoice(state.currency.code, { value -> vm.update {
                     it.copy(currency = Currency.of(value), currencyPriceConfirmed = false)
                 } }, currencyEditable, Currency.options(interfaceLanguage())) { open ->
                     FilledChoiceField(currencyLabel, state.currency.code, open, enabled = currencyEditable)
                 }
+                if (quote.currencyLocked && !state.currencyLocked) LockedNote(R.string.instrument_currency_linked,
+                    "instrument-edit-currency-linked")
                 // Finnhub sets it every day while the daily update stays on.
                 FilledField(stringResource(R.string.instrument_unit_price), state.priceInput,
                     { value -> vm.update { it.copy(priceInput = value) } }, Modifier.testTag("instrument-edit-price"),
                     numeric = true, enabled = editable && !quote.priceLocked)
+                if (quote.priceLocked) LockedNote(R.string.instrument_price_synced_note, "instrument-edit-price-synced")
             }
             if (!state.currencyLocked && state.expectedRevision != null) {
                 FormDivider()
@@ -210,7 +216,8 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
         }
         Text(stringResource(R.string.instrument_price_hint), Modifier.padding(start = 4.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (quote.shown) InstrumentQuoteSection(vm.quote, quote, state.currency, state.priceInput, editable)
+        if (quote.shown) InstrumentQuoteSection(vm.quote, quote, InstrumentQuoteForm(state.currency, currencyEditable,
+            state.priceInput), editable)
         when (submission.error) {
             ErrorCode.CURRENCY_LOCKED -> Text(stringResource(R.string.instrument_currency_locked_error), color = MaterialTheme.colorScheme.error)
             ErrorCode.SYMBOL_LOCKED -> Text(stringResource(R.string.instrument_symbol_locked_error), color = MaterialTheme.colorScheme.error)
@@ -220,20 +227,15 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
         }
         if (submission.phase == SubmissionPhase.UNKNOWN) Text(stringResource(R.string.investment_unknown_result))
     }
-    // Spending an EODHD call on the history is confirmed on saving; its result shows once saved.
-    (quote.ask as? QuoteEodhdAsk.History)?.let { ask ->
-        EodhdConfirmDialog(1, ask.account, stringResource(R.string.instrument_quote_history_detail,
-            quote.link?.eodhdSymbol.orEmpty()), vm.quote::dismissAsk, vm::confirmQuoteAsk)
-    }
-    quote.outcome?.let { outcome ->
-        QuoteResultDialog(stringResource(if (outcome is QuoteSaveOutcome.DailyFailed) R.string.instrument_quote_auto_option
-            else R.string.instrument_quote_history_title), when (outcome) {
-            is QuoteSaveOutcome.Fetched -> eodhdResultText(outcome.result)
-            is QuoteSaveOutcome.Failed -> eodhdFailureText(outcome.error)
-            is QuoteSaveOutcome.DailyFailed -> stringResource(R.string.instrument_quote_first_failed, quoteErrorText(outcome.error))
-        }, vm.quote::dismissOutcome)
+    quote.firstUpdateError?.let { error ->
+        QuoteResultDialog(stringResource(R.string.instrument_quote_auto_option),
+            stringResource(R.string.instrument_quote_first_failed, quoteErrorText(error)), vm.quote::dismissFirstUpdateError)
     }
 }
+
+/** Why the field above cannot be changed. */
+@Composable private fun LockedNote(text: Int, tag: String) = Text(stringResource(text), Modifier.testTag(tag),
+    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 /** What the title bar needs: saving the class, and deleting it once it exists. */
 data class TypeEditToolbarState(val busy: Boolean, val canSave: Boolean, val save: () -> Unit,
     val canDelete: Boolean, val delete: (() -> Unit)?)

@@ -134,7 +134,7 @@
     <string name="settings_third_party_summary">Open-source libraries, icons and trademarks</string>
     <string name="settings_reimbursements">Reimbursements</string>
     <string name="settings_ai">AI</string>
-    <string name="settings_prices">Price data</string>
+    <string name="settings_prices">Price sources</string>
     <string name="settings_bill_images">Bill pictures</string>
     <string name="settings_quick_entry">Quick bookkeeping</string>
     <string name="quick_summary_launch_off">Opens as usual</string>
