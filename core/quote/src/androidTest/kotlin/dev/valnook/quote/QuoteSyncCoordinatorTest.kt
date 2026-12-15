@@ -121,7 +121,7 @@ class QuoteSyncCoordinatorTest {
             }
         }
         val http = QuoteHttp(engine)
-        coordinator = QuoteSyncCoordinator(db, keys, FinnhubClient(http, { clock.millis() }, {}), EodhdClient(http), clock)
+        coordinator = QuoteSyncCoordinator(db, keys, FinnhubClient(http, { clock.millis() }, sleep = {}), EodhdClient(http), clock)
         actions = coordinator.actions { it() }
         runBlocking { RoomSettings(db, clock).applyChange(SaveFinancialSettings(0, Currency.of("USD"), emptyList())) }
     }
@@ -446,7 +446,7 @@ class QuoteSyncCoordinatorTest {
             }
         }
         val http = QuoteHttp(perCode)
-        val local = QuoteSyncCoordinator(db, keys, FinnhubClient(http, { clock.millis() }, {}), EodhdClient(http), clock)
+        val local = QuoteSyncCoordinator(db, keys, FinnhubClient(http, { clock.millis() }, sleep = {}), EodhdClient(http), clock)
         assertEquals(QuoteSyncOutcome.SUCCEEDED, local.sync(QuoteSyncTrigger.START))
         assertEquals(1, prices(spy).count { it.third == "FINNHUB" })
         assertEquals(QuoteSyncError.NOT_COVERED, local.observeStatus().first().instruments.getValue(fund).lastError)

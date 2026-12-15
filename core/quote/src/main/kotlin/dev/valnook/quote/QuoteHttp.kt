@@ -15,6 +15,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
+import io.ktor.http.fromHttpToGmtDate
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
 import java.io.ByteArrayOutputStream
@@ -32,6 +33,12 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** A successful answer's status and body. Its text names neither the address asked nor the key. */
 internal class QuoteResponse(val status: Int, val headers: Map<String, String>, val body: ByteArray) {
+    /**
+     * The service's own time when it answered, from the `Date` header; null without one. Whether a close is final is
+     * decided by it, as the device's clock can be wrong.
+     */
+    val servedAtMs: Long? = headers[HttpHeaders.Date]?.let { runCatching { it.fromHttpToGmtDate().timestamp }.getOrNull() }
+
     override fun toString() = "QuoteResponse(status=$status)"
 }
 
@@ -63,7 +70,7 @@ class QuoteHttp(engine: HttpClientEngine = CIO.create()) : AutoCloseable {
             request()
         }.execute { response ->
             val status = response.status.value
-            val headers = RATE_HEADERS.mapNotNull { name -> response.headers[name]?.let { name to it } }.toMap()
+            val headers = KEPT_HEADERS.mapNotNull { name -> response.headers[name]?.let { name to it } }.toMap()
             val body = if (status in 200..299) readLimited(response.bodyAsChannel(), maxBytes) else ByteArray(0)
             QuoteResponse(status, headers, body)
         }
@@ -99,9 +106,10 @@ class QuoteHttp(engine: HttpClientEngine = CIO.create()) : AutoCloseable {
     }
 
     internal companion object {
-        /** Finnhub's limit headers; the only headers a caller ever sees. */
+        /** When Finnhub's limit for this minute ends. */
         const val RATE_RESET = "X-Ratelimit-Reset"
-        private val RATE_HEADERS = listOf(RATE_RESET)
+        /** The only headers a caller ever sees. */
+        private val KEPT_HEADERS = listOf(RATE_RESET, HttpHeaders.Date)
     }
 }
 
@@ -122,6 +130,48 @@ internal object QuoteJson {
     } catch (_: SerializationException) {
         fail()
     } catch (_: CharacterCodingException) {
+        fail()
+    }
+
+    /**
+     * The elements of the array [body] holds, each read only when it is asked for: a long history as one tree would
+     * take many times its own size in memory.
+     */
+    fun elements(body: ByteArray): Sequence<JsonElement> = sequence {
+        var at = skipSpace(body, 0)
+        if (body.getOrNull(at) != '['.code.toByte()) fail()
+        at = skipSpace(body, at + 1)
+        if (body.getOrNull(at) == ']'.code.toByte()) at++ else while (true) {
+            val end = elementEnd(body, at)
+            yield(parse(body.copyOfRange(at, end)))
+            at = end + 1
+            if (body[end] == ']'.code.toByte()) break
+        }
+        if (skipSpace(body, at) != body.size) fail()
+    }
+
+    private fun skipSpace(body: ByteArray, from: Int): Int {
+        var at = from
+        while (at < body.size && body[at].toInt().toChar() in " \t\r\n") at++
+        return at
+    }
+
+    /** Where the comma or bracket that ends the array element starting at [from] is. Every byte looked at is ASCII. */
+    private fun elementEnd(body: ByteArray, from: Int): Int {
+        var depth = 0
+        var quoted = false
+        var at = from
+        while (at < body.size) {
+            val char = body[at].toInt().toChar()
+            when {
+                quoted -> if (char == '\\') at++ else if (char == '"') quoted = false
+                char == '"' -> quoted = true
+                char == '{' || char == '[' -> depth++
+                depth == 0 && (char == ',' || char == ']') -> return at
+                char == '}' || char == ']' -> depth--
+            }
+            at++
+        }
         fail()
     }
 

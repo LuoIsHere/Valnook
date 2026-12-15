@@ -30,8 +30,9 @@ class EodhdClientTest {
     private fun client(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData) =
         EodhdClient(QuoteHttp(MockEngine { request -> requests += request; handler(request) })) { now }
 
-    private fun MockRequestHandleScope.json(body: String, status: HttpStatusCode = HttpStatusCode.OK) =
-        respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+    private fun MockRequestHandleScope.json(body: String, status: HttpStatusCode = HttpStatusCode.OK, date: String? = null) =
+        respond(body, status, headersOf(*listOfNotNull(HttpHeaders.ContentType to listOf("application/json"),
+            date?.let { HttpHeaders.Date to listOf(it) }).toTypedArray()))
 
     private suspend fun failure(block: suspend () -> Unit): QuoteException {
         try {
@@ -73,6 +74,12 @@ class EodhdClientTest {
         assertEquals(4, used("\"2026-12-16\""))
         assertEquals(4, used("null"))
         assertEquals(4, used("\"yesterday\""))
+        // What day it is comes from the answer when it says so: here the device is a day behind.
+        val ahead = client {
+            json("""{"subscriptionType":"free","apiRequests":4,"apiRequestsDate":"2026-12-15","dailyRateLimit":20,"extraLimit":494}""",
+                date = "Wed, 16 Dec 2026 01:00:00 GMT")
+        }
+        assertEquals(0, ahead.user(KEY).usedToday)
     }
 
     @Test
@@ -93,6 +100,19 @@ class EodhdClientTest {
         assertEquals(QuotedClose(QuoteRules.parseIsoDate("2026-12-11")!!, 64_843_000), results[0].previousClose)
         assertNull(results[1].previousClose)
         assertEquals("/api/search/a%2Fb", requests.single().url.encodedPath)
+        // Dots alone would climb to another page, so nothing is asked.
+        assertTrue(client.search(KEY, " .. ").isEmpty())
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun matches_that_could_not_be_linked_are_left_out_and_an_odd_currency_is_unknown() = runTest {
+        val results = client {
+            json("""[{"Code":"A/B","Exchange":"US","Name":"slash","Currency":"USD"},
+                {"Code":"VOD","Exchange":"LSE","Name":"pence","Currency":"GBX"},
+                {"Code":"ODD","Exchange":"US","Name":"odd","Currency":"Unknown"}]""")
+        }.search(KEY, "x")
+        assertEquals(listOf("VOD.LSE" to "GBX", "ODD.US" to null), results.map { it.symbol to it.currency })
     }
 
     @Test
@@ -111,6 +131,24 @@ class EodhdClientTest {
         assertEquals("2026-12-01", url.parameters["from"])
         assertEquals("2026-12-12", url.parameters["to"])
         assertEquals("a", url.parameters["order"])
+    }
+
+    @Test
+    fun a_history_is_read_row_by_row_to_its_very_end() = runTest {
+        suspend fun read(body: String) = client { json(body, date = "Tue, 15 Dec 2026 11:55:00 GMT") }.eod(KEY, "SPY.US")
+        // Brackets, commas and quotes inside texts do not end a row, nor do other characters take it apart.
+        val odd = read(""" [ {"note":"a ] , } \" \\","more":[1,[2]],"date":"2026-12-10","close":10} ,
+            {"date":"2026-12-11","name":"\u4e0a\u6d77 \uff0c\u3011","close":11}
+            ] """)
+        assertEquals(listOf(1_000_000L, 1_100_000L), odd.closes.map { it.priceE5 })
+        assertEquals(now, odd.servedAtMs)
+        assertTrue(read("[]").closes.isEmpty())
+        assertTrue(read("[ ]").closes.isEmpty())
+        for (cut in listOf("", "[", """[{"date":"2026-12-10","close":10}""", """[{"date":"2026-12-10","close":10},""",
+            """[{"date":"2026-12-10","close":10},]""", """[{"date":"2026-12-10","close":10}] x""",
+            """[{"date":"2026-12-10","close":10},{"date":"2026-12-1""")) {
+            assertEquals(cut, QuoteError.PARSE, failure { read(cut) }.error)
+        }
     }
 
     @Test

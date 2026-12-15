@@ -20,13 +20,16 @@ import org.junit.Test
 
 class FinnhubClientTest {
     private val requests = mutableListOf<HttpRequestData>()
+    /** The device's clock, and the one that only counts on. */
     private var now = 1_765_500_000_000L
+    private var elapsed = 0L
     private val waits = mutableListOf<Long>()
 
     private fun client(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData) = FinnhubClient(
         QuoteHttp(MockEngine { request -> requests += request; handler(request) }),
         nowMs = { now },
-        sleep = { waits += it; now += it },
+        elapsedMs = { elapsed },
+        sleep = { waits += it; now += it; elapsed += it },
     )
 
     private fun MockRequestHandleScope.json(body: String, status: HttpStatusCode = HttpStatusCode.OK,
@@ -110,6 +113,20 @@ class FinnhubClientTest {
     }
 
     @Test
+    fun the_answers_own_time_is_kept_and_counts_for_the_wait() = runTest {
+        // The device is an hour ahead of Finnhub.
+        val served = 1_765_496_400_000L
+        val date = "Thu, 11 Dec 2025 23:40:00 GMT"
+        var calls = 0
+        val client = client {
+            respond("""{"c":1,"t":1}""", if (calls++ == 0) HttpStatusCode.TooManyRequests else HttpStatusCode.OK,
+                headersOf(HttpHeaders.Date to listOf(date), QuoteHttp.RATE_RESET to listOf((served / 1000 + 7).toString())))
+        }
+        assertEquals(served, client.quote(KEY, "SPY").servedAtMs)
+        assertEquals(listOf(7_000L), waits)
+    }
+
+    @Test
     fun calls_are_held_to_the_per_minute_limit() = runTest {
         val client = client { json("""{"c":1,"t":1}""") }
         val start = now
@@ -119,6 +136,28 @@ class FinnhubClientTest {
         assertEquals(listOf(60_000L), waits)
         assertEquals(start + 60_000, now)
         assertEquals(FinnhubClient.PER_MINUTE + 1, requests.size)
+    }
+
+    @Test
+    fun the_daily_update_leaves_calls_for_what_the_user_does() = runTest {
+        val client = client { json("""{"c":1,"t":1,"result":[]}""") }
+        repeat(FinnhubClient.BACKGROUND_PER_MINUTE) { client.quote(KEY, "SPY", background = true) }
+        assertTrue(waits.isEmpty())
+        // A search goes out at once although the update has used up its share.
+        client.search(KEY, "spy")
+        assertTrue(waits.isEmpty())
+        elapsed += 20_000
+        client.quote(KEY, "VOO", background = true)
+        assertEquals(listOf(40_000L), waits)
+    }
+
+    @Test
+    fun a_clock_set_back_does_not_hold_calls_up() = runTest {
+        val client = client { json("""{"c":1,"t":1}""") }
+        repeat(FinnhubClient.PER_MINUTE) { client.quote(KEY, "SPY") }
+        now -= 3_600_000
+        client.quote(KEY, "VOO")
+        assertEquals(listOf(60_000L), waits)
     }
 
     @Test

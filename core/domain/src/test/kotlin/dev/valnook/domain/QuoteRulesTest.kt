@@ -88,6 +88,15 @@ class QuoteRulesTest {
         assertEquals(null, QuoteRules.finalClose(running.copy(previousCloseE5 = null), ms("2026-12-14T15:10:05")))
     }
 
+    @Test fun a_fast_device_clock_does_not_make_a_running_price_final() {
+        // The device says the evening has come; Finnhub, answering during the session, says otherwise.
+        val running = FinnhubQuote(69_800_000, seconds("2026-12-14T15:10:00"), 70_529_000, ms("2026-12-14T15:10:05"))
+        assertEquals(QuotedClose(day("2026-12-11"), 70_529_000), QuoteRules.finalClose(running, ms("2026-12-14T23:00:00")))
+        // And a slow one does not hold the close back.
+        val closed = FinnhubQuote(69_800_000, seconds("2026-12-14T21:00:00"), 70_529_000, ms("2026-12-14T22:30:00"))
+        assertEquals(QuotedClose(day("2026-12-14"), 69_800_000), QuoteRules.finalClose(closed, ms("2026-12-14T12:00:00")))
+    }
+
     @Test fun missing_days_are_the_trading_days_in_between() {
         // Monday's close stored, Thursday's arrives: Tuesday and Wednesday are missing.
         assertEquals(listOf(day("2026-12-08"), day("2026-12-09")),
@@ -145,6 +154,15 @@ class QuoteRulesTest {
         assertThrows(IllegalArgumentException::class.java) { InstrumentQuoteLink(null, null, autoUpdate = false) }
         assertThrows(IllegalArgumentException::class.java) { InstrumentQuoteLink("600519.SHG", null, autoUpdate = true) }
         assertThrows(IllegalArgumentException::class.java) { InstrumentQuoteLink(" ", "SPY", autoUpdate = false) }
+        InstrumentQuoteLink("600519.SHG", null, autoUpdate = false, eodhdCurrency = "CNY")
+        assertThrows(IllegalArgumentException::class.java) { InstrumentQuoteLink("600519.SHG", null, false, "cny") }
+    }
+
+    @Test fun a_code_is_one_part_of_an_address_and_no_more() {
+        listOf("SPY", "BRK-B.US", "0700.HK", "BTC-USD.CC", "x".repeat(QuoteRules.MAX_SYMBOL))
+            .forEach { assertTrue(it, QuoteRules.isSymbol(it)) }
+        listOf("", " ", ".", "..", " SPY", "SPY\n", "A/B", "A\\B", "A?b=c", "A#b", "A%2Fb", "x".repeat(QuoteRules.MAX_SYMBOL + 1))
+            .forEach { assertFalse(it, QuoteRules.isSymbol(it)) }
     }
 
     @Test fun dates_are_written_and_read_as_the_services_write_them() {

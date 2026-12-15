@@ -198,7 +198,7 @@ internal class QuoteSyncCoordinator(
             if (!records.autoEnabled() || records.restoreId() != run.restore) return QuoteSyncOutcome.DISCARDED
             if (!current(link)) continue
             val quote = try {
-                finnhub.quote(key, link.finnhub_symbol.orEmpty())
+                finnhub.quote(key, link.finnhub_symbol.orEmpty(), background = true)
             } catch (error: QuoteException) {
                 val reason = QuoteSyncError.of(error.error)
                 when (error.error) {

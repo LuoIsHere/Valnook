@@ -60,12 +60,15 @@ data class QuoteSearchResult(
 
 /**
  * Closes from EODHD for one code, in day order. [truncated] is set when the service said it left older days out,
- * which a free account does past one year.
+ * which a free account does past one year. [servedAtMs] is the service's own time when it answered; null when it gave
+ * none.
  */
-data class QuotedSeries(val closes: List<QuotedClose>, val truncated: Boolean)
+data class QuotedSeries(val closes: List<QuotedClose>, val truncated: Boolean, val servedAtMs: Long? = null)
 
 /**
  * Finnhub's quote: the latest price [priceE5] and its time [tSeconds], which is the close once the day is final.
- * [previousCloseE5] is the close of the trading day before; null when Finnhub gave none.
+ * [previousCloseE5] is the close of the trading day before; null when Finnhub gave none. [servedAtMs] is Finnhub's own
+ * time when it answered; null when it gave none.
  */
-data class FinnhubQuote(val priceE5: Long, val tSeconds: Long, val previousCloseE5: Long? = null)
+data class FinnhubQuote(val priceE5: Long, val tSeconds: Long, val previousCloseE5: Long? = null,
+    val servedAtMs: Long? = null)

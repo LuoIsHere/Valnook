@@ -14,6 +14,10 @@ object QuoteRules {
     /** 22:00 UTC: from here a day's close is final. */
     const val FINAL_AFTER_MS = 22L * 60 * 60 * 1000
     private const val MAX_KEY = 256
+    /** The longest code either service is asked for, as long as an instrument's own symbol may be. */
+    const val MAX_SYMBOL = 100
+    /** Finnhub's free plan covers US listings only, all priced in dollars. */
+    const val FINNHUB_CURRENCY = "USD"
 
     /** The UTC calendar day of [atMs]. */
     fun utcDay(atMs: Long): Long = atMs.floorDiv(DAY_MS)
@@ -44,13 +48,14 @@ object QuoteRules {
     fun isFinal(epochDay: Long, nowMs: Long): Boolean = nowMs >= epochDay * DAY_MS + FINAL_AFTER_MS
 
     /**
-     * The latest final close [quote] holds at [nowMs]: its own price once that day's close is final. While the day's
-     * session still runs, that price is not a close, but the quote also carries the close before it, which belongs to
-     * the trading day before. Null when it carries none.
+     * The latest final close [quote] holds: its own price once that day's close is final. While the day's session
+     * still runs, that price is not a close, but the quote also carries the close before it, which belongs to the
+     * trading day before. Null when it carries none. What time it is comes from the answer itself, so a device clock
+     * that runs ahead never turns a moving price into a close; [nowMs], the device's, stands in when it named none.
      */
     fun finalClose(quote: FinnhubQuote, nowMs: Long): QuotedClose? {
         val day = closeDay(quote.tSeconds)
-        if (isFinal(day, nowMs)) return QuotedClose(day, quote.priceE5)
+        if (isFinal(day, quote.servedAtMs ?: nowMs)) return QuotedClose(day, quote.priceE5)
         return quote.previousCloseE5?.let { QuotedClose(UsMarketCalendar.tradingDayBefore(day), it) }
     }
 
@@ -63,6 +68,23 @@ object QuoteRules {
      * request's header or address.
      */
     fun isKey(text: String): Boolean = text.length in 1..MAX_KEY && text.all { it in '!'..'~' }
+
+    /**
+     * Whether [text] could be a service's code: printable ASCII with a letter or digit in it, no space around it and
+     * none of the characters that separate an address's parts. Codes come from a search, or from a restored backup.
+     */
+    fun isSymbol(text: String): Boolean = text.length in 1..MAX_SYMBOL && text == text.trim() &&
+        text.all { it in ' '..'~' && it !in ADDRESS_SEPARATORS } &&
+        text.any { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' }
+
+    /**
+     * Whether [text] could be a currency as a service names it: a few capital letters, not only ISO codes ("GBX").
+     * EODHD writes "Unknown" where it has none, which is too long to be one.
+     */
+    fun isCurrency(text: String): Boolean = text.length in 1..MAX_CURRENCY && text.all { it in 'A'..'Z' }
+
+    private const val ADDRESS_SEPARATORS = "/\\?#%"
+    private const val MAX_CURRENCY = 5
 
     /**
      * The EODHD code of a US stock or fund Finnhub calls [finnhubSymbol]: "SPY" is "SPY.US". A class share's dot
