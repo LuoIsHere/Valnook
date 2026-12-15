@@ -186,14 +186,17 @@ class QuoteSessionTest {
     @Test
     fun closes_are_dated_again_when_the_device_changes_its_time_zone() = runBlocking {
         val day = 20_430L
+        // The start itself notes the zone; from there on only the change can date anything.
+        withTimeout(10_000) { while (database.quotes().localState()?.closes_zone != "Z") delay(20) }
         database.openHelper.writableDatabase.apply {
             execSQL("INSERT INTO asset_types(id,name,normalized_name,created_at_ms,updated_at_ms) VALUES (91,'Synthetic','synthetic',1,1)")
             execSQL("""INSERT INTO instruments(id,asset_type_id,name,symbol,currency_code,current_price_e5,currency_locked,revision,
                 symbol_locked,price_updated_at_ms,created_at_ms,updated_at_ms) VALUES (91,91,'Synthetic fund','SPY','USD',1,0,1,0,2,1,2)""")
         }
-        // Dated eight hours early, as where the device was before.
+        // Dated in Shanghai, eight hours early, where the device was before.
         database.statistics().insertPrice(InstrumentPriceEntity(instrument_id = 91, price_e5 = 100, currency_code = "USD",
             effective_at_ms = day * 86_400_000 - 28_800_000, created_at_ms = 1, source = "FINNHUB", close_day = day))
+        database.quotes().saveLocalState(QuoteLocalStateEntity(closes_zone = "Asia/Shanghai"))
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
             .use { it.readBytes().decodeToString().trim() }
@@ -224,7 +227,8 @@ class QuoteSessionTest {
         assertTrue(graph.quoteKeys.saved.value.isEmpty())
         assertNull(graph.quoteKeys.read(QuoteProviderId.EODHD))
         assertNull(graph.quoteKeys.read(QuoteProviderId.FINNHUB))
-        assertNull(database.quotes().localState())
+        // The zone may be noted again as the app starts; nothing else is left.
+        assertEquals(QuoteLocalStateEntity(), (database.quotes().localState() ?: QuoteLocalStateEntity()).copy(closes_zone = null))
         assertTrue(database.quotes().pendingGaps().isEmpty())
     }
 }

@@ -211,7 +211,10 @@ class AppSessionManager @Inject internal constructor(
         }
     }
 
-    /** Closes are dated by the device's time zone, which may have changed while the app was not running, or just now. */
+    /**
+     * Closes are dated, and daily statistics kept, by the device's time zone, which may have changed while the app was
+     * not running, or just now.
+     */
     private suspend fun alignCloses() {
         runCatching { writeMutex.withLock { CloseDates.align(realDatabaseGraph.database, clock.zone, clock.millis()) } }
     }

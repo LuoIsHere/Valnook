@@ -3,6 +3,7 @@ package dev.valnook.data
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.valnook.data.database.*
+import dev.valnook.data.quote.CloseDates
 import dev.valnook.data.repository.RoomStatistics
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.data.transaction.RoomFinancialCommands
@@ -181,6 +182,27 @@ class StatisticsRepositoryTest {
         val monthly = repository.loadSeries(StatisticsRequest(StatisticsMetric.TOTAL_ASSETS,
             StatisticsPeriod(StatisticsGranularity.MONTHLY, 2026)))
         decimal("380", requireNotNull(monthly.points[9].value))
+    }
+
+    @Test fun dailyValuesAreWorkedOutAgainInAnotherTimeZone() = runBlocking {
+        val midnight = octoberFirst.plusDays(1).atStartOfDay(clock.zone).toInstant().toEpochMilli()
+        db.openHelper.writableDatabase.execSQL("UPDATE cash_accounts SET balance_minor=11000 WHERE id=1")
+        insertCashEntry("midnight", 1, 1_000, midnight)
+        db.statistics().invalidate(octoberFirst.toEpochDay())
+        val request = StatisticsRequest(StatisticsMetric.AVAILABLE_CASH, StatisticsPeriod(StatisticsGranularity.DAILY, 2026, 10))
+        CloseDates.align(db, clock.zone, clock.millis())
+        decimal("80", requireNotNull(RoomStatistics(db, clock).loadSeries(request).points[0].value))
+
+        // In New York that entry was made on the first of October, at noon. No price came from a service here.
+        val newYork = clock.withZone(ZoneId.of("America/New_York"))
+        CloseDates.align(db, newYork.zone, newYork.millis())
+        decimal("90", requireNotNull(RoomStatistics(db, newYork).loadSeries(request).points[0].value))
+
+        // Staying there, as at every later start, the values are kept.
+        CloseDates.align(db, newYork.zone, newYork.millis())
+        queries.clear()
+        decimal("90", requireNotNull(RoomStatistics(db, newYork).loadSeries(request).points[0].value))
+        assertFalse(queries.any { it.contains("FROM cash_entries", ignoreCase = true) })
     }
 
     @Test fun monthlyChangeIncludesFundingAndCanBeNegative() = runBlocking {

@@ -40,7 +40,10 @@ data class QuoteLocalStateEntity(
     val last_run_at_ms: Long? = null,
     /** Why the last daily update stopped, by name; null after one that finished. */
     val last_error: String? = null,
-    /** The time zone whose day starts the stored closes are dated at; null when not known, so they are checked. */
+    /**
+     * The time zone whose day starts the stored closes are dated at, and whose days the statistics were worked out for;
+     * null when not known, so both are done again.
+     */
     val closes_zone: String? = null,
 )
 
