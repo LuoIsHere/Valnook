@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 /** An instrument with its class, its price-service codes if it has any, and where its newest price came from. */
 const val INSTRUMENT_PROJECTION = "SELECT s.*,t.name AS type_name,q.eodhd_symbol AS quote_eodhd_symbol," +
     "q.finnhub_symbol AS quote_finnhub_symbol,q.auto_update AS quote_auto_update," +
+    "q.eodhd_currency AS quote_eodhd_currency," +
     "(SELECT h.source FROM instrument_price_history h WHERE h.instrument_id=s.id AND h.is_deleted=0 " +
     "ORDER BY h.effective_at_ms DESC,h.id DESC LIMIT 1) AS latest_price_source " +
     "FROM instruments s JOIN asset_types t ON t.id=s.asset_type_id " +

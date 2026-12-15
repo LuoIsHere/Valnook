@@ -223,6 +223,11 @@ internal class ArchiveReader(
             // Before data schema 12 a bill only lost its account when the account was deleted.
             if (dataSchemaVersion == 11) db.openHelper.writableDatabase.execSQL(
                 "UPDATE bill_entries SET account_deleted=1 WHERE type<>'TRANSFER' AND cash_account_id IS NULL")
+            // Before data schema 20 a close was dated only by the start of its day where it was fetched.
+            if (dataSchemaVersion < 20) {
+                db.quotes().keepOneCloseADay()
+                db.quotes().fillCloseDays()
+            }
             counts["data/valuation_baselines.jsonl"] = loadValuationBaselines(db, root)
             counts["data/audit_metadata.json"] = loadAuditMetadata(db, root)
             counts.putAll(loadPreferences(db, root))
@@ -396,9 +401,9 @@ internal class ArchiveReader(
     ) {
         val sql = db.openHelper.readableDatabase
         sql.query("PRAGMA foreign_key_check").use { if (it.moveToFirst()) relationship() }
-        if (db.quotes().unknownPriceSources() != 0) invalid()
+        if (db.quotes().unknownPriceSources() != 0 || db.quotes().mismatchedCloseDays() != 0) invalid()
         db.quotes().links().forEach { link ->
-            runCatching { InstrumentQuoteLink(link.eodhd_symbol, link.finnhub_symbol, link.auto_update) }
+            runCatching { InstrumentQuoteLink(link.eodhd_symbol, link.finnhub_symbol, link.auto_update, link.eodhd_currency) }
                 .onFailure { invalid() }
         }
         sql.query("SELECT 1 FROM savings_accounts WHERE display_order<0 LIMIT 1")

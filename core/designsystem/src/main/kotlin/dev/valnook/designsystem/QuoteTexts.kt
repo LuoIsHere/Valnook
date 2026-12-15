@@ -38,6 +38,7 @@ else stringResource(when (error) {
     QuoteSyncError.SERVICE -> R.string.quote_error_service
     QuoteSyncError.PARSE -> R.string.quote_error_parse
     QuoteSyncError.STORAGE -> R.string.quote_error_storage
+    QuoteSyncError.CURRENCY -> R.string.quote_error_currency
     QuoteSyncError.CHANGED -> R.string.quote_error_changed
 })
 

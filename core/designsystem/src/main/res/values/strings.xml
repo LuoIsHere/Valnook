@@ -185,6 +185,7 @@
     <string name="quote_error_service">The service has a problem. Try again later.</string>
     <string name="quote_error_parse">The service\'s answer couldn\'t be read. Try again later.</string>
     <string name="quote_error_storage">Couldn\'t read or write data on this device. Try again.</string>
+    <string name="quote_error_currency">This code is priced in another currency than the instrument, so nothing was saved. Choose another code.</string>
     <string name="quote_error_changed">The instrument changed meanwhile, so nothing was saved. Try again.</string>
     <string name="quote_eodhd_nothing">EODHD returned no closes.</string>
     <string name="quote_eodhd_truncated">A free account gets only the last year.</string>

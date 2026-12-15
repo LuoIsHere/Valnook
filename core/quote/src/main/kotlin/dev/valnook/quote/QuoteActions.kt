@@ -229,7 +229,11 @@ internal class QuoteActions(private val engine: QuoteSyncEngine, private val ser
     private suspend fun store(restore: String?, instrumentId: Long, symbol: String, series: QuotedSeries,
         replace: Boolean, gaps: List<QuoteGapEntity>): QuoteFetchResult {
         val now = services.clock.millis()
-        val closes = QuoteRecords.finalCloses(series.closes, symbol, now)
+        val servedAt = series.servedAtMs ?: now
+        // Asia's close can come before the day has begun in the Americas. Dated ahead of now it would outrank every
+        // price until then, so it is left for the next time.
+        val closes = QuoteRecords.finalCloses(series.closes, symbol, servedAt)
+            .filter { records.startOf(it.epochDay) <= servedAt }
         val settled = if (!series.truncated) gaps
             else gaps.filter { gap -> closes.isNotEmpty() && gap.from_day >= closes.first().epochDay }
         try {
@@ -252,8 +256,8 @@ internal class QuoteActions(private val engine: QuoteSyncEngine, private val ser
                         listOfNotNull(previous, closes.lastOrNull()?.epochDay).maxOrNull(), now, null)
                 }
             }
-        } catch (_: DomainException) {
-            throw QuoteSyncException(QuoteSyncError.CHANGED)
+        } catch (error: DomainException) {
+            throw QuoteSyncException(QuoteRecords.refusal(error))
         } catch (_: android.database.SQLException) {
             throw QuoteSyncException(QuoteSyncError.STORAGE)
         }
@@ -295,6 +299,6 @@ internal class QuoteActions(private val engine: QuoteSyncEngine, private val ser
         const val CHECK_SYMBOL = "SPY"
         /** Failures that say something about one instrument's code, not about the service or the key. */
         val ONE_INSTRUMENT = setOf(QuoteSyncError.NOT_FOUND, QuoteSyncError.NOT_COVERED, QuoteSyncError.PARSE,
-            QuoteSyncError.CHANGED)
+            QuoteSyncError.CURRENCY, QuoteSyncError.CHANGED)
     }
 }

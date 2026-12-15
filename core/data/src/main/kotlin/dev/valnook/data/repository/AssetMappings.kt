@@ -45,7 +45,7 @@ internal fun InstrumentWithType.toModel(): Instrument {
         value.price_updated_at_ms, value.symbol_locked,
         // A link row always names a code; one that somehow does not reads as no link rather than failing the list.
         quote_auto_update?.let { auto ->
-            runCatching { InstrumentQuoteLink(quote_eodhd_symbol, quote_finnhub_symbol, auto) }.getOrNull()
+            runCatching { InstrumentQuoteLink(quote_eodhd_symbol, quote_finnhub_symbol, auto, quote_eodhd_currency) }.getOrNull()
         },
         latest_price_source?.let(::priceSource) ?: PriceSource.MANUAL)
 }

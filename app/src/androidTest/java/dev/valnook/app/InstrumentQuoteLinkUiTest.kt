@@ -227,7 +227,7 @@ class InstrumentQuoteLinkUiTest {
         save()
         rule.waitUntil(10_000) { closed }
         val saved = stored(vm.submission.value.result!!.id)
-        assertEquals(InstrumentQuoteLink("SPY.US", "SPY", true), saved.quoteLink)
+        assertEquals(InstrumentQuoteLink("SPY.US", "SPY", true, "USD"), saved.quoteLink)
         assertEquals(68_125_000L, saved.currentPriceE5)
         assertEquals("daily", sync.calls.last())
     }
@@ -267,7 +267,7 @@ class InstrumentQuoteLinkUiTest {
         rule.waitUntil(10_000) { closed }
         assertEquals(listOf("account", "eodhd:600519"), sync.calls.toList())
         val saved = stored(id)
-        assertEquals(InstrumentQuoteLink("600519.SHG", null, false), saved.quoteLink)
+        assertEquals(InstrumentQuoteLink("600519.SHG", null, false, "CNY"), saved.quoteLink)
         assertEquals("CNY", saved.currency.code)
     }
 

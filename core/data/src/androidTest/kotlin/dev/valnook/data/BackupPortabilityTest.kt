@@ -1030,13 +1030,15 @@ class BackupPortabilityTest {
         val type = commands.testType("Synthetic funds")
         val instrument = source.ledger().investment(commands.testInvestment(account, "Synthetic US fund", "SPY", type,
             "USD", 0, dev.valnook.domain.money.DecimalRules.parse_e8("600"), null))!!.instrument_id
+        val today = clock.instant().atZone(clock.zone).toLocalDate().toEpochDay()
+        fun start(day: Long) = dev.valnook.data.quote.CloseDates.startOf(day, clock.zone)
         listOf("TRADE" to 1L, "EODHD" to 2L, "FINNHUB" to 3L).forEach { (from, days) ->
             source.statistics().insertPrice(dev.valnook.data.database.InstrumentPriceEntity(instrument_id = instrument,
-                price_e5 = 60_000_000 + days, currency_code = "USD", effective_at_ms = clock.millis() - days * 86_400_000,
-                created_at_ms = clock.millis(), source = from))
+                price_e5 = 60_000_000 + days, currency_code = "USD", effective_at_ms = start(today - days),
+                created_at_ms = clock.millis(), source = from, close_day = (today - days).takeIf { from != "TRADE" }))
         }
         val link = dev.valnook.data.database.InstrumentQuoteLinkEntity(instrument, "SPY.US", "SPY", true, revision = 2,
-            updated_at_ms = 5)
+            updated_at_ms = 5, eodhd_currency = "USD")
         source.quotes().saveLink(link)
         // This device's record of fetching stays behind.
         source.quotes().saveInstrumentState(dev.valnook.data.database.InstrumentQuoteStateEntity(instrument,
@@ -1048,6 +1050,11 @@ class BackupPortabilityTest {
             .query("SELECT source FROM instrument_price_history ORDER BY effective_at_ms").use { cursor ->
                 buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
         assertEquals(listOf("FINNHUB", "EODHD", "TRADE", "MANUAL"), sources(source))
+        fun closes(db: ValnookDatabase) = db.openHelper.readableDatabase
+            .query("SELECT close_day,effective_at_ms FROM instrument_price_history WHERE close_day IS NOT NULL ORDER BY close_day")
+            .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getLong(0) to cursor.getLong(1)) } }
+        val days = listOf(today - 3, today - 2).map { it to start(it) }
+        assertEquals(days, closes(source))
 
         // A target with a fetch record of its own: it named the replaced instruments, so it goes.
         val target = database("quote-target")
@@ -1056,10 +1063,30 @@ class BackupPortabilityTest {
             to_day = 2, status = dev.valnook.data.database.QuoteGapStatus.PENDING, created_at_ms = 1)))
         restore(target, output.toByteArray())
         assertEquals(sources(source), sources(target))
+        assertEquals(days, closes(target))
         assertEquals(listOf(link), target.quotes().links())
         assertNull(target.quotes().instrumentState(77))
         assertNull(target.quotes().instrumentState(instrument))
         assertTrue(target.quotes().pendingGaps().isEmpty())
+
+        // From before closes had a day of their own: it is worked out from their time, here of a device in New York
+        // that had stored one of the days twice, and they are dated where this device is.
+        val elsewhere = rewriteRows(downgradeToLegacySchema(output.toByteArray(), 19), "data/price_history.jsonl") { lines ->
+            fun shifted(line: String) = JSONObject(line).apply {
+                if (getString("price_source") in listOf("EODHD", "FINNHUB")) put("effective_at_ms",
+                    dev.valnook.data.quote.CloseDates.startOf(if (getString("price_source") == "EODHD") today - 2 else today - 3,
+                        java.time.ZoneId.of("America/New_York")).toString())
+            }
+            val rows = lines.map(::shifted)
+            val twice = JSONObject(rows.single { it.getString("price_source") == "EODHD" }.toString())
+                .put("id", "900").put("price_e5", "61000000")
+            (rows + twice).map { it.toString() }
+        }
+        restore(target, elsewhere)
+        assertEquals(days, closes(target))
+        assertEquals(61_000_000L, target.openHelper.readableDatabase
+            .query("SELECT price_e5 FROM instrument_price_history WHERE close_day=${today - 2}").use { it.moveToFirst(); it.getLong(0) })
+        assertEquals(listOf(link.copy(eodhd_currency = null)), target.quotes().links())
 
         // A backup from before sources were recorded: every price as typed by hand, and no codes.
         restore(target, downgradeToLegacySchema(output.toByteArray(), 18))
@@ -1069,6 +1096,9 @@ class BackupPortabilityTest {
         // A source this version does not know, or a link no form could save, is a damaged file.
         val bad = listOf<Pair<String, (JSONObject) -> Unit>>(
             "data/price_history.jsonl" to { row -> if (row.getString("price_source") == "EODHD") row.put("price_source", "OTHER") },
+            "data/price_history.jsonl" to { row -> if (row.getString("price_source") == "EODHD") row.put("close_date", JSONObject.NULL) },
+            "data/price_history.jsonl" to { row -> if (row.getString("price_source") == "TRADE") row.put("close_date", "2026-01-02") },
+            "data/instrument_quote_links.jsonl" to { row -> row.put("eodhd_currency", "usd") },
             "data/instrument_quote_links.jsonl" to { row -> row.put("finnhub_symbol", JSONObject.NULL) },
             "data/instrument_quote_links.jsonl" to { row -> row.put("eodhd_symbol", " ") })
         bad.forEach { (path, change) ->
@@ -1172,6 +1202,11 @@ class BackupPortabilityTest {
             files["data/price_history.jsonl"] = files.getValue("data/price_history.jsonl").toString(Charsets.UTF_8)
                 .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
                     JSONObject(line).apply { remove("price_source") }.toString() + "\n" }.toByteArray()
+        }
+        if (version < 20) listOf("data/price_history.jsonl" to "close_date",
+            "data/instrument_quote_links.jsonl" to "eodhd_currency").forEach { (path, column) ->
+            files[path]?.let { bytes -> files[path] = bytes.toString(Charsets.UTF_8).lineSequence().filter { it.isNotBlank() }
+                .joinToString("") { line -> JSONObject(line).apply { remove(column) }.toString() + "\n" }.toByteArray() }
         }
         if (version in 14..16) files["data/ai_settings.jsonl"] = files.getValue("data/ai_settings.jsonl").toString(Charsets.UTF_8)
             .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->

@@ -52,7 +52,9 @@ internal object CommandFingerprint {
                 // Only when set, so a request recorded before the flag existed keeps its fingerprint.
                 (if (command.recordUnchanged) listOf("RECORD_UNCHANGED") else emptyList())
             is SetInstrumentQuoteLink -> listOf("INSTRUMENT_QUOTE_LINK", command.instrumentId, command.expectedRevision,
-                command.link?.eodhdSymbol, command.link?.finnhubSymbol, command.link?.autoUpdate)
+                command.link?.eodhdSymbol, command.link?.finnhubSymbol, command.link?.autoUpdate) +
+                // Only when known, so a request recorded before it was kept keeps its fingerprint.
+                listOfNotNull(command.link?.eodhdCurrency)
             is ApplyQuotedCloses -> listOf("INSTRUMENT_QUOTED_CLOSES", command.instrumentId, command.expectedRevision,
                 command.provider.name, command.replaceFrom) + command.closes.flatMap { listOf(it.epochDay, it.priceE5) }
             is CreateInvestmentPosition -> listOf("POSITION_CREATE", command.accountId, command.instrumentId)

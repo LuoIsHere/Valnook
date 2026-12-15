@@ -7,6 +7,7 @@ import dev.valnook.data.database.InstrumentQuoteStateEntity
 import dev.valnook.data.database.QuoteGapEntity
 import dev.valnook.data.database.QuoteGapStatus
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.data.quote.CloseDates
 import dev.valnook.data.repository.RoomInstruments
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.data.repository.RoomStatistics
@@ -151,11 +152,72 @@ class QuoteCommandTest {
         assertEquals(13_200_000L, now.current_price_e5)
         assertEquals(at(day(12, 4)), now.price_updated_at_ms)
         assertEquals(PriceSource.FINNHUB, RoomInstruments(db).observeInstrument(id).first()!!.priceSource)
-        // Each write is one event by the app itself, and moves the data on.
+        // Each write moves the data on. The one that replaced typed prices is an event by the app itself; a daily close
+        // that only adds or updates its own row leaves neither an event nor a receipt.
         assertEquals(generation + 3, db.audit().generation())
         val events = sql.query("SELECT source,entity_kind FROM audit_events WHERE action='UPDATE' ORDER BY recorded_at_ms")
             .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1)) } }
-        assertEquals(List(3) { "SYSTEM" to "INSTRUMENT" }, events.filter { it.first == "SYSTEM" })
+        assertEquals(listOf("SYSTEM" to "INSTRUMENT"), events.filter { it.first == "SYSTEM" })
+        fun receipts() = sql.query("SELECT COUNT(*) FROM operations WHERE kind LIKE '%CLOSES%'")
+            .use { it.moveToFirst(); it.getInt(0) }
+        assertEquals(1, receipts())
+        // Finnhub's first close after a price typed again replaces it, which is kept in the history like any change.
+        db.statistics().insertPrice(InstrumentPriceEntity(instrument_id = id, price_e5 = 14_000_000, currency_code = "USD",
+            effective_at_ms = at(day(12, 11), "10:00"), created_at_ms = 1))
+        closes(id, FINNHUB, day(12, 11) to 13_300_000, replaceFrom = day(12, 11))
+        assertEquals(2, receipts())
+        assertEquals(13_300_000L, rows(id).last().second)
+    }
+
+    @Test fun closes_stay_on_their_trading_day_when_the_time_zone_changes() = runBlocking {
+        val (id, _) = instrument()
+        link(id, InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        closes(id, EODHD, day(7, 1) to 10_000_000, day(12, 2) to 11_000_000, day(12, 3) to 12_000_000,
+            replaceFrom = day(7, 1))
+        CloseDates.align(db, zone, clock.millis())
+        assertEquals(zone.id, db.quotes().localState()!!.closes_zone)
+        assertEquals(listOf(at(day(7, 1)), at(day(12, 2)), at(day(12, 3))), rows(id).map { it.first })
+
+        // In New York each starts there on its own date, in summer and winter time alike, and moves nothing on.
+        val generation = db.audit().generation()
+        val newYork = ZoneId.of("America/New_York")
+        CloseDates.align(db, newYork, clock.millis())
+        fun there(epochDay: Long) = CloseDates.startOf(epochDay, newYork)
+        assertEquals(listOf(there(day(7, 1)), there(day(12, 2)), there(day(12, 3))), rows(id).map { it.first })
+        assertEquals(there(day(12, 3)), db.instruments().instrument(id)!!.price_updated_at_ms)
+        assertEquals(generation, db.audit().generation())
+        assertEquals(day(12, 3), db.quotes().latestCloseDay(id))
+
+        // A day fetched again there is still the one row, not a second one beside it.
+        val away = RoomFinancialCommands(db, Clock.fixed(clock.instant(), newYork))
+        away.execute(ApplyQuotedCloses(testOperationId(), id, revision(id), FINNHUB,
+            listOf(QuotedClose(day(12, 3), 12_500_000))), CommandSource.SYSTEM)
+        assertEquals(listOf(10_000_000L, 11_000_000L, 12_500_000L), rows(id).map { it.second })
+        // Stored from a zone the others do not follow yet: all are dated again at the next chance.
+        closes(id, FINNHUB, day(12, 4) to 13_000_000)
+        assertNull(db.quotes().localState()!!.closes_zone)
+        CloseDates.align(db, zone, clock.millis())
+        assertEquals(listOf(day(7, 1), day(12, 2), day(12, 3), day(12, 4)).map { at(it) }, rows(id).map { it.first })
+    }
+
+    @Test fun a_code_priced_in_another_currency_is_refused() = runBlocking {
+        val (id, _) = instrument("0700", "HKD")
+        // Finnhub's free quotes are US listings, in dollars.
+        expect(ErrorCode.QUOTE_CURRENCY) { link(id, InstrumentQuoteLink(null, "SPY", autoUpdate = false)) }
+        expect(ErrorCode.QUOTE_CURRENCY) { link(id, InstrumentQuoteLink("SPY.US", null, autoUpdate = false, "USD")) }
+        assertNull(db.quotes().link(id))
+        link(id, InstrumentQuoteLink("0700.HK", null, autoUpdate = false, "HKD"))
+        assertEquals(InstrumentQuoteLink("0700.HK", null, false, "HKD"),
+            RoomInstruments(db).observeInstrument(id).first()!!.quoteLink)
+        closes(id, EODHD, day(12, 2) to 40_000_000, replaceFrom = day(12, 2))
+        // A mismatch that is there all the same, as from an earlier version: its closes are refused, unlinking is not.
+        db.quotes().saveLink(db.quotes().link(id)!!.copy(finnhub_symbol = "SPY", eodhd_currency = "CNY"))
+        expect(ErrorCode.QUOTE_CURRENCY) { closes(id, EODHD, day(12, 3) to 1) }
+        expect(ErrorCode.QUOTE_CURRENCY) { closes(id, FINNHUB, day(12, 3) to 1) }
+        assertEquals(listOf(40_000_000L), rows(id).map { it.second })
+        link(id, InstrumentQuoteLink("0700.HK", "SPY", autoUpdate = false, "CNY"))
+        link(id, null)
+        assertNull(db.quotes().link(id))
     }
 
     @Test fun closes_are_refused_out_of_order_or_for_a_code_no_longer_set() = runBlocking {

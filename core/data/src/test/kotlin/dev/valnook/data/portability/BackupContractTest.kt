@@ -119,7 +119,6 @@ class BackupContractTest {
     }
 
     @Test fun price_sources_and_instrument_codes_back_up_from_version_nineteen() {
-        assertEquals(19, BackupContract.DATA_SCHEMA_VERSION)
         assertTrue("price-sources-v1" in BackupContract.requiredFeatures)
         assertEquals(BackupContract.payloadPaths, BackupContract.payloadPathsFor(19))
         assertEquals(BackupContract.payloadPathsFor(18) + "data/instrument_quote_links.jsonl",
@@ -138,6 +137,20 @@ class BackupContractTest {
         val order = BackupContract.importOrder
         assertTrue(order.indexOf("instruments") < order.indexOf("instrument_quote_links"))
         listOf("quote_local_state", "instrument_quote_state", "quote_gaps").forEach { assertFalse(it in tables(19)) }
+    }
+
+    @Test fun closes_carry_their_day_and_codes_their_currency_from_version_twenty() {
+        assertEquals(20, BackupContract.DATA_SCHEMA_VERSION)
+        // No new files, so archives need no new feature either.
+        assertEquals(BackupContract.payloadPathsFor(19), BackupContract.payloadPathsFor(20))
+        assertFalse("close_date" in columns(19, "instrument_price_history"))
+        val day = BackupContract.tablesFor(20).single { it.table == "instrument_price_history" }.columns
+            .single { it.name == "close_date" }
+        assertEquals("close_day", day.databaseName)
+        assertEquals(PortableKind.LOCAL_DATE, day.kind); assertTrue(day.nullable)
+        val currency = BackupContract.tablesFor(20).single { it.table == "instrument_quote_links" }.columns
+            .single { it.name == "eodhd_currency" }
+        assertEquals(PortableKind.TEXT, currency.kind); assertTrue(currency.nullable)
     }
 
     @Test fun encrypted_only_entries_are_never_payload_and_leave_the_data_version_alone() {

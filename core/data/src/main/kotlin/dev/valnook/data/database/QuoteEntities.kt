@@ -20,6 +20,8 @@ data class InstrumentQuoteLinkEntity(
     val auto_update: Boolean,
     val revision: Long = 1,
     val updated_at_ms: Long,
+    /** The currency EODHD prices its code in; null when not known, as in links from before it was kept. */
+    val eodhd_currency: String? = null,
 )
 
 /**
@@ -38,6 +40,8 @@ data class QuoteLocalStateEntity(
     val last_run_at_ms: Long? = null,
     /** Why the last daily update stopped, by name; null after one that finished. */
     val last_error: String? = null,
+    /** The time zone whose day starts the stored closes are dated at; null when not known, so they are checked. */
+    val closes_zone: String? = null,
 )
 
 /**

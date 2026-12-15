@@ -20,7 +20,7 @@ import java.time.temporal.ChronoUnit
  */
 object DemoDateShift {
     private const val DAY_MS = 86_400_000L
-    private val DAY_COLUMNS = setOf("local_day", "source_date", "last_success_day", "data_date")
+    private val DAY_COLUMNS = setOf("local_day", "source_date", "last_success_day", "data_date", "close_day")
     private val SKIPPED_TABLES = setOf("android_metadata", "room_master_table", "sqlite_sequence")
     private val AUDIT_JSON = listOf("before_json", "after_json", "cash_effects_json")
 

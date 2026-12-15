@@ -64,8 +64,10 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
             }
             val now = clock.millis()
             val invalidatedDay = earliestAffectedDay(command, now)
+            // Such a command leaves no event and no receipt. It needs none: doing it twice changes nothing.
+            val routine = command is ApplyQuotedCloses && instruments.isRoutine(command, clock.zone)
             val auditBefore = audit.captureBefore(command)
-            dao.insert_operation(OperationEntity(command.operation_id, kind, digest, null, null, now))
+            if (!routine) dao.insert_operation(OperationEntity(command.operation_id, kind, digest, null, null, now))
             val result = when (command) {
                 is SaveAssetType -> OperationResult("ASSET_TYPE", types.save(command.typeId, command.name, now))
                 is DeleteAssetType -> {
@@ -79,7 +81,7 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
                 is DeleteInstrument -> instrumentDeletion.delete(command, now)
                 is SaveInstrument -> instruments.save(command, now)
                 is UpdateInstrumentPrices -> instruments.updatePrices(command, now)
-                is SetInstrumentQuoteLink -> instruments.setQuoteLink(command, clock.zone, now)
+                is SetInstrumentQuoteLink -> instruments.setQuoteLink(command, now)
                 is ApplyQuotedCloses -> instruments.applyCloses(command, clock.zone, now)
                 is CreateInvestmentPosition -> positions.create(command, now)
                 is SetCashBalance -> accounts.setBalance(command, now)
@@ -99,8 +101,10 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
             }
             fault(TransactionPoint.BEFORE_RECEIPT)
             invalidatedDay?.let { db.statistics().invalidate(it) }
-            dao.complete_operation(command.operation_id, result.kind, result.id)
-            audit.recordCommand(command, result, auditBefore, now, source)
+            if (routine) check(db.audit().advanceGeneration(now) == 1) else {
+                dao.complete_operation(command.operation_id, result.kind, result.id)
+                audit.recordCommand(command, result, auditBefore, now, source)
+            }
             result
         }
         images?.release(released)
@@ -139,8 +143,8 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
             // Only a replaced code changes prices: those it brought go, from the first of them.
             is SetInstrumentQuoteLink -> InstrumentCommandHandler
                 .replacedSources(db, command.instrumentId, command.link)
-                .mapNotNull { db.quotes().earliestPriceOf(command.instrumentId, it.name) }
-                .minOrNull()?.let { day(it).coerceAtLeast(baseline) }
+                .mapNotNull { db.quotes().earliestCloseOf(command.instrumentId, it.name) }
+                .minOrNull()?.coerceAtLeast(baseline)
             is SaveInstrument -> {
                 val old = command.instrumentId?.let { db.instruments().instrument(it) }
                 if (old == null || old.current_price_e5 != command.currentPriceE5 ||

@@ -21,6 +21,8 @@ enum class QuoteSyncError {
     SERVICE,
     PARSE,
     STORAGE,
+    /** The service prices the code in another currency than the instrument's, so its closes are not stored. */
+    CURRENCY,
     /** The instrument, its codes or the data changed while the request was out, so the answer was not stored. */
     CHANGED;
 

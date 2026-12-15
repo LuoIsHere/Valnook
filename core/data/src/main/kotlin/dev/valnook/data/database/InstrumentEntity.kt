@@ -14,4 +14,5 @@ data class InstrumentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0,
 
 data class InstrumentWithType(@Embedded val instrument: InstrumentEntity, val type_name: String,
     val quote_eodhd_symbol: String? = null, val quote_finnhub_symbol: String? = null,
-    val quote_auto_update: Boolean? = null, val latest_price_source: String? = null)
+    val quote_auto_update: Boolean? = null, val quote_eodhd_currency: String? = null,
+    val latest_price_source: String? = null)

@@ -181,12 +181,13 @@ internal object BackupContract {
             long("id"), long("instrument_id"), long("price_e5"), text("currency_code"), long("effective_at_ms"),
             long("created_at_ms"), long("updated_at_ms"), long("revision"), bool("is_deleted"),
             // Named apart from audit_events.source: columnSince goes by name, and that one is older.
-            PortableColumn("price_source", PortableKind.TEXT, databaseName = "source")
+            PortableColumn("price_source", PortableKind.TEXT, databaseName = "source"),
+            PortableColumn("close_date", PortableKind.LOCAL_DATE, nullable = true, databaseName = "close_day")
         ), "instrument_id,effective_at_ms,id"),
         // Which codes an instrument has at the price services. The keys and this device's fetch record stay out.
         PortableTable("data/instrument_quote_links.jsonl", "instrument_quote_links", listOf(
             long("instrument_id"), text("eodhd_symbol", true), text("finnhub_symbol", true), bool("auto_update"),
-            long("revision"), long("updated_at_ms")
+            long("revision"), long("updated_at_ms"), text("eodhd_currency", true)
         ), "instrument_id"),
         // Rates as the source answered for each local day; the device-local switch and sync record stay out.
         PortableTable("data/fx_rate_history.jsonl", "fx_rate_history", listOf(
@@ -244,7 +245,9 @@ internal object BackupContract {
         // Older archives restore with the columns' defaults: the fixed default time, and no limit ratio.
         "default_time_now" to 17, "limit_ratio_e8" to 17,
         // Older archives restore every price as typed by hand, the column's default.
-        "price_source" to 19
+        "price_source" to 19,
+        // Older archives restore closes with the day worked out from their time, and codes without a currency.
+        "close_date" to 20, "eodhd_currency" to 20
     )
 
     /**

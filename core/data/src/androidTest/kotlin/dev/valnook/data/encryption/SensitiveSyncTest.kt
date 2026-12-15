@@ -121,7 +121,8 @@ internal class SensitiveSyncTest : EncryptionTestBase() {
     private suspend fun commit(phone: Phone, staged: StagedRestore) {
         try {
             phone.device.engine.commitRestore(staged) {}
-            SensitiveRestore(phone.vault, phone.aiKeys, phone.quoteKeys).afterCommit(staged)
+            SensitiveRestore(phone.vault, phone.aiKeys, phone.quoteKeys) { provider ->
+                phone.device.db.quotes().forgetKeyCheck(provider.name) }.afterCommit(staged)
             phone.vault.cleanup()
         } finally {
             phone.device.engine.close(staged)
@@ -186,7 +187,7 @@ internal class SensitiveSyncTest : EncryptionTestBase() {
         assertEquals("TEST-ONLY-sync-f", phone.quoteKeys.read(FINNHUB))
         // The keys count as unchecked and the update record goes; the device's own switch and notice stay.
         val state = phone.device.db.quotes().localState()!!
-        assertEquals(QuoteLocalStateEntity(auto_enabled = true, notice_dismissed = true), state)
+        assertEquals(QuoteLocalStateEntity(auto_enabled = true, notice_dismissed = true), state.copy(closes_zone = null))
         assertEquals(SensitiveSync(), phone.device.keys.sensitiveSync)
 
         // A backup carrying only one key, handed to a device with encryption off, leaves its other key alone.
@@ -196,6 +197,12 @@ internal class SensitiveSyncTest : EncryptionTestBase() {
         commit(handed, handed.restoreFile(oneKey, recovery(key)))
         assertEquals("TEST-ONLY-sync-e", handed.quoteKeys.read(EODHD))
         assertEquals("TEST-ONLY-own-f", handed.quoteKeys.read(FINNHUB))
+
+        // The same key again, as when restoring this device's own backup: what was checked stays checked. The key the
+        // backup does not carry keeps its check too.
+        handed.device.db.quotes().saveLocalState(QuoteLocalStateEntity(eodhd_key_verified = true, finnhub_key_verified = true))
+        commit(handed, handed.restoreFile(oneKey, recovery(key)))
+        assertTrue(handed.device.db.quotes().localState()!!.run { eodhd_key_verified && finnhub_key_verified })
 
         // Off with encryption, like every other switch.
         old.device.service.disable(first.toCharArray())

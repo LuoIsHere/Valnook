@@ -1,8 +1,11 @@
 package dev.valnook.app.di
 
+import android.os.ParcelFileDescriptor
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.valnook.data.database.InstrumentPriceEntity
 import dev.valnook.data.database.QuoteGapEntity
 import dev.valnook.data.database.QuoteGapStatus
 import dev.valnook.data.database.QuoteLocalStateEntity
@@ -23,10 +26,12 @@ import dev.valnook.quote.QuoteWriteGate
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -115,6 +120,34 @@ class QuoteSessionTest {
         val error = runCatching { stale.setAutoEnabled(true) }.exceptionOrNull()
         assertTrue(error.toString(), error is DomainException)
         assertFalse(engine.calls.any { it.startsWith("switch") })
+    }
+
+    @Test
+    fun closes_are_dated_again_when_the_device_changes_its_time_zone() = runBlocking {
+        val day = 20_430L
+        database.openHelper.writableDatabase.apply {
+            execSQL("INSERT INTO asset_types(id,name,normalized_name,created_at_ms,updated_at_ms) VALUES (91,'Synthetic','synthetic',1,1)")
+            execSQL("""INSERT INTO instruments(id,asset_type_id,name,symbol,currency_code,current_price_e5,currency_locked,revision,
+                symbol_locked,price_updated_at_ms,created_at_ms,updated_at_ms) VALUES (91,91,'Synthetic fund','SPY','USD',1,0,1,0,2,1,2)""")
+        }
+        // Dated eight hours early, as where the device was before.
+        database.statistics().insertPrice(InstrumentPriceEntity(instrument_id = 91, price_e5 = 100, currency_code = "USD",
+            effective_at_ms = day * 86_400_000 - 28_800_000, created_at_ms = 1, source = "FINNHUB", close_day = day))
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
+            .use { it.readBytes().decodeToString().trim() }
+        val before = shell("getprop persist.sys.timezone")
+        try {
+            shell("cmd alarm set-timezone ${if (before == "Asia/Tokyo") "Asia/Seoul" else "Asia/Tokyo"}")
+            // The session's own clock is at UTC, whichever zone the device went to.
+            withTimeout(10_000) {
+                while (database.quotes().latestPrice(91)!!.effective_at_ms != day * 86_400_000) delay(50)
+            }
+            assertEquals("Z", database.quotes().localState()!!.closes_zone)
+            assertEquals(day * 86_400_000, database.instruments().instrument(91)!!.price_updated_at_ms)
+        } finally {
+            shell("cmd alarm set-timezone $before")
+        }
     }
 
     @Test

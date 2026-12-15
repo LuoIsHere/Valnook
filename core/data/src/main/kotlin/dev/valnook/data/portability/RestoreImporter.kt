@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.withTransaction
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.data.quote.CloseDates
 import dev.valnook.domain.portability.PortabilityErrorCode
 import dev.valnook.domain.portability.PortabilityException
 import java.time.Clock
@@ -54,11 +55,11 @@ internal class RestoreImporter(
                 // The switch is a device setting and stays; the sync record described the replaced history.
                 target.fx().clearSyncRecord()
                 // Likewise for prices. The fetch record and missing days name instruments by id, and the ids are the
-                // backup's now; a key the backup brings is checked again before it counts as verified.
+                // backup's now; its closes are dated in the time zone of the device that made it.
                 target.quotes().clearInstrumentStates()
                 target.quotes().clearGaps()
                 target.quotes().clearSyncRecord()
-                if (staged.quoteKeys != null) target.quotes().forgetKeyChecks()
+                CloseDates.align(target, clock.zone, startedAt)
                 val state = target.statistics().state()
                 if (state != null) {
                     val baselineDay = Instant.ofEpochMilli(state.baseline_at_ms)

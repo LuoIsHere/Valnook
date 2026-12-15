@@ -694,6 +694,40 @@ class QuoteSyncCoordinatorTest {
     }
 
     @Test
+    fun a_code_in_another_currency_stores_nothing_and_says_so() = runBlocking {
+        val id = instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        // As a database from before currencies were checked could hold.
+        db.openHelper.writableDatabase.execSQL("UPDATE instruments SET currency_code='HKD' WHERE id=$id")
+        db.quotes().saveLink(db.quotes().link(id)!!.copy(eodhd_currency = "USD"))
+        eodhdCloses["SPY.US"] = mapOf("2026-12-07" to "700")
+        finnhubQuotes["SPY"] = "700" to closeTime(day(12, 8))
+        at("2026-12-08T22:30:00Z")
+        enable()
+        assertEquals(QuoteSyncOutcome.SUCCEEDED, coordinator.sync(QuoteSyncTrigger.START))
+        assertEquals(listOf(QuoteSyncError.CURRENCY), coordinator.observeNotice().first()!!.instruments.values.toList())
+        assertEquals(QuoteSyncError.CURRENCY.name, db.quotes().instrumentState(id)!!.last_error)
+        // Asking again would end the same: the day counts as checked.
+        assertEquals(day(12, 8), coordinator.observeStatus().first().lastCheckedDay)
+        assertEquals(QuoteSyncError.CURRENCY, failure { actions.fetchHistory(id) })
+        assertTrue(prices(id).all { it.third == "MANUAL" })
+    }
+
+    @Test
+    fun a_day_that_has_not_begun_where_the_device_is_waits() = runBlocking {
+        val id = instrument("600519", InstrumentQuoteLink("600519.SHG", null, autoUpdate = false))
+        eodhdCloses["600519.SHG"] = mapOf("2026-12-08" to "1502", "2026-12-09" to "1523")
+        // Shanghai closed on the 9th; in Los Angeles it still is the evening of the 8th.
+        at("2026-12-09T07:30:00Z")
+        val http = QuoteHttp(MockEngine { _ -> respond("""[{"date":"2026-12-08","close":1502},{"date":"2026-12-09","close":1523}]""",
+            HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) })
+        val west = QuoteSyncCoordinator(db, keys, FinnhubClient(http), EodhdClient(http),
+            clock.withZone(ZoneId.of("America/Los_Angeles"))).actions { it() }
+        assertEquals(1, west.fetchHistory(id).stored)
+        assertEquals(day(12, 8), db.quotes().latestCloseDay(id))
+        assertEquals(150_200_000L, db.instruments().instrument(id)!!.current_price_e5)
+    }
+
+    @Test
     fun an_answer_is_dropped_when_the_codes_changed_while_it_was_out() = runBlocking {
         val id = instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = false))
         eodhdCloses["SPY.US"] = mapOf("2026-12-07" to "700")

@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
 import dev.valnook.domain.command.SubmissionPhase
 import dev.valnook.domain.model.*
+import dev.valnook.domain.quote.QuoteSyncError
 import java.time.*
 
 @Composable fun PositionCreateForm(vm: PositionCreateViewModel, onSelect: (Long) -> Unit, onLibrary: () -> Unit) {
@@ -223,6 +224,7 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
             ErrorCode.SYMBOL_LOCKED -> Text(stringResource(R.string.instrument_symbol_locked_error), color = MaterialTheme.colorScheme.error)
             ErrorCode.PRICE_CONFIRMATION -> Text(stringResource(R.string.instrument_price_confirmation_error), color = MaterialTheme.colorScheme.error)
             ErrorCode.PRICE_SYNCED -> Text(stringResource(R.string.instrument_price_synced_error), color = MaterialTheme.colorScheme.error)
+            ErrorCode.QUOTE_CURRENCY -> Text(quoteErrorText(QuoteSyncError.CURRENCY), color = MaterialTheme.colorScheme.error)
             else -> ErrorMessage(submission.error?.name)
         }
         if (submission.phase == SubmissionPhase.UNKNOWN) Text(stringResource(R.string.investment_unknown_result))

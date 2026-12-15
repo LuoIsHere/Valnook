@@ -371,6 +371,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         db.quotes().link(id)?.let { link ->
             JSONObject().put("eodhd_symbol", link.eodhd_symbol ?: JSONObject.NULL)
                 .put("finnhub_symbol", link.finnhub_symbol ?: JSONObject.NULL).put("auto_update", link.auto_update)
+                .put("eodhd_currency", link.eodhd_currency ?: JSONObject.NULL)
         } ?: JSONObject.NULL)
 
     private fun priceBatchJson(command: UpdateInstrumentPrices): JSONObject = JSONObject().put(

@@ -28,6 +28,8 @@ const val MIN_RESTORABLE_STATISTICS_RULE_VERSION = 2
     ), ForeignKey(entity = CurrencyEntity::class, parentColumns = ["code"],
         childColumns = ["currency_code"], onDelete = ForeignKey.RESTRICT)],
     indices = [Index(value = ["instrument_id", "is_deleted", "effective_at_ms", "id"]),
+        // One close a trading day; typed prices have no close_day, and SQLite keeps any number of nulls apart.
+        Index(value = ["instrument_id", "close_day"], unique = true),
         Index("currency_code")]
 )
 data class InstrumentPriceEntity(
@@ -42,6 +44,11 @@ data class InstrumentPriceEntity(
     val is_deleted: Boolean = false,
     /** A PriceSource name. Rows from before sources were recorded read as MANUAL. */
     @ColumnInfo(defaultValue = "'MANUAL'") val source: String = "MANUAL",
+    /**
+     * The trading day of a service's close, counted from 1970-01-01; null for any other price. This is the day that
+     * counts: [effective_at_ms] is only its start in the device's time zone, set again whenever that zone changes.
+     */
+    val close_day: Long? = null,
 )
 
 @Entity(tableName = "statistics_state")

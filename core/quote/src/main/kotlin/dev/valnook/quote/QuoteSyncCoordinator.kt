@@ -177,8 +177,11 @@ internal class QuoteSyncCoordinator(
     private suspend fun run(trigger: QuoteSyncTrigger, now: Long) =
         Run(trigger, records.restoreId(), now, QuoteRules.eligibleTradingDay(now))
 
-    /** How one instrument came out: [DONE] needs nothing more today, [LATER] is asked again, [GONE] ends the update. */
-    private enum class Kept { DONE, LATER, GONE }
+    /**
+     * How one instrument came out: [DONE] needs nothing more today, nor does [CURRENCY], priced in another one, which
+     * the user is told of; [LATER] is asked again, [GONE] ends the update.
+     */
+    private enum class Kept { DONE, CURRENCY, LATER, GONE }
 
     private suspend fun daily(trigger: QuoteSyncTrigger, now: Long): QuoteSyncOutcome {
         val state = db.quotes().localState()
@@ -216,6 +219,8 @@ internal class QuoteSyncCoordinator(
             val close = QuoteRules.finalClose(quote, now)
             when (if (close == null) mark(run, link, null) else store(run, link, close)) {
                 Kept.DONE -> if (close != null && close.epochDay < run.eligible) checked = false
+                Kept.CURRENCY -> db.instruments().instrument(link.instrument_id)
+                    ?.let { refused[it.name] = QuoteSyncError.CURRENCY }
                 Kept.LATER -> checked = false
                 Kept.GONE -> return QuoteSyncOutcome.DISCARDED
             }
@@ -261,9 +266,13 @@ internal class QuoteSyncCoordinator(
                     records.saveInstrument(instrument.id, maxOf(day, lastDay ?: day), run.now, null)
                 }
             }
-        } catch (_: DomainException) {
+        } catch (error: DomainException) {
+            val reason = QuoteRecords.refusal(error)
+            if (reason == QuoteSyncError.CURRENCY) {
+                return if (mark(run, link, reason) == Kept.GONE) Kept.GONE else Kept.CURRENCY
+            }
             // The instrument changed in a way the command refuses; a later update tries again.
-            return later(run, link, QuoteSyncError.CHANGED)
+            return later(run, link, reason)
         } catch (_: android.database.SQLException) {
             return later(run, link, QuoteSyncError.STORAGE)
         }

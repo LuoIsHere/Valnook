@@ -4,6 +4,9 @@ import androidx.room.withTransaction
 import dev.valnook.data.database.InstrumentQuoteStateEntity
 import dev.valnook.data.database.QuoteLocalStateEntity
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.data.quote.CloseDates
+import dev.valnook.domain.model.DomainException
+import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.quote.InstrumentQuoteStatus
 import dev.valnook.domain.quote.QuoteGap
 import dev.valnook.domain.quote.QuoteProviderId
@@ -13,8 +16,6 @@ import dev.valnook.domain.quote.QuoteSyncStatus
 import dev.valnook.domain.quote.QuotedClose
 import dev.valnook.domain.quote.UsMarketCalendar
 import java.time.Clock
-import java.time.Instant
-import java.time.LocalDate
 
 /**
  * This device's records of fetching prices, as the daily update and the user's actions share them: the switch and how
@@ -34,13 +35,12 @@ internal class QuoteRecords(private val db: ValnookDatabase, private val clock: 
     /** The latest trading day with a close from either service: what this device recorded, or what the data holds. */
     suspend fun lastCloseDay(instrumentId: Long): Long? {
         val recorded = db.quotes().instrumentState(instrumentId)?.last_close_day
-        val stored = db.quotes().latestQuotedPriceAt(instrumentId)?.let(::localDay)
+        val stored = db.quotes().latestCloseDay(instrumentId)
         return listOfNotNull(recorded, stored).maxOrNull()
     }
 
     /** When [epochDay]'s close takes effect: the start of that day on this device, as the closes are stored. */
-    fun startOf(epochDay: Long): Long =
-        LocalDate.ofEpochDay(epochDay).atStartOfDay(clock.zone).toInstant().toEpochMilli()
+    fun startOf(epochDay: Long): Long = CloseDates.startOf(epochDay, clock.zone)
 
     suspend fun saveInstrument(instrumentId: Long, lastCloseDay: Long?, now: Long, error: QuoteSyncError?) {
         db.quotes().saveInstrumentState(InstrumentQuoteStateEntity(instrumentId, lastCloseDay, now, error?.name))
@@ -82,17 +82,19 @@ internal class QuoteRecords(private val db: ValnookDatabase, private val clock: 
     suspend fun gaps(): List<QuoteGap> = db.quotes().pendingGaps().groupBy { it.instrument_id }
         .mapNotNull { (instrumentId, gaps) ->
             val instrument = db.instruments().instrument(instrumentId) ?: return@mapNotNull null
-            val closed = db.quotes().quotedPriceTimes(instrumentId, startOf(gaps.minOf { it.from_day }),
-                startOf(gaps.maxOf { it.to_day } + 1)).mapTo(hashSetOf(), ::localDay)
+            val closed = db.quotes().closeDays(instrumentId, gaps.minOf { it.from_day }, gaps.maxOf { it.to_day })
+                .toHashSet()
             val days = gaps.flatMap { (it.from_day..it.to_day).filter(UsMarketCalendar::isTradingDay) }
                 .filterNot { it in closed }.distinct().sorted()
             if (days.isEmpty()) null else QuoteGap(gaps.map { it.id }, instrumentId, instrument.name, days,
                 db.quotes().link(instrumentId)?.eodhd_symbol)
         }
 
-    private fun localDay(atMs: Long): Long = Instant.ofEpochMilli(atMs).atZone(clock.zone).toLocalDate().toEpochDay()
-
     companion object {
+        /** What it means that the command storing closes was refused with [error]. */
+        fun refusal(error: DomainException): QuoteSyncError =
+            if (error.code == ErrorCode.QUOTE_CURRENCY) QuoteSyncError.CURRENCY else QuoteSyncError.CHANGED
+
         /**
          * The closes that are final at [now]: none after today (UTC), and for a US code none of a day before 22:00
          * UTC, when EODHD may still be showing the session in progress. Other markets close earlier in UTC terms.

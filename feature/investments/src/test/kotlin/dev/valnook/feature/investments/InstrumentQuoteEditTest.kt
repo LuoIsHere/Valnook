@@ -149,7 +149,7 @@ class InstrumentQuoteEditTest {
         // Saved first, as the link needs the instrument; linked at the revision the save left.
         assertTrue(store.executed[0] is SaveInstrument)
         val link = store.executed[1] as SetInstrumentQuoteLink
-        assertEquals(InstrumentQuoteLink("SPY.US", "SPY", true), link.link)
+        assertEquals(InstrumentQuoteLink("SPY.US", "SPY", true, "USD"), link.link)
         assertEquals(1L, link.expectedRevision)
         assertEquals("daily:9", quotes.calls.last())
         assertTrue(vm.consumeSuccess())
@@ -253,7 +253,7 @@ class InstrumentQuoteEditTest {
         vm.submit(); runCurrent()
         assertEquals(SubmissionPhase.SUCCEEDED, vm.submission.value.phase)
         assertEquals(listOf(SaveInstrument::class, SetInstrumentQuoteLink::class), store.executed.map { it::class })
-        assertEquals(InstrumentQuoteLink("SPY.US", "SPY", false), store.instrument.quoteLink)
+        assertEquals(InstrumentQuoteLink("SPY.US", "SPY", false, "USD"), store.instrument.quoteLink)
         vm.end()
     }
 

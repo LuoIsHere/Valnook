@@ -74,7 +74,9 @@ data class QuoteEditState(
     /** The link as it would be saved; null removes it, or keeps none. */
     val link: InstrumentQuoteLink? get() {
         if (!on || (eodhdSymbol == null && finnhubSymbol == null)) return null
-        return InstrumentQuoteLink(eodhdSymbol, finnhubSymbol, auto && finnhubSymbol != null)
+        val currency = if (candidate == null) original?.eodhdCurrency else candidate.currency
+        return InstrumentQuoteLink(eodhdSymbol, finnhubSymbol, auto && finnhubSymbol != null,
+            currency.takeIf { eodhdSymbol != null })
     }
 
     val changed: Boolean get() = link != original
@@ -185,7 +187,7 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
         val eodhd = if (result.provider == QuoteProviderId.EODHD) result.symbol else QuoteRules.eodhdSymbolFor(result.symbol)
         // Finnhub's free plan covers US stocks and ETFs, not mutual funds, and no other market.
         val daily = us && finnhub != null && !result.type.contains("fund", ignoreCase = true)
-        val currency = if (result.provider == QuoteProviderId.FINNHUB) "USD" else result.currency
+        val currency = if (result.provider == QuoteProviderId.FINNHUB) QuoteRules.FINNHUB_CURRENCY else result.currency
         val candidate = QuoteCandidate(eodhd, finnhub, result.name, result.code, result.type, result.exchange, currency,
             result.previousClose, daily)
         change { it.copy(candidate = candidate, results = null, closeError = null, auto = it.auto && daily, picking = false,
@@ -246,6 +248,7 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
         saved["q.origE"] = value.original?.eodhdSymbol
         saved["q.origF"] = value.original?.finnhubSymbol
         saved["q.origA"] = value.original?.autoUpdate
+        saved["q.origC"] = value.original?.eodhdCurrency
         saved["q.typed"] = value.typedPrices
         saved["q.on"] = value.on
         saved["q.query"] = value.query
@@ -269,7 +272,8 @@ class InstrumentQuoteEditor(private val scope: CoroutineScope, private val quote
         if (saved.get<Boolean>("q.loaded") != true) return QuoteEditState()
         val e = saved.get<String>("q.origE")
         val f = saved.get<String>("q.origF")
-        val original = if (e != null || f != null) InstrumentQuoteLink(e, f, saved["q.origA"] ?: false) else null
+        val original = if (e != null || f != null) InstrumentQuoteLink(e, f, saved["q.origA"] ?: false,
+            saved["q.origC"]) else null
         val day = saved.get<Long>("q.cDay")
         val price = saved.get<Long>("q.cPrice")
         val candidate = if (saved.get<Boolean>("q.cand") == true) QuoteCandidate(saved["q.cE"], saved["q.cF"],

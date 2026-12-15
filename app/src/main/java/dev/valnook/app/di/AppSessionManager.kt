@@ -1,10 +1,14 @@
 package dev.valnook.app.di
 
 import android.app.LocaleManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.LocaleList
 import android.os.Process
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.valnook.app.onboarding.OnboardingDraft
 import dev.valnook.app.onboarding.OnboardingPreferences
@@ -16,6 +20,7 @@ import dev.valnook.data.encryption.SensitiveRestore
 import dev.valnook.data.image.BillImagePreferences
 import dev.valnook.data.portability.RoomPortabilityEngine
 import dev.valnook.data.portability.StagedRestore
+import dev.valnook.data.quote.CloseDates
 import dev.valnook.data.repository.RoomAccountGroupWriter
 import dev.valnook.data.repository.RoomStatistics
 import dev.valnook.data.repository.RoomWallet
@@ -131,6 +136,13 @@ class AppSessionManager @Inject internal constructor(
         // Sync writes wait for restore, clear and other local writes; web admin leases do not block them.
         fxEngine.attach { block -> writeMutex.withLock { block() } }
         quoteEngine.attach { block -> writeMutex.withLock { block() } }
+        val zoneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        zoneScope.launch { alignCloses() }
+        ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                zoneScope.launch { alignCloses() }
+            }
+        }, IntentFilter(Intent.ACTION_TIMEZONE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Reconcile unreferenced ciphertext after interrupted deletion/restore; no values are decoded.
             runCatching { writeMutex.withLock { realDatabaseGraph.walletPrivate.cleanup() } }
@@ -171,6 +183,12 @@ class AppSessionManager @Inject internal constructor(
             }
         }
     }
+
+    /** Closes are dated by the device's time zone, which may have changed while the app was not running, or just now. */
+    private suspend fun alignCloses() {
+        runCatching { writeMutex.withLock { CloseDates.align(realDatabaseGraph.database, clock.zone, clock.millis()) } }
+    }
+
     fun observeCloudState() = cloudCoordinator.observeState()
     fun observeCloudImages() = cloudCoordinator.observeImages()
     suspend fun consumeCloudBanner(eventId: String) = cloudCoordinator.consumeBanner(eventId)
@@ -581,7 +599,9 @@ class AppSessionManager @Inject internal constructor(
                 // otherwise drop key files kept for older copies.
                 runCatching {
                     SensitiveRestore(realDatabaseGraph.walletPrivate,
-                        realDatabaseGraph.aiKeys, realDatabaseGraph.quoteKeys).afterCommit(pending.staged)
+                        realDatabaseGraph.aiKeys, realDatabaseGraph.quoteKeys) { provider ->
+                        realDatabaseGraph.database.quotes().forgetKeyCheck(provider.name)
+                    }.afterCommit(pending.staged)
                 }
                 // FK cascades have already invalidated all local card identities transactionally.
                 runCatching { realDatabaseGraph.walletPrivate.cleanup() }

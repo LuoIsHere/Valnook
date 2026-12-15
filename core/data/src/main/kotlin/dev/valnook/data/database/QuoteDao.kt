@@ -75,23 +75,19 @@ interface QuoteDao {
     @Query("UPDATE quote_gaps SET status=:status WHERE id IN (:ids) AND status='PENDING'")
     suspend fun setGapStatus(ids: List<Long>, status: String): Int
 
-    /** After a restore: when and how the last update ran described the replaced data. The switch and notice stay. */
-    @Query("UPDATE quote_local_state SET last_checked_day=NULL,last_run_at_ms=NULL,last_error=NULL WHERE id=1")
+    /**
+     * After a restore: when and how the last update ran, and the zone its closes were dated in, described the replaced
+     * data. The switch and notice stay.
+     */
+    @Query("""UPDATE quote_local_state SET last_checked_day=NULL,last_run_at_ms=NULL,last_error=NULL,closes_zone=NULL
+        WHERE id=1""")
     suspend fun clearSyncRecord()
 
-    /** The keys were replaced (by a restore): neither counts as verified until checked again. */
-    @Query("UPDATE quote_local_state SET eodhd_key_verified=0,finnhub_key_verified=0 WHERE id=1")
-    suspend fun forgetKeyChecks()
-
-    /**
-     * The prices either service gave for one day, [fromMs] inclusive to [toMs] exclusive. `is_deleted IN (0,1)`
-     * matches every row; it is there so the (instrument, is_deleted, time) index narrows to the day. Without it only
-     * the instrument part of the index applies, and storing a long history, one day at a time, rereads the
-     * instrument's every price for each day.
-     */
-    @Query("""DELETE FROM instrument_price_history WHERE instrument_id=:instrumentId AND is_deleted IN (0,1)
-        AND source IN ('EODHD','FINNHUB') AND effective_at_ms>=:fromMs AND effective_at_ms<:toMs""")
-    suspend fun deleteQuotedPrices(instrumentId: Long, fromMs: Long, toMs: Long): Int
+    /** [provider]'s key was replaced by a restored one, which does not count as verified until checked. */
+    @Query("""UPDATE quote_local_state SET
+        eodhd_key_verified=CASE WHEN :provider='EODHD' THEN 0 ELSE eodhd_key_verified END,
+        finnhub_key_verified=CASE WHEN :provider='FINNHUB' THEN 0 ELSE finnhub_key_verified END WHERE id=1""")
+    suspend fun forgetKeyCheck(provider: String)
 
     /** The prices typed by hand or set from trades at [fromMs] and after. */
     @Query("""DELETE FROM instrument_price_history WHERE instrument_id=:instrumentId
@@ -102,18 +98,32 @@ interface QuoteDao {
     @Query("DELETE FROM instrument_price_history WHERE instrument_id=:instrumentId AND source=:source")
     suspend fun deletePricesOf(instrumentId: Long, source: String): Int
 
-    @Query("SELECT MIN(effective_at_ms) FROM instrument_price_history WHERE instrument_id=:instrumentId AND source=:source")
-    suspend fun earliestPriceOf(instrumentId: Long, source: String): Long?
+    /** The trading day of the first close one service gave; null when there is none. */
+    @Query("SELECT MIN(close_day) FROM instrument_price_history WHERE instrument_id=:instrumentId AND source=:source")
+    suspend fun earliestCloseOf(instrumentId: Long, source: String): Long?
 
     /** How many prices typed by hand or set from trades take effect at [fromMs] or after. */
     @Query("""SELECT COUNT(*) FROM instrument_price_history WHERE instrument_id=:instrumentId AND is_deleted=0
         AND source IN ('MANUAL','TRADE') AND effective_at_ms>=:fromMs""")
     suspend fun typedPricesFrom(instrumentId: Long, fromMs: Long): Int
 
-    /** When each close from either service takes effect, from [fromMs] inclusive to [toMs] exclusive. */
-    @Query("""SELECT effective_at_ms FROM instrument_price_history WHERE instrument_id=:instrumentId AND is_deleted=0
-        AND source IN ('EODHD','FINNHUB') AND effective_at_ms>=:fromMs AND effective_at_ms<:toMs""")
-    suspend fun quotedPriceTimes(instrumentId: Long, fromMs: Long, toMs: Long): List<Long>
+    /** The trading days from [fromDay] to [toDay] with a close from either service. */
+    @Query("""SELECT close_day FROM instrument_price_history WHERE instrument_id=:instrumentId
+        AND close_day BETWEEN :fromDay AND :toDay""")
+    suspend fun closeDays(instrumentId: Long, fromDay: Long, toDay: Long): List<Long>
+
+    /** Every trading day with a close, whichever instrument it is for. */
+    @Query("SELECT DISTINCT close_day FROM instrument_price_history WHERE close_day IS NOT NULL ORDER BY close_day")
+    suspend fun allCloseDays(): List<Long>
+
+    /** The instruments with a close from either service. */
+    @Query("SELECT DISTINCT instrument_id FROM instrument_price_history WHERE close_day IS NOT NULL")
+    suspend fun instrumentsWithCloses(): List<Long>
+
+    /** Dates the closes of [fromDay] to [toDay] at their days' starts in a zone [offsetMs] ahead of UTC then. */
+    @Query("""UPDATE instrument_price_history SET effective_at_ms=close_day*86400000-:offsetMs
+        WHERE close_day BETWEEN :fromDay AND :toDay AND effective_at_ms<>close_day*86400000-:offsetMs""")
+    suspend fun dateCloses(fromDay: Long, toDay: Long, offsetMs: Long): Int
 
     /**
      * The records of the instrument as it was before each change of its codes that started with some, latest first;
@@ -128,10 +138,9 @@ interface QuoteDao {
         ORDER BY effective_at_ms DESC,id DESC LIMIT 1""")
     suspend fun latestPrice(instrumentId: Long): InstrumentPriceEntity?
 
-    /** When the newest close from either service takes effect; null when the instrument has none. */
-    @Query("""SELECT MAX(effective_at_ms) FROM instrument_price_history WHERE instrument_id=:instrumentId
-        AND is_deleted=0 AND source IN ('EODHD','FINNHUB')""")
-    suspend fun latestQuotedPriceAt(instrumentId: Long): Long?
+    /** The trading day of the newest close from either service; null when the instrument has none. */
+    @Query("SELECT MAX(close_day) FROM instrument_price_history WHERE instrument_id=:instrumentId")
+    suspend fun latestCloseDay(instrumentId: Long): Long?
 
     @Query("DELETE FROM instrument_quote_state WHERE instrument_id=:instrumentId")
     suspend fun deleteInstrumentState(instrumentId: Long): Int
@@ -142,6 +151,17 @@ interface QuoteDao {
     /** Prices whose source this version does not know; a restore refuses an archive with any. */
     @Query("SELECT COUNT(*) FROM instrument_price_history WHERE source NOT IN ('MANUAL','TRADE','EODHD','FINNHUB')")
     suspend fun unknownPriceSources(): Int
+
+    /** With [fillCloseDays] after it: gives the closes of an archive from before close_day existed their trading day. */
+    @Query(KEEP_ONE_CLOSE_A_DAY)
+    suspend fun keepOneCloseADay(): Int
+
+    @Query(FILL_CLOSE_DAYS)
+    suspend fun fillCloseDays(): Int
+
+    /** Closes without their trading day, or other prices with one; a restore refuses an archive with any. */
+    @Query("SELECT COUNT(*) FROM instrument_price_history WHERE (source IN ('EODHD','FINNHUB'))<>(close_day IS NOT NULL)")
+    suspend fun mismatchedCloseDays(): Int
 
     @Query("DELETE FROM instrument_quote_links")
     suspend fun clearLinks()
