@@ -59,7 +59,9 @@
     <string name="instrument_symbol_once">代码保存后无法更改，请核对。</string>
     <string name="instrument_same_symbol_title">代码重复</string>
     <string name="instrument_same_symbol">已有使用相同代码的标的“%1$s”，仍要保存吗？</string>
-    <string name="instrument_same_symbol_more">已有 %2$d 个使用相同代码的标的，包括“%1$s”，仍要保存吗？</string>
+    <plurals name="instrument_same_symbol_more">
+        <item quantity="other">已有 %2$d 个使用相同代码的标的，包括“%1$s”，仍要保存吗？</item>
+    </plurals>
     <string name="instrument_same_symbol_save">仍要保存</string>
     <string name="instrument_asset_class">资产类型</string>
     <string name="instrument_current_price">当前每份价格（最多 5 位小数）</string>

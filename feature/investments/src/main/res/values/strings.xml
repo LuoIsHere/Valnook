@@ -60,7 +60,10 @@
     <string name="instrument_same_symbol_title">Symbol already used</string>
     <string name="instrument_same_symbol">The instrument “%1$s” already has this symbol. Save anyway?</string>
     <!-- %2$d: two or more instruments; %1$s: the first one's name. -->
-    <string name="instrument_same_symbol_more">%2$d instruments already have this symbol, including “%1$s”. Save anyway?</string>
+    <plurals name="instrument_same_symbol_more">
+        <item quantity="one">%2$d instrument already has this symbol: “%1$s”. Save anyway?</item>
+        <item quantity="other">%2$d instruments already have this symbol, including “%1$s”. Save anyway?</item>
+    </plurals>
     <string name="instrument_same_symbol_save">Save anyway</string>
     <string name="instrument_asset_class">Asset class</string>
     <string name="instrument_current_price">Current price per unit (up to 5 decimal places)</string>

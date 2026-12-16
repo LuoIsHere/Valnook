@@ -247,7 +247,7 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
     ValnookDialog(vm::dismissSameSymbol, modifier = Modifier.testTag("instrument-same-symbol"),
         title = { Text(stringResource(R.string.instrument_same_symbol_title)) },
         text = { Text(if (same.count == 1) stringResource(R.string.instrument_same_symbol, same.name)
-            else stringResource(R.string.instrument_same_symbol_more, same.name, same.count),
+            else pluralStringResource(R.plurals.instrument_same_symbol_more, same.count, same.name, same.count),
             Modifier.testTag("instrument-same-symbol-text")) },
         confirmButton = { TextButton(vm::confirmSameSymbol, Modifier.testTag("instrument-same-symbol-ok")) {
             Text(stringResource(R.string.instrument_same_symbol_save)) } },
