@@ -81,7 +81,7 @@
 
     <string name="prices_note_accuracy">价格仅供参考，可能存在延迟或错误。</string>
     <string name="prices_note_terms">使用数据须遵守 EODHD 和 Finnhub 的服务条款，其个人方案仅限个人使用。</string>
-    <string name="prices_note_backup">API Key 加密保存在本机。如需纳入加密备份，请在“设置 › 加密”中开启“备份时带上价格数据源的 API Key”。</string>
+    <string name="prices_note_backup">API Key 加密保存在本机。如需纳入加密备份，请在“设置 › 加密”中开启“备份包含价格数据源的 API Key”。</string>
 
     <string name="prices_notice_title">每日更新说明</string>
     <string name="prices_notice_source">数据来源：美股和美国 ETF 的收盘价来自 Finnhub（finnhub.io），通过您自己的账户获取。</string>

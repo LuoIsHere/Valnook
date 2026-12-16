@@ -51,7 +51,7 @@ class FxNoticeBannerUiTest {
 
     @Test fun a_tap_hides_it_at_once_and_each_notice_shows_once() {
         show(FxSyncNotice("n1", FxSyncError.SERVICE, emptyList(), null))
-        rule.onNodeWithText("汇率服务暂时不可用", substring = true).assertTextContains("暂时还没有可用的汇率", substring = true)
+        rule.onNodeWithText("汇率服务暂时不可用", substring = true).assertTextContains("暂无可用的汇率", substring = true)
         rule.onNodeWithTag("fx-notice-banner").performClick()
         rule.onAllNodesWithTag("fx-notice-banner").assertCountEquals(0)
         assertEquals(listOf("n1"), consumed)

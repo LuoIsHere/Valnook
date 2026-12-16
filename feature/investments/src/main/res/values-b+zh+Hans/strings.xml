@@ -151,7 +151,7 @@
     <string name="instrument_accounts_title">各账户持仓</string>
     <string name="instrument_closed_position">已清仓</string>
     <string name="instrument_realized_short">已实现 %1$s</string>
-    <string name="instrument_no_holdings">还没有账户持有它。</string>
+    <string name="instrument_no_holdings">暂无账户持有该标的。</string>
     <string name="instrument_all_accounts">全部账户</string>
     <string name="instrument_trade_filter">交易历史显示：%1$s</string>
     <string name="instrument_buy_into">买入到哪个账户</string>
@@ -180,7 +180,7 @@
     <string name="realized_sold_out">已清仓</string>
     <string name="realized_unknown">无法计算</string>
     <string name="realized_in_base">≈ %1$s</string>
-    <string name="realized_empty">还没有已实现盈亏</string>
+    <string name="realized_empty">暂无已实现盈亏</string>
     <string name="realized_footer">按金额大小排列 · 点按标的查看详情</string>
     <string name="instrument_per_unit_close">每单位 · %1$s 收盘</string>
     <string name="instrument_price_close">%1$s 收盘 · %2$s</string>

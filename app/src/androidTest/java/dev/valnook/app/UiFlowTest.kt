@@ -688,7 +688,7 @@ class UiFlowTest {
     }
 
     @Test fun compact_holding_opens_two_column_history_and_updates_shared_price() {
-        val investmentsLabel = localized(dev.valnook.core.designsystem.R.string.investments)
+        val investmentsLabel = localized(dev.valnook.app.R.string.nav_investments)
         val historyLabel = localized(dev.valnook.feature.investments.R.string.investment_trade_history)
         val feeLabel = localized(dev.valnook.feature.investments.R.string.investment_trade_fee) + " 1.50"
         val sellFeeLabel = localized(dev.valnook.feature.investments.R.string.investment_trade_fee) + " 2.00"

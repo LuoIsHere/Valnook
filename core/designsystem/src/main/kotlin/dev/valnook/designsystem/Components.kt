@@ -75,7 +75,6 @@ import java.util.Locale
         "CREDIT_SOURCE_CURRENCY"->R.string.error_credit_source_currency
         "CREDIT_SOURCE_CHAIN", "CREDIT_SOURCE_CYCLE"->R.string.error_credit_source_chain
         "CREDIT_LIMIT_IN_USE"->R.string.error_credit_limit_in_use
-        "BALANCE_ACCOUNT_IN_USE"->R.string.error_balance_account_in_use
         else->R.string.error_format
     }
     return stringResource(resource)

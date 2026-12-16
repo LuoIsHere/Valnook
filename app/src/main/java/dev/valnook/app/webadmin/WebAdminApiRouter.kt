@@ -781,7 +781,7 @@ internal class WebAdminApiRouter(
         ErrorCode.INSUFFICIENT_HOLDING, ErrorCode.CASH_ACCOUNT_IN_USE, ErrorCode.ALREADY_CLOSED,
         ErrorCode.CREDIT_SOURCE_INVALID, ErrorCode.CREDIT_SOURCE_CURRENCY,
         ErrorCode.CREDIT_SOURCE_CHAIN,
-        ErrorCode.CREDIT_SOURCE_CYCLE, ErrorCode.CREDIT_LIMIT_IN_USE, ErrorCode.BALANCE_ACCOUNT_IN_USE,
+        ErrorCode.CREDIT_SOURCE_CYCLE, ErrorCode.CREDIT_LIMIT_IN_USE,
         ErrorCode.PRICE_SYNCED ->
             failure(409, code.name)
         else -> failure(400, code.name)

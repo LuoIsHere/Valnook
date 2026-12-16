@@ -1,7 +1,7 @@
 <resources>
     <string name="webadmin_title">网页端管理</string>
     <string name="webadmin_hero">在电脑上管理</string>
-    <string name="webadmin_description">用同一局域网里的浏览器查看和编辑此设备的数据。</string>
+    <string name="webadmin_description">用同一局域网里的浏览器查看和编辑本机的数据。</string>
     <string name="webadmin_description_demo">用同一局域网里的浏览器查看和编辑演示数据，不影响真实数据。</string>
     <string name="webadmin_off">未开启</string>
     <string name="webadmin_notes">使用须知</string>

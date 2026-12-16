@@ -115,7 +115,7 @@ class AiSettingsScreenUiTest {
         rule.onNodeWithTag("ai-guide-replace").assertDoesNotExist()
         rule.onNodeWithTag("ai-base-url").assertTextContains("https://api.deepseek.com")
         rule.onNodeWithTag("ai-model").assertTextContains("deepseek-flash")
-        rule.onNodeWithTag("ai-api-key").assertTextContains("已填入示例参数。请填写 API Key，然后点击“保存并检测”。")
+        rule.onNodeWithTag("ai-api-key").assertTextContains("已填入示例参数。请填写 API Key，然后点按“保存并检测”。")
         rule.onNodeWithTag("ai-guide-hint").assertDoesNotExist()
         rule.onNodeWithTag("ai-advanced").performClick()
         rule.onNodeWithTag("ai-thinking-off-params").assertTextContains("""{"thinking": {"type": "disabled"}}""")
@@ -147,7 +147,7 @@ class AiSettingsScreenUiTest {
         rule.onNodeWithTag("ai-base-url").assertTextContains("https://api.deepseek.com")
         rule.onNodeWithTag("ai-model").assertTextContains("deepseek-flash")
         // The saved key may be another service's: the field says so.
-        rule.onNodeWithTag("ai-api-key").assertTextContains("已保存的 Key 如不属于该服务", substring = true)
+        rule.onNodeWithTag("ai-api-key").assertTextContains("已保存的 API Key 如不属于该服务", substring = true)
         assertTrue(savedKeys.isEmpty())
         assertEquals("https://api.example.test/v1", settings.value.connection.baseUrl)
     }

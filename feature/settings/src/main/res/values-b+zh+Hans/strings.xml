@@ -59,7 +59,7 @@
     <string name="settings_card_faces">卡面库</string>
     <string name="settings_card_faces_summary">查看、上传、保存和删除卡包卡面</string>
     <string name="settings_webadmin">网页端管理</string>
-    <string name="settings_webadmin_summary">通过同一局域网中的浏览器管理此设备</string>
+    <string name="settings_webadmin_summary">通过同一局域网中的浏览器管理本机数据</string>
     <string name="settings_more_pages">更多页面</string>
     <string name="settings_section_bookkeeping">记账</string>
     <string name="settings_section_interface">界面</string>
@@ -91,7 +91,7 @@
     <string name="settings_fx_readonly">汇率由自动获取更新；关闭后可以手动修改。</string>
     <string name="settings_fx_row_date">汇率日期 %1$s</string>
     <string name="settings_fx_discard_title">放弃未保存的修改？</string>
-    <string name="settings_fx_discard_body">打开自动获取汇率后，未保存的修改将被丢弃。</string>
+    <string name="settings_fx_discard_body">开启自动获取汇率后，未保存的修改将被丢弃。</string>
     <string name="settings_fx_discard_keep">继续编辑</string>
     <string name="settings_fx_discard_confirm">放弃并继续</string>
     <string name="settings_leave_body">离开此页面后，未保存的修改将被丢弃。</string>
@@ -109,7 +109,7 @@
     <string name="settings_fx_notice_accept">开启</string>
     <string name="settings_fx_auto_on">自动获取，每天更新</string>
     <string name="settings_fx_updated_today">今日已更新</string>
-    <string name="settings_fx_auto_empty">还没有使用外币的账户。添加后会在这里列出它的汇率。</string>
+    <string name="settings_fx_auto_empty">暂无使用外币的账户。添加后，其汇率将在此处列出。</string>
     <string name="settings_navigation_preview_label">预览</string>
     <string name="settings_navigation_preview">导航栏预览：%1$s</string>
     <string name="settings_navigation_separator">、</string>

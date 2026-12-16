@@ -173,8 +173,8 @@
     <string name="sync_cards_label">Include card details</string>
     <string name="sync_cards_description">Card number, expiry, holder and colors, in encrypted backups only. After a restore, bring them back with your passphrase or recovery key. After encryption is turned on or its key changes, open a card back with saved details once so later backups include them.</string>
     <string name="sync_cvv_label">Include CVVs</string>
-    <string name="sync_ai_key_label">Include the AI key</string>
-    <string name="sync_ai_key_description">In encrypted backups only. A restore replaces this device\'s AI key with it.</string>
+    <string name="sync_ai_key_label">Include the AI API key</string>
+    <string name="sync_ai_key_description">In encrypted backups only. A restore replaces this device\'s AI API key with it.</string>
     <string name="sync_quote_keys_label">Include the price source API keys</string>
     <string name="sync_quote_keys_description">The EODHD and Finnhub API keys, in encrypted backups only. A restore replaces this device\'s keys with the ones in the backup.</string>
     <string name="sync_needs_encryption">Available once backup encryption is on.</string>

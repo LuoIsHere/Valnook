@@ -2,5 +2,4 @@
 <resources>
     <string name="settled_deposits">Settled deposits</string>
     <string name="empty_settled_deposits">No settled deposits yet.</string>
-    <string name="realized_profit">Realized P/L</string>
 </resources>

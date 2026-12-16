@@ -31,7 +31,7 @@
     <string name="fx_notice_storage">汇率未能保存，30 分钟后打开或回到应用时会重试。</string>
     <string name="fx_notice_missing">%1$s 没有可用汇率，未计入合计。</string>
     <string name="fx_notice_using">正在使用 %1$s 的汇率。</string>
-    <string name="fx_notice_using_none">暂时还没有可用的汇率。</string>
+    <string name="fx_notice_using_none">暂无可用的汇率。</string>
     <string name="fx_notice_sentences">%1$s%2$s</string>
     <string name="quote_notice_failed_title">每日更新未完成</string>
     <string name="quote_notice_refused_title">部分标的的价格未更新</string>

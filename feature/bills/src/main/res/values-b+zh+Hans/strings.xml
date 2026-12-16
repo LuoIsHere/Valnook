@@ -45,7 +45,7 @@
     <string name="bill_external_account">外部账户</string>
     <string name="bill_external_hint">转给别人或从别人处转入，不是您自己的账户</string>
     <string name="bill_favorites">收藏</string>
-    <string name="bill_favorites_hint">点星标收藏常用账户，收藏的账户排在最前。</string>
+    <string name="bill_favorites_hint">点按星标收藏常用账户，收藏的账户排在最前。</string>
     <string name="bill_fee">手续费</string>
     <string name="bill_future">未来日期</string>
     <string name="bill_income">收入</string>
@@ -115,7 +115,7 @@
     <string name="bills_cycle_this_one">%1$s（本期）</string>
     <string name="bills_month_expense">支出</string>
     <string name="bills_none_filtered">没有符合条件的账单。</string>
-    <string name="bills_none_found">没有找到备注相符的账单。</string>
+    <string name="bills_none_found">未找到备注相符的账单。</string>
     <string name="bills_none_this_month">这个月没有账单。</string>
     <string name="bills_totals_partial">没有汇率的币种未计入合计。</string>
     <plurals name="bills_filtered_count">

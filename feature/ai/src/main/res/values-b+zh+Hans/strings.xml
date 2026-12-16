@@ -13,8 +13,8 @@
     <string name="ai_api_key">API Key</string>
     <string name="ai_api_key_saved">已保存；留空将保留原值</string>
     <string name="ai_api_key_none">本地部署的模型通常无需填写</string>
-    <string name="ai_api_key_remove">删除已保存的 Key</string>
-    <string name="ai_api_key_removing">保存后将删除已保存的 Key</string>
+    <string name="ai_api_key_remove">删除已保存的 API Key</string>
+    <string name="ai_api_key_removing">保存后将删除已保存的 API Key</string>
     <string name="ai_model">模型</string>
     <string name="ai_model_required">请填写模型名</string>
     <string name="ai_models_fetch">获取模型列表</string>
@@ -61,7 +61,7 @@
     <string name="ai_problem_no_tool_call">该模型不支持工具调用，请更换模型</string>
     <string name="ai_problem_wrong_answer">回答有误</string>
     <string name="ai_problem_no_thinking">未返回思考内容</string>
-    <string name="ai_problem_no_key_storage">无法读取已保存的 Key，请重新填写</string>
+    <string name="ai_problem_no_key_storage">无法读取已保存的 API Key，请重新填写</string>
     <string name="ai_problem_thinking_still_on">服务提供方未关闭思考模式，并要求回传思考内容。请在“高级参数”中调整思考关参数</string>
 
     <string name="ai_section_defaults">默认值</string>
@@ -140,7 +140,7 @@
     <string name="ai_chat_confirm_all">全部确认</string>
     <string name="ai_chat_already_saved">该笔已记账，如需修改请前往账单详情</string>
     <string name="ai_chat_view_bill">查看</string>
-    <string name="ai_chat_save_failed">保存失败，请重试或点击“修改”</string>
+    <string name="ai_chat_save_failed">保存失败，请重试或点按“修改”</string>
 
     <string name="ai_draft_confirm">确认</string>
     <string name="ai_draft_edit">修改</string>
@@ -164,7 +164,7 @@
     <string name="ai_draft_reimbursable">待报销</string>
     <string name="ai_draft_discount">优惠 %1$s</string>
 
-    <string name="ai_notice_ok">我知道了</string>
+    <string name="ai_notice_ok">知道了</string>
     <string name="ai_picture_notice_title">发送图片提示</string>
     <string name="ai_picture_notice">支付截图中可能包含对方姓名、卡号后四位、订单号等信息，发送图片时，这些信息将一并发送至您配置的接口地址。</string>
 
@@ -212,14 +212,14 @@
     <string name="ai_notice_when">联网时机：仅在您使用 AI 记账、AI 查询、分享识别、执行能力检测或获取模型列表时，应用才会向该地址发送请求。</string>
     <string name="ai_notice_sent">发送的数据：您输入或分享的文字和图片，以及同一对话中之前的文字往来（之前的图片不再发送）；当前日期时间与主币种；未隐藏的账单分类名称；账户页上显示的子账户（最多 100 个）的名称、币种、类型和是否收藏，以及它们所属主账户的名称；“我的规则”与双方昵称；开启“发送最近的记账习惯作为参考”后，最近 20 条不同的备注及其分类；开启“AI 查询”并提问时的查询结果（每次提问最多查询 12 次），包括收支汇总金额，每次查询最多 20 笔账单的日期、分类（包括已隐藏的分类）、账户、金额和备注，信用卡账期的日期及各期消费、退款和还款合计，以及按账户、资产类型、币种的资产占比（只有百分比；按账户时含全部主账户的名称）。API Key 通过请求头发送。</string>
     <string name="ai_notice_not_sent">不发送的数据：账户余额、信用额度、净资产、各项资产的金额、卡包内容、投资持仓与交易记录、头像及设备信息。</string>
-    <string name="ai_notice_storage">API Key 保存：API Key 加密保存在本设备，使用 Android Keystore 管理密钥，并通过 AES-GCM 加密内容。不会上传至 Valnook 的服务器（Valnook 没有服务器）。除非您在“设置 › 加密”中开启“备份时带上 AI 密钥”，否则不会纳入本地备份、OneDrive 等云备份；不会出现在其他文件导出中，网页端管理也无法访问。卸载应用、清除应用数据、清空全部数据或换机后需重新填写，或恢复带上了它的加密备份。</string>
+    <string name="ai_notice_storage">API Key 保存：API Key 加密保存在本机，使用 Android Keystore 管理密钥，并通过 AES-GCM 加密内容。不会上传至 Valnook 的服务器（Valnook 没有服务器）。除非您在“设置 › 加密”中开启“备份包含 AI 的 API Key”，否则不会纳入本地备份、OneDrive 等云备份；不会出现在其他文件导出中，网页端管理也无法访问。卸载应用、清除应用数据、清空全部数据或换机后，需重新填写，或从包含 API Key 的加密备份中恢复。</string>
     <string name="ai_notice_cost">费用：使用 AI 功能产生的费用由您与服务提供方结算。</string>
     <string name="ai_notice_local">本地部署：如不希望数据离开您的设备或网络，可将接口地址指向本地部署的模型。</string>
     <string name="ai_notice_disclaimer">AI 生成的内容可能存在错误，仅供参考，不代表 Valnook 的立场，不构成投资、理财或其他财务建议，所有账单须经您确认后方可保存。在适用法律允许的最大范围内，开发者不对服务提供方的可用性、收费、数据处理，以及 API Key 被盗用造成的损失承担责任。</string>
     <string name="ai_notice_skip">不再提示</string>
     <string name="ai_notice_enable">开启</string>
-    <string name="ai_notice_records">对话记录保存：对话记录与用量统计仅保存在本设备，不纳入备份。对话记录保留 30 天；用量统计只记录时间、来源（对话或分享）、请求次数和 token 数，保留约 13 个月。服务提供方如何保存和使用其收到的数据，以其自身政策为准，Valnook 无法控制。</string>
-    <string name="ai_notice_limit">使用建议：建议在服务提供方处为该 API Key 设置用量或消费上限（如每日或每月限额），并仅授予所需权限；如怀疑 Key 已泄露，请立即在服务提供方处停用或更换。</string>
+    <string name="ai_notice_records">对话记录保存：对话记录与用量统计仅保存在本机，不纳入备份。对话记录保留 30 天；用量统计只记录时间、来源（对话或分享）、请求次数和 token 数，保留约 13 个月。服务提供方如何保存和使用其收到的数据，以其自身政策为准，Valnook 无法控制。</string>
+    <string name="ai_notice_limit">使用建议：建议在服务提供方处为该 API Key 设置用量或消费上限（如每日或每月限额），并仅授予所需权限；如怀疑 API Key 已泄露，请立即在服务提供方处停用或更换。</string>
     <string name="ai_chat_example_3">工资到账 8000</string>
     <string name="ai_chat_shared">来自分享</string>
     <string name="ai_share_saved">已记一笔</string>
@@ -231,7 +231,7 @@
     <string name="ai_guide_notice_checked">示例依据 DeepSeek 官方文档整理，核对日期为 %1$s。服务提供方可能调整网址、模型名称、参数或价格，请以官方最新说明为准。</string>
     <string name="ai_guide_notice_links">指南中的链接指向第三方网站，内容由对方负责。打开前请核对网址。</string>
     <string name="ai_guide_notice_costs">使用 AI 功能产生的费用由服务提供方收取。记账时，您输入的文字、发送的图片以及分类和账户名称会发送给您所填写的服务提供方。</string>
-    <string name="ai_guide_notice_key">建议为 Valnook 单独创建一个 API Key，便于查看用量，也可以单独停用。请妥善保管 Key，不要截图、转发，或填写到来源不明的应用和网站；如怀疑已经泄露，请立即在服务提供方平台删除该 Key。因 Key 泄露或被盗用造成的损失，Valnook 不承担责任。</string>
+    <string name="ai_guide_notice_key">建议为 Valnook 单独创建一个 API Key，便于查看用量，也可以单独停用。请妥善保管 API Key，不要截图、转发，或填写到来源不明的应用和网站；如怀疑已经泄露，请立即在服务提供方平台删除该 API Key。因 API Key 泄露或被盗用造成的损失，Valnook 不承担责任。</string>
     <string name="ai_guide_prepare_title">需要准备的信息</string>
     <string name="ai_guide_prepare_body">Valnook 支持兼容 OpenAI 对话接口（Chat Completions）的服务。完成配置需要以下三项信息：</string>
     <string name="ai_guide_prepare_url">接口地址：服务提供方提供的请求地址。</string>
@@ -241,7 +241,7 @@
     <string name="ai_guide_key_title">获取 API Key</string>
     <string name="ai_guide_key_step_1">打开 DeepSeek 开放平台，注册并登录。</string>
     <string name="ai_guide_key_step_2">进入 API keys 页面，创建一个新的 API Key。</string>
-    <string name="ai_guide_key_step_3">立即复制并妥善保存这个 Key，之后可能无法再次查看完整内容。</string>
+    <string name="ai_guide_key_step_3">立即复制并妥善保存该 API Key，之后可能无法再次查看完整内容。</string>
     <string name="ai_guide_key_step_4">在开放平台充值。余额不足时，请求将无法完成。</string>
     <string name="ai_guide_key_note">API Key 在本机加密保存，只在发出请求时发送给您所填写的服务提供方，默认不放进备份。</string>
     <string name="ai_guide_url_title">接口地址</string>
@@ -251,22 +251,22 @@
     <string name="ai_guide_model_title">模型</string>
     <string name="ai_guide_model_body">模型决定由哪个 AI 处理请求，不同模型的能力和价格不同。填写接口地址和 API Key 后，可在模型输入框的列表中选择；无法获取列表时，也可以手动输入。</string>
     <string name="ai_guide_model_example">示例使用的模型</string>
-    <string name="ai_guide_model_note">该模型支持工具调用和图像理解，能够满足记账和图片识别的需要。</string>
+    <string name="ai_guide_model_note">该模型支持工具调用和图片理解，能够满足记账和图片识别的需要。</string>
     <string name="ai_guide_params_title">高级参数</string>
-    <string name="ai_guide_params_body">高级参数为 JSON 格式，会原样合并到请求中，用于设置各服务提供方特有的选项。在设置页点击“高级参数”即可展开填写。</string>
-    <string name="ai_guide_params_extra">附加请求参数：每次请求都会带上。DeepSeek 示例中无需填写。如果回复因超出长度上限而中断，可以在这里调大上限，例如 {\"max_tokens\": 16384}。</string>
+    <string name="ai_guide_params_body">高级参数为 JSON 格式，会原样合并到请求中，用于设置各服务提供方特有的选项。在设置页点按“高级参数”即可展开填写。</string>
+    <string name="ai_guide_params_extra">附加请求参数：每次请求都会附带。DeepSeek 示例中无需填写。如回复因超出长度上限而中断，可在此处调大上限，例如 {\"max_tokens\": 16384}。</string>
     <string name="ai_guide_params_off">思考关参数：关闭深度思考时使用。DeepSeek 默认开启思考，因此需要填写：</string>
     <string name="ai_guide_params_on">思考开参数：开启深度思考时使用：</string>
     <string name="ai_guide_params_note">思考开参数为空时，无法开启深度思考。深度思考会增加等待时间和费用，Valnook 默认不开启。</string>
     <string name="ai_guide_check_title">保存与检测</string>
-    <string name="ai_guide_check_body">填写完成后，点击“保存并检测”。检测会向服务提供方发送几次很小的请求，可能产生少量费用。</string>
+    <string name="ai_guide_check_body">填写完成后，点按“保存并检测”。检测会向服务提供方发送几次很小的请求，可能产生少量费用。</string>
     <string name="ai_guide_check_required">连通、工具调用：必须通过，才能启用 AI 功能。</string>
     <string name="ai_guide_check_optional">图片、深度思考：可选，通过后才能发送图片和开启深度思考。</string>
     <string name="ai_guide_check_fail">检测未通过时，请依次确认：API Key 是否正确且有效；服务提供方账户余额是否充足；接口地址和模型名称是否正确；所选模型是否支持工具调用。</string>
-    <string name="ai_guide_check_enable">检测通过后，打开页面顶部的“启用 AI 功能”开关即可使用。</string>
+    <string name="ai_guide_check_enable">检测通过后，开启页面顶部的“启用 AI 功能”开关即可使用。</string>
     <string name="ai_guide_fill_title">快速配置</string>
-    <string name="ai_guide_fill_body">点击下方按钮，将以下 DeepSeek 示例参数填入连接设置。API Key 不会被填写或修改。</string>
-    <string name="ai_guide_fill_after">填入后不会自动保存。请返回设置页填写 API Key，然后点击“保存并检测”。</string>
+    <string name="ai_guide_fill_body">点按下方按钮，将以下 DeepSeek 示例参数填入连接设置。API Key 不会被填写或修改。</string>
+    <string name="ai_guide_fill_after">填入后不会自动保存。请返回设置页填写 API Key，然后点按“保存并检测”。</string>
     <string name="ai_guide_fill">填入示例参数</string>
     <string name="ai_guide_link_platform">DeepSeek 开放平台</string>
     <string name="ai_guide_link_api_keys">API keys 页面</string>
@@ -277,8 +277,8 @@
     <string name="ai_guide_replace_body">当前填写的接口地址、模型和高级参数将替换为示例参数，API Key 保持不变。</string>
     <string name="ai_guide_replace_confirm">替换</string>
     <string name="ai_guide_replace_cancel">取消</string>
-    <string name="ai_guide_filled_key">已填入示例参数。请填写 API Key，然后点击“保存并检测”。</string>
-    <string name="ai_guide_filled">已填入示例参数。已保存的 Key 如不属于该服务，请在此填写新的 API Key，然后点击“保存并检测”。</string>
+    <string name="ai_guide_filled_key">已填入示例参数。请填写 API Key，然后点按“保存并检测”。</string>
+    <string name="ai_guide_filled">已填入示例参数。已保存的 API Key 如不属于该服务，请在此填写新的 API Key，然后点按“保存并检测”。</string>
     <string name="ai_feature_query">AI 查询</string>
     <string name="ai_feature_query_summary">开启后，AI 可以查询您的账单、信用卡账期和资产分布来回答问题。查询到的账单金额、分类和备注，信用卡各期的消费、退款和还款合计，以及各账户、资产类型、币种的占比会发送给模型。余额、信用额度和资产金额不发送。</string>
     <string name="ai_chat_example_query">这个月餐饮花了多少</string>
@@ -311,6 +311,6 @@
     <string name="ai_query_shortened">已截为 13 个月</string>
     <string name="ai_chat_open_stats">在统计页查看</string>
     <string name="ai_chat_turn_on_query">去开启</string>
-    <string name="ai_chat_input_hint_query">描述一笔账、发送截图，或问问账单</string>
-    <string name="ai_chat_input_hint_query_only">问问您的账单</string>
+    <string name="ai_chat_input_hint_query">描述一笔账、发送截图，或查询账单</string>
+    <string name="ai_chat_input_hint_query_only">查询您的账单</string>
 </resources>
