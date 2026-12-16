@@ -68,6 +68,8 @@
     <string name="shortcut_ai_unavailable_ok">OK</string>
     <string name="share_original_trashed">Screenshot moved to the trash</string>
     <string name="share_saved_original_trashed">Bill saved; screenshot moved to the trash</string>
+    <string name="share_original_copy">Only a copy of the screenshot was shared; the original can\'t be deleted</string>
+    <string name="share_saved_original_copy">Bill saved; only a copy of the screenshot was shared, so the original can\'t be deleted</string>
     <string name="capture_tile">Bill from screen</string>
     <string name="capture_running">Capturing the screen</string>
     <string name="capture_failed">The screen couldn\'t be captured. Try again.</string>

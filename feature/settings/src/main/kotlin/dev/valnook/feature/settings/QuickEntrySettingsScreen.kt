@@ -79,6 +79,8 @@ fun QuickEntrySettingsScreen(settings: QuickEntrySettings, aiChat: Boolean, onLa
                 }
             }
         }
+        if (settings.share && settings.trashOriginals)
+            item { Note(stringResource(R.string.quick_trash_originals_note), "quick-trash-originals-note") }
         item { Note(stringResource(R.string.quick_share_note), "quick-share-note") }
         item { CaptureCard(onAddTile) }
         item { Note(stringResource(R.string.quick_capture_note), "quick-capture-note") }

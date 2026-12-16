@@ -144,6 +144,7 @@
     <string name="quick_share_summary">在其他应用的分享菜单中显示“Valnook 记账”</string>
     <string name="quick_trash_originals">记账后删除原截图</string>
     <string name="quick_trash_originals_summary">分享截图并保存账单后，将原截图移到系统回收站，系统可能要求确认。仅处理“Screenshots”文件夹中的图片，账单附件不受影响。</string>
+    <string name="quick_trash_originals_note">部分设备分享的是截图副本，无法删除原截图，保存账单后会提示。如系统分享面板提供“分享后删除”，可使用该选项；也可使用控制中心的“截图记账”，截图不会保存到相册。</string>
     <string name="quick_capture">控制中心截图记账</string>
     <string name="quick_capture_summary">点按控制中心的“截图记账”，并在系统弹窗中允许共享屏幕后，将截取当前页面用于记账。截图不会保存到相册。</string>
     <string name="quick_capture_add">添加到控制中心</string>

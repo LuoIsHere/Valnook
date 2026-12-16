@@ -69,6 +69,8 @@
     <string name="title_bill_stats_category">分类明细</string>
     <string name="share_original_trashed">原截图已移到回收站</string>
     <string name="share_saved_original_trashed">已记一笔，原截图已移到回收站</string>
+    <string name="share_original_copy">收到的是截图副本，无法删除原截图</string>
+    <string name="share_saved_original_copy">已记一笔，收到的是截图副本，无法删除原截图</string>
     <string name="capture_tile">截图记账</string>
     <string name="capture_running">正在截取屏幕</string>
     <string name="capture_failed">截图失败，请重试</string>

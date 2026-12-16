@@ -229,9 +229,11 @@ class QuickEntryUiTest {
         // The share entry leaves the system share sheet and comes back.
         assertFalse(shareTargets().isEmpty())
         // Deleting a shared screenshot is off until chosen, and only offered along with sharing.
+        rule.onNodeWithTag("quick-trash-originals-note").assertDoesNotExist()
         rule.onNodeWithTag("quick-trash-originals").assertIsOff().performClick()
         rule.waitUntil(5_000) { quick.settings.value.trashOriginals }
         rule.onNodeWithTag("quick-trash-originals").assertIsOn()
+        rule.onNodeWithTag("quick-trash-originals-note").assertExists()
         rule.onNodeWithTag("quick-share").assertIsOn().performClick()
         rule.waitUntil(5_000) { !quick.settings.value.share }
         rule.onNodeWithTag("quick-trash-originals").assertDoesNotExist()

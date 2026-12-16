@@ -30,6 +30,7 @@ import dev.valnook.app.share.ShareActivity
 import dev.valnook.app.share.EntryRoot
 import dev.valnook.app.share.EntryStart
 import dev.valnook.app.share.SharedContent
+import dev.valnook.app.share.SharedScreenshots
 import dev.valnook.core.designsystem.R as DesignR
 import dev.valnook.data.ai.AiHttpResponse
 import dev.valnook.data.database.ValnookDatabase
@@ -151,9 +152,9 @@ class AiShareUiTest {
     private val library = mutableListOf<android.net.Uri>()
 
     /** A small synthetic picture, shared through the app's own file provider as another app's would be. */
-    private fun picture(color: Int): android.net.Uri {
+    private fun picture(color: Int, name: String = "share"): android.net.Uri {
         val dir = File(context.cacheDir, "bill_camera").apply { mkdirs() }
-        val file = File(dir, "share-${UUID.randomUUID()}.png").also { shared += it }
+        val file = File(dir, "$name-${UUID.randomUUID()}.png").also { shared += it }
         val bitmap = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return FileProvider.getUriForFile(context, "${context.packageName}.billcamera", file)
@@ -573,6 +574,28 @@ class AiShareUiTest {
         saveSharedBill()
         assertTrue(trashed(shot))
         assertFalse(trashed(photo))
+    }
+
+    @Test fun a_copy_of_a_screenshot_is_told_from_other_pictures() {
+        val screenshots = SharedScreenshots(context.contentResolver)
+        val copy = picture(Color.RED, "Screenshot_20260101_120000")
+        assertEquals(SharedScreenshots.Outcome(SharedScreenshots.Result.COPY, null), screenshots.trash(listOf(copy, picture(Color.BLUE))))
+        assertEquals(SharedScreenshots.Outcome(SharedScreenshots.Result.NOTHING, null), screenshots.trash(listOf(picture(Color.BLUE))))
+        val shot = libraryPicture("Pictures/Screenshots/")
+        assertEquals(SharedScreenshots.Outcome(SharedScreenshots.Result.MOVED, null), screenshots.trash(listOf(copy, shot)))
+        assertTrue(trashed(shot))
+    }
+
+    @Test fun a_screenshot_gone_before_the_bill_is_saved_changes_nothing_else() {
+        val screenshots = SharedScreenshots(context.contentResolver)
+        val nothing = SharedScreenshots.Outcome(SharedScreenshots.Result.NOTHING, null)
+        val (binned, deleted, other) = List(3) { libraryPicture("Pictures/Screenshots/") }
+        context.contentResolver.update(binned, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null)
+        context.contentResolver.delete(deleted, null, null)
+        library -= deleted
+        assertEquals(nothing, screenshots.trash(listOf(binned, deleted)))
+        assertTrue(trashed(binned))
+        assertFalse(trashed(other))
     }
 
     @Test fun in_demo_a_shared_screenshot_stays() {

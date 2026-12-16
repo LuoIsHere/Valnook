@@ -373,9 +373,12 @@ private fun editorViewModel(request: EditorRequest, graph: AppGraph, bills: Bill
 private fun ClosingSaved(originals: SharedScreenshotsViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(originals) {
-        val moved = originals.settled()
-        Toast.makeText(context, if (moved) dev.valnook.app.R.string.share_saved_original_trashed
-            else dev.valnook.feature.ai.R.string.ai_share_saved, Toast.LENGTH_SHORT).show()
+        val (text, length) = when (originals.settled()) {
+            SharedScreenshots.Result.MOVED -> dev.valnook.app.R.string.share_saved_original_trashed to Toast.LENGTH_SHORT
+            SharedScreenshots.Result.COPY -> dev.valnook.app.R.string.share_saved_original_copy to Toast.LENGTH_LONG
+            SharedScreenshots.Result.NOTHING -> dev.valnook.feature.ai.R.string.ai_share_saved to Toast.LENGTH_SHORT
+        }
+        Toast.makeText(context, text, length).show()
         onClose()
     }
 }
