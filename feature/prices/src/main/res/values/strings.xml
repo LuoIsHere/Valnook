@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="prices_title">Automatic price updates</string>
-    <string name="prices_intro">Daily closing prices, not live quotes. Provided by EODHD and Finnhub through your own accounts.</string>
+    <string name="prices_intro">Updates the daily closing prices of US stocks and ETFs automatically; those of other markets can be fetched manually. Not live quotes. Provided by EODHD and Finnhub through your own accounts.</string>
     <string name="prices_guide_title">Quick start</string>
     <string name="prices_guide_hint">First time here? See the quick start</string>
     <string name="prices_cancel">Cancel</string>
