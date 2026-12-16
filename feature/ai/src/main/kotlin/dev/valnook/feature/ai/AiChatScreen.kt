@@ -321,7 +321,7 @@ private fun ErrorMessage(message: AiChatMessage, ui: AiChatUi, avatar: ImageBitm
 private fun ManualButton(ui: AiChatUi, vm: AiChatViewModel, message: AiChatMessage, onManual: (String) -> Unit) {
     val asked = ui.messages.lastOrNull { it.kind == AiMessageKind.USER && it.id < message.id }
     // Its pictures go along too, as long as they are still on this device.
-    SecondaryButton(stringResource(R.string.ai_chat_manual), { vm.manual(asked?.text.orEmpty(), asked?.images.orEmpty(), onManual) },
+    SecondaryButton(stringResource(R.string.ai_chat_manual), { vm.manual(asked, onManual) },
         Modifier.testTag("ai-chat-manual-${message.id}"))
 }
 

@@ -28,9 +28,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dagger.hilt.android.AndroidEntryPoint
 import dev.valnook.app.appearance.ThemePreferences
 import dev.valnook.app.appearance.configurationOverride
+import dev.valnook.app.di.AppGraph
 import dev.valnook.app.di.AppSessionManager
+import dev.valnook.app.di.DataMode
 import dev.valnook.app.lock.AppLock
 import dev.valnook.app.navigation.currencyPickerRates
+import dev.valnook.app.quick.QuickEntryPreferences
 import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
 import dev.valnook.designsystem.BillImageCodec
@@ -48,6 +51,7 @@ import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillImageRules
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.GainLossColorScheme
+import dev.valnook.domain.repository.BillRepository
 import dev.valnook.feature.ai.AiChatScreen
 import dev.valnook.feature.ai.AiChatToolbarState
 import dev.valnook.feature.ai.AiChatViewModel
@@ -60,6 +64,7 @@ import dev.valnook.feature.bills.BillPrefill
 import dev.valnook.feature.bills.BillTab
 import dev.valnook.feature.settings.QuickLaunchTarget
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -113,7 +118,7 @@ class ShareActivity : ComponentActivity() {
         // This page sits in the sharing app's task, and its recents picture would keep what it showed; with the
         // lock on, none is kept.
         lifecycleScope.launch { lock.enabled.collect { setRecentsScreenshotEnabled(!it) } }
-        setContent { EntryRoot(sessions, EntryStart.Shared(shared), restricted) { saved -> close(saved) } }
+        setContent { EntryRoot(sessions, EntryStart.Shared(shared), restricted) { finish() } }
     }
 
     override fun onStart() {
@@ -155,11 +160,6 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
-    private fun close(saved: Boolean) {
-        if (saved) Toast.makeText(this, dev.valnook.feature.ai.R.string.ai_share_saved, Toast.LENGTH_SHORT).show()
-        finish()
-    }
-
     private companion object {
         const val RESTRICTED = "restricted"
         const val LEFT_AT = "leftAt"
@@ -189,19 +189,20 @@ internal data class SharedContent(val text: String, val pictures: List<Uri>) {
 /**
  * The bill page in the share: a new bill from [prefill] (a draft's form under its [operation], or the share as it
  * came), or saved bill [billId] to change again. [key] names its view model, whose saved state holds the form.
+ * [byHand]: opened from the chat with a message's words and pictures, the model having made no draft of them.
  */
 private data class EditorRequest(val key: Int, val prefill: String?, val operation: String?, val closesShare: Boolean,
-    val billId: Long? = null)
+    val billId: Long? = null, val byHand: Boolean = false)
 
 /**
  * Keeps the open bill page through the activity being made again, so the form is found under the same key. Only for
  * the same [session]: demo data ends with the process, and a form on its accounts means nothing to the real data.
  */
 private fun editorSaver(session: String) = listSaver<EditorRequest?, Any?>(
-    save = { it?.run { listOf(session, key, prefill, operation, closesShare, billId) }.orEmpty() },
+    save = { it?.run { listOf(session, key, prefill, operation, closesShare, billId, byHand) }.orEmpty() },
     restore = {
         if (it[0] != session) null
-        else EditorRequest(it[1] as Int, it[2] as String?, it[3] as String?, it[4] as Boolean, it[5] as Long?)
+        else EditorRequest(it[1] as Int, it[2] as String?, it[3] as String?, it[4] as Boolean, it[5] as Long?, it[6] as Boolean)
     })
 
 /** What a page outside the main screen opens with. */
@@ -215,7 +216,7 @@ internal sealed interface EntryStart {
 /**
  * The bill page and the AI chat outside the main screen: for a share, or for a page asked for while the main screen
  * would be locked. [restricted] keeps existing data out of view: no balance, no earlier conversation, no look-ups.
- * [onClose] ends it; saved is true when the bill page it opened with saved a bill.
+ * [onClose] ends it; saved is true when the bill page it opened with saved a bill, which the user has been told.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -237,8 +238,12 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
     ValnookTheme(redGain = settings?.gainLossColors == GainLossColorScheme.RED_GAIN) {
         val loaded = features
         if (bills == null || loaded == null) { Surface(Modifier.fillMaxSize()) {}; return@ValnookTheme }
-        val resolver = LocalContext.current.contentResolver
-        val sources = remember(shared) { shared.pictures.map { uri -> suspend { BillImageCodec.prepare(resolver, uri) } } }
+        val context = LocalContext.current
+        val resolver = context.contentResolver
+        val originals = sharedScreenshots(resolver)
+        val sources = remember(shared, originals) {
+            shared.pictures.map { uri -> suspend { BillImageCodec.prepare(resolver, uri).also { originals.read(uri) } } }
+        }
         val saver = remember(graph.sessionId) {
             AiDraftSaver(bills, graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(), graph.clock,
                 graph.billImages, BillPrefill)
@@ -249,7 +254,6 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
         // straight to the bill page.
         val ai = graph.ai
         val assistant = graph.assistant
-        val context = LocalContext.current
         val offered = rememberSaveable { ai != null && assistant != null && when (page) {
             null -> loaded.enabled && (shared.pictures.isEmpty() || loaded.shareImage)
             // Restricted, the chat looks nothing up, so it is worth opening only while it writes bills.
@@ -280,11 +284,18 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
             if (editor == null) editor = EditorRequest(++nextKey,
                 if (page == null) manualPrefill(shared.text, sources, graph.billImages, saver) else null, null, closesShare = true)
         }
-        if (unavailable) ValnookDialog({ unavailable = false }, confirmButton = {
-            TextButton({ unavailable = false }, Modifier.testTag("ai-shortcut-notice-ok")) {
-                Text(stringResource(dev.valnook.app.R.string.shortcut_ai_unavailable_ok))
-            }
-        }, Modifier.testTag("ai-shortcut-notice"), text = { Text(stringResource(dev.valnook.app.R.string.shortcut_ai_unavailable)) })
+        if (unavailable) UnavailableNotice { unavailable = false }
+
+        // The bill page saved what came in: the page closes once the originals are settled.
+        var closing by rememberSaveable { mutableStateOf(false) }
+        // A share's first saved bill takes its screenshots off the phone, when Settings says so and never from demo data.
+        val shareSaved = {
+            if (shared.pictures.isNotEmpty() && active.mode == DataMode.REAL &&
+                QuickEntryPreferences.of(context).settings.value.trashOriginals) originals.start()
+        }
+        if (page == null && chat != null) LaunchedEffect(chat) { chat.shareSaved.first { it }; shareSaved() }
+        SharedScreenshotsPrompt(originals, quiet = { closing })
+        if (closing) ClosingSaved(originals) { onClose(true) }
 
         val request = editor
         val back: () -> Unit = {
@@ -306,19 +317,19 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
                     .testTag("share-root")) {
                     if (request != null) {
-                        val editorVm: BillEditorViewModel = viewModel(key = "editor-${request.key}", factory = viewModelFactory { initializer {
-                            BillEditorViewModel(request.billId, null, BillTab.EXPENSE, bills, graph.commands, graph.settings.observeSettings(),
-                                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), graph.billImages,
-                                request.prefill, request.operation)
-                        } })
-                        BillEditorScreen(editorVm, onDone = {
-                            if (request.closesShare) onClose(true) else { editor = null; chat?.refresh() }
+                        BillEditorScreen(editorViewModel(request, graph, bills), onDone = {
+                            if (request.closesShare) { shareSaved(); closing = true }
+                            else {
+                                editor = null
+                                if (request.byHand) chat?.savedByHand()
+                                chat?.refresh()
+                            }
                         }, onManageCategories = {}, balances = !restricted)
                     } else if (chat != null) AiChatScreen(chat,
                         onEdit = { prefill, operation -> editor = EditorRequest(++nextKey, prefill, operation, closesShare = false) },
                         // The bill details live in the app itself; here a saved draft only says so.
                         onOpenBill = null,
-                        onManual = { prefill -> editor = EditorRequest(++nextKey, prefill, null, closesShare = false) },
+                        onManual = { prefill -> editor = EditorRequest(++nextKey, prefill, null, closesShare = false, byHand = true) },
                         onToolbar = { chatToolbar = it },
                         // A saved card's bill opens here too, not in the app.
                         onEditBill = { billId -> editor = EditorRequest(++nextKey, null, null, closesShare = false, billId = billId) })
@@ -327,6 +338,35 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
             }
         }
     }
+}
+
+@Composable
+private fun editorViewModel(request: EditorRequest, graph: AppGraph, bills: BillRepository): BillEditorViewModel =
+    viewModel(key = "editor-${request.key}", factory = viewModelFactory { initializer {
+        BillEditorViewModel(request.billId, null, BillTab.EXPENSE, bills, graph.commands, graph.settings.observeSettings(),
+            graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), graph.billImages, request.prefill, request.operation)
+    } })
+
+/** Says the bill is saved and closes, once the screenshots it came from are settled. */
+@Composable
+private fun ClosingSaved(originals: SharedScreenshotsViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(originals) {
+        val moved = originals.settled()
+        Toast.makeText(context, if (moved) dev.valnook.app.R.string.share_saved_original_trashed
+            else dev.valnook.feature.ai.R.string.ai_share_saved, Toast.LENGTH_SHORT).show()
+        onClose()
+    }
+}
+
+/** The AI chat was asked for but cannot be used; the bill page is open instead. */
+@Composable
+private fun UnavailableNotice(onDismiss: () -> Unit) {
+    ValnookDialog(onDismiss, confirmButton = {
+        TextButton(onDismiss, Modifier.testTag("ai-shortcut-notice-ok")) {
+            Text(stringResource(dev.valnook.app.R.string.shortcut_ai_unavailable_ok))
+        }
+    }, Modifier.testTag("ai-shortcut-notice"), text = { Text(stringResource(dev.valnook.app.R.string.shortcut_ai_unavailable)) })
 }
 
 /** The bill page's form for a share as it came: the words in the note, the pictures (stored first) on the bill. */

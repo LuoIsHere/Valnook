@@ -3,7 +3,6 @@ package dev.valnook.app.quick
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -44,10 +43,7 @@ class RestrictedEntryActivity : ComponentActivity() {
         // Its recents picture would keep what was typed while the app is locked.
         setRecentsScreenshotEnabled(false)
         setContent {
-            EntryRoot(sessions, EntryStart.Page(target), restricted = true) { saved ->
-                if (saved) Toast.makeText(this, dev.valnook.feature.ai.R.string.ai_share_saved, Toast.LENGTH_SHORT).show()
-                finish()
-            }
+            EntryRoot(sessions, EntryStart.Page(target), restricted = true) { finish() }
         }
     }
 

@@ -142,5 +142,7 @@
     <string name="quick_target_ai_unavailable">需先开启 AI 记账并通过检测；不可用时进入手动记账</string>
     <string name="quick_share">通过分享记账</string>
     <string name="quick_share_summary">在其他应用的分享菜单中显示“Valnook 记账”</string>
+    <string name="quick_trash_originals">记账后删除原截图</string>
+    <string name="quick_trash_originals_summary">分享截图并保存账单后，将原截图移到系统回收站，系统可能要求确认。仅处理“Screenshots”文件夹中的图片，账单附件不受影响。</string>
     <string name="quick_share_note">分享文字或图片时：未开启 AI 记账，文字填入新账单的备注，图片作为账单附件；开启 AI 记账后，分享的内容作为一条消息发送到 AI 对话并生成草稿，确认后保存。模型未通过图像检测时，图片仍作为附件。</string>
 </resources>

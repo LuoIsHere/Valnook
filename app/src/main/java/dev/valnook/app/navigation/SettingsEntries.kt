@@ -99,7 +99,7 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
     }
     entry<QuickEntryKey> {
         QuickEntrySettingsScreen(quickSettings(), aiChatEntry(), quickEntry::setLaunch, quickEntry::setTarget,
-            quickEntry::setShare)
+            quickEntry::setShare, quickEntry::setTrashOriginals)
     }
     entry<BillImagesKey> {
         BillImagesScreen(pageViewModel {

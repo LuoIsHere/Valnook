@@ -1,8 +1,11 @@
 package dev.valnook.app
 
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Bundle
+import android.provider.MediaStore
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +24,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
+import dev.valnook.app.quick.QuickEntryPreferences
 import dev.valnook.app.quick.RestrictedEntryActivity
 import dev.valnook.app.share.ShareActivity
 import dev.valnook.app.share.EntryRoot
@@ -99,6 +103,8 @@ class AiShareUiTest {
     @After fun clean() {
         // The shared pictures sit in the camera folder the bill form also uses; none is left for later tests.
         shared.forEach { it.delete() }
+        library.forEach { context.contentResolver.delete(it, null, null) }
+        QuickEntryPreferences.of(context).setTrashOriginals(false)
         keyboard?.restore()
         scenario?.close()
         host?.close()
@@ -142,6 +148,7 @@ class AiShareUiTest {
     }
 
     private val shared = mutableListOf<File>()
+    private val library = mutableListOf<android.net.Uri>()
 
     /** A small synthetic picture, shared through the app's own file provider as another app's would be. */
     private fun picture(color: Int): android.net.Uri {
@@ -438,13 +445,19 @@ class AiShareUiTest {
 
     // The page is made again by a rotation, a changed language or theme, or a return after the process ended.
 
+    /** Settled first: a field torn down before it shows text set by the test writes its earlier text back. */
+    private fun remake(page: ActivityScenario<*>) {
+        rule.waitForIdle()
+        page.recreate()
+    }
+
     @Test fun a_shared_bill_page_made_again_keeps_what_was_entered() {
         share("合成停车费 15")
         waitTag("bill-editor")
         listOf("D1", "D5").forEach { rule.onNodeWithTag("bill-key-$it").performClick() }
         rule.onNodeWithTag("bill-category-transport").performClick()
         rule.onNodeWithTag("bill-note").performTextReplacement("合成停车费 改过")
-        scenario!!.recreate()
+        remake(scenario!!)
         waitTag("bill-editor")
         rule.onNodeWithTag("bill-note").assertTextContains("合成停车费 改过")
         rule.onNodeWithTag("bill-confirm").performClick()
@@ -459,7 +472,7 @@ class AiShareUiTest {
         rule.onNodeWithTag("bill-note").performTextReplacement("合成小票")
         rule.onNodeWithTag("bill-editor-image-remove-1").performClick()
         rule.waitUntil(8_000) { rule.onAllNodesWithTag("bill-editor-image-1").fetchSemanticsNodes().isEmpty() }
-        scenario!!.recreate()
+        remake(scenario!!)
         waitTag("bill-editor-image-0")
         // The picture taken off stays off: the share is not read a second time.
         rule.onNodeWithTag("bill-note").assertTextContains("合成小票")
@@ -474,7 +487,7 @@ class AiShareUiTest {
         rule.onNodeWithTag("ai-draft-d1-edit").performClick()
         waitTag("bill-editor")
         rule.onNodeWithTag("bill-note").performTextReplacement("合成午餐 改过")
-        scenario!!.recreate()
+        remake(scenario!!)
         waitTag("bill-editor")
         rule.onNodeWithTag("bill-note").assertTextContains("合成午餐 改过")
         rule.onNodeWithTag("bill-confirm").performClick()
@@ -489,10 +502,126 @@ class AiShareUiTest {
         ActivityScenario.launch<RestrictedEntryActivity>(RestrictedEntryActivity.intent(context, QuickLaunchTarget.MANUAL)).use { page ->
             waitTag("bill-editor")
             rule.onNodeWithTag("bill-note").performTextReplacement("合成停车费")
-            page.recreate()
+            remake(page)
             waitTag("bill-editor")
             rule.onNodeWithTag("bill-note").assertTextContains("合成停车费")
         }
+    }
+
+    // The screenshot a share came with, once its bill is saved.
+
+    /** A synthetic picture in the phone's media library, as a screenshot in [folder]; the test app put it there itself. */
+    private fun libraryPicture(folder: String, color: Int = Color.RED): android.net.Uri {
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "valnook-test-${UUID.randomUUID()}.png")
+                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+            })!!.also { library += it }
+        val bitmap = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        context.contentResolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return uri
+    }
+
+    private fun trashed(uri: android.net.Uri): Boolean = context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_TRASHED),
+        Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) }, null)!!
+        .use { assertTrue(it.moveToFirst()); it.getInt(0) == 1 }
+
+    private fun saveSharedBill() {
+        waitTag("bill-editor-image-0")
+        listOf("D1", "D5").forEach { rule.onNodeWithTag("bill-key-$it").performClick() }
+        rule.onNodeWithTag("bill-category-transport").performClick()
+        rule.onNodeWithTag("bill-confirm").performClick()
+        rule.waitUntil(8_000) { closed() }
+    }
+
+    @Test fun a_shared_screenshot_goes_to_the_trash_once_its_bill_is_saved() {
+        QuickEntryPreferences.of(context).setTrashOriginals(true)
+        val shot = libraryPicture("Pictures/Screenshots/")
+        share(pictures = listOf(shot))
+        waitTag("bill-editor-image-0")
+        assertFalse(trashed(shot))
+        // Made again, the page still knows what it read.
+        remake(scenario!!)
+        saveSharedBill()
+        assertTrue(trashed(shot))
+    }
+
+    @Test fun a_shared_screenshot_stays_when_no_bill_is_saved() {
+        QuickEntryPreferences.of(context).setTrashOriginals(true)
+        val shot = libraryPicture("Pictures/Screenshots/")
+        share(pictures = listOf(shot))
+        waitTag("bill-editor-image-0")
+        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(8_000) { closed() }
+        assertFalse(trashed(shot))
+    }
+
+    @Test fun with_the_switch_off_a_shared_screenshot_stays() {
+        val shot = libraryPicture("Pictures/Screenshots/")
+        share(pictures = listOf(shot))
+        saveSharedBill()
+        assertFalse(trashed(shot))
+    }
+
+    @Test fun only_pictures_from_the_screenshots_folder_go_to_the_trash() {
+        QuickEntryPreferences.of(context).setTrashOriginals(true)
+        val photo = libraryPicture("Pictures/ValnookTest/")
+        val shot = libraryPicture("DCIM/screenshots/", Color.BLUE)
+        share(pictures = listOf(photo, shot, picture(Color.GREEN)))
+        waitTag("bill-editor-image-2")
+        saveSharedBill()
+        assertTrue(trashed(shot))
+        assertFalse(trashed(photo))
+    }
+
+    @Test fun in_demo_a_shared_screenshot_stays() {
+        QuickEntryPreferences.of(context).setTrashOriginals(true)
+        runBlocking { sessions.enterDemo() }
+        val shot = libraryPicture("Pictures/Screenshots/")
+        share(pictures = listOf(shot))
+        saveSharedBill()
+        assertFalse(trashed(shot))
+    }
+
+    @Test fun a_screenshot_read_by_the_ai_goes_once_its_first_card_is_saved() {
+        QuickEntryPreferences.of(context).setTrashOriginals(true)
+        enableAi(pictures = true)
+        AiNotices.markPicturesSeen(context)
+        val shot = libraryPicture("Pictures/Screenshots/")
+        // A picture with two bills: whichever card is saved first counts, also the one the picture is not kept with.
+        drafts("""{"type":"EXPENSE","amount":"20","currency":"CNY","category_id":${category("food")},"account_id":$cashId,"note":"合成小票一"}""",
+            """{"type":"EXPENSE","amount":"30","currency":"CNY","category_id":${category("food")},"account_id":$cashId,"note":"合成小票二"}""")
+        share(pictures = listOf(shot))
+        waitTag("ai-draft-d2-pending")
+        assertFalse(trashed(shot))
+        rule.onNodeWithTag("ai-draft-d2-confirm").performScrollTo().performClick()
+        waitTag("ai-draft-d2-confirmed")
+        rule.waitUntil(8_000) { trashed(shot) }
+        // Only once: put back by the user, it stays there when the other card is saved.
+        context.contentResolver.update(shot, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 0) }, null, null)
+        rule.onNodeWithTag("ai-draft-d1-confirm").performScrollTo().performClick()
+        waitTag("ai-draft-d1-confirmed")
+        rule.waitForIdle()
+        assertFalse(trashed(shot))
+    }
+
+    @Test fun a_screenshot_goes_when_its_bill_is_written_by_hand_after_the_ai_found_none() {
+        QuickEntryPreferences.of(context).setTrashOriginals(true)
+        enableAi(pictures = true)
+        AiNotices.markPicturesSeen(context)
+        val shot = libraryPicture("Pictures/Screenshots/")
+        answer("合成回答：没有找到账单。")
+        share(pictures = listOf(shot))
+        rule.waitUntil(8_000) { rule.onAllNodes(tagStarting("ai-chat-manual-")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(tagStarting("ai-chat-manual-")).performClick()
+        waitTag("bill-editor-image-0")
+        assertFalse(trashed(shot))
+        listOf("D1", "D5").forEach { rule.onNodeWithTag("bill-key-$it").performClick() }
+        rule.onNodeWithTag("bill-category-transport").performClick()
+        rule.onNodeWithTag("bill-confirm").performClick()
+        waitTag("ai-chat")
+        rule.waitUntil(8_000) { trashed(shot) }
     }
 
     /** The bill page's currency picker names the base currency set up before, not that none is set. */

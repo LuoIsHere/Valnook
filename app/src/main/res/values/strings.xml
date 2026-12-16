@@ -66,6 +66,8 @@
     <string name="shortcut_ai_chat_long">Record with AI</string>
     <string name="shortcut_ai_unavailable">AI bookkeeping is off or has not passed its checks, so the bill page opened instead.</string>
     <string name="shortcut_ai_unavailable_ok">OK</string>
+    <string name="share_original_trashed">Screenshot moved to the trash</string>
+    <string name="share_saved_original_trashed">Bill saved; screenshot moved to the trash</string>
     <string name="title_bill_stats_category">Category details</string>
     <string name="title_bill_stats_expense">Expense statistics</string>
     <string name="title_bill_stats_income">Income statistics</string>

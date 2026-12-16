@@ -149,5 +149,7 @@
     <string name="quick_target_ai_unavailable">Needs AI bookkeeping turned on and passing its checks; otherwise the bill page opens</string>
     <string name="quick_share">Record from sharing</string>
     <string name="quick_share_summary">Show \"Valnook bill\" in other apps\' share menus</string>
+    <string name="quick_trash_originals">Delete the screenshot once recorded</string>
+    <string name="quick_trash_originals_summary">After a bill is saved from a shared screenshot, the screenshot moves to the phone\'s trash; the system may ask you to confirm. Only pictures in the Screenshots folder; pictures attached to bills are kept.</string>
     <string name="quick_share_note">When text or pictures are shared: with AI bookkeeping off, the text goes into the note of a new bill and the pictures are attached to it; with it on, the share is sent to the AI chat as a message and becomes drafts to confirm. If the model has not passed the picture check, pictures are attached instead.</string>
 </resources>

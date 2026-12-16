@@ -112,6 +112,12 @@ class AiChatViewModel(
         c.associateBy { it.id } to a.associateBy { it.cashAccountId }
     }
 
+    /** The cards that record what was shared here: those answering it, and later ones that still carry its pictures. */
+    private val shareCards = mutableSetOf<Long>()
+    private val shareRecorded = MutableStateFlow(saved.get<Boolean>("sharedByHand") == true)
+    /** A bill has been saved from what was shared to this page, as a card or by hand; stays true when it is taken back. */
+    val shareSaved: StateFlow<Boolean> = shareRecorded.asStateFlow()
+
     private data class Page(val id: Long?, val local: Local, val messages: List<AiChatMessage>, val querying: AiQueryProgress?)
 
     val state: StateFlow<AiChatUi> = combine(
@@ -143,6 +149,7 @@ class AiChatViewModel(
                     .filter { it.state == AiDraftState.PENDING && local.value.moneyFor[it.id] != it.draft }
                 if (waiting.isNotEmpty()) workOutMoney(waiting)
                 checkPictures(list.flatMap { it.drafts })
+                followShare(list)
             }
         }
         // A conversation opened shows its saved cards as their bills are now.
@@ -151,6 +158,19 @@ class AiChatViewModel(
                 matchSaved(runCatching { assistant.observeMessages(id).first() }.getOrDefault(emptyList()).flatMap { it.drafts })
             }
         }
+    }
+
+    private fun followShare(list: List<AiChatMessage>) {
+        val share = saved.get<Long>("sharedMessage") ?: return
+        val pictures = list.firstOrNull { it.id == share }?.images.orEmpty().map { it.key }.toSet()
+        var asked = 0L
+        list.sortedBy { it.id }.forEach { message ->
+            if (message.kind == AiMessageKind.USER) asked = message.id
+            if (message.id > share) shareCards += message.drafts
+                .filter { card -> asked == share || card.images.any { it.key in pictures } }.map { it.id }
+        }
+        if (list.any { message -> message.drafts.any { it.id in shareCards && it.state == AiDraftState.CONFIRMED } })
+            shareRecorded.value = true
     }
 
     /**
@@ -309,7 +329,10 @@ class AiChatViewModel(
                 local.first { it.loaded }
                 if (text.isBlank() && stored.isEmpty()) return@launch
                 val key = showPending(text.trim(), stored, shared = true)
-                setConversation(assistant.sendShared(conversation.value, text.trim(), stored) { c, m -> stored(key, c, m) })
+                setConversation(assistant.sendShared(conversation.value, text.trim(), stored) { c, m ->
+                    saved["sharedMessage"] = m
+                    stored(key, c, m)
+                })
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {}
             finally {
@@ -413,13 +436,26 @@ class AiChatViewModel(
 
     fun dismissCardError() = updateLocal { it.copy(cardError = null, cardFailed = false) }
 
-    /** Words and pictures for the bill page when the model was no help: the words go in the note. */
-    fun manual(text: String, pictures: List<BillImage>, onOpen: (prefill: String) -> Unit) {
+    /**
+     * [asked]'s words and pictures for the bill page when the model was no help: the words go in the note. The page
+     * says with [savedByHand] that the bill was saved.
+     */
+    fun manual(asked: AiChatMessage?, onOpen: (prefill: String) -> Unit) {
+        val text = asked?.text.orEmpty()
+        val pictures = asked?.images.orEmpty()
+        saved["shareByHand"] = asked != null && asked.id == saved.get<Long>("sharedMessage")
         viewModelScope.launch {
             val draft = AiBillDraft(dev.valnook.domain.model.BillType.EXPENSE, null, "", occurredAt =
                 java.time.LocalDateTime.now().withSecond(0).withNano(0), note = text.trim())
             onOpen(saver.prefill(draft, pictures.take(BillImageRules.MAX_PER_BILL)))
         }
+    }
+
+    /** The bill opened by [manual] last was saved. */
+    fun savedByHand() {
+        if (saved.get<Boolean>("shareByHand") != true) return
+        saved["sharedByHand"] = true
+        shareRecorded.value = true
     }
 
     /**

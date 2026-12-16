@@ -23,10 +23,11 @@ enum class QuickLaunchTarget { MANUAL, AI }
 
 /**
  * Quick bookkeeping, kept on this device only: [launch] opens a bill page when the app starts afresh from its icon,
- * on [target]; [share] puts "Valnook bill" in the system share sheet.
+ * on [target]; [share] puts "Valnook bill" in the system share sheet; [trashOriginals] moves a shared screenshot to
+ * the phone's trash once a bill is saved from it.
  */
 data class QuickEntrySettings(val launch: Boolean = false, val target: QuickLaunchTarget = QuickLaunchTarget.MANUAL,
-    val share: Boolean = true)
+    val share: Boolean = true, val trashOriginals: Boolean = false)
 
 /** The line under "Quick bookkeeping" in Settings. */
 @Composable
@@ -49,7 +50,7 @@ private fun targetName(target: QuickLaunchTarget) = stringResource(when (target)
  */
 @Composable
 fun QuickEntrySettingsScreen(settings: QuickEntrySettings, aiChat: Boolean, onLaunch: (Boolean) -> Unit,
-    onTarget: (QuickLaunchTarget) -> Unit, onShare: (Boolean) -> Unit) {
+    onTarget: (QuickLaunchTarget) -> Unit, onShare: (Boolean) -> Unit, onTrashOriginals: (Boolean) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().testTag("quick-entry"),
         contentPadding = PaddingValues(start = Space.md, end = Space.md, top = Space.sm, bottom = Space.md + LocalPageBottomSpace.current),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
@@ -69,6 +70,11 @@ fun QuickEntrySettingsScreen(settings: QuickEntrySettings, aiChat: Boolean, onLa
         item {
             GlassCard {
                 SwitchRow(stringResource(R.string.quick_share), settings.share, onShare, Modifier.testTag("quick-share"), summary = stringResource(R.string.quick_share_summary))
+                if (settings.share) {
+                    HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
+                    SwitchRow(stringResource(R.string.quick_trash_originals), settings.trashOriginals, onTrashOriginals,
+                        Modifier.testTag("quick-trash-originals"), summary = stringResource(R.string.quick_trash_originals_summary))
+                }
             }
         }
         item { Note(stringResource(R.string.quick_share_note), "quick-share-note") }
