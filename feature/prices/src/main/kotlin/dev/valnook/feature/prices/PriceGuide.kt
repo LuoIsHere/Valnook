@@ -37,7 +37,7 @@ internal object PriceGuideLinks {
 
 private const val PAGES = 4
 
-/** Settings -> Price sources -> Quick start: what to know first, each service's key, then linking instruments. */
+/** Settings -> Automatic price updates -> Quick start: what to know first, each service's key, then linking instruments. */
 @Composable
 fun PriceGuideScreen(onDone: () -> Unit) {
     GuidePager(PAGES, "price-guide") { page ->

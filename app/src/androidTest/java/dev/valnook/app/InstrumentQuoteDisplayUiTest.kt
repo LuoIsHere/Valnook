@@ -52,6 +52,7 @@ import dev.valnook.feature.investments.InstrumentDetail
 import dev.valnook.feature.investments.InstrumentDetailViewModel
 import dev.valnook.feature.investments.InstrumentLibrary
 import dev.valnook.feature.investments.InstrumentLibraryViewModel
+import dev.valnook.feature.investments.InvestmentHome
 import dev.valnook.feature.investments.PortfolioViewModel
 import dev.valnook.feature.investments.TradeForm
 import dev.valnook.feature.investments.TradeFormMode
@@ -291,6 +292,38 @@ class InstrumentQuoteDisplayUiTest {
         page { AccountInvestments(store["portfolio"] as PortfolioViewModel, account, false, {}, {}, {}) }
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("account-investments-sources").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("account-investments-sources").assertTextEquals("Price data from Finnhub")
+    }
+
+    @Test fun holdings_name_the_services_with_a_key_and_those_their_prices_came_from() {
+        val sync = Sync(QuoteSyncStatus(available = true, savedKeys = QuoteProviderId.entries.toSet()))
+        rule.runOnUiThread { store.put("portfolio", PortfolioViewModel(graph.overview, sync)) }
+        val vm = store["portfolio"] as PortfolioViewModel
+        fun source(tag: String, expected: String) {
+            rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(tag) and hasTextExactly(expected)).fetchSemanticsNodes().isNotEmpty() }
+        }
+        // The only price is Finnhub's, and EODHD is set up as well.
+        page { InvestmentHome(vm, {}, trend = {}, onRealized = {}) { _, _ -> } }
+        source("investment-home-sources", "Price data from EODHD, Finnhub")
+        page { AccountInvestments(vm, account, false, {}, {}, {}) }
+        source("account-investments-sources", "Price data from EODHD, Finnhub")
+        // With Finnhub's key gone its price is still shown, so it is still named.
+        sync.status.update { it.copy(savedKeys = setOf(QuoteProviderId.EODHD)) }
+        rule.waitForIdle()
+        source("account-investments-sources", "Price data from EODHD, Finnhub")
+        sync.status.update { it.copy(savedKeys = emptySet()) }
+        source("account-investments-sources", "Price data from Finnhub")
+        // Typed by hand, no service is named, whatever keys there are.
+        sync.status.update { it.copy(savedKeys = QuoteProviderId.entries.toSet()) }
+        source("account-investments-sources", "Price data from EODHD, Finnhub")
+        runBlocking {
+            database.quotes().saveLocalState(QuoteLocalStateEntity(auto_enabled = false))
+            val revision = graph.instruments.observeInstrument(instrument).first()!!.revision
+            graph.commands.execute(UpdateInstrumentPrices(id(), listOf(InstrumentPriceChange(instrument, revision, 60_000_000))))
+        }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("account-investments-sources").fetchSemanticsNodes().isEmpty() }
+        page { InvestmentHome(vm, {}, trend = {}, onRealized = {}) { _, _ -> } }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Broker").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("investment-home-sources").assertDoesNotExist()
     }
 
     /** Pictures of the header, the trend and the price sources card, for looking at by hand. */

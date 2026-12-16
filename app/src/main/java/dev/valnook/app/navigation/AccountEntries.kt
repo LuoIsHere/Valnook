@@ -39,7 +39,7 @@ internal fun EntryProviderScope<NavKey>.accountEntries(graph: AppGraph, open: (N
         val summaryVm = pageViewModel { AccountsViewModel(graph.overview) }
         val cashVm = pageViewModel { CashViewModel(route.id, graph.cash, graph.cashPages, createSavedStateHandle(), graph.overview, graph.clock) }
         val depositVm = pageViewModel { DepositsViewModel(route.id, false, graph.depositPages, graph.clock, createSavedStateHandle()) }
-        val portfolioVm = pageViewModel { PortfolioViewModel(graph.overview) }
+        val portfolioVm = pageViewModel { PortfolioViewModel(graph.overview, graph.quoteSync) }
         val trendVm = pageViewModel { AccountTrendViewModel(route.id, graph.statistics) }
         val trend by trendVm.points.collectAsStateWithLifecycle()
         // Today's point and the date range move on while the page is away.
@@ -58,7 +58,7 @@ internal fun EntryProviderScope<NavKey>.accountEntries(graph: AppGraph, open: (N
             }, trend = trend, onTitleReserve = { onTitleReserve(route, it) })
     }
     entry<AccountInvestmentsKey> { route ->
-        val vm = pageViewModel { PortfolioViewModel(graph.overview) }
+        val vm = pageViewModel { PortfolioViewModel(graph.overview, graph.quoteSync) }
         AccountInvestments(vm, route.accountId, route.all, { open(InstrumentKey(it, route.accountId)) },
             { open(PositionCreateKey(route.accountId)) }, { open(route.copy(all = true)) })
     }

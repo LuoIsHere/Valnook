@@ -448,11 +448,11 @@ const v3 = {
   cycleEstimate: ["按记录推算，以银行账单为准。", "Worked out from your records. Your bank statement is what counts."],
   // Prices from EODHD and Finnhub. The services and codes are set on the phone; the web only shows them.
   closeOn: ["{date} 收盘", "Close {date}"], closeFrom: ["{date} 收盘 · {source}", "Close {date} · {source}"], priceData: ["价格数据源", "Price sources"],
-  priceAuto: ["价格由 Finnhub 每日更新（在手机上设置），不能手动修改。", "Finnhub updates this price daily, as set on the phone, so it can't be changed by hand."],
+  priceAuto: ["价格由 Finnhub 每日更新（在手机上设置），无法手动修改。", "Finnhub updates this price daily, as set on the phone, so it can't be changed by hand."],
   priceAutoShort: ["每日更新", "Updated daily"],
-  priceLinked: ["可以手动修改价格，也可以在手机上从 EODHD 获取收盘价。获取后，从取到的第一天起，手动填写的价格和由成交价设定的价格都会被替换。",
+  priceLinked: ["价格可手动修改，也可在手机上从 EODHD 获取收盘价。自获取到的首个收盘日起，手动填写和由成交价设定的价格将被替换。",
     "You can change the price by hand, or get closes from EODHD on the phone. Those replace prices typed or set from trades, from the first day fetched."],
-  currencyLinked: ["已关联价格数据源，币种不能更改", "Linked to price sources, so the currency can't change"],
+  currencyLinked: ["已关联价格数据源，币种无法更改", "Linked to price sources, so the currency can't change"],
   SYMBOL_REQUIRED: ["请填写代码", "Enter a symbol"],
   symbolHint: ["没有官方代码时可自行填写", "Make one up if there is no official one"],
   symbolOnce: ["代码保存后无法更改，请核对。", "The symbol can't be changed once saved. Check it first."],
@@ -460,7 +460,7 @@ const v3 = {
   sameSymbol: ["已有使用相同代码的标的“{name}”，仍要保存吗？", "The instrument “{name}” already has this symbol. Save anyway?"],
   sameSymbolMore: ["已有 {n} 个使用相同代码的标的，包括“{name}”，仍要保存吗？",
     "{n} instruments already have this symbol, including “{name}”. Save anyway?"],
-  PRICE_SYNCED: ["价格由 Finnhub 每日更新，不能手动修改。", "Finnhub updates this price daily, so it can't be changed by hand."],
+  PRICE_SYNCED: ["价格由 Finnhub 每日更新，无法手动修改。", "Finnhub updates this price daily, so it can't be changed by hand."],
 };
 Object.entries(v3).forEach(([key, [zh, en, enOne]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; if (enOne) singular.en[key] = enOne; });
 // The built-in class is stored under its Chinese name; other classes read as the user named them.

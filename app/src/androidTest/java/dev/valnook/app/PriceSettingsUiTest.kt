@@ -59,7 +59,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** Settings -> Price sources against a recording sync: nothing here goes online. */
+/** Settings -> Automatic price updates against a recording sync: nothing here goes online. */
 class PriceSettingsUiTest {
     @get:Rule val rule = createComposeRule()
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext

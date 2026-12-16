@@ -114,7 +114,7 @@ fun SettingsHome(
     /** Settings → AI; null hides the entry (demo mode). */
     onAi: (() -> Unit)? = null,
     aiSummary: String = "",
-    /** Settings -> Price sources; null hides the entry (demo mode). */
+    /** Settings -> Automatic price updates; null hides the entry (demo mode). */
     onPrices: (() -> Unit)? = null,
     pricesSummary: String = "",
     /** Settings → Quick bookkeeping; null hides the entry (no bills in this data). */

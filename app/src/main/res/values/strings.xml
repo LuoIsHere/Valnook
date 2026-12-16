@@ -40,8 +40,8 @@
     <string name="fx_notice_sentences">%1$s %2$s</string>
     <string name="quote_notice_failed_title">Daily update not finished</string>
     <string name="quote_notice_refused_title">Some prices were not updated</string>
-    <string name="quote_notice_no_key">No Finnhub API key is saved, so daily updates are paused. Tap to add one in Price sources.</string>
-    <string name="quote_notice_key_invalid">Finnhub does not accept the API key, so daily updates are paused. Tap to replace it in Price sources.</string>
+    <string name="quote_notice_no_key">No Finnhub API key is saved, so daily updates are paused. Tap to add one in Automatic price updates.</string>
+    <string name="quote_notice_key_invalid">Finnhub does not accept the API key, so daily updates are paused. Tap to replace it in Automatic price updates.</string>
     <string name="quote_notice_retry">%1$s The app tries again when you open or return to it after 30 minutes.</string>
     <string name="quote_notice_instrument">%1$s: %2$s</string>
     <string name="quote_notice_join">" "</string>

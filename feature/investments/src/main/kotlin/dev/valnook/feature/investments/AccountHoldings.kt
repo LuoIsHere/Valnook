@@ -37,6 +37,7 @@ import dev.valnook.domain.money.DecimalRules
 @Composable fun AccountInvestments(vm: PortfolioViewModel, accountId: Long, all: Boolean,
     onInstrument: (Long) -> Unit, onAdd: () -> Unit, onAll: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val quoteKeys by vm.quoteKeys.collectAsStateWithLifecycle()
     val current = state as? PortfolioState.Ready
     if (current == null) { Text(stringResource(if (state == PortfolioState.Failed) R.string.investment_read_failed else R.string.investment_loading))
         return }
@@ -77,10 +78,10 @@ import dev.valnook.domain.money.DecimalRules
             Text(stringResource(R.string.investment_cost_includes_fees), Modifier.padding(start = 4.dp, top = 2.dp),
                 style = MaterialTheme.typography.bodySmall, color = muted)
         }
-        // The services whose closes price these holdings, as their terms ask.
+        // The services set up, and those whose closes price these holdings, as their terms ask.
         item(key = "sources") {
             val shown = positions.mapTo(mutableSetOf()) { it.instrumentId }
-            PriceSourceNote(current.snapshot.instruments.filter { it.id in shown }.map { it.priceSource },
+            PriceSourceNote(current.snapshot.instruments.filter { it.id in shown }.map { it.priceSource }, quoteKeys,
                 Modifier.padding(start = 4.dp).testTag("account-investments-sources"))
         }
     }

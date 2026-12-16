@@ -55,10 +55,10 @@ import java.time.ZoneId
 /** True for a close a service gave, not a price typed by hand or set from a trade. */
 internal fun PriceSource.quoted(): Boolean = this == PriceSource.EODHD || this == PriceSource.FINNHUB
 
-/** "Price data from …" under a chart or a list, when any of its prices came from a service. */
-@Composable internal fun PriceSourceNote(sources: Collection<PriceSource>, modifier: Modifier = Modifier,
-    align: TextAlign = TextAlign.Start) {
-    val line = priceSourceLine(sources) ?: return
+/** "Price data from …" under a list of holdings, when any of their prices came from a service; see [priceSourceLine]. */
+@Composable internal fun PriceSourceNote(sources: Collection<PriceSource>, keys: Set<QuoteProviderId>,
+    modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) {
+    val line = priceSourceLine(sources, keys) ?: return
     Text(line, modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align)
 }

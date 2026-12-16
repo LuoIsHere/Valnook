@@ -1,33 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="prices_title">价格数据源</string>
-    <string name="prices_intro">每日收盘价，非实时行情。数据由 EODHD、Finnhub 通过您自己的账户提供。</string>
+    <string name="prices_title">投资品价格自动更新</string>
+    <string name="prices_intro">自动更新美股和美国 ETF 的每日收盘价，其他市场的收盘价可手动获取。非实时行情，数据通过您自己的 EODHD、Finnhub 账户获取。</string>
     <string name="prices_guide_title">快速入门</string>
     <string name="prices_guide_hint">首次使用？查看快速入门</string>
     <string name="prices_cancel">取消</string>
 
-    <string name="prices_eodhd_use">用于历史收盘价，以及 A 股、港股等其他市场。消耗调用次数的请求都会先请您确认。</string>
-    <string name="prices_eodhd_free">免费账户每天 20 次调用，可取最近 1 年的历史收盘价。</string>
-    <string name="prices_finnhub_use">用于美股和美国 ETF。每个美股交易日收盘后（%1$s 起），首次打开应用时更新收盘价。</string>
+    <string name="prices_eodhd_use">用于获取历史收盘价，以及 A 股、港股等其他市场的价格。消耗调用次数的请求须经您确认后发送。</string>
+    <string name="prices_eodhd_free">免费账户每天可调用 20 次，历史收盘价限最近 1 年。</string>
+    <string name="prices_finnhub_use">用于美股和美国 ETF 的每日更新。每个美股交易日收盘后（%1$s 起），首次打开应用时自动更新收盘价。</string>
 
     <string name="prices_key_label">API Key</string>
     <string name="prices_key_hint">粘贴或输入 API Key</string>
     <string name="prices_key_paste">粘贴</string>
-    <string name="prices_key_clipboard_empty">剪贴板里没有文字</string>
+    <string name="prices_key_clipboard_empty">剪贴板中没有文字</string>
     <string name="prices_key_discard">放弃</string>
     <string name="prices_key_save">保存并验证</string>
     <string name="prices_key_clear">清除</string>
     <string name="prices_key_clear_title">删除 %1$s 的 API Key？</string>
-    <string name="prices_key_clear_finnhub">每日更新将同时关闭。已获取的价格和标的代码保留。</string>
+    <string name="prices_key_clear_finnhub">每日更新将一并关闭，已获取的价格和已关联的代码不受影响。</string>
     <plurals name="prices_key_clear_daily">
         <item quantity="other">%1$d 个标的的价格将停止更新，可手动修改。</item>
     </plurals>
-    <string name="prices_key_clear_eodhd">之后将无法获取历史收盘价或补齐缺失日期。已获取的价格保留。</string>
+    <string name="prices_key_clear_eodhd">删除后将无法获取历史收盘价或补齐缺失日期，已获取的价格不受影响。</string>
     <string name="prices_key_clear_confirm">删除</string>
-    <string name="prices_key_not_saved">没有保存。%1$s</string>
-    <string name="prices_key_kept">没有保存，仍在使用原来的 API Key。%1$s</string>
+    <string name="prices_key_not_saved">未保存。%1$s</string>
+    <string name="prices_key_kept">未保存，将继续使用原有的 API Key。%1$s</string>
     <string name="prices_key_saved_unchecked">已保存，尚未验证。%1$s</string>
-    <string name="prices_key_refused">已保存，但服务不接受这个 API Key，请更换。</string>
+    <string name="prices_key_refused">已保存，但该 API Key 无效，请更换。</string>
     <plurals name="prices_key_entered">
         <item quantity="other">%1$d 个字符，尚未保存</item>
     </plurals>
@@ -40,16 +40,16 @@
 
     <string name="prices_account_free">免费账户</string>
     <string name="prices_account_paid">付费账户</string>
-    <string name="prices_account_usage">今天已用 %1$d / %2$d 次 · %3$s 重置</string>
+    <string name="prices_account_usage">今日已用 %1$d / %2$d 次 · %3$s 重置</string>
     <string name="prices_account_extra">另有额外额度 %1$d 次（不重置）</string>
-    <string name="prices_account_failed">读不到今天的剩余次数。%1$s</string>
+    <string name="prices_account_failed">无法读取今日剩余次数。%1$s</string>
     <string name="prices_account_loading">正在读取剩余次数…</string>
     <string name="prices_account_refresh">刷新</string>
 
     <string name="prices_auto_title">每日更新</string>
-    <string name="prices_auto_summary">更新所有开启了每日更新的标的。</string>
-    <string name="prices_auto_needs_key">需要先保存 Finnhub 的 API Key。</string>
-    <string name="prices_auto_none">还没有标的开启每日更新，可在标的编辑页开启。</string>
+    <string name="prices_auto_summary">自动更新所有已开启每日更新的标的。</string>
+    <string name="prices_auto_needs_key">请先保存 Finnhub 的 API Key。</string>
+    <string name="prices_auto_none">暂无标的开启每日更新，可在标的编辑页开启。</string>
     <string name="prices_auto_on_title">开启每日更新？</string>
     <plurals name="prices_auto_resume">
         <item quantity="other">之前开启的 %1$d 个标的将恢复每日更新。自获取到的首个收盘日起，手动填写和由成交价设定的价格将被替换。</item>
@@ -61,61 +61,61 @@
     <string name="prices_auto_off_confirm">关闭</string>
     <string name="prices_last_run_never">尚未检查</string>
     <string name="prices_last_run_ok">上次检查：%1$s</string>
-    <string name="prices_last_run_failed">上次检查：%1$s，未能更新。%2$s</string>
+    <string name="prices_last_run_failed">上次检查：%1$s，更新失败。%2$s</string>
     <plurals name="prices_last_run_refused">
-        <item quantity="other">%1$d 个标的未能更新，详见各标的页面。</item>
+        <item quantity="other">%1$d 个标的更新失败，详情见各标的页面。</item>
     </plurals>
     <string name="prices_running">正在更新…</string>
     <string name="prices_update_now">立即更新</string>
 
     <string name="prices_connection_title">连接检测</string>
-    <string name="prices_connection_body">检测这台设备能否连接 EODHD 和 Finnhub，并验证已保存的 API Key。每家发送一次请求，不消耗 EODHD 的调用次数。</string>
+    <string name="prices_connection_body">检测本设备能否连接 EODHD 和 Finnhub，并验证已保存的 API Key。将向每项服务发送一次请求，不消耗 EODHD 的调用次数。</string>
     <string name="prices_connection_start">开始检测</string>
     <string name="prices_connection_running">正在检测…</string>
     <string name="prices_connection_waiting">正在连接…</string>
-    <string name="prices_connection_ok">可以连接（%1$d 毫秒），%2$s</string>
+    <string name="prices_connection_ok">连接正常（%1$d 毫秒），%2$s</string>
     <string name="prices_connection_no_key">未保存 API Key</string>
     <string name="prices_connection_key_ok">API Key 有效</string>
     <string name="prices_connection_key_refused">API Key 无效，请更换</string>
     <string name="prices_connection_failed">检测失败。%1$s</string>
 
-    <string name="prices_note_accuracy">价格仅供参考，可能有延迟或错误。</string>
-    <string name="prices_note_terms">使用数据须遵守 EODHD 和 Finnhub 的服务条款，两家的个人方案仅限个人使用。</string>
-    <string name="prices_note_backup">API Key 加密保存在本机。要随加密备份保存，请在“设置 › 加密”中开启“备份时带上价格数据源的 API Key”。</string>
+    <string name="prices_note_accuracy">价格仅供参考，可能存在延迟或错误。</string>
+    <string name="prices_note_terms">使用数据须遵守 EODHD 和 Finnhub 的服务条款，其个人方案仅限个人使用。</string>
+    <string name="prices_note_backup">API Key 加密保存在本机。如需纳入加密备份，请在“设置 › 加密”中开启“备份时带上价格数据源的 API Key”。</string>
 
     <string name="prices_notice_title">每日更新说明</string>
     <string name="prices_notice_source">数据来源：美股和美国 ETF 的收盘价来自 Finnhub（finnhub.io），通过您自己的账户获取。</string>
-    <string name="prices_notice_when">联网时机：每个美股交易日的收盘价在 %1$s 后可以获取，此后首次打开应用时，会为每个标的请求一次。开启每日更新、验证 API Key 或手动更新时也会请求。请求失败后，会在再次打开或回到应用时重试，两次尝试至少间隔 30 分钟。</string>
+    <string name="prices_notice_when">联网时机：每个美股交易日的收盘价在 %1$s 后可获取，此后首次打开应用时，应用会为每个标的发送一次请求。开启每日更新、验证 API Key 或手动更新时也会发送请求。请求失败后，会在再次打开或回到应用时重试，两次尝试至少间隔 30 分钟。</string>
     <string name="prices_notice_sent">发送的数据：各标的在 Finnhub 的代码和您的 API Key。服务提供方及网络中间方可获知您的 IP 地址和请求时间。</string>
     <string name="prices_notice_not_sent">不发送的数据：持仓、成本、账户、交易等任何财务记录。</string>
     <string name="prices_notice_storage">数据保存：获取的收盘价保存在本机数据库中，并随备份一同保存。</string>
-    <string name="prices_notice_replace">价格替换：标的开启每日更新后，当前价格取自收盘价，不能再手动修改，也不能由成交价设定。</string>
-    <string name="prices_notice_eodhd">EODHD：消耗调用次数的请求只在您确认后发送；查询剩余次数不消耗次数，会在打开“价格数据源”和每次确认前自动进行。</string>
+    <string name="prices_notice_replace">价格替换：标的开启每日更新后，当前价格取自收盘价，无法手动修改，也无法由成交价设定。</string>
+    <string name="prices_notice_eodhd">EODHD：消耗调用次数的请求仅在您确认后发送。查询剩余次数不消耗调用次数，会在打开“投资品价格自动更新”和每次确认前自动进行。</string>
     <string name="prices_notice_disclaimer">价格数据由第三方提供，仅供参考，可能存在延迟或错误。本应用不保证价格数据的准确性、完整性或及时性，相关数据及据此计算的结果不构成投资、理财或其他财务建议。</string>
     <string name="prices_notice_skip">不再提示</string>
     <string name="prices_notice_enable">开启</string>
 
     <string name="prices_summary_separator">、</string>
-    <string name="prices_summary_none">未设置 · 使用您自己的 EODHD / Finnhub API Key</string>
+    <string name="prices_summary_none">未设置 · 需使用您自己的 EODHD 或 Finnhub API Key</string>
     <string name="prices_summary_auto">%1$s · 每日更新已开启</string>
-    <string name="prices_summary_no_key">每日更新已开启，但缺少 Finnhub 的 API Key</string>
+    <string name="prices_summary_no_key">未保存 Finnhub 的 API Key，每日更新已暂停</string>
     <string name="prices_summary_key_refused">Finnhub 的 API Key 无效</string>
-    <string name="prices_summary_failed">每日更新上次失败</string>
+    <string name="prices_summary_failed">上次每日更新失败</string>
 
-    <string name="prices_guide_notice_title">使用前须知</string>
-    <string name="prices_guide_notice_closes">只提供每日收盘价，不是实时行情。</string>
-    <string name="prices_guide_notice_keys">两家服务都是可选的：EODHD 用于历史收盘价和美股以外的市场，Finnhub 用于美股和美国 ETF 的每日更新。</string>
+    <string name="prices_guide_notice_title">使用前请阅读</string>
+    <string name="prices_guide_notice_closes">仅提供每日收盘价，不提供实时行情。</string>
+    <string name="prices_guide_notice_keys">两项服务均为可选：EODHD 用于历史收盘价和美股以外的市场，Finnhub 用于美股和美国 ETF 的每日更新。</string>
     <string name="prices_guide_notice_funds">不支持中国内地的场外基金。</string>
-    <string name="prices_guide_notice_personal">两家的个人方案仅限个人使用，请勿共用账户或转发数据。</string>
-    <string name="prices_guide_notice_affiliation">Valnook 与 EODHD、Finnhub 没有合作或隶属关系。方案、额度和条款以其官网为准。</string>
-    <string name="prices_guide_notice_storage">API Key 相当于密码，加密保存在本机，请勿分享或截图发送。如已泄露，请在服务官网更换或联系其客服，再到这里保存新的。</string>
-    <string name="prices_guide_notice_network">部分网络可能无法连接这两家服务，可在“价格数据源”中用“连接检测”确认。</string>
+    <string name="prices_guide_notice_personal">两项服务的个人方案仅限个人使用，请勿共用账户或转发数据。</string>
+    <string name="prices_guide_notice_affiliation">Valnook 与 EODHD、Finnhub 不存在任何合作或隶属关系。方案、额度和条款以服务提供方官网为准。</string>
+    <string name="prices_guide_notice_storage">API Key 相当于密码，加密保存在本机，请勿截图或转发。如怀疑已经泄露，请在服务提供方官网更换或联系其客服，然后在本应用中保存新的 API Key。</string>
+    <string name="prices_guide_notice_network">部分网络可能无法连接这两项服务，可在“投资品价格自动更新”中使用“连接检测”确认。</string>
     <string name="prices_guide_eodhd_title">EODHD</string>
-    <string name="prices_guide_eodhd_body">历史收盘价，以及 A 股、港股、美国共同基金等其他市场的价格。消耗调用次数的请求都会先请您确认。</string>
+    <string name="prices_guide_eodhd_body">历史收盘价，以及 A 股、港股、美国共同基金等其他市场的价格。消耗调用次数的请求须经您确认后发送。</string>
     <string name="prices_guide_eodhd_step_1">在 eodhd.com 注册，免费方案即可开始使用。</string>
     <string name="prices_guide_eodhd_step_2">登录后，在账户页面复制 API token。</string>
-    <string name="prices_guide_step_paste">回到“价格数据源”，粘贴后点按“保存并验证”。</string>
-    <string name="prices_guide_eodhd_free">免费方案：每天 20 次调用（%1$s 重置），另有一次性赠送额度；历史收盘价为最近 1 年。核对于 2026 年 12 月，以官网为准。</string>
+    <string name="prices_guide_step_paste">返回“投资品价格自动更新”，粘贴后点按“保存并验证”。</string>
+    <string name="prices_guide_eodhd_free">免费方案每天可调用 20 次（%1$s 重置），另有一次性赠送额度；历史收盘价限最近 1 年。以上信息核对于 2026 年 12 月，请以官网为准。</string>
     <string name="prices_guide_finnhub_title">Finnhub</string>
     <string name="prices_guide_finnhub_body">美股和美国 ETF 每个交易日的收盘价，由应用自动更新。</string>
     <string name="prices_guide_finnhub_step_1">在 finnhub.io 注册，免费方案即可用于每日更新。</string>
@@ -123,29 +123,29 @@
     <string name="prices_guide_finnhub_free">不提供历史收盘价。免费方案的额度以官网为准。</string>
     <string name="prices_guide_link_title">关联标的</string>
     <string name="prices_guide_link_body">在标的编辑页开启“关联价格数据源”，搜索并选择代码。</string>
-    <string name="prices_guide_link_auto">每日更新收盘价：用于美股和美国 ETF，需要 Finnhub 的 API Key。开启后不能再手动修改价格。</string>
-    <string name="prices_guide_link_history">获取历史收盘价：点按标的详情页“价格数据源”右侧的时钟图标，需要 EODHD 的 API Key，每次使用 1 次调用。从取到的第一天起，手动填写的价格和由成交价设定的价格会被替换。</string>
-    <string name="prices_guide_link_note">没有关联的标的，价格仍由您手动填写。</string>
+    <string name="prices_guide_link_auto">每日更新收盘价：用于美股和美国 ETF，需要 Finnhub 的 API Key。开启后无法手动修改价格。</string>
+    <string name="prices_guide_link_history">获取历史收盘价：点按标的详情页“价格数据源”右侧的时钟图标，需要 EODHD 的 API Key，每次消耗 1 次调用。自获取到的首个收盘日起，手动填写和由成交价设定的价格将被替换。</string>
+    <string name="prices_guide_link_note">未关联的标的，价格仍需手动填写。</string>
     <string name="prices_guide_done">填写 API Key</string>
 
     <!-- 每日更新漏掉的交易日 -->
     <string name="prices_gap_title">可能缺少收盘价</string>
-    <string name="prices_gap_body">以下交易日没有收盘价记录。如果当天临时休市，无需处理。</string>
+    <string name="prices_gap_body">以下交易日缺少收盘价记录。如当日临时休市，则无需处理。</string>
     <string name="prices_gap_separator">、</string>
     <plurals name="prices_gap_range">
         <item quantity="other">%2$s 至 %3$s 的 %1$d 个交易日</item>
     </plurals>
-    <string name="prices_gap_only_missing">只补缺少的日期，不替换已有价格。每个标的使用 1 次 EODHD 调用。</string>
-    <string name="prices_gap_needs_key">保存 EODHD 的 API Key 后可以补齐。</string>
-    <string name="prices_gap_no_code">没有 EODHD 代码的标的不能补齐，可在标的编辑页关联。</string>
+    <string name="prices_gap_only_missing">仅补齐缺少的日期，不替换已有价格。每个标的消耗 1 次 EODHD 调用。</string>
+    <string name="prices_gap_needs_key">如需补齐，请先保存 EODHD 的 API Key。</string>
+    <string name="prices_gap_no_code">未关联 EODHD 代码的标的无法补齐，可在标的编辑页关联。</string>
     <string name="prices_gap_working">正在从 EODHD 获取收盘价…</string>
     <string name="prices_gap_fill">从 EODHD 补齐</string>
-    <string name="prices_gap_ignore">不再提示这几天</string>
-    <string name="prices_gap_detail">从 EODHD 获取这几天的收盘价，每个标的 1 次。只补缺少的日期，不替换已有价格。</string>
+    <string name="prices_gap_ignore">不再提示这些日期</string>
+    <string name="prices_gap_detail">将从 EODHD 获取这些日期的收盘价，每个标的消耗 1 次调用。仅补齐缺少的日期，不替换已有价格。</string>
     <string name="prices_gap_result_title">补齐收盘价</string>
-    <string name="prices_gap_holidays">EODHD 没有这几天的收盘价，可能是休市。之后不再提示。</string>
-    <string name="prices_gap_out_of_range">这几天早于您的 EODHD 账户能获取的历史范围，仍然缺少。</string>
+    <string name="prices_gap_holidays">EODHD 未提供这些日期的收盘价，可能为休市日，之后不再提示。</string>
+    <string name="prices_gap_out_of_range">这些日期早于您的 EODHD 账户可获取的历史范围，无法补齐。</string>
     <plurals name="prices_gap_left">
-        <item quantity="other">还有 %1$d 个标的没有补齐。%2$s</item>
+        <item quantity="other">另有 %1$d 个标的未能补齐。%2$s</item>
     </plurals>
 </resources>

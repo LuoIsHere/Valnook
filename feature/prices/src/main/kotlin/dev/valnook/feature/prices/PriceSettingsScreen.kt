@@ -67,7 +67,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Settings -> Price sources. Both keys are optional: EODHD for history and other markets, where each paid request is
+ * Settings -> Automatic price updates. Both keys are optional: EODHD for history and other markets, where each paid request is
  * confirmed first, and Finnhub for the daily US closes. [onGuide] opens the guide, which the page opens by itself the
  * first time, unless price data is set up already (a restored key, or a notice that led here).
  */

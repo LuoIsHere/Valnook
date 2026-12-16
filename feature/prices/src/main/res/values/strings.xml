@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="prices_title">Price sources</string>
+    <string name="prices_title">Automatic price updates</string>
     <string name="prices_intro">Daily closing prices, not live quotes. Provided by EODHD and Finnhub through your own accounts.</string>
     <string name="prices_guide_title">Quick start</string>
     <string name="prices_guide_hint">First time here? See the quick start</string>
@@ -101,7 +101,7 @@
     <string name="prices_notice_not_sent">What is not sent: holdings, costs, accounts, transactions or any other financial records.</string>
     <string name="prices_notice_storage">Storage: retrieved closes are stored in the database on this device and included in backups.</string>
     <string name="prices_notice_replace">Price replacement: once an instrument updates daily, its current price comes from the closes. It can\'t be edited by hand or set from a trade.</string>
-    <string name="prices_notice_eodhd">EODHD: requests that use a call are sent only after you confirm them. Reading the calls left uses none and happens when you open Price sources and before each confirmation.</string>
+    <string name="prices_notice_eodhd">EODHD: requests that use a call are sent only after you confirm them. Reading the calls left uses none and happens when you open Automatic price updates and before each confirmation.</string>
     <string name="prices_notice_disclaimer">Price data is provided by third parties for reference only and may be delayed or inaccurate. Valnook does not guarantee the accuracy, completeness or timeliness of this data, and neither the data nor any results calculated from it constitute investment, wealth-management or other financial advice.</string>
     <string name="prices_notice_skip">Don\'t show again</string>
     <string name="prices_notice_enable">Turn on</string>
@@ -121,12 +121,12 @@
     <string name="prices_guide_notice_personal">Their personal plans are for personal use only. Don\'t share an account or pass the data on.</string>
     <string name="prices_guide_notice_affiliation">Valnook is not affiliated with EODHD or Finnhub. See their websites for current plans, limits and terms.</string>
     <string name="prices_guide_notice_storage">An API key works like a password. It is stored encrypted on this device; don\'t share it or send screenshots of it. If it leaks, replace it on the service\'s website or contact its support, then save the new one here.</string>
-    <string name="prices_guide_notice_network">Some networks can\'t reach these services. Use Connection check in Price sources to find out.</string>
+    <string name="prices_guide_notice_network">Some networks can\'t reach these services. Use Connection check in Automatic price updates to find out.</string>
     <string name="prices_guide_eodhd_title">EODHD</string>
     <string name="prices_guide_eodhd_body">Past closes, and prices for other markets such as China A shares, Hong Kong and US mutual funds. You confirm every request that uses a call.</string>
     <string name="prices_guide_eodhd_step_1">Sign up at eodhd.com. The free plan is enough to start.</string>
     <string name="prices_guide_eodhd_step_2">Once signed in, copy the API token from your account page.</string>
-    <string name="prices_guide_step_paste">Back in Price sources, paste it and tap Save and check.</string>
+    <string name="prices_guide_step_paste">Back in Automatic price updates, paste it and tap Save and check.</string>
     <string name="prices_guide_eodhd_free">Free plan: 20 calls a day (reset at %1$s) plus a one-time bonus, with the last year of past closes. Checked in December 2026; the website has the current terms.</string>
     <string name="prices_guide_finnhub_title">Finnhub</string>
     <string name="prices_guide_finnhub_body">The close of each trading day for US stocks and ETFs, updated by the app.</string>

@@ -8,7 +8,7 @@ import dev.valnook.feature.prices.PriceSettingsScreen
 import dev.valnook.feature.prices.PriceSettingsViewModel
 import dev.valnook.feature.prices.QuoteGapViewModel
 
-/** Settings -> Price sources and its guide; the guide's last button returns to the settings. */
+/** Settings -> Automatic price updates and its guide; the guide's last button returns to the settings. */
 internal fun EntryProviderScope<NavKey>.priceEntries(graph: AppGraph, open: (NavKey) -> Unit, pop: () -> Unit) {
     entry<PriceSettingsKey> {
         PriceSettingsScreen(pageViewModel { PriceSettingsViewModel(graph.quoteSync) },

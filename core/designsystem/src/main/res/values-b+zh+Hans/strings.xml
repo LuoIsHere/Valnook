@@ -164,26 +164,26 @@
     <plurals name="quote_eodhd_calls_needed">
         <item quantity="other">本次需要 %1$d 次。</item>
     </plurals>
-    <string name="quote_eodhd_calls_left">今天还剩 %1$d 次（%2$s 重置）。</string>
+    <string name="quote_eodhd_calls_left">今日剩余 %1$d 次（%2$s 重置）。</string>
     <string name="quote_eodhd_calls_extra">另有额外额度 %1$d 次（不重置）。</string>
-    <string name="quote_eodhd_calls_unknown">今天剩余次数未知。</string>
-    <string name="quote_error_no_key">未保存这项服务的 API Key，请在“设置 › 价格数据源”中填写。</string>
-    <string name="quote_error_key_invalid">服务不接受这个 API Key，请核对或更换。</string>
-    <string name="quote_error_quota">今天的 EODHD 调用次数已用完，%1$s 重置后可再试。</string>
-    <string name="quote_error_not_found">服务中没有这个代码，请更换代码。</string>
-    <string name="quote_error_not_covered">Finnhub 的免费方案不包含这个市场，请改用 EODHD。</string>
-    <string name="quote_error_rate_limited">请求过于频繁，请 1 分钟后再试。</string>
-    <string name="quote_error_network">无法连接服务，请检查网络后再试。</string>
-    <string name="quote_error_timeout">服务没有及时响应，请稍后再试。</string>
-    <string name="quote_error_service">服务暂时出错，请稍后再试。</string>
-    <string name="quote_error_parse">无法识别服务返回的内容，请稍后再试。</string>
+    <string name="quote_eodhd_calls_unknown">今日剩余次数未知。</string>
+    <string name="quote_error_no_key">未保存该服务的 API Key，请在“设置 › 投资品价格自动更新”中填写。</string>
+    <string name="quote_error_key_invalid">API Key 无效，请核对或更换。</string>
+    <string name="quote_error_quota">今日的 EODHD 调用次数已用完，请在 %1$s 重置后重试。</string>
+    <string name="quote_error_not_found">服务提供方未收录该代码，请更换代码。</string>
+    <string name="quote_error_not_covered">Finnhub 的免费方案不包含该市场，请改用 EODHD。</string>
+    <string name="quote_error_rate_limited">请求过于频繁，请 1 分钟后重试。</string>
+    <string name="quote_error_network">无法连接服务提供方，请检查网络后重试。</string>
+    <string name="quote_error_timeout">请求超时，请稍后重试。</string>
+    <string name="quote_error_service">服务提供方出现错误，请稍后重试。</string>
+    <string name="quote_error_parse">无法识别返回的内容，请稍后重试。</string>
     <string name="quote_error_storage">本机数据读写失败，请重试。</string>
-    <string name="quote_error_currency">代码的报价币种与标的不同，没有保存，请换一个代码。</string>
-    <string name="quote_error_changed">获取期间标的有改动，没有保存，请重试。</string>
-    <string name="quote_eodhd_nothing">EODHD 没有返回收盘价。</string>
-    <string name="quote_eodhd_truncated">免费账户只能获取最近 1 年。</string>
-    <string name="quote_eodhd_failed">没有获取到收盘价。%1$s</string>
+    <string name="quote_error_currency">代码的报价币种与标的币种不一致，未保存，请更换代码。</string>
+    <string name="quote_error_changed">获取期间标的已被修改，未保存，请重试。</string>
+    <string name="quote_eodhd_nothing">EODHD 未返回收盘价。</string>
+    <string name="quote_eodhd_truncated">免费账户仅可获取最近 1 年的收盘价。</string>
+    <string name="quote_eodhd_failed">未获取到收盘价。%1$s</string>
     <plurals name="quote_eodhd_saved">
-        <item quantity="other">存了 %1$d 个收盘价，%2$s 至 %3$s。</item>
+        <item quantity="other">已保存 %1$d 个收盘价，%2$s 至 %3$s。</item>
     </plurals>
 </resources>

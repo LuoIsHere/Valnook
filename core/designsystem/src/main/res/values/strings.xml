@@ -175,7 +175,7 @@
     <string name="quote_source_eodhd" translatable="false">Price data from EODHD</string>
     <string name="quote_source_finnhub" translatable="false">Price data from Finnhub</string>
     <string name="quote_source_both" translatable="false">Price data from EODHD, Finnhub</string>
-    <string name="quote_error_no_key">No API key is saved for this service. Add one in Settings › Price sources.</string>
+    <string name="quote_error_no_key">No API key is saved for this service. Add one in Settings › Automatic price updates.</string>
     <string name="quote_error_key_invalid">The service does not accept this API key. Check it or replace it.</string>
     <string name="quote_error_quota">Today\'s EODHD calls are used up. Try again after they reset at %1$s.</string>
     <string name="quote_error_not_found">The service has no such code. Choose another one.</string>

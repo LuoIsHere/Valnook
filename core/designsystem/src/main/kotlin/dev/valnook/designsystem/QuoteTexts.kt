@@ -71,13 +71,16 @@ fun providerOf(source: PriceSource): QuoteProviderId? = when (source) {
 }
 
 /**
- * "Price data from EODHD", "... from Finnhub" or "... from EODHD, Finnhub" for the services among [sources]; null when
- * none came from a service. In English in every language, as the services' terms name them.
+ * "Price data from EODHD", "... from Finnhub" or "... from EODHD, Finnhub" for the services among [sources] and those
+ * [keys] are saved for; null when no price came from a service, whatever keys there are. In English in every language,
+ * as the services' terms name them.
  */
 @Composable
-fun priceSourceLine(sources: Collection<PriceSource>): String? {
-    val eodhd = PriceSource.EODHD in sources
-    val finnhub = PriceSource.FINNHUB in sources
+fun priceSourceLine(sources: Collection<PriceSource>, keys: Set<QuoteProviderId> = emptySet()): String? {
+    val used = sources.mapNotNullTo(mutableSetOf(), ::providerOf)
+    if (used.isEmpty()) return null
+    val eodhd = QuoteProviderId.EODHD in used || QuoteProviderId.EODHD in keys
+    val finnhub = QuoteProviderId.FINNHUB in used || QuoteProviderId.FINNHUB in keys
     return when {
         eodhd && finnhub -> stringResource(R.string.quote_source_both)
         eodhd -> stringResource(R.string.quote_source_eodhd)

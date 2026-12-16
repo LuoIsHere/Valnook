@@ -52,7 +52,7 @@ data class PriceSettingsUi(
 }
 
 /**
- * Settings -> Price sources: a key per service, EODHD's calls left today, the daily update's switch and a connection
+ * Settings -> Automatic price updates: a key per service, EODHD's calls left today, the daily update's switch and a connection
  * check. A key entered is checked first and saved once the service takes it; checking costs no EODHD call. The calls
  * left are read on entry and on request, which is free too.
  */

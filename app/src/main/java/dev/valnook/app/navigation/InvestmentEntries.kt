@@ -121,7 +121,7 @@ internal fun EntryProviderScope<NavKey>.investmentEntries(graph: AppGraph, open:
 }
 
 @Composable private fun InvestmentsPage(graph: AppGraph, open: (NavKey) -> Unit) {
-    val vm = pageViewModel { PortfolioViewModel(graph.overview) }
+    val vm = pageViewModel { PortfolioViewModel(graph.overview, graph.quoteSync) }
     InvestmentHome(vm, { open(AccountInvestmentsKey(it)) }, trend = {
         CurrentMonthTrend(pageViewModel { CurrentMonthTrendViewModel(StatisticsMetric.INVESTMENT_VALUE, graph.statistics, graph.clock) })
     }, onRealized = { open(RealizedProfitKey) }) { accountId, instrumentId ->

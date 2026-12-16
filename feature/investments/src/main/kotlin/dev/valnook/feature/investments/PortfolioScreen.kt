@@ -81,6 +81,7 @@ private val PressOutset = 8.dp
     trend: @Composable () -> Unit = {}, onRealized: () -> Unit = {},
     onInstrument: (accountId: Long, instrumentId: Long) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val quoteKeys by vm.quoteKeys.collectAsStateWithLifecycle()
     when (val current = state) {
         PortfolioState.Loading -> PageLoading()
         PortfolioState.Failed -> PageFailure(stringResource(R.string.investment_load_failed), vm::reload)
@@ -156,10 +157,10 @@ private val PressOutset = 8.dp
                         }
                     }
                 }
-                // The services whose closes price the holdings above, as their terms ask.
+                // The services set up, and those whose closes price the holdings above, as their terms ask.
                 item("sources") {
                     val held = groups.values.flatten().mapTo(mutableSetOf()) { it.instrumentId }
-                    PriceSourceNote(current.snapshot.instruments.filter { it.id in held }.map { it.priceSource },
+                    PriceSourceNote(current.snapshot.instruments.filter { it.id in held }.map { it.priceSource }, quoteKeys,
                         Modifier.testTag("investment-home-sources"))
                 }
             }

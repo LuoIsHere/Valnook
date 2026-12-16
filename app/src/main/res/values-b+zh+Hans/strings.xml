@@ -38,11 +38,11 @@
     <string name="fx_notice_using">正在使用 %1$s 的汇率。</string>
     <string name="fx_notice_using_none">暂时还没有可用的汇率。</string>
     <string name="fx_notice_sentences">%1$s%2$s</string>
-    <string name="quote_notice_failed_title">每日更新没有完成</string>
-    <string name="quote_notice_refused_title">部分标的的价格没有更新</string>
-    <string name="quote_notice_no_key">未保存 Finnhub 的 API Key，每日更新已暂停。点按前往“价格数据源”填写。</string>
-    <string name="quote_notice_key_invalid">Finnhub 不接受这个 API Key，每日更新已暂停。点按前往“价格数据源”更换。</string>
-    <string name="quote_notice_retry">%1$s30 分钟后打开或回到应用时会重试。</string>
+    <string name="quote_notice_failed_title">每日更新未完成</string>
+    <string name="quote_notice_refused_title">部分标的的价格未更新</string>
+    <string name="quote_notice_no_key">未保存 Finnhub 的 API Key，每日更新已暂停。点按前往“投资品价格自动更新”填写。</string>
+    <string name="quote_notice_key_invalid">Finnhub 的 API Key 无效，每日更新已暂停。点按前往“投资品价格自动更新”更换。</string>
+    <string name="quote_notice_retry">%1$s将在 30 分钟后打开或回到应用时重试。</string>
     <string name="quote_notice_instrument">%1$s：%2$s</string>
     <string name="quote_notice_join"></string>
     <string name="nav_expand_bar">当前页面：%1$s，点按展开导航栏</string>

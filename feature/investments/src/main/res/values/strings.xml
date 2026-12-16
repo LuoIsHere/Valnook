@@ -191,7 +191,7 @@
     <string name="instrument_price_close_daily">Close %1$s · daily from %2$s</string>
     <string name="instrument_quote_title">Price sources</string>
     <string name="instrument_quote_auto">Finnhub updates the price after each US trading day closes.</string>
-    <string name="instrument_quote_no_key">No Finnhub API key is saved, so daily updates are paused and the price can\'t be changed by hand. Save one in Settings › Price sources, or edit the instrument and turn off its daily updates.</string>
+    <string name="instrument_quote_no_key">No Finnhub API key is saved, so daily updates are paused and the price can\'t be changed by hand. Save one in Settings › Automatic price updates, or edit the instrument and turn off its daily updates.</string>
     <!-- %1$s in the next two: the reason, a full sentence. -->
     <string name="instrument_quote_failed">The last update failed. %1$s</string>
     <string name="instrument_quote_run_failed">The last daily update didn\'t finish. %1$s</string>
@@ -199,15 +199,15 @@
     <string name="instrument_quote_checked">Last check: %1$s (the price stays the same when there is no new close)</string>
     <string name="instrument_quote_next">Next update: the first time you open the app after %1$s</string>
     <plurals name="instrument_quote_missing">
-        <item quantity="one">The close of %1$d trading day may be missing. Fill it in from Price sources.</item>
-        <item quantity="other">The closes of %1$d trading days may be missing. Fill them in from Price sources.</item>
+        <item quantity="one">The close of %1$d trading day may be missing. Fill it in from Automatic price updates.</item>
+        <item quantity="other">The closes of %1$d trading days may be missing. Fill them in from Automatic price updates.</item>
     </plurals>
-    <string name="instrument_quote_settings">Open Price sources</string>
+    <string name="instrument_quote_settings">Open Automatic price updates</string>
     <string name="instrument_quote_manual">Daily updates are off. You change the price by hand, or tap the clock icon at the top right to get closes from EODHD.</string>
     <string name="instrument_quote_manual_only">Daily updates are off. You change the price by hand.</string>
     <string name="instrument_history_action">Get past closes from EODHD</string>
     <string name="instrument_history_title">Get past closes</string>
-    <string name="instrument_history_needs_key">To get past closes, save an EODHD API key in Settings › Price sources first.</string>
+    <string name="instrument_history_needs_key">To get past closes, save an EODHD API key in Settings › Automatic price updates first.</string>
     <string name="instrument_history_checking">Reading the EODHD calls left today…</string>
     <string name="instrument_history_running">Getting past closes from EODHD…</string>
     <string name="instrument_history_detail">Gets every past close EODHD has for %1$s (the last year on a free account). From the first day fetched, prices typed or set from trades are replaced, and the statistics for the time you held it are worked out again from the closes.</string>
@@ -218,7 +218,7 @@
     <string name="instrument_currency_linked">Linked to price sources, so the currency can\'t change. To change it, remove the link and save first.</string>
     <string name="instrument_quote_link">Link price sources</string>
     <string name="instrument_quote_link_summary">Search for this instrument\'s code at EODHD or Finnhub.</string>
-    <string name="instrument_quote_link_needs_key">Save an API key in Settings › Price sources first.</string>
+    <string name="instrument_quote_link_needs_key">Save an API key in Settings › Automatic price updates first.</string>
     <string name="instrument_quote_current">Current: %1$s</string>
     <string name="instrument_quote_keep">Keep the current code</string>
     <string name="instrument_quote_replace">Change code</string>
@@ -242,9 +242,9 @@
     <string name="instrument_quote_replaced">After saving, the closes fetched with the previous code are deleted, and the current price becomes the latest of those left.</string>
     <string name="instrument_quote_auto_option">Update the close daily</string>
     <string name="instrument_quote_auto_option_summary">From Finnhub, for US stocks and ETFs.</string>
-    <string name="instrument_quote_auto_needs_key">Needs a Finnhub API key. Save one in Settings › Price sources.</string>
+    <string name="instrument_quote_auto_needs_key">Needs a Finnhub API key. Save one in Settings › Automatic price updates.</string>
     <string name="instrument_quote_auto_paused">No Finnhub API key saved, so daily updates are paused. Turn this off to change the price by hand.</string>
-    <string name="instrument_quote_auto_switch_off">Turn on daily updates in Settings › Price sources first.</string>
+    <string name="instrument_quote_auto_switch_off">Turn on daily updates in Settings › Automatic price updates first.</string>
     <string name="instrument_quote_first_failed">Saved, but the first update brought no close. %1$s</string>
     <string name="instrument_quote_auto_not_us">Only US stocks and ETFs can update daily.</string>
     <string name="instrument_quote_overwrite">After saving, Finnhub updates the price every US trading day. It can\'t be changed by hand, and trades can\'t set it. One request is sent when you save.</string>
