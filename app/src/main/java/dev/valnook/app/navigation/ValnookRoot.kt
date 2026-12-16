@@ -115,6 +115,7 @@ import dev.valnook.feature.accounts.AccountOverviewSummary
 import dev.valnook.feature.accounts.AccountsViewModel
 import dev.valnook.feature.ai.aiSummaryText
 import dev.valnook.feature.backup.billImagesSummaryText
+import dev.valnook.feature.backup.cloudFailureReason
 import dev.valnook.feature.bills.BillStatsPage
 import dev.valnook.feature.bills.BillStatsViewModel
 import dev.valnook.feature.bills.ReimbursementsViewModel
@@ -234,20 +235,10 @@ internal fun CloudFailureBanner(
     ) {
         Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm)) {
             Text(stringResource(R.string.cloud_failure_title), style = MaterialTheme.typography.titleSmall)
-            Text(cloudBannerReason(state.pendingBannerError), style = MaterialTheme.typography.bodySmall,
-                maxLines = 2)
+            Text(cloudFailureReason(state.pendingBannerError ?: CloudBackupError.INTERNAL), style = MaterialTheme.typography.bodySmall,
+                maxLines = 3)
         }
     }
-}
-
-@Composable
-private fun cloudBannerReason(error: CloudBackupError?): String = when (error) {
-    CloudBackupError.UPLOAD_UNKNOWN -> stringResource(R.string.cloud_failure_unknown)
-    CloudBackupError.AUTH_REQUIRED -> stringResource(R.string.cloud_failure_auth)
-    CloudBackupError.VERIFY_FAILED -> stringResource(R.string.cloud_failure_verify)
-    CloudBackupError.LOCAL_PREPARATION_FAILED,
-    CloudBackupError.LOW_STORAGE -> stringResource(R.string.cloud_failure_prepare)
-    else -> stringResource(R.string.cloud_failure_upload)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

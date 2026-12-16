@@ -624,11 +624,11 @@ private val RUNNING_ATTEMPTS = setOf(BackupAttemptState.CONNECTING, BackupAttemp
     BackupAttemptState.UPLOADING, BackupAttemptState.VERIFYING)
 
 /** Reason for a finished backup attempt; the failure kinds the coordinator records get their own wording. */
-@Composable private fun cloudFailureReason(error: CloudBackupError): String = when (error) {
+@Composable fun cloudFailureReason(error: CloudBackupError): String = when (error) {
     CloudBackupError.UPLOAD_FAILED -> stringResource(R.string.cloud_reason_upload)
     CloudBackupError.UPLOAD_UNKNOWN -> stringResource(R.string.cloud_reason_unknown)
     CloudBackupError.VERIFY_FAILED -> stringResource(R.string.cloud_reason_verify)
-    CloudBackupError.LOCAL_PREPARATION_FAILED, CloudBackupError.LOW_STORAGE -> stringResource(R.string.cloud_reason_prepare)
+    CloudBackupError.LOCAL_PREPARATION_FAILED -> stringResource(R.string.cloud_reason_prepare)
     else -> cloudErrorLabel(error)
 }
 

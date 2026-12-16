@@ -575,6 +575,8 @@ class UiFlowTest {
                 pending_banner_error = dev.valnook.domain.cloud.CloudBackupError.NO_NETWORK.name))
         }
         rule.waitUntil(10000) { rule.onAllNodesWithTag("cloud-failure-banner").fetchSemanticsNodes().isNotEmpty() }
+        // The banner gives the same reason as the backup page, not a failed upload whatever went wrong.
+        rule.onNodeWithText(localized(dev.valnook.feature.backup.R.string.cloud_error_no_network)).assertIsDisplayed()
         val banner = rule.onNodeWithTag("cloud-failure-banner").assertIsDisplayed().getUnclippedBoundsInRoot()
         val root = rule.onRoot().getUnclippedBoundsInRoot()
         org.junit.Assert.assertTrue("banner height ${banner.bottom - banner.top}", banner.bottom - banner.top < 160.dp)
