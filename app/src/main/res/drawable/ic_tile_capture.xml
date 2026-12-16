@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's folded V for the Quick Settings tile: white only, as the system tints it, so the fold is a gap
+     instead of shading. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M 3.01,6.24 C 2.21,5.89 1.67,6.3 1.86,7.22 C 2.18,8.84 2.66,10.75 3.26,12.49 C 3.93,14.43 4.97,17.7 6.47,19.19 C 7.8,20.53 9.58,21.16 11.86,20.97 C 13.36,20.84 14.69,20.49 15.86,19.83 C 16.4,19.51 16.34,19.1 15.77,18.91 C 15.1,18.68 14.53,18.33 13.99,17.86 C 13.2,17.16 12.4,16.53 11.61,15.92 C 10.85,15.35 10.37,14.65 9.99,13.8 C 9.39,12.46 8.78,10.94 8.02,9.6 C 7.36,8.37 6.5,7.57 5.36,7.13 C 4.5,6.78 3.67,6.49 3.01,6.24 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M 14.12,8.46 C 14.69,6.87 15.23,5.73 16.4,4.81 C 17.39,4.02 18.91,3.16 20.28,2.56 C 21.32,2.08 22.02,2.72 21.74,4.11 C 21.2,6.75 20.43,10.37 19.61,13.32 C 19.17,14.91 18.63,16.24 17.96,17.26 C 17.61,17.8 17.07,17.95 16.43,17.7 C 15.8,17.45 15.23,17.1 14.66,16.62 C 13.86,15.92 13.1,15.26 12.31,14.62 C 11.83,14.24 11.74,13.83 11.96,13.32 C 12.72,11.67 13.51,10.11 14.12,8.46 Z" />
+</vector>

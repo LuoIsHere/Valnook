@@ -68,6 +68,13 @@
     <string name="shortcut_ai_unavailable_ok">OK</string>
     <string name="share_original_trashed">Screenshot moved to the trash</string>
     <string name="share_saved_original_trashed">Bill saved; screenshot moved to the trash</string>
+    <string name="capture_tile">Bill from screen</string>
+    <string name="capture_running">Capturing the screen</string>
+    <string name="capture_failed">The screen couldn\'t be captured. Try again.</string>
+    <string name="capture_blocked">This page doesn\'t allow screenshots</string>
+    <string name="capture_tile_added">Added to Quick Settings</string>
+    <string name="capture_tile_there">\"Bill from screen\" is already in Quick Settings</string>
+    <string name="capture_tile_by_hand">It couldn\'t be added. Add it on the edit page of Quick Settings instead.</string>
     <string name="title_bill_stats_category">Category details</string>
     <string name="title_bill_stats_expense">Expense statistics</string>
     <string name="title_bill_stats_income">Income statistics</string>

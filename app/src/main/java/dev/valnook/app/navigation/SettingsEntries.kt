@@ -8,11 +8,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.createSavedStateHandle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import dev.valnook.app.BuildConfig
+import dev.valnook.app.capture.requestCaptureTile
 import dev.valnook.app.di.ActiveSession
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.di.DataMode
@@ -98,8 +100,9 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
         }, LocalWalletAuthenticator.current)
     }
     entry<QuickEntryKey> {
+        val context = LocalContext.current
         QuickEntrySettingsScreen(quickSettings(), aiChatEntry(), quickEntry::setLaunch, quickEntry::setTarget,
-            quickEntry::setShare, quickEntry::setTrashOriginals)
+            quickEntry::setShare, quickEntry::setTrashOriginals, onAddTile = { requestCaptureTile(context) })
     }
     entry<BillImagesKey> {
         BillImagesScreen(pageViewModel {

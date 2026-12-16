@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.LocalPageBottomSpace
+import dev.valnook.designsystem.SecondaryButton
 import dev.valnook.designsystem.Space
 
 /** Where the app opens when started afresh with "open straight to a bill" on. */
@@ -46,11 +47,12 @@ private fun targetName(target: QuickLaunchTarget) = stringResource(when (target)
 
 /**
  * Settings → Quick bookkeeping. [aiChat] is whether the AI chat can be opened now; without it the AI choice waits,
- * and a start set to it opens the bill page instead.
+ * and a start set to it opens the bill page instead. [onAddTile] offers the tile that makes a bill from the screen.
  */
 @Composable
 fun QuickEntrySettingsScreen(settings: QuickEntrySettings, aiChat: Boolean, onLaunch: (Boolean) -> Unit,
-    onTarget: (QuickLaunchTarget) -> Unit, onShare: (Boolean) -> Unit, onTrashOriginals: (Boolean) -> Unit) {
+    onTarget: (QuickLaunchTarget) -> Unit, onShare: (Boolean) -> Unit, onTrashOriginals: (Boolean) -> Unit,
+    onAddTile: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().testTag("quick-entry"),
         contentPadding = PaddingValues(start = Space.md, end = Space.md, top = Space.sm, bottom = Space.md + LocalPageBottomSpace.current),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
@@ -78,6 +80,22 @@ fun QuickEntrySettingsScreen(settings: QuickEntrySettings, aiChat: Boolean, onLa
             }
         }
         item { Note(stringResource(R.string.quick_share_note), "quick-share-note") }
+        item { CaptureCard(onAddTile) }
+        item { Note(stringResource(R.string.quick_capture_note), "quick-capture-note") }
+    }
+}
+
+/** What the Quick Settings tile does, and a button that has the system offer to add it. */
+@Composable
+private fun CaptureCard(onAddTile: () -> Unit) {
+    GlassCard {
+        Column(Modifier.fillMaxWidth().padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Text(stringResource(R.string.quick_capture), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.quick_capture_summary), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SecondaryButton(stringResource(R.string.quick_capture_add), onAddTile,
+                Modifier.fillMaxWidth().padding(top = Space.xs).testTag("quick-capture-add"))
+        }
     }
 }
 

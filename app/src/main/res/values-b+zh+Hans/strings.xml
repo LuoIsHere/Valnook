@@ -69,6 +69,13 @@
     <string name="title_bill_stats_category">分类明细</string>
     <string name="share_original_trashed">原截图已移到回收站</string>
     <string name="share_saved_original_trashed">已记一笔，原截图已移到回收站</string>
+    <string name="capture_tile">截图记账</string>
+    <string name="capture_running">正在截取屏幕</string>
+    <string name="capture_failed">截图失败，请重试</string>
+    <string name="capture_blocked">该页面不允许截屏</string>
+    <string name="capture_tile_added">已添加到控制中心</string>
+    <string name="capture_tile_there">控制中心已有“截图记账”</string>
+    <string name="capture_tile_by_hand">无法自动添加，请在控制中心的编辑页面手动添加</string>
     <string name="title_bill_stats_expense">支出统计</string>
     <string name="title_bill_stats_income">收入统计</string>
     <string name="app_lock_title">Valnook 已锁定</string>

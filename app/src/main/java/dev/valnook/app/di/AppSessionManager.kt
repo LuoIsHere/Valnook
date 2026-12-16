@@ -10,6 +10,7 @@ import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.valnook.app.capture.CapturedPictures
 import dev.valnook.app.onboarding.OnboardingDraft
 import dev.valnook.app.onboarding.OnboardingPreferences
 import dev.valnook.app.onboarding.OnboardingStorage
@@ -159,10 +160,12 @@ class AppSessionManager @Inject internal constructor(
             runCatching { realDatabaseGraph.images.sweep() }
             // The automatic clean-up: pictures OneDrive holds that were saved here longer ago than the chosen months.
             runCatching { realDatabaseGraph.images.autoClean(BillImagePreferences.of(context)) }
-            // Camera shots a closed form never read; a day old, so a photo taken just before the app was ended stays.
+            // Camera shots and pictures of the screen a closed form never read; a day old, so one taken just before
+            // the app was ended stays.
             runCatching {
                 val dayAgo = System.currentTimeMillis() - 24L * 60 * 60 * 1000
                 File(context.cacheDir, "bill_camera").listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
+                CapturedPictures.deleteBefore(context, dayAgo)
             }
             // Staging left by a process that died during a restore, an export or a cloud backup: plain copies of the
             // data, never used again. Only what is older than this process: a cloud backup background work started

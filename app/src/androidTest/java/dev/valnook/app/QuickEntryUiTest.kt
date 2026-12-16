@@ -240,6 +240,10 @@ class QuickEntryUiTest {
         rule.waitUntil(5_000) { quick.settings.value.share }
         assertFalse(shareTargets().isEmpty())
         rule.onNodeWithTag("quick-share-note").assertExists()
+        // The tile is offered whether or not sharing is on; adding it is the system's own dialog.
+        rule.onNodeWithTag("quick-entry").performScrollToNode(hasTestTag("quick-capture-note"))
+        rule.onNodeWithTag("quick-capture-add").assertIsEnabled()
+            .assertTextEquals(text(SettingsR.string.quick_capture_add))
         // The summary in Settings follows.
         scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-quick-entry"))

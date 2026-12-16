@@ -28,6 +28,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dagger.hilt.android.AndroidEntryPoint
 import dev.valnook.app.appearance.ThemePreferences
 import dev.valnook.app.appearance.configurationOverride
+import dev.valnook.app.capture.CapturedPictures
 import dev.valnook.app.di.AppGraph
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.di.DataMode
@@ -74,7 +75,8 @@ import javax.inject.Inject
  * "Valnook bill" in the system share sheet (turned off in Settings → Quick bookkeeping): text, or up to four
  * pictures. It runs in the sharing app's task, so leaving it goes back there. With AI on it opens the AI chat and
  * sends the share there as the user's message (pictures only when the model reads them); otherwise the bill page
- * opens with the text in the note and the pictures on the bill.
+ * opens with the text in the note and the pictures on the bill. A picture the app took of the screen comes in the
+ * same way, see [captured].
  */
 @AndroidEntryPoint
 class ShareActivity : ComponentActivity() {
@@ -95,7 +97,7 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
-        val shared = SharedContent.of(intent)
+        val shared = sharedContent(firstOpen = savedInstanceState == null)
         if (shared.text.isEmpty() && shared.pictures.isEmpty()) {
             Toast.makeText(this, dev.valnook.feature.ai.R.string.ai_share_nothing, Toast.LENGTH_SHORT).show()
             finish()
@@ -119,6 +121,20 @@ class ShareActivity : ComponentActivity() {
         // lock on, none is kept.
         lifecycleScope.launch { lock.enabled.collect { setRecentsScreenshotEnabled(!it) } }
         setContent { EntryRoot(sessions, EntryStart.Shared(shared), restricted) { finish() } }
+    }
+
+    /** The picture taken of the screen when one is named, otherwise what another app shared. */
+    private fun sharedContent(firstOpen: Boolean): SharedContent {
+        val taken = takenPicture() ?: return SharedContent.of(intent)
+        // Made again, the page has read the picture already: what was typed stays even when the file is gone.
+        return SharedContent("", if (!firstOpen || taken.exists()) listOf(Uri.fromFile(taken)) else emptyList())
+    }
+
+    private fun takenPicture() = CapturedPictures.file(this, intent.getStringExtra(CAPTURED))
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) takenPicture()?.delete()
     }
 
     override fun onStart() {
@@ -160,11 +176,16 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val RESTRICTED = "restricted"
-        const val LEFT_AT = "leftAt"
-        const val PROCESS = "process"
-        const val DEPARTED = "departed"
+    companion object {
+        private const val RESTRICTED = "restricted"
+        private const val LEFT_AT = "leftAt"
+        private const val PROCESS = "process"
+        private const val DEPARTED = "departed"
+        private const val CAPTURED = "captured"
+
+        /** Opens the page with the picture [CapturedPictures] stored as [name], deleted once the page closes. */
+        internal fun captured(context: Context, name: String): Intent =
+            Intent(context, ShareActivity::class.java).putExtra(CAPTURED, name)
     }
 }
 

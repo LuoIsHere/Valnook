@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- One picture of the screen for a bill, after the system's own question each time. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <application
         android:name="dev.valnook.app.ValnookApplication"
@@ -68,6 +71,31 @@
             android:taskAffinity="${applicationId}.entry"
             android:theme="@style/Theme.Valnook"
             android:windowSoftInputMode="adjustResize" />
+        <!-- "Bill from screen" in Quick Settings. -->
+        <service
+            android:name=".capture.CaptureTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_capture"
+            android:label="@string/capture_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <!-- Unseen page that asks for the screen, then opens the bill page in its task. The task leaves recents once the
+             bill is closed. Kept through a rotation, as the consent can be used only once. -->
+        <activity
+            android:name=".capture.CaptureActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="@string/ai_share_label"
+            android:taskAffinity="${applicationId}.capture"
+            android:theme="@style/Theme.Valnook.Capture" />
+        <service
+            android:name=".capture.CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <!-- Lets the system camera write a bill photo into the app's cache; nothing else is shared. -->
         <provider
             android:name="androidx.core.content.FileProvider"

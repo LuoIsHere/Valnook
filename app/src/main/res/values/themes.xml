@@ -8,4 +8,10 @@
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:enforceNavigationBarContrast">false</item>
     </style>
+
+    <!-- Nothing of its own on the screen: what is below is the picture to take. -->
+    <style name="Theme.Valnook.Capture" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

@@ -151,5 +151,9 @@
     <string name="quick_share_summary">Show \"Valnook bill\" in other apps\' share menus</string>
     <string name="quick_trash_originals">Delete the screenshot once recorded</string>
     <string name="quick_trash_originals_summary">After a bill is saved from a shared screenshot, the screenshot moves to the phone\'s trash; the system may ask you to confirm. Only pictures in the Screenshots folder; pictures attached to bills are kept.</string>
+    <string name="quick_capture">Bill from the screen</string>
+    <string name="quick_capture_summary">Tap \"Bill from screen\" in Quick Settings and allow sharing the screen: the page you are on is captured for a bill. The picture isn\'t saved to your gallery.</string>
+    <string name="quick_capture_add">Add to Quick Settings</string>
+    <string name="quick_capture_note">With AI bookkeeping on and a model that passed the picture check, the picture is sent to the AI chat and becomes drafts to confirm; otherwise the bill page opens with it attached. You can also add \"Bill from screen\" on the edit page of Quick Settings. Pages that don\'t allow screenshots can\'t be captured.</string>
     <string name="quick_share_note">When text or pictures are shared: with AI bookkeeping off, the text goes into the note of a new bill and the pictures are attached to it; with it on, the share is sent to the AI chat as a message and becomes drafts to confirm. If the model has not passed the picture check, pictures are attached instead.</string>
 </resources>
