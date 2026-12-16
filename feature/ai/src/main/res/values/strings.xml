@@ -65,7 +65,7 @@
     <string name="ai_problem_thinking_still_on">The provider kept thinking on and requires the thinking content to be sent back. Adjust the thinking-off parameters under Advanced parameters</string>
 
     <string name="ai_section_defaults">Defaults</string>
-    <string name="ai_defaults_note">Used when the AI provides no value or an invalid one</string>
+    <string name="ai_defaults_note">Used when the AI provides no value or an invalid one. For the account, the one last used with the category comes first.</string>
     <string name="ai_default_time">Default time (when only a date is given)</string>
     <string name="ai_default_time_now">Current time</string>
     <string name="ai_default_time_fixed">Fixed time</string>
@@ -89,7 +89,7 @@
 
     <string name="ai_prompt_view">View the full prompt</string>
     <string name="ai_prompt_view_summary">Everything that is sent, including tool definitions</string>
-    <string name="ai_prompt_note">This is what a bookkeeping request sends. What you type or share comes last; the API key is sent in a request header and is not shown here.</string>
+    <string name="ai_prompt_note">This is what one bookkeeping request sends in a new chat. What you type or share comes last; earlier messages of the same chat are sent along too. The API key is sent in a request header and is not shown here.</string>
 
     <string name="ai_disclaimer">AI-generated content may be wrong; check it before confirming. It does not represent Valnook and is not investment or financial advice.</string>
 
@@ -153,7 +153,7 @@
     <string name="ai_draft_discarded">Discarded</string>
     <string name="ai_draft_replaced">Replaced by a later draft</string>
     <string name="ai_draft_flag_category">Check the category</string>
-    <string name="ai_draft_flag_account">Default account used</string>
+    <string name="ai_draft_flag_account">Check the account</string>
     <string name="ai_draft_flag_time">Time not recognized; the current time is used</string>
     <string name="ai_draft_flag_amount">Amount needed</string>
     <string name="ai_draft_add_amount">Add amount</string>
@@ -209,12 +209,12 @@
     <string name="ai_share_new_bill">New bill</string>
     <string name="ai_share_back">Back</string>
     <string name="ai_share_nothing">Nothing to record was found</string>
-    <string name="ai_draft_flag_currency">Currency not recognized; the account currency is used</string>
+    <string name="ai_draft_flag_currency">Currency not recognized; the account\'s or the base currency is used</string>
     <string name="ai_base_url_hint">For example https://api.example.com/v1</string>
     <string name="ai_model_hint">Enter a model name or choose one from the list</string>
     <string name="ai_notice_provider">Provider: AI features are provided by the service at the address you enter on this page. Valnook provides no AI service and neither handles nor keeps what passes between you and that service.</string>
     <string name="ai_notice_when">When it connects: the app sends requests to that address only when you use AI bookkeeping or AI queries, read a share, run the checks or get the model list.</string>
-    <string name="ai_notice_sent">Data sent: the text and pictures you enter or share, and the earlier text of the same conversation (earlier pictures are not sent again); the current date, time and base currency; the names of bill categories that are not hidden; the names, currencies and types of the subaccounts shown on the Accounts page (up to 100), which are favorites, and the names of their main accounts; My rules and both nicknames; with \"Send recent bills as hints\" on, the last 20 different notes and their categories; with \"AI queries\" on and when you ask, the results of up to 12 queries per question: expense and income totals, the date, category (hidden ones included), account, amount and note of up to 20 bills per query, the dates of credit card billing cycles with what was spent, refunded and repaid in each, and the shares of your assets by account, asset type and currency (percentages only; by account, with the names of all main accounts). The API key is sent in a request header.</string>
+    <string name="ai_notice_sent">Data sent: the text and pictures you enter or share, and the earlier text of the same conversation (earlier pictures are not sent again); the current date, time and base currency; the names of bill categories that are not hidden; the names, currencies and types of the subaccounts shown on the Accounts page (up to 100), whether each is a favorite, and the names of their main accounts; My rules and both nicknames; with \"Send recent bills as hints\" on, the last 20 different notes and their categories; with \"AI queries\" on and when you ask, the results of up to 12 queries per question: expense and income totals, the date, category (hidden ones included), account, amount and note of up to 20 bills per query, the dates of credit card billing cycles with what was spent, refunded and repaid in each, and the shares of your assets by account, asset type and currency (percentages only; by account, with the names of all main accounts). The API key is sent in a request header.</string>
     <string name="ai_notice_not_sent">Data not sent: account balances, credit limits, net worth, asset amounts, wallet contents, investment holdings and trades, avatars, and device information.</string>
     <string name="ai_notice_storage">API key storage: the API key is encrypted on this device, with keys managed by Android Keystore and content encrypted with AES-GCM. It is never uploaded to Valnook (which has no server). It is not included in local or OneDrive backups unless you turn on Include the AI key in Settings › Encryption; it is never in file exports, and Web administration cannot access it. After uninstalling, clearing app data, clearing all data or moving to a new device, enter it again, or restore an encrypted backup that included it.</string>
     <string name="ai_notice_cost">Costs: any charges for using AI features are settled between you and the provider.</string>

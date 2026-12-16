@@ -69,7 +69,7 @@
     <string name="error_maturity">存单尚未到期，暂不能结算。</string>
     <string name="error_precision">小数位过多：金额按币种精度，当前价最多 5 位，成交价、份额与利率最多 8 位。</string>
     <string name="error_overflow">数值超出可保存范围，请减小输入。</string>
-    <string name="error_name">名称必填，且不得超过 200 字。</string>
+    <string name="error_name">名称不能为空，且不能超过长度上限。</string>
     <string name="error_symbol_required">请填写代码。没有官方代码时可自行填写。</string>
     <string name="error_type">该类型已存在，请选择已有类型。</string>
     <string name="source_trade_removed_buy">已删除标的的买入</string>
@@ -89,7 +89,7 @@
     <string name="error_category_protected">此分类不能删除，以确保账单始终有分类可选。可以改名或隐藏。</string>
     <string name="error_category_has_subcategories">请先删除它的子分类，隐藏的也要删除。</string>
     <string name="error_settlement_limit">超过这笔支出剩余可退款的金额。</string>
-    <string name="error_bill_settled">这笔账单已有退款或报销回款：金额不能小于已退款的合计，也不能改类型和币种。请先撤销它们。</string>
+    <string name="error_bill_settled">该账单已有退款或报销回款：实付金额不能小于已退款的合计，类型、币种和“需要报销”无法更改。请先撤销相关记录。</string>
     <string name="error_small">成交金额小于最小货币单位。</string>
     <string name="error_date">日期无效，到期日必须晚于开始日。</string>
     <string name="error_positive">数值不能为负；本金、成交价和成交份额必须大于零。</string>
@@ -171,7 +171,7 @@
     <string name="quote_error_key_invalid">API Key 无效，请核对或更换。</string>
     <string name="quote_error_quota">今日的 EODHD 调用次数已用完，请在 %1$s 重置后重试。</string>
     <string name="quote_error_not_found">服务提供方未收录该代码，请更换代码。</string>
-    <string name="quote_error_not_covered">Finnhub 的免费方案不包含该市场，请改用 EODHD。</string>
+    <string name="quote_error_not_covered">服务提供方拒绝了该请求，当前方案可能不包含该市场。</string>
     <string name="quote_error_rate_limited">请求过于频繁，请 1 分钟后重试。</string>
     <string name="quote_error_network">无法连接服务提供方，请检查网络后重试。</string>
     <string name="quote_error_timeout">请求超时，请稍后重试。</string>

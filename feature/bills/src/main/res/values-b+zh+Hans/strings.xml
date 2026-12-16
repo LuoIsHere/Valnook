@@ -34,7 +34,7 @@
     <string name="bill_date">日期</string>
     <string name="bill_day_before">前天</string>
     <string name="bill_delete">删除</string>
-    <string name="bill_delete_message">账户余额会回到这笔账单之前。</string>
+    <string name="bill_delete_message">删除后，这笔账单对账户余额的影响将一并撤销。</string>
     <string name="bill_delete_title">删除这笔账单？</string>
     <string name="bill_deleted_account">已删除的账户</string>
     <string name="bill_discount">优惠</string>
@@ -47,7 +47,7 @@
     <string name="bill_favorites">收藏</string>
     <string name="bill_favorites_hint">点星标收藏常用账户，收藏的账户排在最前。</string>
     <string name="bill_fee">手续费</string>
-    <string name="bill_future">未入账</string>
+    <string name="bill_future">未来日期</string>
     <string name="bill_income">收入</string>
     <string name="bill_key_delete">删除，长按清空</string>
     <string name="bill_manage_categories">管理</string>
@@ -133,7 +133,7 @@
     </plurals>
     <string name="bill_category_delete_move">移到另一个分类</string>
     <string name="bill_category_delete_bills">删除这些账单</string>
-    <string name="bill_category_delete_bills_detail">账户余额不变，账户里的流水保留为“已删除的账单”。这些账单的退款和报销回款也一起删除。</string>
+    <string name="bill_category_delete_bills_detail">账户余额不变，账户中的流水保留为“已删除的账单”。这些账单的图片、退款和报销回款将一并删除。</string>
     <string name="bill_reimbursable_pill">需要报销</string>
     <string name="bill_not_reimbursable_pill">无需报销</string>
     <string name="bill_payer">回款方</string>

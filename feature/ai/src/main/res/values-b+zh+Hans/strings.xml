@@ -65,7 +65,7 @@
     <string name="ai_problem_thinking_still_on">服务提供方未关闭思考模式，并要求回传思考内容。请在“高级参数”中调整思考关参数</string>
 
     <string name="ai_section_defaults">默认值</string>
-    <string name="ai_defaults_note">AI 未提供或提供的内容无效时使用</string>
+    <string name="ai_defaults_note">AI 未提供或提供的内容无效时使用。账户优先使用该分类上次使用的账户。</string>
     <string name="ai_default_time">默认时间（仅提及日期时）</string>
     <string name="ai_default_time_now">当前时间</string>
     <string name="ai_default_time_fixed">固定时间</string>
@@ -89,7 +89,7 @@
 
     <string name="ai_prompt_view">查看完整提示词</string>
     <string name="ai_prompt_view_summary">实际发送的全部内容，含工具定义</string>
-    <string name="ai_prompt_note">以下为一次记账请求实际发送的内容。您输入或分享的内容位于末尾；API Key 通过请求头发送，不在此处显示。</string>
+    <string name="ai_prompt_note">以下为新对话中一次记账请求发送的内容，您输入或分享的内容位于末尾；同一对话中之前的消息也会一并发送。API Key 通过请求头发送，不在此处显示。</string>
 
     <string name="ai_disclaimer">AI 生成的内容可能有误，请核对后确认；不代表 Valnook 立场，不构成投资或理财建议。</string>
 
@@ -150,7 +150,7 @@
     <string name="ai_draft_discarded">已放弃</string>
     <string name="ai_draft_replaced">已被后续草稿替换</string>
     <string name="ai_draft_flag_category">请确认分类</string>
-    <string name="ai_draft_flag_account">已使用默认账户</string>
+    <string name="ai_draft_flag_account">请确认账户</string>
     <string name="ai_draft_flag_time">未能识别时间，已使用当前时间</string>
     <string name="ai_draft_flag_amount">需要补充金额</string>
     <string name="ai_draft_add_amount">补充金额</string>
@@ -205,7 +205,7 @@
     <string name="ai_share_new_bill">记一笔</string>
     <string name="ai_share_back">返回</string>
     <string name="ai_share_nothing">未找到可记账的内容</string>
-    <string name="ai_draft_flag_currency">未能识别币种，已使用账户币种</string>
+    <string name="ai_draft_flag_currency">未能识别币种，已使用账户币种或主币种</string>
     <string name="ai_base_url_hint">例如 https://api.example.com/v1</string>
     <string name="ai_model_hint">填写模型名，或从列表中选择</string>
     <string name="ai_notice_provider">服务提供方：AI 功能由您在本页填写的接口地址所对应的服务提供。Valnook 不提供 AI 服务，不经手、不保存您与该服务之间传输的内容。</string>

@@ -69,7 +69,7 @@
     <string name="error_maturity">The deposit has not matured and cannot be settled yet.</string>
     <string name="error_precision">Too many decimal places. Amounts follow currency precision; current prices allow up to 5, and trade prices, quantities, and rates up to 8.</string>
     <string name="error_overflow">The value is too large to save. Use a smaller value.</string>
-    <string name="error_name">Name is required and must be at most 200 characters.</string>
+    <string name="error_name">Name is required and must not be too long.</string>
     <string name="error_symbol_required">Enter a symbol. If there is no official one, make one up.</string>
     <string name="error_type">This class already exists. Choose the existing class.</string>
     <string name="source_trade_removed_buy">Purchase of a deleted instrument</string>
@@ -89,7 +89,7 @@
     <string name="error_category_protected">This category can\'t be deleted, so every bill always has a category. You can rename or hide it.</string>
     <string name="error_category_has_subcategories">Delete its subcategories first, hidden ones included.</string>
     <string name="error_settlement_limit">This is more than what is left of this expense to refund.</string>
-    <string name="error_bill_settled">This bill has refunds or reimbursements: the amount cannot go below what was refunded, and its type and currency cannot change. Undo them first.</string>
+    <string name="error_bill_settled">This bill has refunds or reimbursements: the amount paid cannot go below what was refunded, and its type, currency and “To be paid back” cannot change. Undo them first.</string>
     <string name="error_small">The trade amount is below the smallest currency unit.</string>
     <string name="error_date">Invalid date. The maturity date must be after the start date.</string>
     <string name="error_positive">Values can\'t be negative; principal, price and quantity must be greater than zero.</string>
@@ -179,7 +179,7 @@
     <string name="quote_error_key_invalid">The service does not accept this API key. Check it or replace it.</string>
     <string name="quote_error_quota">Today\'s EODHD calls are used up. Try again after they reset at %1$s.</string>
     <string name="quote_error_not_found">The service has no such code. Choose another one.</string>
-    <string name="quote_error_not_covered">Finnhub\'s free plan doesn\'t cover this market. Use EODHD instead.</string>
+    <string name="quote_error_not_covered">The service refused the request. Your plan may not cover this market.</string>
     <string name="quote_error_rate_limited">Too many requests. Try again in a minute.</string>
     <string name="quote_error_network">Couldn\'t reach the service. Check the network and try again.</string>
     <string name="quote_error_timeout">The service didn\'t answer in time. Try again later.</string>

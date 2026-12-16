@@ -17,7 +17,7 @@
     <string name="settings_demo_failed">Could not switch data mode. Your current data was not changed.</string>
     <string name="settings_danger_zone">Danger zone</string>
     <string name="settings_clear_data">Clear data</string>
-    <string name="settings_no_base">No base currency selected: cross-currency totals are hidden; everything else works</string>
+    <string name="settings_no_base">No base currency selected: cross-currency totals, income and expense statistics and AI queries are unavailable</string>
     <string name="settings_rate_precision">Rates support up to 12 decimal places.</string>
     <string name="settings_remove_rate">Remove %1$s rate</string>
     <string name="settings_add_rate">Add rate</string>
@@ -44,7 +44,7 @@
     <string name="settings_color_gain">Gain +100.00</string>
     <string name="settings_color_loss">Loss -100.00</string>
     <string name="settings_clear_warning">This action cannot be undone in the app.</string>
-    <string name="settings_clear_scope">All accounts and subaccounts, bills and bill categories, bill pictures on this device, deposits, instruments, holdings and trades, price history, asset classes, account groups and icons, Wallet cards and card faces (including private card backs), AI settings, the API key, check results, avatars and conversations, base currency, exchange rates, and change history will be cleared, and automatic exchange rates turned off. Language, theme, gain/loss colors, navigation bar settings, the OneDrive connection and the settings on the Encryption page are kept. Backups in OneDrive are not deleted, but with automatic backup on, later backups hold only what remains after clearing, and older ones are rotated out.</string>
+    <string name="settings_clear_scope">Cleared: all accounts and subaccounts, bills and bill categories, bill pictures on this device, deposits, instruments, holdings and trades, price history, asset classes, account groups and icons, Wallet cards and card faces (including card back details), AI settings, check results, avatars and conversations, the AI and price source API keys, base currency, exchange rates, and change history. Automatic exchange rates and daily price updates are turned off. Afterwards you go through the first setup again.\n\nKept: language, theme, gain/loss colors, navigation bar, quick bookkeeping, the OneDrive connection and the settings on the Encryption page.\n\nBackups in OneDrive are not deleted, but with automatic backup on, later backups hold only what remains after clearing, and older ones are rotated out.</string>
     <string name="settings_clear_input">Enter the confirmation code exactly</string>
     <string name="settings_clear_failed">Could not clear data. Try again.</string>
     <string name="settings_clearing">Clearing…</string>
@@ -86,7 +86,7 @@
     <string name="settings_nav_bills">Bills</string>
     <string name="settings_nav_wallet">Wallet</string>
     <string name="settings_fx_auto">Automatic exchange rates</string>
-    <string name="settings_fx_auto_summary">Fetches current rates from Frankfurter once a day</string>
+    <string name="settings_fx_auto_summary">Fetches rates from Frankfurter the first time you open the app each day</string>
     <string name="settings_fx_demo">Stays offline in demo mode</string>
     <string name="settings_fx_status_never">Not updated yet</string>
     <string name="settings_fx_status_running">Updating…</string>
@@ -146,7 +146,7 @@
     <string name="quick_launch_shortcuts">You can also long-press the app icon and choose \"New bill\" or \"AI bookkeeping\".</string>
     <string name="quick_target_manual">Manual entry</string>
     <string name="quick_target_ai">AI chat</string>
-    <string name="quick_target_ai_unavailable">Needs AI bookkeeping turned on and passing its checks; otherwise the bill page opens</string>
+    <string name="quick_target_ai_unavailable">Needs AI features turned on, with AI bookkeeping or AI queries; otherwise the bill page opens</string>
     <string name="quick_share">Record from sharing</string>
     <string name="quick_share_summary">Show \"Valnook bill\" in other apps\' share menus</string>
     <string name="quick_trash_originals">Delete the screenshot once recorded</string>
@@ -155,6 +155,6 @@
     <string name="quick_capture">Bill from the screen</string>
     <string name="quick_capture_summary">Tap \"Bill from screen\" in Quick Settings and allow sharing the screen: the page you are on is captured for a bill. The picture isn\'t saved to your gallery.</string>
     <string name="quick_capture_add">Add to Quick Settings</string>
-    <string name="quick_capture_note">With AI bookkeeping on and a model that passed the picture check, the picture is sent to the AI chat and becomes drafts to confirm; otherwise the bill page opens with it attached. You can also add \"Bill from screen\" on the edit page of Quick Settings. Pages that don\'t allow screenshots can\'t be captured.</string>
-    <string name="quick_share_note">When text or pictures are shared: with AI bookkeeping off, the text goes into the note of a new bill and the pictures are attached to it; with it on, the share is sent to the AI chat as a message and becomes drafts to confirm. If the model has not passed the picture check, pictures are attached instead.</string>
+    <string name="quick_capture_note">With AI features on and a model that passed the picture check, the picture is sent to the AI chat and becomes drafts to confirm; otherwise the bill page opens with it attached. You can also add \"Bill from screen\" on the edit page of Quick Settings. Pages that don\'t allow screenshots can\'t be captured.</string>
+    <string name="quick_share_note">When text or pictures are shared: with AI features off, the text goes into the note of a new bill and the pictures are attached to it; with it on, the share is sent to the AI chat as a message and becomes drafts to confirm. If the model has not passed the picture check, pictures are attached instead.</string>
 </resources>

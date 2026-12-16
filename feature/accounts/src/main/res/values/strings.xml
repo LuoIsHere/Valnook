@@ -94,8 +94,8 @@
     <string name="account_show_investments">Show investment summary</string>
     <string name="account_show_cash">Show on Accounts page</string>
     <string name="account_include_available">Include in available cash</string>
-    <string name="account_delete_parent_scope">Delete this account, all subaccounts, cash entries, deposits, holdings and trades. Instruments in the library and other accounts are kept. Past statistics are recalculated. This cannot be undone.</string>
-    <string name="account_delete_child_scope">Delete this subaccount and its cash entries. Deposits and trades are kept without their cash links to this subaccount. No balance is transferred. Other balances stay unchanged. Past statistics are recalculated. This cannot be undone.</string>
+    <string name="account_delete_parent_scope">Delete this account, all subaccounts, cash entries, deposits, holdings and trades, and unlink Wallet cards from these subaccounts. Instruments in the library and other accounts are kept. Past statistics are recalculated. This cannot be undone.</string>
+    <string name="account_delete_child_scope">Delete this subaccount and its cash entries, and unlink Wallet cards from it. Deposits and trades are kept without their cash links to this subaccount. No balance is transferred. Other balances stay unchanged. Past statistics are recalculated. This cannot be undone.</string>
     <string name="account_delete_counts">Subaccounts: %1$d · Cash entries: %2$d\nAffected deposits: %3$d · Trades: %4$d</string>
     <string name="account_delete_transfer">%1$s → Independent limit %2$s %3$s</string>
     <string name="account_delete_transfer_notice">Each linked credit account gets its own limit: the full limit in the same currency, or converted by its ratio in another. The combined limit may increase. Their debts stay unchanged.</string>

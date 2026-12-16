@@ -15,7 +15,7 @@
     <string name="investment_open_account">View %1$s holdings and records</string>
     <string name="investment_realized_value">Realized P/L %1$s</string>
     <string name="investment_unrealized_value">Unrealized P/L %1$s</string>
-    <string name="investment_partial_summary">Partial total · check base currency or cost records</string>
+    <string name="investment_partial_summary">Partial total · check base currency, exchange rates or cost records</string>
     <string name="investment_current_holdings">Current holdings</string>
     <string name="investment_no_holdings">No current holdings</string>
     <string name="investment_add_to_account">Select instrument</string>
@@ -47,7 +47,7 @@
     <string name="investment_cash_missing">Create a subaccount in the same currency first</string>
     <string name="investment_cash_account">Subaccount</string>
     <string name="investment_cash_change">Cash change for this account %1$s</string>
-    <string name="investment_history_conflict">This change would make the historical holding negative. Check the date and quantity.</string>
+    <string name="investment_history_conflict">The history does not add up after this change: the holding would be negative, or a dividend has no purchase before it. Check the date and quantity.</string>
     <string name="investment_unknown_result">The save hasn\'t been confirmed. Try again; it won\'t be recorded twice.</string>
     <string name="instrument_load_failed">Could not load the instrument</string>
     <string name="instrument_loading">Loading instrument</string>
@@ -97,7 +97,7 @@
     </plurals>
     <string name="instrument_delete">Delete instrument</string>
     <string name="instrument_delete_confirm">Delete</string>
-    <string name="instrument_delete_simple">Delete “%1$s”? It has no trades.</string>
+    <string name="instrument_delete_simple">Delete “%1$s”? It has no trades. Its price history and link to a price source are deleted too.</string>
     <string name="instrument_delete_scope">Removes its holdings and history. Accounts: %1$d · Trades: %2$d · Price records: %3$d</string>
     <string name="instrument_delete_value">Its current value of %1$s will be removed from your net assets.</string>
     <string name="instrument_delete_cash">Cash entries kept: %1$d. Balances do not change; past statistics are recalculated.</string>
@@ -206,7 +206,7 @@
         <item quantity="other">The closes of %1$d trading days may be missing. Fill them in from Automatic price updates.</item>
     </plurals>
     <string name="instrument_quote_settings">Open Automatic price updates</string>
-    <string name="instrument_quote_manual">Daily updates are off. You change the price by hand, or tap the clock icon at the top right to get closes from EODHD.</string>
+    <string name="instrument_quote_manual">Daily updates are off. You change the price by hand, or tap the clock icon next to “Price sources” to get closes from EODHD.</string>
     <string name="instrument_quote_manual_only">Daily updates are off. You change the price by hand.</string>
     <string name="instrument_history_action">Get past closes from EODHD</string>
     <string name="instrument_history_title">Get past closes</string>

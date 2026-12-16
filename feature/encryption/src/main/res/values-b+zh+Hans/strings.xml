@@ -6,14 +6,14 @@
     <string name="encryption_summary_syncing">正在同步到云端</string>
     <string name="encryption_summary_needs_action">需要处理</string>
     <string name="encryption_status_label">备份加密</string>
-    <string name="encryption_off_description">云备份和保存到本机的备份文件目前没有加密。开启加密后，只有输入口令或恢复密钥才能打开。</string>
+    <string name="encryption_off_description">云备份和保存到本机的备份文件目前未加密。开启后，新的备份将加密；在其他设备上或重装应用后恢复时，需要口令或恢复密钥。</string>
     <string name="encryption_on_description">新的备份会先在本机加密，再保存或上传；上传到 OneDrive 的账单图片也会加密。在其他设备上恢复，或恢复用旧密钥加密的备份时，需要输入口令或恢复密钥。</string>
     <string name="encryption_syncing_description">有一项更改已保存在本机，正在同步到云端。完成前不能进行其他更改。</string>
     <string name="encryption_turn_on">开启加密</string>
 
     <string name="setup_intro_title">开启前请了解</string>
-    <string name="setup_intro_what">备份会先在本机加密，再保存或上传，只有用口令或恢复密钥才能打开。开启前的备份和 Excel 导出不会加密。</string>
-    <string name="setup_intro_loss">口令和恢复密钥都丢失后，任何人都无法打开加密的备份，Valnook 也不能。</string>
+    <string name="setup_intro_what">备份会先在本机加密，再保存或上传；在其他设备上或重装应用后恢复时，需要口令或恢复密钥。开启前的备份不会加密，Excel 导出始终不加密。</string>
+    <string name="setup_intro_loss">口令和恢复密钥都丢失后，更换设备或重装应用将无法恢复加密的备份，也无法更换主密钥或关闭加密。Valnook 无法找回口令或恢复密钥。</string>
     <string name="setup_intro_devices">请先把连接同一个 OneDrive 的所有设备升级到这个版本。旧版本无法读取加密的备份，还会继续上传未加密的备份，清理时也可能删掉加密的备份。</string>
     <string name="setup_intro_local_backup">开启前，建议先在“设置 › 备份与导出”保存一份本机备份，恢复它不需要口令。这份文件未加密，也不含账单图片，请妥善保管。</string>
     <string name="setup_intro_join">这个 OneDrive 文件夹里的备份已由另一台设备加密。输入它的口令或恢复密钥后，这台设备会使用同一个密钥。</string>
@@ -48,7 +48,7 @@
     <string name="setup_key_title">保存恢复密钥</string>
     <string name="setup_key_body">忘记口令时，可以用恢复密钥打开备份。它只显示这一次，请抄下来或存进密码管理器。</string>
     <string name="setup_key_copy">复制</string>
-    <string name="setup_key_copied">已复制。其他应用可能读取剪贴板，1 分钟后或离开这一步时会自动清除。</string>
+    <string name="setup_key_copied">已复制。约 1 分钟后或离开此步骤时清除；如切换到其他应用，返回 Valnook 后才会清除。</string>
     <string name="setup_key_copy_failed">复制失败。</string>
     <string name="setup_key_saved">已保存</string>
 
@@ -73,7 +73,7 @@
     <string name="error_key_file_invalid">OneDrive 中的密钥文件无效。</string>
     <string name="error_incompatible">由更新版本的 Valnook 创建，请先升级应用。</string>
     <string name="error_key_store_unavailable">暂时无法读取本机的密钥，请稍后再试。</string>
-    <string name="error_not_enough_memory">本机可用内存不足，无法打开密钥。请关闭其他应用后再试。</string>
+    <string name="error_not_enough_memory">Valnook 可用内存不足，无法打开密钥。请重启应用后重试。</string>
     <string name="error_demo_restricted">演示数据不能使用加密。</string>
     <string name="error_web_admin_active">请先结束网页端管理。</string>
     <string name="error_internal">操作失败。</string>
@@ -94,7 +94,7 @@
     <string name="action_rotate_body">会生成新的主密钥和恢复密钥并启用新口令，随后立即备份。这次备份校验通过后，用旧主密钥加密的云备份会被删除；保存在别处的备份仍能用旧的口令或恢复密钥打开。其他设备需要输入新口令才能继续备份。</string>
     <string name="action_rotate_pictures">已上传的账单图片不会重新加密：知道旧口令或恢复密钥、又能访问这个 OneDrive 的人仍能打开它们。之后上传的图片使用新密钥。</string>
     <string name="action_rotate_confirm">更换</string>
-    <string name="action_disable_body">关闭后，之后的备份不再加密，也不再带上卡片信息和 AI 密钥；OneDrive 中的账单图片会在之后的备份中恢复为未加密。以前的加密备份仍要用口令或恢复密钥恢复。连接同一个 OneDrive 的其他设备会收到询问。</string>
+    <string name="action_disable_body">关闭后，之后的备份不再加密，也不再包含卡片背面信息和 API Key；OneDrive 中的账单图片将在之后的备份中恢复为未加密。以前的加密备份仍需口令或恢复密钥才能恢复。连接同一 OneDrive 的其他设备将收到询问。</string>
     <string name="action_disable_confirm">关闭</string>
     <string name="action_regenerate_note">旧恢复密钥仍能打开以前的备份。</string>
 
@@ -163,7 +163,7 @@
     <string name="card_backs_failed">操作没有完成，请重试。</string>
     <string name="card_backs_title">卡背信息</string>
     <string name="app_lock_label">启动锁</string>
-    <string name="app_lock_description">打开应用，或离开 30 秒后返回时，需要验证指纹或锁屏。分享记账不用验证，但看不到已有的账务。</string>
+    <string name="app_lock_description">打开应用，或离开 30 秒后返回时，需验证指纹、面容或锁屏密码。分享记账无需验证，但无法查看已有账务。</string>
     <string name="app_lock_no_screen_lock">没有锁屏时无法开启，请在系统设置中设置锁屏。</string>
     <string name="app_lock_inactive">暂不生效</string>
     <string name="app_lock_inactive_description">锁屏已移除，启动锁暂不生效，重新设置锁屏后恢复。</string>
@@ -177,5 +177,5 @@
     <string name="sync_quote_keys_label">备份时带上价格数据源的 API Key</string>
     <string name="sync_quote_keys_description">EODHD 和 Finnhub 的 API Key，只放进加密备份。恢复时，会用备份中的 API Key 替换本机的。</string>
     <string name="sync_needs_encryption">开启备份加密后可用。</string>
-    <string name="notice_sync_stopped">之前的备份里仍有这些信息，云端的会在之后 %1$d 次备份中被替换。</string>
+    <string name="notice_sync_stopped">之前的备份仍包含这些信息。云端的备份会在之后成功完成 %1$d 次备份后清理，另行保存的备份文件需自行删除。</string>
 </resources>

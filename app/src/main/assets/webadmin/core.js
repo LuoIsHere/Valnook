@@ -202,7 +202,7 @@ Object.assign(copy["zh-CN"], {
   changed: "数据已更新。当前编辑内容已保留；关闭后刷新。", refreshFailed: "已保存，但页面刷新失败。请点击刷新。",
   system: "跟随系统", light: "浅色", dark: "深色", icon: "账户图标", upload: "上传图片", imageHint: "图片将居中裁切为圆形图标，拖动预览调整位置。",
   imageError: "请选择不超过 32 MB 的有效图片。", incomplete: "部分币种缺少汇率，汇总可能不完整", connectionRequired: "连接恢复后才能保存。",
-  STALE_GENERATION: "账本已变化。请关闭编辑并刷新，核对数据后重新保存。", preview: "图标预览", zoom: "缩放", updateAvailable: "数据已更新", confirmResult: "确认保存结果"
+  STALE_GENERATION: "数据已变化。请关闭编辑并刷新，核对数据后重新保存。", preview: "图标预览", zoom: "缩放", updateAvailable: "数据已更新", confirmResult: "确认保存结果"
 });
 Object.assign(copy.en, {
   idleWarning: "Disconnecting due to inactivity", continueSession: "Continue", idleEnded: "Session ended after 5 minutes without activity. Start again on your phone.",
@@ -211,7 +211,7 @@ Object.assign(copy.en, {
   changed: "Data updated. Your draft is preserved; close it to refresh.", refreshFailed: "Saved, but refresh failed. Choose Refresh.",
   system: "System", light: "Light", dark: "Dark", icon: "Account icon", upload: "Upload image", imageHint: "Drag the preview to adjust the circular crop.",
   imageError: "Choose a valid image up to 32 MB.", incomplete: "Some exchange rates are missing; totals may be incomplete", connectionRequired: "Wait for the connection to recover before saving.",
-  STALE_GENERATION: "The ledger changed. Close the editor and refresh, then review before saving.", preview: "Icon preview", zoom: "Zoom", updateAvailable: "Data updated", confirmResult: "Check save result"
+  STALE_GENERATION: "The data changed. Close the editor and refresh, then review before saving.", preview: "Icon preview", zoom: "Zoom", updateAvailable: "Data updated", confirmResult: "Check save result"
 });
 
 const domainMessages = {
@@ -329,7 +329,7 @@ const v2 = {
   deleteDepositOpen: ["开立时扣除的本金 {amount} 将退回子账户。", "The principal taken at opening, {amount}, goes back to the subaccount."],
   deleteDepositClose: ["结算时转入的本息 {amount} 将从子账户扣回。", "The principal and interest paid in at settling, {amount}, come out of the subaccount."],
   deleteDepositUnchanged: ["余额不变。", "No balance changes."], depositDeleted: ["存单已删除", "Deposit deleted"],
-  deleteGroupTitle: ["删除分组“{name}”？", "Delete group “{name}”?"], deleteSubaccountTitle: ["删除子账户“{name}”", "Delete subaccount “{name}”"],
+  deleteGroupTitle: ["删除分类“{name}”？", "Delete group “{name}”?"], deleteSubaccountTitle: ["删除子账户“{name}”", "Delete subaccount “{name}”"],
   billsKept: ["{n} 笔账单会保留，账户显示为已删除。", "{n} bills stay, showing this account as deleted.", "{n} bill stays, showing this account as deleted."],
   deleteTradeMessage: ["持仓数量、成本和盈亏会重新计算。此操作无法撤销。", "Holdings, cost and profit are recalculated. This cannot be undone."],
   deleted: ["已删除", "Deleted"], deletedName: ["已删除“{name}”", "Deleted “{name}”"], deleting: ["正在删除…", "Deleting…"], depositOpened: ["存单已开立", "Deposit opened"],
@@ -377,8 +377,8 @@ const v2 = {
   reconnectingShort: ["重新连接中", "Reconnecting"], recordTrade: ["记录交易", "Record trade"], recordsSub: ["现金、定期和交易的全部流水", "Every cash, deposit and trade entry"],
   savePrices: ["保存价格", "Save prices"], searchAccounts: ["搜索账户或备注", "Search accounts or notes"], searchInstrumentHint: ["名称、代码或币种", "Name, symbol or currency"],
   searchRecords: ["搜索备注、标的、账户", "Search notes, instruments, accounts"], select: ["选择", "Select"],
-  settleIntoMessage: ["本金和利息将转入“{name}”。结算后存单不能再修改。", "Principal and interest go to “{name}”. A settled deposit cannot be changed."],
-  settleOnlyMessage: ["只记录结算，不改变余额。结算后存单不能再修改。", "Only the settlement is recorded; no balance changes. A settled deposit cannot be changed."],
+  settleIntoMessage: ["本金和利息将转入“{name}”。结算后，网页端无法再修改该存单。", "Principal and interest go to “{name}”. Once settled, the deposit cannot be changed here."],
+  settleOnlyMessage: ["只记录结算，不改变余额。结算后，网页端无法再修改该存单。", "Only the settlement is recorded; no balance changes. Once settled, the deposit cannot be changed here."],
   settleTitle: ["结算这笔存单？", "Settle this deposit?"], settleTo: ["结算转入", "Settle into"], settleToHint: ["结算时本金和利息转入所选子账户", "Principal and interest go here when settled"],
   shareLimitOf: ["共享“{name}”的额度", "Share the limit of “{name}”"], shareOf: ["占", "Share"], sharedWith: ["与 {n} 张卡共享", "Shared with {n} cards", "Shared with {n} card"],
   sharesLimitOf: ["共享“{name}”额度", "Shares the limit of “{name}”"], showOnAccountsHint: ["关闭后余额仍计入合计", "Still counted in totals when hidden"],
@@ -411,7 +411,7 @@ const v3 = {
   sameAsLastMonth: ["和上月持平", "Same as last month"], moreThanLastMonth: ["比上月多 {amount}", "{amount} more than last month"], lessThanLastMonth: ["比上月少 {amount}", "{amount} less than last month"],
   expense: ["支出", "Expense"], income: ["收入", "Income"], transfer: ["转账", "Transfer"], refund: ["退款", "Refund"], reimbursement: ["报销回款", "Reimbursement"],
   notCounted: ["不计入", "Not counted"], refundedShort: ["已退", "Refunded"], reimbursedShort: ["已报", "Paid back"], pendingShort: ["待回款", "To be paid back"],
-  waived: ["已放弃回款", "Given up"], notYetPosted: ["未入账", "Not yet posted"], deletedAccount: ["已删除的账户", "Deleted account"], noAccount: ["不记账户", "No account"],
+  waived: ["已放弃回款", "Given up"], notYetPosted: ["未来日期", "Future date"], deletedAccount: ["已删除的账户", "Deleted account"], noAccount: ["不计入账户", "No account"],
   externalAccount: ["外部账户", "External account"], billCount: ["{n} 笔", "{n} bills", "{n} bill"], viewOnly: ["仅可查看", "View only"], balanceShort: ["结余", "Balance"],
   savedByDiscounts: ["优惠共省", "Saved by discounts"], pendingReimbursement: ["待回款", "To be paid back"], pendingCount: ["{n} 笔 · 全部月份", "{n} bills · all months", "{n} bill · all months"],
   nonePending: ["没有待回款", "Nothing to be paid back"], filteredCount: ["已筛选 · {n} 笔", "Filtered · {n} bills", "Filtered · {n} bill"], ratesMissingLeftOut: ["没有汇率的币种未计入合计。", "Currencies without a rate are left out of the totals."],

@@ -22,7 +22,7 @@
     <string name="statistics_by_account">By account</string>
     <string name="statistics_by_asset_type">By asset type</string>
     <string name="statistics_by_currency">By currency</string>
-    <string name="statistics_negative_left_out">Accounts below zero are left out</string>
+    <string name="statistics_negative_left_out">Items below zero are left out</string>
     <string name="statistics_type_default">Uncategorized</string>
     <string name="statistics_distribution_total">Total</string>
     <string name="statistics_distribution_empty">No data</string>

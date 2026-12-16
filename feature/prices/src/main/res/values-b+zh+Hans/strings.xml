@@ -69,7 +69,7 @@
     <string name="prices_update_now">立即更新</string>
 
     <string name="prices_connection_title">连接检测</string>
-    <string name="prices_connection_body">检测本设备能否连接 EODHD 和 Finnhub，并验证已保存的 API Key。将向每项服务发送一次请求，不消耗 EODHD 的调用次数。</string>
+    <string name="prices_connection_body">检测本机能否连接 EODHD 和 Finnhub，并验证已保存的 API Key。将向每项服务发送一次请求，不消耗 EODHD 的调用次数。如已开启每日更新，验证通过后可能立即更新价格。</string>
     <string name="prices_connection_start">开始检测</string>
     <string name="prices_connection_running">正在检测…</string>
     <string name="prices_connection_waiting">正在连接…</string>
@@ -85,7 +85,7 @@
 
     <string name="prices_notice_title">每日更新说明</string>
     <string name="prices_notice_source">数据来源：美股和美国 ETF 的收盘价来自 Finnhub（finnhub.io），通过您自己的账户获取。</string>
-    <string name="prices_notice_when">联网时机：每个美股交易日的收盘价在 %1$s 后可获取，此后首次打开应用时，应用会为每个标的发送一次请求。开启每日更新、验证 API Key 或手动更新时也会发送请求。请求失败后，会在再次打开或回到应用时重试，两次尝试至少间隔 30 分钟。</string>
+    <string name="prices_notice_when">联网时机：每个美股交易日的收盘价在 %1$s 后可获取，此后首次打开应用时，应用会为每个标的发送一次请求。开启每日更新、验证 API Key 或手动更新时也会发送请求。因网络或服务出错而失败时，会在再次打开或回到应用时重试，两次尝试至少间隔 30 分钟。</string>
     <string name="prices_notice_sent">发送的数据：各标的在 Finnhub 的代码和您的 API Key。服务提供方及网络中间方可获知您的 IP 地址和请求时间。</string>
     <string name="prices_notice_not_sent">不发送的数据：持仓、成本、账户、交易等任何财务记录。</string>
     <string name="prices_notice_storage">数据保存：获取的收盘价保存在本机数据库中，并随备份一同保存。</string>

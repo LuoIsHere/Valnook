@@ -59,7 +59,7 @@
     <string name="shortcut_new_bill_long">Add a bill</string>
     <string name="shortcut_ai_chat">AI bookkeeping</string>
     <string name="shortcut_ai_chat_long">Record with AI</string>
-    <string name="shortcut_ai_unavailable">AI bookkeeping is off or has not passed its checks, so the bill page opened instead.</string>
+    <string name="shortcut_ai_unavailable">The AI chat isn\'t available, so the bill page opened instead. Check Settings › AI.</string>
     <string name="shortcut_ai_unavailable_ok">OK</string>
     <string name="share_original_trashed">Screenshot moved to the trash</string>
     <string name="share_saved_original_trashed">Bill saved; screenshot moved to the trash</string>
@@ -76,7 +76,7 @@
     <string name="title_bill_stats_expense">Expense statistics</string>
     <string name="title_bill_stats_income">Income statistics</string>
     <string name="app_lock_title">Valnook is locked</string>
-    <string name="app_lock_message">Unlock with your fingerprint or screen lock.</string>
+    <string name="app_lock_message">Unlock with your fingerprint, face or screen lock.</string>
     <string name="app_lock_failed">Verification did not complete.</string>
     <string name="app_lock_unlock">Unlock</string>
     <string name="app_lock_prompt_title">Unlock Valnook</string>

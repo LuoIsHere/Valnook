@@ -136,7 +136,7 @@ class OnboardingTest {
         rule.onNodeWithContentDescription(text(R.string.onboarding_back)).performClick()
         goFinance()
         rule.onNodeWithTag("onboarding-finish").assertIsNotEnabled()
-        // Finishing needs a base, so the settings page's "everything else works" line must not show here.
+        // Finishing needs a base, so the settings page's line about going without one must not show here.
         rule.onNodeWithText(text(R.string.onboarding_no_base)).assertIsDisplayed()
         rule.onNodeWithText(text(SettingsR.string.settings_no_base)).assertDoesNotExist()
         rule.onNodeWithTag("fx-base").performTouchInput { click(center) }

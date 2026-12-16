@@ -68,8 +68,7 @@ internal fun AssetDistributionSection(vm: DistributionViewModel) {
     Column(Modifier.fillMaxWidth().testTag("statistics-distribution"), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         Text(stringResource(R.string.statistics_distribution), Modifier.padding(start = 4.dp, top = Space.sm).semantics { heading() },
             style = MaterialTheme.typography.titleMedium)
-        DistributionCard("accounts", stringResource(R.string.statistics_by_account), value.accounts, value.currency,
-            note = stringResource(R.string.statistics_negative_left_out))
+        DistributionCard("accounts", stringResource(R.string.statistics_by_account), value.accounts, value.currency)
         DistributionCard("types", stringResource(R.string.statistics_by_asset_type),
             value.assetTypes.map { if (AssetTypeRules.isDefaultName(it.label)) it.copy(label = uncategorized) else it }, value.currency)
         DistributionCard("currencies", stringResource(R.string.statistics_by_currency), value.currencies, value.currency)
@@ -82,7 +81,7 @@ internal fun AssetDistributionSection(vm: DistributionViewModel) {
  * its share in the middle; tapping it again lets go.
  */
 @Composable
-private fun DistributionCard(key: String, title: String, all: List<DistributionPart>, currency: Currency?, note: String? = null) {
+private fun DistributionCard(key: String, title: String, all: List<DistributionPart>, currency: Currency?) {
     // Two accounts may share a name: the n-th part with a label is told apart by n.
     val parts = remember(all) {
         val seen = mutableMapOf<String, Int>()
@@ -101,7 +100,8 @@ private fun DistributionCard(key: String, title: String, all: List<DistributionP
             verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Column(Modifier.padding(horizontal = Space.cardInset)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.statistics_negative_left_out), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (parts.isEmpty()) {
                 Text(stringResource(R.string.statistics_distribution_empty), Modifier.fillMaxWidth().padding(Space.cardInset),

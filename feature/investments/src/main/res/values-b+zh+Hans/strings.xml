@@ -15,7 +15,7 @@
     <string name="investment_open_account">查看 %1$s 持仓与记录</string>
     <string name="investment_realized_value">已实现盈亏 %1$s</string>
     <string name="investment_unrealized_value">浮动盈亏 %1$s</string>
-    <string name="investment_partial_summary">部分汇总 · 请检查主币种或成本记录</string>
+    <string name="investment_partial_summary">部分汇总 · 请检查主币种、汇率或成本记录</string>
     <string name="investment_current_holdings">当前持仓</string>
     <string name="investment_no_holdings">暂无持仓</string>
     <string name="investment_add_to_account">选择标的</string>
@@ -47,7 +47,7 @@
     <string name="investment_cash_missing">请先创建同币种的子账户</string>
     <string name="investment_cash_account">子账户</string>
     <string name="investment_cash_change">本次该账户现金变化 %1$s</string>
-    <string name="investment_history_conflict">修改会使历史持仓为负，请核对日期和份额。</string>
+    <string name="investment_history_conflict">更改后历史记录不成立：持仓为负，或派息之前没有买入。请核对日期和份额。</string>
     <string name="investment_unknown_result">保存结果待确认，请重试；不会重复记账。</string>
     <string name="instrument_load_failed">标的加载失败</string>
     <string name="instrument_loading">正在加载标的</string>
@@ -93,7 +93,7 @@
     </plurals>
     <string name="instrument_delete">删除标的</string>
     <string name="instrument_delete_confirm">删除</string>
-    <string name="instrument_delete_simple">确定删除“%1$s”吗？它没有交易记录。</string>
+    <string name="instrument_delete_simple">确定删除“%1$s”吗？该标的没有交易记录，其历史价格和价格数据源关联将一并删除。</string>
     <string name="instrument_delete_scope">将删除它在 %1$d 个账户中的持仓、%2$d 笔交易记录和 %3$d 条历史价格。</string>
     <string name="instrument_delete_value">当前市值 %1$s 将从净资产中移除。</string>
     <string name="instrument_delete_cash">交易产生的 %1$d 条现金流水会保留，现金余额不变；历史统计会重新计算。</string>
@@ -197,7 +197,7 @@
         <item quantity="other">可能缺少 %1$d 个交易日的收盘价，可在“投资品价格自动更新”中补齐。</item>
     </plurals>
     <string name="instrument_quote_settings">前往“投资品价格自动更新”</string>
-    <string name="instrument_quote_manual">未开启每日更新。价格可手动修改，也可点按右上角的时钟图标从 EODHD 获取。</string>
+    <string name="instrument_quote_manual">未开启每日更新。价格可手动修改，也可点按“价格数据源”右侧的时钟图标，从 EODHD 获取。</string>
     <string name="instrument_quote_manual_only">未开启每日更新，价格需手动修改。</string>
     <string name="instrument_history_action">从 EODHD 获取历史收盘价</string>
     <string name="instrument_history_title">获取历史收盘价</string>

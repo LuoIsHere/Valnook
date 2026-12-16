@@ -6,14 +6,14 @@
     <string name="encryption_summary_syncing">Syncing to OneDrive</string>
     <string name="encryption_summary_needs_action">Needs attention</string>
     <string name="encryption_status_label">Backup encryption</string>
-    <string name="encryption_off_description">Backups to OneDrive and backup files saved on this device are not encrypted. With encryption on, they open only with your passphrase or recovery key.</string>
+    <string name="encryption_off_description">Backups to OneDrive and backup files saved on this device are not encrypted. With encryption on, new backups are encrypted, and restoring one on another device or after reinstalling the app needs your passphrase or recovery key.</string>
     <string name="encryption_on_description">New backups are encrypted on this device before they are saved or uploaded, and so are bill pictures uploaded to OneDrive. Restoring on another device, or a backup made with an older key, asks for the passphrase or recovery key.</string>
     <string name="encryption_syncing_description">A change is saved on this device and is still on its way to OneDrive. Other changes wait until it is done.</string>
     <string name="encryption_turn_on">Turn on encryption</string>
 
     <string name="setup_intro_title">Before you turn it on</string>
-    <string name="setup_intro_what">Backups are encrypted on this device before they are saved or uploaded. They open only with your passphrase or your recovery key. Earlier backups and Excel exports are not encrypted.</string>
-    <string name="setup_intro_loss">If you lose both the passphrase and the recovery key, nobody can open the encrypted backups, Valnook included.</string>
+    <string name="setup_intro_what">Backups are encrypted on this device before they are saved or uploaded. Restoring one on another device or after reinstalling the app needs your passphrase or recovery key. Earlier backups are not encrypted, and Excel exports never are.</string>
+    <string name="setup_intro_loss">If you lose both the passphrase and the recovery key, encrypted backups can\'t be restored on another device or after reinstalling the app, and you can\'t replace the key or turn encryption off. Valnook can\'t recover either of them.</string>
     <string name="setup_intro_devices">Update Valnook on every device connected to the same OneDrive first. Older versions can\'t read encrypted backups, keep uploading unencrypted ones, and may delete encrypted ones when they clean up.</string>
     <string name="setup_intro_local_backup">Before you turn it on, consider saving a local backup in Settings › Backup &amp; export; restoring it needs no passphrase. The file is not encrypted and holds no bill pictures, so keep it somewhere safe.</string>
     <string name="setup_intro_join">Another device already encrypts the backups in this OneDrive folder. Enter its passphrase or recovery key and this device uses the same key.</string>
@@ -48,7 +48,7 @@
     <string name="setup_key_title">Save your recovery key</string>
     <string name="setup_key_body">If you forget the passphrase, this key opens your backups. It is shown only now: write it down or keep it in a password manager.</string>
     <string name="setup_key_copy">Copy</string>
-    <string name="setup_key_copied">Copied. Other apps may read the clipboard; it is cleared after a minute or when you leave this step.</string>
+    <string name="setup_key_copied">Copied. It is cleared after about a minute or when you leave this step; if you switch to another app, only once you return to Valnook.</string>
     <string name="setup_key_copy_failed">Couldn\'t copy.</string>
     <string name="setup_key_saved">I\'ve saved it</string>
 
@@ -74,7 +74,7 @@
     <string name="error_key_file_invalid">The key file in OneDrive is not valid.</string>
     <string name="error_incompatible">Made by a newer version of Valnook. Update the app first.</string>
     <string name="error_key_store_unavailable">The key on this device could not be read just now. Try again in a moment.</string>
-    <string name="error_not_enough_memory">This device does not have enough free memory to open the key. Close other apps and try again.</string>
+    <string name="error_not_enough_memory">Valnook does not have enough free memory to open the key. Restart the app and try again.</string>
     <string name="error_demo_restricted">Not available with demo data.</string>
     <string name="error_web_admin_active">End Web administration first.</string>
     <string name="error_internal">Something went wrong.</string>
@@ -95,7 +95,7 @@
     <string name="action_rotate_body">This creates a new key and recovery key, switches to the new passphrase, and backs up right away. Once that backup is checked, OneDrive backups made with the old key are deleted; backups saved elsewhere still open with the old passphrase or recovery key. Other devices ask for the new passphrase before they back up again.</string>
     <string name="action_rotate_pictures">Bill pictures already uploaded are not encrypted again: anyone with the old passphrase or recovery key and access to this OneDrive can still open them. Pictures uploaded later use the new key.</string>
     <string name="action_rotate_confirm">Replace</string>
-    <string name="action_disable_body">Later backups are not encrypted and no longer include card details or the AI key, and they turn the bill pictures in OneDrive back into plain files. Encrypted backups made before still need the passphrase or recovery key to restore. Other devices on the same OneDrive are asked what to do.</string>
+    <string name="action_disable_body">Later backups are not encrypted and no longer include card details or API keys, and they turn the bill pictures in OneDrive back into plain files. Encrypted backups made before still need the passphrase or recovery key to restore. Other devices on the same OneDrive are asked what to do.</string>
     <string name="action_disable_confirm">Turn off</string>
     <string name="action_regenerate_note">The old recovery key still opens backups made before.</string>
 
@@ -164,7 +164,7 @@
     <string name="card_backs_failed">Could not finish. Try again.</string>
     <string name="card_backs_title">Card back details</string>
     <string name="app_lock_label">App lock</string>
-    <string name="app_lock_description">Opening the app, or coming back after 30 seconds away, asks for a fingerprint or the screen lock. Sharing into Valnook works without it but shows nothing already recorded.</string>
+    <string name="app_lock_description">Opening the app, or coming back after 30 seconds away, asks for a fingerprint, your face or the screen lock. Sharing into Valnook works without it but shows nothing already recorded.</string>
     <string name="app_lock_no_screen_lock">It cannot be turned on without a screen lock. Set one in the system settings.</string>
     <string name="app_lock_inactive">Not in effect</string>
     <string name="app_lock_inactive_description">The screen lock was removed, so the app lock does not apply until one is set again.</string>
@@ -179,5 +179,5 @@
     <string name="sync_quote_keys_description">The EODHD and Finnhub API keys, in encrypted backups only. A restore replaces this device\'s keys with the ones in the backup.</string>
     <string name="sync_needs_encryption">Available once backup encryption is on.</string>
     <!-- The count is how many backups OneDrive keeps, always more than one. -->
-    <string name="notice_sync_stopped" tools:ignore="PluralsCandidate">Backups made before still hold it. In OneDrive they are replaced over the next %1$d backups.</string>
+    <string name="notice_sync_stopped" tools:ignore="PluralsCandidate">Earlier backups still hold it. Those in OneDrive are removed after %1$d more successful backups; backup files saved elsewhere are yours to delete.</string>
 </resources>

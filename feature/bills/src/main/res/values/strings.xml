@@ -34,7 +34,7 @@
     <string name="bill_date">Date</string>
     <string name="bill_day_before">2 days ago</string>
     <string name="bill_delete">Delete</string>
-    <string name="bill_delete_message">Its accounts go back to the balances before this bill.</string>
+    <string name="bill_delete_message">This bill\'s effect on account balances will be undone.</string>
     <string name="bill_delete_title">Delete this bill?</string>
     <string name="bill_deleted_account">Deleted account</string>
     <string name="bill_discount">Discount</string>
@@ -47,7 +47,7 @@
     <string name="bill_favorites">Pinned</string>
     <string name="bill_favorites_hint">Tap a star to pin an account at the top.</string>
     <string name="bill_fee">Fee</string>
-    <string name="bill_future">Not yet booked</string>
+    <string name="bill_future">Future date</string>
     <string name="bill_income">Income</string>
     <string name="bill_key_delete">Delete; hold to clear</string>
     <string name="bill_manage_categories">Edit</string>
@@ -135,7 +135,7 @@
     </plurals>
     <string name="bill_category_delete_move">Move them to another category</string>
     <string name="bill_category_delete_bills">Delete these bills</string>
-    <string name="bill_category_delete_bills_detail">Balances stay as they are: the account entries remain as “Deleted bill”. Their refunds and reimbursements are deleted too.</string>
+    <string name="bill_category_delete_bills_detail">Balances stay as they are: the account entries remain as “Deleted bill”. The pictures, refunds and reimbursements of these bills are deleted too.</string>
     <string name="bill_reimbursable_pill">To be paid back</string>
     <string name="bill_not_reimbursable_pill">Not to be paid back</string>
     <string name="bill_payer">Paid back by</string>
