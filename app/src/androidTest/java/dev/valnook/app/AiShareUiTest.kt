@@ -21,6 +21,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
+import dev.valnook.app.quick.RestrictedEntryActivity
 import dev.valnook.app.share.ShareActivity
 import dev.valnook.app.share.EntryRoot
 import dev.valnook.app.share.EntryStart
@@ -433,6 +434,65 @@ class AiShareUiTest {
         assertTrue(ScriptedAiTransport.requests.isEmpty())
         val bill = runBlocking { graph.bills!!.observeSearch("合成停车费").first().single() }
         assertEquals(1_500L, bill.amountMinor)
+    }
+
+    // The page is made again by a rotation, a changed language or theme, or a return after the process ended.
+
+    @Test fun a_shared_bill_page_made_again_keeps_what_was_entered() {
+        share("合成停车费 15")
+        waitTag("bill-editor")
+        listOf("D1", "D5").forEach { rule.onNodeWithTag("bill-key-$it").performClick() }
+        rule.onNodeWithTag("bill-category-transport").performClick()
+        rule.onNodeWithTag("bill-note").performTextReplacement("合成停车费 改过")
+        scenario!!.recreate()
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-note").assertTextContains("合成停车费 改过")
+        rule.onNodeWithTag("bill-confirm").performClick()
+        rule.waitUntil(8_000) { closed() }
+        val bill = runBlocking { graph.bills!!.observeSearch("合成停车费").first().single() }
+        assertEquals(1_500L to "合成停车费 改过", bill.amountMinor to bill.note)
+    }
+
+    @Test fun shared_pictures_are_on_the_bill_once_after_the_page_is_made_again() {
+        share(pictures = listOf(picture(Color.RED), picture(Color.BLUE)))
+        waitTag("bill-editor-image-1")
+        rule.onNodeWithTag("bill-note").performTextReplacement("合成小票")
+        rule.onNodeWithTag("bill-editor-image-remove-1").performClick()
+        rule.waitUntil(8_000) { rule.onAllNodesWithTag("bill-editor-image-1").fetchSemanticsNodes().isEmpty() }
+        scenario!!.recreate()
+        waitTag("bill-editor-image-0")
+        // The picture taken off stays off: the share is not read a second time.
+        rule.onNodeWithTag("bill-note").assertTextContains("合成小票")
+        rule.onNodeWithTag("bill-editor-image-1").assertDoesNotExist()
+    }
+
+    @Test fun a_draft_open_in_the_bill_page_stays_open_when_the_page_is_made_again() {
+        enableAi(pictures = false)
+        drafts("""{"type":"EXPENSE","amount":"25","currency":"CNY","category_id":${category("food")},"account_id":$cashId,"note":"合成午餐"}""")
+        share("合成午餐 25 元")
+        waitTag("ai-draft-d1-pending")
+        rule.onNodeWithTag("ai-draft-d1-edit").performClick()
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-note").performTextReplacement("合成午餐 改过")
+        scenario!!.recreate()
+        waitTag("bill-editor")
+        rule.onNodeWithTag("bill-note").assertTextContains("合成午餐 改过")
+        rule.onNodeWithTag("bill-confirm").performClick()
+        // Saved under the draft's own operation, so its card knows; the share was not sent again.
+        waitTag("ai-draft-d1-confirmed")
+        assertEquals(1, ScriptedAiTransport.requests.size)
+        val bill = runBlocking { graph.bills!!.observeSearch("合成午餐").first().single() }
+        assertEquals(2_500L to "合成午餐 改过", bill.amountMinor to bill.note)
+    }
+
+    @Test fun a_bill_page_asked_for_while_locked_keeps_what_was_entered_when_made_again() {
+        ActivityScenario.launch<RestrictedEntryActivity>(RestrictedEntryActivity.intent(context, QuickLaunchTarget.MANUAL)).use { page ->
+            waitTag("bill-editor")
+            rule.onNodeWithTag("bill-note").performTextReplacement("合成停车费")
+            page.recreate()
+            waitTag("bill-editor")
+            rule.onNodeWithTag("bill-note").assertTextContains("合成停车费")
+        }
     }
 
     /** The bill page's currency picker names the base currency set up before, not that none is set. */

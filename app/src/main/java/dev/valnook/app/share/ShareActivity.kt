@@ -13,6 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -185,10 +186,23 @@ internal data class SharedContent(val text: String, val pictures: List<Uri>) {
     }
 }
 
-/** A bill page opened from the share: a draft's form under its operation, or the share as it came. */
-/** The bill page in the share: a new bill from [prefill], or saved bill [billId] to change again. */
+/**
+ * The bill page in the share: a new bill from [prefill] (a draft's form under its [operation], or the share as it
+ * came), or saved bill [billId] to change again. [key] names its view model, whose saved state holds the form.
+ */
 private data class EditorRequest(val key: Int, val prefill: String?, val operation: String?, val closesShare: Boolean,
     val billId: Long? = null)
+
+/**
+ * Keeps the open bill page through the activity being made again, so the form is found under the same key. Only for
+ * the same [session]: demo data ends with the process, and a form on its accounts means nothing to the real data.
+ */
+private fun editorSaver(session: String) = listSaver<EditorRequest?, Any?>(
+    save = { it?.run { listOf(session, key, prefill, operation, closesShare, billId) }.orEmpty() },
+    restore = {
+        if (it[0] != session) null
+        else EditorRequest(it[1] as Int, it[2] as String?, it[3] as String?, it[4] as Boolean, it[5] as Long?)
+    })
 
 /** What a page outside the main screen opens with. */
 internal sealed interface EntryStart {
@@ -248,7 +262,9 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
         var asking by rememberSaveable { mutableStateOf(offered && shared.pictures.isNotEmpty() && !AiNotices.picturesSeen(context)) }
         var declined by rememberSaveable { mutableStateOf(false) }
         val useAi = offered && !declined
-        var editor by remember { mutableStateOf<EditorRequest?>(null) }
+        var editor by rememberSaveable(stateSaver = remember(graph.sessionId) { editorSaver(graph.sessionId) }) {
+            mutableStateOf<EditorRequest?>(null)
+        }
         var nextKey by rememberSaveable { mutableIntStateOf(0) }
         var chatToolbar by remember { mutableStateOf<AiChatToolbarState?>(null) }
 
