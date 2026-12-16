@@ -222,9 +222,10 @@ internal class QuoteActions(private val engine: QuoteSyncEngine, private val ser
     }
 
     /**
-     * Stores [series] for the instrument. With [replace] the typed prices from its first day on go. [gaps] are settled
-     * by whatever came back, since a day EODHD has no close for had none, except those before the first day of an
-     * answer that stopped short.
+     * Stores [series] for the instrument. With [replace] the typed prices from its first day on go; otherwise only the
+     * days missing in [gaps] are stored, as one request also brings the days between two gaps. [gaps] are settled by
+     * whatever came back, since a day EODHD has no close for had none, except those before the first day of an answer
+     * that stopped short.
      */
     private suspend fun store(restore: String?, instrumentId: Long, symbol: String, series: QuotedSeries,
         replace: Boolean, gaps: List<QuoteGapEntity>): QuoteFetchResult {
@@ -232,10 +233,12 @@ internal class QuoteActions(private val engine: QuoteSyncEngine, private val ser
         val servedAt = series.servedAtMs ?: now
         // Asia's close can come before the day has begun in the Americas. Dated ahead of now it would outrank every
         // price until then, so it is left for the next time.
-        val closes = QuoteRecords.finalCloses(series.closes, symbol, servedAt)
+        val served = QuoteRecords.finalCloses(series.closes, symbol, servedAt)
             .filter { records.startOf(it.epochDay) <= servedAt }
         val settled = if (!series.truncated) gaps
-            else gaps.filter { gap -> closes.isNotEmpty() && gap.from_day >= closes.first().epochDay }
+            else gaps.filter { gap -> served.isNotEmpty() && gap.from_day >= served.first().epochDay }
+        val closes = if (replace) served
+            else served.filter { close -> gaps.any { close.epochDay in it.from_day..it.to_day } }
         try {
             gate.write {
                 db.withTransaction {
@@ -248,7 +251,8 @@ internal class QuoteActions(private val engine: QuoteSyncEngine, private val ser
                         services.commands.execute(ApplyQuotedCloses(UUID.randomUUID().toString(), instrumentId,
                             instrument.revision, QuoteProviderId.EODHD, closes,
                             replaceFrom = closes.first().epochDay.takeIf { replace }), CommandSource.SYSTEM)
-                        db.quotes().fillGapsWithin(instrumentId, closes.first().epochDay, closes.last().epochDay)
+                        if (replace)
+                            db.quotes().fillGapsWithin(instrumentId, closes.first().epochDay, closes.last().epochDay)
                     }
                     if (settled.isNotEmpty()) db.quotes().setGapStatus(settled.map { it.id }, QuoteGapStatus.FILLED)
                     val previous = db.quotes().instrumentState(instrumentId)?.last_close_day

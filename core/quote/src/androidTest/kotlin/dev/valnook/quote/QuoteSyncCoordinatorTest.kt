@@ -394,6 +394,26 @@ class QuoteSyncCoordinatorTest {
         assertEquals(70_300_000L, db.instruments().instrument(spy)!!.current_price_e5)
     }
 
+    @Test
+    fun filling_two_gaps_leaves_the_close_between_them_as_it_was() = runBlocking {
+        val spy = instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        enable()
+        // Opened on Monday, Wednesday and Friday: Tuesday and Thursday are missing.
+        for ((date, close) in listOf(7 to "700", 9 to "702", 11 to "704")) {
+            at("2026-12-${date.toString().padStart(2, '0')}T22:30:00Z")
+            finnhubQuotes["SPY"] = close to closeTime(day(12, date))
+            coordinator.sync(QuoteSyncTrigger.START)
+        }
+        val gap = actions.observeGaps().first().single()
+        assertEquals(listOf(day(12, 8), day(12, 10)), gap.days)
+        eodhdCloses["SPY.US"] = mapOf("2026-12-08" to "701", "2026-12-09" to "999", "2026-12-10" to "703")
+        assertEquals(2, actions.fillGaps(gap.ids).result.stored)
+        val closes = prices(spy).filter { it.third != "MANUAL" }
+        assertEquals(listOf("FINNHUB", "EODHD", "FINNHUB", "EODHD", "FINNHUB"), closes.map { it.third })
+        assertEquals(listOf(70_000_000L, 70_100_000L, 70_200_000L, 70_300_000L, 70_400_000L), closes.map { it.second })
+        assertTrue(actions.observeGaps().first().isEmpty())
+    }
+
     /** Monday's and Thursday's closes for [symbols], which leaves Tuesday and Wednesday missing. */
     private suspend fun missTuesdayAndWednesday(vararg symbols: String) {
         symbols.forEach { instrument(it, InstrumentQuoteLink("$it.US", it, autoUpdate = true)) }
