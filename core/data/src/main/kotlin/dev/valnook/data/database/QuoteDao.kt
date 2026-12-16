@@ -26,6 +26,14 @@ interface QuoteDao {
     @Query("SELECT * FROM instrument_quote_links ORDER BY instrument_id")
     fun observeLinks(): Flow<List<InstrumentQuoteLinkEntity>>
 
+    /**
+     * Whether the instrument's price updates daily now, so nothing else may set it: its own daily update and this
+     * device's switch are both on. Off at the switch, the instrument keeps its setting for when it is on again.
+     */
+    @Query("""SELECT EXISTS(SELECT 1 FROM instrument_quote_links q JOIN quote_local_state l ON l.id=1
+        WHERE q.instrument_id=:instrumentId AND q.auto_update=1 AND l.auto_enabled=1)""")
+    suspend fun priceSynced(instrumentId: Long): Boolean
+
     @Upsert
     suspend fun saveLink(value: InstrumentQuoteLinkEntity)
 

@@ -1065,6 +1065,8 @@ class BackupPortabilityTest {
         assertEquals(sources(source), sources(target))
         assertEquals(days, closes(target))
         assertEquals(listOf(link), target.quotes().links())
+        // The target's own switch is off, so the price is not updated there and can be typed.
+        assertFalse(target.quotes().priceSynced(instrument))
         assertNull(target.quotes().instrumentState(77))
         assertNull(target.quotes().instrumentState(instrument))
         assertTrue(target.quotes().pendingGaps().isEmpty())

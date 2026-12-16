@@ -57,7 +57,7 @@ class CashEntryReadTest {
         val account=commands.testAccount("A")
         commands.execute(SetCashBalance(id(),account,"USD",10000,null))
         val type=commands.testType("基金")
-        val asset=commands.testInvestment(account,"QQQ","",type,"USD",0,R.parse_e8("10"),null)
+        val asset=commands.testInvestment(account,"QQQ","SYN",type,"USD",0,R.parse_e8("10"),null)
         val trade=commands.execute(RecordInvestmentTrade(id(),asset,Direction.BUY,R.parse_e8("1"),R.parse_e8("10"),clock.millis(),true)).id
         val entry=db.ledger().source_entry("TRADE",trade)!!.id
         assertEquals(asset,cash.observe_entry(account,entry).first()!!.investment_id)
@@ -112,7 +112,7 @@ class CashEntryReadTest {
             assertTrue(it.moveToFirst());assertEquals("DELETE",it.getString(0));assertEquals("CASH_ENTRY",it.getString(1))
         }
         val type=commands.testType("基金")
-        val asset=commands.testInvestment(account,"QQQ","",type,"USD",0,R.parse_e8("10"),null)
+        val asset=commands.testInvestment(account,"QQQ","SYN",type,"USD",0,R.parse_e8("10"),null)
         val trade=commands.execute(RecordInvestmentTrade(id(),asset,Direction.BUY,R.parse_e8("1"),R.parse_e8("10"),clock.millis(),true)).id
         val tradeEntry=db.ledger().source_entry("TRADE",trade)!!
         try { commands.execute(DeleteCashEntry(id(),tradeEntry.id,tradeEntry.revision)); fail() }

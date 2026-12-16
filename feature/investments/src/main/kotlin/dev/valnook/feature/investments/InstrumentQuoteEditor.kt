@@ -86,10 +86,15 @@ data class QuoteEditState(
         return on && candidate != null && (other(original?.eodhdSymbol, candidate.eodhdSymbol) ||
             other(original?.finnhubSymbol, candidate.finnhubSymbol))
     }
+    /**
+     * Whether the instrument updates daily as it would be saved. With the settings' switch off none does, and [auto]
+     * only keeps what the instrument is set to for when it is on again.
+     */
+    val autoShown: Boolean get() = auto && status.autoEnabled
     /** Turning daily updates on, which hands the price over to Finnhub from then on. */
     val autoTurningOn: Boolean get() = link?.autoUpdate == true && original?.autoUpdate != true
     /** The stored price comes from Finnhub daily and stays that way, so it cannot be typed. */
-    val priceLocked: Boolean get() = original?.autoUpdate == true && link?.autoUpdate == true
+    val priceLocked: Boolean get() = status.autoEnabled && original?.autoUpdate == true && link?.autoUpdate == true
     /**
      * A saved link keeps the currency the services price it in until it is removed. A code only chosen is checked
      * against the currency instead, which can still change to match it.

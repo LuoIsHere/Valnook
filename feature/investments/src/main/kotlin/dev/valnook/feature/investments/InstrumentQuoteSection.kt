@@ -161,21 +161,20 @@ internal data class InstrumentQuoteForm(val currency: Currency, val currencyEdit
     val keys = q.status.savedKeys
     val link = q.link ?: return
     FormDivider(inset = 0.dp)
-    // On without a key or a covered code: it can always be turned off, which unlocks the price.
-    SwitchRow(stringResource(R.string.instrument_quote_auto_option), q.auto, editor::setAuto,
+    // On without a key or a covered code: it can always be turned off, which unlocks the price. With the settings'
+    // switch off it shows as off and cannot be moved.
+    SwitchRow(stringResource(R.string.instrument_quote_auto_option), q.autoShown, editor::setAuto,
         Modifier.testTag("instrument-quote-auto"), summary = stringResource(when {
             link.finnhubSymbol == null || q.candidate?.dailyUpdates == false -> R.string.instrument_quote_auto_not_us
-            QuoteProviderId.FINNHUB !in keys && q.auto -> R.string.instrument_quote_auto_paused
+            QuoteProviderId.FINNHUB !in keys && q.autoShown -> R.string.instrument_quote_auto_paused
             QuoteProviderId.FINNHUB !in keys -> R.string.instrument_quote_auto_needs_key
+            !q.status.autoEnabled -> R.string.instrument_quote_auto_switch_off
             else -> R.string.instrument_quote_auto_option_summary
-        }), enabled = editable && (q.autoAllowed || q.auto), contentPadding = PaddingValues(vertical = 4.dp))
-    when {
-        q.auto && q.autoAllowed && !q.status.autoEnabled ->
-            Warning(stringResource(R.string.instrument_quote_auto_all_off), "instrument-quote-auto-all-off")
-        q.autoTurningOn -> {
-            Warning(stringResource(R.string.instrument_quote_overwrite), "instrument-quote-overwrite")
-            if (q.typedPrices) Note(stringResource(R.string.instrument_quote_overwrite_typed), "instrument-quote-overwrite-typed")
-        }
+        }), enabled = editable && q.status.autoEnabled && (q.autoAllowed || q.auto),
+        contentPadding = PaddingValues(vertical = 4.dp))
+    if (q.autoShown && q.autoTurningOn) {
+        Warning(stringResource(R.string.instrument_quote_overwrite), "instrument-quote-overwrite")
+        if (q.typedPrices) Note(stringResource(R.string.instrument_quote_overwrite_typed), "instrument-quote-overwrite-typed")
     }
     if (link.eodhdSymbol != null) Note(stringResource(R.string.instrument_quote_history_hint), "instrument-quote-history-hint")
 }

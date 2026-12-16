@@ -4,10 +4,15 @@ import androidx.room.*
 import dev.valnook.domain.model.AssetTypeRules
 import kotlinx.coroutines.flow.Flow
 
-/** An instrument with its class, its price-service codes if it has any, and where its newest price came from. */
+/**
+ * An instrument with its class, its price-service codes if it has any, whether its price updates daily now
+ * ([QuoteDao.priceSynced]), and where its newest price came from.
+ */
 const val INSTRUMENT_PROJECTION = "SELECT s.*,t.name AS type_name,q.eodhd_symbol AS quote_eodhd_symbol," +
     "q.finnhub_symbol AS quote_finnhub_symbol,q.auto_update AS quote_auto_update," +
     "q.eodhd_currency AS quote_eodhd_currency," +
+    "(COALESCE(q.auto_update,0)=1 AND EXISTS(SELECT 1 FROM quote_local_state l WHERE l.id=1 AND l.auto_enabled=1)) " +
+    "AS price_synced," +
     "(SELECT h.source FROM instrument_price_history h WHERE h.instrument_id=s.id AND h.is_deleted=0 " +
     "ORDER BY h.effective_at_ms DESC,h.id DESC LIMIT 1) AS latest_price_source " +
     "FROM instruments s JOIN asset_types t ON t.id=s.asset_type_id " +

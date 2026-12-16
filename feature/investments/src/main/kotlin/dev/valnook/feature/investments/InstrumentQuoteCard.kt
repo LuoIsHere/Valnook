@@ -120,7 +120,8 @@ internal fun PriceSource.quoted(): Boolean = this == PriceSource.EODHD || this =
 }
 
 /**
- * What the card says of the daily update. [problem] shows as an error; a switch the user turned off is none.
+ * What the card says of the daily update. [problem] shows as an error; a switch the user turned off, the instrument's
+ * or the settings' one for all, is none.
  * [running] when the next close will be fetched, [inSettings] when the settings are where it can be put right.
  */
 private class QuoteState(val text: String, val problem: Boolean = false, val running: Boolean = false,
@@ -129,14 +130,14 @@ private class QuoteState(val text: String, val problem: Boolean = false, val run
 @Composable private fun quoteState(id: Long, link: InstrumentQuoteLink, status: QuoteSyncStatus): QuoteState {
     val own = status.instruments[id]?.lastError
     val run = status.lastError
+    val daily = link.autoUpdate && status.autoEnabled
     return when {
-        !link.autoUpdate && own != null -> QuoteState(stringResource(R.string.instrument_quote_failed, quoteErrorText(own)),
+        !daily && own != null -> QuoteState(stringResource(R.string.instrument_quote_failed, quoteErrorText(own)),
             problem = true)
-        !link.autoUpdate -> QuoteState(stringResource(if (link.eodhdSymbol != null) R.string.instrument_quote_manual
+        !daily -> QuoteState(stringResource(if (link.eodhdSymbol != null) R.string.instrument_quote_manual
             else R.string.instrument_quote_manual_only))
         QuoteProviderId.FINNHUB !in status.savedKeys -> QuoteState(stringResource(R.string.instrument_quote_no_key),
             problem = true, inSettings = true)
-        !status.autoEnabled -> QuoteState(stringResource(R.string.instrument_quote_auto_off), inSettings = true)
         own != null -> QuoteState(stringResource(R.string.instrument_quote_failed, quoteErrorText(own)), problem = true,
             running = true)
         // The whole update stopped before or at this instrument, which has no error of its own.

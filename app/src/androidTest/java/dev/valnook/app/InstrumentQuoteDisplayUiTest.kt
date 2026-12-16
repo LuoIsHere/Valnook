@@ -28,6 +28,8 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.core.designsystem.R as DesignR
+import dev.valnook.data.database.QuoteLocalStateEntity
+import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.designsystem.LocalPageTopBarHeight
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.designsystem.shortDateText
@@ -81,6 +83,7 @@ class InstrumentQuoteDisplayUiTest {
     @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
     @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
     @Inject lateinit var sessions: AppSessionManager
+    @Inject lateinit var database: ValnookDatabase
     private val store = ViewModelStore()
     private val graph get() = sessions.session.value.graph
     private val zh = Locale.SIMPLIFIED_CHINESE
@@ -124,6 +127,7 @@ class InstrumentQuoteDisplayUiTest {
      */
     private fun seed() = runBlocking {
         val commands = graph.commands
+        database.quotes().saveLocalState(QuoteLocalStateEntity(auto_enabled = true))
         val type = commands.execute(SaveAssetType(id(), null, "ETF")).id
         account = commands.execute(SaveAccount(id(), null, null, "Broker", "", emptyList())).id
         instrument = commands.execute(SaveInstrument(id(), null, null, "Example index fund", "SPY", type, "USD", 50_000_000)).id
@@ -198,7 +202,8 @@ class InstrumentQuoteDisplayUiTest {
         rule.onNodeWithTag("instrument-quote-settings").assertDoesNotExist()
         // Each reason the price is not moving.
         rule.runOnIdle { sync.status.update { it.copy(autoEnabled = false) } }
-        status().assertTextEquals(text(InvestR.string.instrument_quote_auto_off))
+        status().assertTextEquals(text(InvestR.string.instrument_quote_manual))
+        rule.onNodeWithTag("instrument-quote-settings").assertDoesNotExist()
         rule.onNodeWithTag("instrument-quote-next", useUnmergedTree = true).assertDoesNotExist()
         rule.runOnIdle { sync.status.update { it.copy(autoEnabled = true, savedKeys = setOf(QuoteProviderId.EODHD)) } }
         status().assertTextEquals(text(InvestR.string.instrument_quote_no_key))

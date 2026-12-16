@@ -10,10 +10,12 @@ data class Instrument(val id: Long, val name: String, val symbol: String, val ty
     val currencyLocked: Boolean, val revision: Long, val priceUpdatedAtMs: Long,
     val symbolLocked: Boolean = false, val quoteLink: InstrumentQuoteLink? = null,
     /** Where the newest price came from; a close's date is the trading day, [priceUpdatedAtMs] its start here. */
-    val priceSource: PriceSource = PriceSource.MANUAL) {
-    /** Its price updates daily from Finnhub, so it cannot be set by hand. */
-    val priceSynced: Boolean get() = quoteLink?.autoUpdate == true
-}
+    val priceSource: PriceSource = PriceSource.MANUAL,
+    /**
+     * Its price updates daily from Finnhub, so it cannot be set by hand: its own daily update and this device's switch
+     * are both on. With the switch off, [quoteLink] still says what the instrument is set to.
+     */
+    val priceSynced: Boolean = false)
 
 data class FxRate(val sourceCurrency: Currency, val targetCurrency: Currency, val rate: BigDecimal)
 enum class AppLanguage { SYSTEM, ZH_HANS, ENGLISH }

@@ -665,10 +665,10 @@ internal class WebAdminApiRouter(
         put("typeId", value.typeId); put("typeName", value.typeName); put("currencyCode", value.currency.code)
         put("currentPrice", DecimalRules.format_units(value.currentPriceE5, 5)); put("priceUpdatedAtMs", value.priceUpdatedAtMs)
         put("currencyLocked", value.currencyLocked); put("symbolLocked", value.symbolLocked)
-        // AUTO: Finnhub updates the price daily and it cannot be set by hand. LINKED: it has a service code, and the
-        // phone updates it from EODHD when asked. MANUAL: no code. The codes are only shown; the phone sets them.
+        // AUTO: Finnhub updates the price daily and it cannot be set by hand. LINKED: it has a service code, but is not
+        // updated daily now; the phone gets closes from EODHD when asked. MANUAL: no code. The phone sets the codes.
         val link = value.quoteLink
-        put("priceSource", when { link?.autoUpdate == true -> "AUTO"; link != null -> "LINKED"; else -> "MANUAL" })
+        put("priceSource", when { value.priceSynced -> "AUTO"; link != null -> "LINKED"; else -> "MANUAL" })
         put("eodhdSymbol", link?.eodhdSymbol); put("finnhubSymbol", link?.finnhubSymbol)
         // A close is dated by its trading day, stored as that day's start in the phone's zone; the browser may be in
         // another zone, so the day is named here.

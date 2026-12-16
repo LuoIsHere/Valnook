@@ -61,7 +61,10 @@ class InstrumentQuoteEditTest {
         var failLinkOnce = false
         /** The price left once another code's closes are gone. */
         var priceAfterLink: Long? = null
-        override fun observeInstruments() = flowOf(listOf(instrument))
+        /** The settings' switch for every instrument's daily update. */
+        var dailyOn = true
+        var others = emptyList<Instrument>()
+        override fun observeInstruments() = flowOf(others + instrument)
         override fun observeInstrument(id: Long) = flowOf<Instrument?>(instrument)
         override fun observePriceHistory(instrumentId: Long, limit: Int) =
             flowOf(listOf(InstrumentPricePoint(0, instrument.currentPriceE5)))
@@ -72,7 +75,7 @@ class InstrumentQuoteEditTest {
                 is SaveInstrument -> {
                     if (command.instrumentId != null && command.expectedRevision != instrument.revision)
                         throw DomainException(ErrorCode.STALE_RECORD)
-                    if (instrument.priceSynced && command.currentPriceE5 != instrument.currentPriceE5)
+                    if (dailyOn && instrument.quoteLink?.autoUpdate == true && command.currentPriceE5 != instrument.currentPriceE5)
                         throw DomainException(ErrorCode.PRICE_SYNCED)
                     instrument = instrument.copy(name = command.name, symbol = command.symbol,
                         currency = Currency.of(command.currencyCode), currentPriceE5 = command.currentPriceE5,
@@ -96,7 +99,7 @@ class InstrumentQuoteEditTest {
 
     private class Quotes(keys: Set<QuoteProviderId>) : QuoteSync by UnavailableQuoteSync {
         val calls = mutableListOf<String>()
-        val status = MutableStateFlow(QuoteSyncStatus(available = true, savedKeys = keys))
+        val status = MutableStateFlow(QuoteSyncStatus(available = true, savedKeys = keys, autoEnabled = true))
         var finnhub = listOf(QuoteSearchResult(QuoteProviderId.FINNHUB, "SPY", "SPY", "SPDR S&P 500 ETF", "ETP", "US", "USD"))
         var eodhd = listOf(QuoteSearchResult(QuoteProviderId.EODHD, "600519.SHG", "600519", "Kweichow Moutai", "Common Stock",
             "SHG", "CNY", QuotedClose(20_430, 150_000_000)))
@@ -210,6 +213,76 @@ class InstrumentQuoteEditTest {
         assertTrue(store.executed.isEmpty())
         assertEquals(141_000_000L, store.instrument.currentPriceE5)
         vm.end()
+    }
+
+    @Test fun with_the_settings_switch_off_the_price_is_typed_and_the_instruments_own_setting_stays() = runTest(dispatcher) {
+        val store = Store(existing.copy(symbol = "SPY", currency = Currency.of("USD"),
+            quoteLink = InstrumentQuoteLink("SPY.US", "SPY", true))).apply { dailyOn = false }
+        val quotes = Quotes(QuoteProviderId.entries.toSet())
+        quotes.status.value = quotes.status.value.copy(autoEnabled = false)
+        val vm = editor(store, quotes)
+        assertFalse(vm.quote.state.value.autoShown)
+        assertFalse(vm.quote.state.value.priceLocked)
+        vm.update { it.copy(priceInput = "690") }
+        vm.submit(); runCurrent()
+        assertEquals(SubmissionPhase.SUCCEEDED, vm.submission.value.phase)
+        assertEquals(69_000_000L, store.instrument.currentPriceE5)
+        assertTrue(store.executed.single() is SaveInstrument)
+        assertEquals(InstrumentQuoteLink("SPY.US", "SPY", true), store.instrument.quoteLink)
+        vm.end()
+    }
+
+    @Test fun an_instrument_is_not_saved_without_a_symbol() = runTest(dispatcher) {
+        val store = Store(existing.copy(symbol = "", symbolLocked = true))
+        val vm = editor(store, Quotes(emptySet()))
+        // Traded before a symbol was required: it can still be given, once.
+        assertFalse(vm.state.value.symbolLocked)
+        assertTrue(vm.state.value.symbolOnce)
+        vm.submit(); runCurrent()
+        assertEquals(ErrorCode.SYMBOL_REQUIRED, vm.submission.value.error)
+        assertTrue(store.executed.isEmpty())
+        vm.update { it.copy(symbol = "SYN") }
+        vm.submit(); runCurrent()
+        assertEquals("SYN", store.instrument.symbol)
+        vm.end()
+    }
+
+    @Test fun a_symbol_others_have_is_asked_about_only_when_it_is_new_or_changed() = runTest(dispatcher) {
+        val other = existing.copy(id = 20, name = "Other fund", symbol = "SPY", currency = Currency.of("USD"))
+        val store = Store(existing.copy(currency = Currency.of("USD"))).apply {
+            others = listOf(other, other.copy(id = 21), other.copy(id = 22, currency = Currency.of("CNY")))
+        }
+        val vm = editor(store, Quotes(QuoteProviderId.entries.toSet()))
+        vm.update { it.copy(symbol = " spy ") }
+        vm.submit(); runCurrent()
+        assertEquals(SameSymbol("Other fund", 2), vm.sameSymbol.value)
+        assertTrue(store.executed.isEmpty())
+        vm.dismissSameSymbol(); runCurrent()
+        assertTrue(store.executed.isEmpty())
+        vm.submit(); runCurrent()
+        vm.confirmSameSymbol(); runCurrent()
+        assertEquals(SubmissionPhase.SUCCEEDED, vm.submission.value.phase)
+        assertNull(vm.sameSymbol.value)
+        vm.end()
+        // Left as it was, another currency's, or a new instrument's whose first try was stored already.
+        store.instrument = other.copy(id = 7)
+        val again = editor(store, Quotes(emptySet()))
+        again.update { it.copy(name = "Renamed") }
+        again.submit(); runCurrent()
+        assertEquals(SubmissionPhase.SUCCEEDED, again.submission.value.phase)
+        again.end()
+        val retried = Store(existing.copy(id = 9, name = "", symbol = "", revision = 0)).apply { failLinkOnce = true }
+        val quotes = Quotes(QuoteProviderId.entries.toSet())
+        val new = editor(retried, quotes, id = null)
+        new.quote.setOn(true)
+        new.quote.choose(quotes.finnhub.single()); runCurrent()
+        new.update { it.copy(typeId = 1) }
+        new.submit(); runCurrent()
+        assertEquals(SubmissionPhase.UNKNOWN, new.submission.value.phase)
+        new.submit(); runCurrent()
+        assertNull(new.sameSymbol.value)
+        assertEquals(SubmissionPhase.SUCCEEDED, new.submission.value.phase)
+        new.end()
     }
 
     @Test fun a_price_left_alone_follows_what_changing_the_link_makes_of_it() = runTest(dispatcher) {

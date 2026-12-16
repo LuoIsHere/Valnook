@@ -92,7 +92,8 @@ class PriceSettingsUiTest {
         override suspend fun clearKey(provider: QuoteProviderId) {
             calls += "clear:$provider"
             keys.remove(provider)
-            status.update { it.copy(savedKeys = it.savedKeys - provider, verifiedKeys = it.verifiedKeys - provider) }
+            status.update { it.copy(savedKeys = it.savedKeys - provider, verifiedKeys = it.verifiedKeys - provider,
+                autoEnabled = it.autoEnabled && provider != QuoteProviderId.FINNHUB) }
         }
         override suspend fun checkConnection(provider: QuoteProviderId): QuoteConnection {
             calls += "check:$provider"
@@ -224,17 +225,46 @@ class PriceSettingsUiTest {
             text(PricesR.string.prices_connection_failed, text(DesignR.string.quote_error_timeout)))
     }
 
-    @Test fun turned_off_daily_updates_say_which_prices_stay_locked() {
-        val sync = Sync(QuoteSyncStatus(available = true, savedKeys = setOf(QuoteProviderId.FINNHUB),
+    private fun plural(id: Int, count: Int) = context.resources.getQuantityString(id, count, count)
+
+    @Test fun the_switch_asks_before_it_stops_or_takes_over_prices() {
+        val sync = Sync(QuoteSyncStatus(available = true, savedKeys = setOf(QuoteProviderId.FINNHUB), autoEnabled = true,
             noticeDismissed = true, daily = setOf(1, 2)))
         show(sync)
         rule.onNodeWithTag("price-settings").performScrollToNode(hasTestTag("price-finnhub"))
-        rule.onNodeWithTag("price-auto-locked").performScrollTo()
-            .assertTextEquals(context.resources.getQuantityString(PricesR.plurals.prices_auto_locked, 2, 2))
-        // On, one of them refused by the service: the last check went through, and the count says one did not.
-        rule.runOnIdle { sync.status.update { it.copy(autoEnabled = true, lastRunAtMs = System.currentTimeMillis(),
-            instruments = mapOf(1L to InstrumentQuoteStatus(lastError = QuoteSyncError.NOT_FOUND))) } }
-        rule.onNodeWithTag("price-auto-locked").assertDoesNotExist()
+        tap("price-auto")
+        rule.onNodeWithTag("price-auto-off-text", useUnmergedTree = true)
+            .assertTextEquals(plural(PricesR.plurals.prices_auto_off_text, 2))
+        press("price-auto-off-cancel")
+        rule.onNodeWithTag("price-auto").assertIsOn()
+        tap("price-auto")
+        press("price-auto-off-ok")
+        rule.onNodeWithTag("price-auto").assertIsOff()
+        tap("price-auto")
+        rule.onNodeWithTag("price-auto-on-text", useUnmergedTree = true)
+            .assertTextEquals(plural(PricesR.plurals.prices_auto_resume, 2))
+        press("price-auto-on-ok")
+        assertEquals(listOf("auto:false", "auto:true"), sync.calls.filter { it.startsWith("auto") })
+        // Removing the key turns them off too, and says the same.
+        tap("price-finnhub-clear")
+        rule.onNodeWithTag("price-clear-text", useUnmergedTree = true).assertTextEquals(
+            text(PricesR.string.prices_key_clear_finnhub) + "\n" + plural(PricesR.plurals.prices_key_clear_daily, 2))
+        press("price-clear-cancel")
+        // With none set to update daily there is nothing to ask.
+        rule.runOnIdle { sync.status.update { it.copy(daily = emptySet()) } }
+        tap("price-auto")
+        rule.onNodeWithTag("price-auto").assertIsOff()
+        tap("price-auto")
+        rule.onNodeWithTag("price-auto").assertIsOn()
+    }
+
+    @Test fun the_last_update_says_how_many_were_refused() {
+        // One of them refused by the service: the last check went through, and the count says one did not.
+        val sync = Sync(QuoteSyncStatus(available = true, savedKeys = setOf(QuoteProviderId.FINNHUB), autoEnabled = true,
+            noticeDismissed = true, daily = setOf(1, 2), lastRunAtMs = System.currentTimeMillis(),
+            instruments = mapOf(1L to InstrumentQuoteStatus(lastError = QuoteSyncError.NOT_FOUND))))
+        show(sync)
+        rule.onNodeWithTag("price-settings").performScrollToNode(hasTestTag("price-finnhub"))
         rule.onNodeWithTag("price-last-run-refused", useUnmergedTree = true)
             .assertTextEquals(context.resources.getQuantityString(PricesR.plurals.prices_last_run_refused, 1, 1))
         // With none set to update daily there is nothing to update.
@@ -266,9 +296,10 @@ class PriceSettingsUiTest {
         rule.onNodeWithTag("price-auto").performScrollTo().assertIsNotEnabled()
         rule.runOnIdle { sync.status.update { it.copy(savedKeys = it.savedKeys + QuoteProviderId.FINNHUB) } }
         rule.waitForIdle()
-        // Cancel leaves it off.
+        // One note for both: what is sent, and the price that follows the closes again. Cancel leaves it off.
         tap("price-auto")
         rule.onNodeWithTag("price-notice").assertExists()
+        rule.onNodeWithText(plural(PricesR.plurals.prices_auto_resume, 1)).assertExists()
         press("price-notice-cancel")
         assertTrue("auto:true" !in sync.calls)
         // Turn on and don't show again.
@@ -282,10 +313,12 @@ class PriceSettingsUiTest {
         assertTrue("refresh" in sync.calls)
         // Asked again this soon nothing would happen, so the button rests.
         rule.onNodeWithTag("price-update-now").assertIsNotEnabled()
-        // Off and on again goes straight through.
+        // Off and on again asks about the price, without the note.
         tap("price-auto")
+        press("price-auto-off-ok")
         tap("price-auto")
         rule.onNodeWithTag("price-notice").assertDoesNotExist()
+        press("price-auto-on-ok")
         assertEquals(listOf("auto:true", "auto:false", "auto:true"), sync.calls.filter { it.startsWith("auto") })
     }
 

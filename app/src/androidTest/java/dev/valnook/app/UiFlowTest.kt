@@ -502,7 +502,7 @@ class UiFlowTest {
         val tradeId = runBlocking {
             val type = createType("合成基金")
             val instrument = graph.commands.execute(SaveInstrument(UUID.randomUUID().toString(), null,
-                null, "来源投资", "", type, "USD", 12000000)).id
+                null, "来源投资", "SYN", type, "USD", 12000000)).id
             val position = graph.commands.execute(CreateInvestmentPosition(UUID.randomUUID().toString(),
                 account_id, instrument)).id
             graph.commands.execute(RecordInvestmentTrade(UUID.randomUUID().toString(), position,

@@ -95,7 +95,9 @@ enum class ErrorCode { CURRENCY, FORMAT, PRECISION, OVERFLOW, POSITIVE, DATE, IN
     /** The instrument's price updates daily from a price service, so it cannot be set by hand. */
     PRICE_SYNCED,
     /** A price service prices the code in another currency than the instrument's. */
-    QUOTE_CURRENCY }
+    QUOTE_CURRENCY,
+    /** A new instrument has no code, or one that has a code would lose it. */
+    SYMBOL_REQUIRED }
 class DomainException(val code: ErrorCode) : IllegalArgumentException(code.name)
 data class SavingsAccount(val id: Long, val name: String, val note: String, val revision: Long = 1, val icon: AccountIcon = AccountIcon(),
     val showDepositSummary: Boolean = true, val showInvestmentSummary: Boolean = true,

@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -161,7 +162,7 @@ private fun KeyCard(provider: QuoteProviderId, ui: PriceSettingsUi, vm: PriceSet
             extra()
         }
     }
-    if (clearing) ClearKeyDialog(provider, { clearing = false }) {
+    if (clearing) ClearKeyDialog(provider, ui.status, { clearing = false }) {
         clearing = false
         vm.clear(provider)
     }
@@ -200,24 +201,25 @@ private fun keyErrorText(provider: QuoteProviderId, ui: PriceSettingsUi, entered
 private const val TAIL_FROM = 12
 private const val TAIL = 4
 
+/** Without Finnhub's key the daily update is turned off as well, so it says how many prices stop following it. */
 @Composable
-private fun ClearKeyDialog(provider: QuoteProviderId, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    ValnookDialog(onCancel, modifier = Modifier.testTag("price-clear-dialog"),
-        title = { Text(stringResource(R.string.prices_key_clear_title, providerName(provider))) },
-        text = {
-            Text(stringResource(when (provider) {
-                QuoteProviderId.EODHD -> R.string.prices_key_clear_eodhd
-                QuoteProviderId.FINNHUB -> R.string.prices_key_clear_finnhub
-            }), Modifier.testTag("price-clear-text"))
-        },
-        confirmButton = {
-            ValnookTextButton(stringResource(R.string.prices_key_clear_confirm), onConfirm,
-                Modifier.testTag("price-clear-ok"), danger = true)
-        },
-        dismissButton = {
-            ValnookTextButton(stringResource(R.string.prices_cancel), onCancel, Modifier.testTag("price-clear-cancel"))
-        })
+private fun ClearKeyDialog(provider: QuoteProviderId, status: QuoteSyncStatus, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val stopping = if (provider == QuoteProviderId.FINNHUB && status.autoEnabled) status.daily.size else 0
+    Confirm("price-clear", stringResource(R.string.prices_key_clear_title, providerName(provider)), listOfNotNull(
+        stringResource(when (provider) {
+            QuoteProviderId.EODHD -> R.string.prices_key_clear_eodhd
+            QuoteProviderId.FINNHUB -> R.string.prices_key_clear_finnhub
+        }), if (stopping == 0) null else pluralStringResource(R.plurals.prices_key_clear_daily, stopping, stopping))
+        .joinToString("\n"), stringResource(R.string.prices_key_clear_confirm), onCancel, onConfirm, danger = true)
 }
+
+/** A question with Cancel beside its answer; its parts are tagged "[tag]-dialog", "-text", "-cancel" and "-ok". */
+@Composable
+private fun Confirm(tag: String, title: String, text: String, confirm: String, onCancel: () -> Unit, onConfirm: () -> Unit,
+    danger: Boolean = false) = ValnookDialog(onCancel, modifier = Modifier.testTag("$tag-dialog"),
+    title = { Text(title) }, text = { Text(text, Modifier.testTag("$tag-text")) },
+    confirmButton = { ValnookTextButton(confirm, onConfirm, Modifier.testTag("$tag-ok"), danger = danger) },
+    dismissButton = { ValnookTextButton(stringResource(R.string.prices_cancel), onCancel, Modifier.testTag("$tag-cancel")) })
 
 /** The first line of text on the clipboard, without spaces; null when there is none. */
 private fun clipboardText(context: Context): String? {
@@ -251,37 +253,54 @@ private fun EodhdAccount(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
 }
 
 /**
- * The daily update's switch, with the note on what it sends the first time it is turned on (until "Don't show
- * again"), and how the last update went. While it cannot run, instruments set to update daily keep their price locked,
- * which is said here.
+ * The daily update's switch and how the last update went. The switch is for every instrument at once, so with some set
+ * to update daily it asks before it moves: off, their prices stop and can be typed; on, they follow the closes again.
  */
 @Composable
 private fun DailyUpdate(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {
     val status = ui.status
-    var notice by remember { mutableStateOf(false) }
+    // The position asked about.
+    var asked by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val hasKey = ui.saved(QuoteProviderId.FINNHUB)
     SwitchRow(stringResource(R.string.prices_auto_title), status.autoEnabled, { on ->
-        if (on && !status.noticeDismissed) notice = true else vm.setAutoEnabled(on)
+        if (status.daily.isNotEmpty() || (on && !status.noticeDismissed)) asked = on else vm.setAutoEnabled(on)
     }, Modifier.testTag("price-auto"), summary = stringResource(if (hasKey) R.string.prices_auto_summary
         else R.string.prices_auto_needs_key), enabled = hasKey || status.autoEnabled,
         contentPadding = PaddingValues(vertical = Space.xs))
     if (status.autoEnabled && hasKey) LastRun(ui, vm)
-    else if (status.daily.isNotEmpty()) Note(pluralStringResource(R.plurals.prices_auto_locked, status.daily.size,
-        status.daily.size), Modifier.testTag("price-auto-locked"))
-    if (notice) PolicyNoticeDialog(stringResource(R.string.prices_notice_title),
-        listOf(stringResource(R.string.prices_notice_source), stringResource(R.string.prices_notice_when,
+    asked?.let { on ->
+        val count = status.daily.size
+        val resume = if (on && count > 0) pluralStringResource(R.plurals.prices_auto_resume, count, count) else null
+        val close = { asked = null }
+        when {
+            on && !status.noticeDismissed -> DailyNotice(resume, close) { skip ->
+                close()
+                if (skip) vm.dismissNotice()
+                vm.setAutoEnabled(true)
+            }
+            on -> Confirm("price-auto-on", stringResource(R.string.prices_auto_on_title), resume.orEmpty(),
+                stringResource(R.string.prices_notice_enable), close, { close(); vm.setAutoEnabled(true) })
+            else -> Confirm("price-auto-off", stringResource(R.string.prices_auto_off_title),
+                pluralStringResource(R.plurals.prices_auto_off_text, count, count),
+                stringResource(R.string.prices_auto_off_confirm), close, { close(); vm.setAutoEnabled(false) })
+        }
+    }
+}
+
+/**
+ * What daily updates send and store, shown before they are turned on until "Don't show again". [resume], which prices
+ * they take over again, comes first, so turning them on asks once.
+ */
+@Composable
+private fun DailyNotice(resume: String?, onCancel: () -> Unit, onConfirm: (dontShowAgain: Boolean) -> Unit) =
+    PolicyNoticeDialog(stringResource(R.string.prices_notice_title),
+        listOfNotNull(resume, stringResource(R.string.prices_notice_source), stringResource(R.string.prices_notice_when,
             utcHourText(CLOSE_FINAL_UTC_HOUR))) + listOf(R.string.prices_notice_sent, R.string.prices_notice_not_sent,
             R.string.prices_notice_storage, R.string.prices_notice_replace, R.string.prices_notice_eodhd)
             .map { stringResource(it) },
         stringResource(R.string.prices_notice_disclaimer), stringResource(R.string.prices_cancel),
-        stringResource(R.string.prices_notice_skip), stringResource(R.string.prices_notice_enable),
-        { notice = false }, { skip ->
-            notice = false
-            if (skip) vm.dismissNotice()
-            vm.setAutoEnabled(true)
-        }, PolicyNoticeTags("price-notice", "price-notice-text", "price-notice-cancel", "price-notice-skip",
-            "price-notice-ok"))
-}
+        stringResource(R.string.prices_notice_skip), stringResource(R.string.prices_notice_enable), onCancel, onConfirm,
+        PolicyNoticeTags("price-notice", "price-notice-text", "price-notice-cancel", "price-notice-skip", "price-notice-ok"))
 
 @Composable
 private fun LastRun(ui: PriceSettingsUi, vm: PriceSettingsViewModel) {

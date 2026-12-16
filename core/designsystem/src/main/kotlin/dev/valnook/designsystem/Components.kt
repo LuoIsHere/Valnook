@@ -56,6 +56,7 @@ import java.util.Locale
         "PRECISION"->R.string.error_precision
         "OVERFLOW"->R.string.error_overflow
         "NAME"->R.string.error_name
+        "SYMBOL_REQUIRED"->R.string.error_symbol_required
         "DUPLICATE_TYPE"->R.string.error_type
         "DEFAULT_TYPE"->R.string.error_default_type
         "CATEGORY_PROTECTED"->R.string.error_category_protected

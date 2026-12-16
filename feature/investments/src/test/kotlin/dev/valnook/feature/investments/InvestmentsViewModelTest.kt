@@ -267,7 +267,7 @@ class InvestmentsViewModelTest {
     }
 
     private val synced=instrument.copy(quoteLink=dev.valnook.domain.quote.InstrumentQuoteLink("QQQ.US","QQQ",true),
-        priceSource=dev.valnook.domain.quote.PriceSource.FINNHUB,priceUpdatedAtMs=clock.millis()-86_400_000)
+        priceSource=dev.valnook.domain.quote.PriceSource.FINNHUB,priceUpdatedAtMs=clock.millis()-86_400_000,priceSynced=true)
     private fun instrumentsOf(value:Instrument,prices:List<InstrumentPricePoint> = emptyList())=object:InstrumentRepository {
         override fun observeInstruments()=flowOf(listOf(value))
         override fun observeInstrument(id:Long)=flowOf<Instrument?>(value)

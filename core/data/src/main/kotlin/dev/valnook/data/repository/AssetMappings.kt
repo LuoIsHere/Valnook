@@ -47,7 +47,7 @@ internal fun InstrumentWithType.toModel(): Instrument {
         quote_auto_update?.let { auto ->
             runCatching { InstrumentQuoteLink(quote_eodhd_symbol, quote_finnhub_symbol, auto, quote_eodhd_currency) }.getOrNull()
         },
-        latest_price_source?.let(::priceSource) ?: PriceSource.MANUAL)
+        latest_price_source?.let(::priceSource) ?: PriceSource.MANUAL, price_synced)
 }
 
 internal fun settingsModel(settings: SettingsEntity?, rates: List<FxRateEntity>): AppSettings = AppSettings(

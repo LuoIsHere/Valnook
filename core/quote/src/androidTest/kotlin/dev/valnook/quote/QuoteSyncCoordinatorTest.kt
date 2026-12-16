@@ -310,6 +310,37 @@ class QuoteSyncCoordinatorTest {
     }
 
     @Test
+    fun the_switch_for_all_unlocks_prices_and_takes_them_over_again() = runBlocking {
+        enable()
+        at("2026-12-08T02:00:00Z")
+        finnhubQuotes["SPY"] = "700" to closeTime(day(12, 7))
+        val spy = instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        assertNull(actions.startDaily(spy))
+        actions.setAutoEnabled(false)
+        val asked = finnhubAsked.size
+        commands.execute(UpdateInstrumentPrices(op(), listOf(InstrumentPriceChange(spy,
+            db.instruments().instrument(spy)!!.revision, 12_300_000))))
+        assertEquals(QuoteSyncOutcome.SKIPPED, coordinator.sync(QuoteSyncTrigger.MANUAL))
+        assertEquals(asked, finnhubAsked.size)
+        // The instrument is still set to update daily, so turning the switch on is all it takes.
+        assertEquals(setOf(spy), coordinator.observeStatus().first().daily)
+        enable()
+        assertEquals(QuoteSyncOutcome.SUCCEEDED, coordinator.sync(QuoteSyncTrigger.ENABLED))
+        assertEquals(listOf(Triple("2026-12-07", 70_000_000L, "FINNHUB")), prices(spy))
+        assertEquals(70_000_000L, db.instruments().instrument(spy)!!.current_price_e5)
+    }
+
+    @Test
+    fun missing_days_are_not_shown_while_the_switch_is_off() = runBlocking {
+        missTuesdayAndWednesday("SPY")
+        assertEquals(1, actions.observeGaps().first().size)
+        actions.setAutoEnabled(false)
+        assertTrue(actions.observeGaps().first().isEmpty())
+        enable()
+        assertEquals(1, actions.observeGaps().first().size)
+    }
+
+    @Test
     fun another_code_starts_over_from_its_own_closes() = runBlocking {
         val id = instrument("SPY", InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
         enable()

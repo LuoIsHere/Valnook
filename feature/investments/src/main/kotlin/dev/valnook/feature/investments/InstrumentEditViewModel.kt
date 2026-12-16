@@ -2,6 +2,7 @@ package dev.valnook.feature.investments
 
 import androidx.lifecycle.*
 import dev.valnook.domain.command.*
+import dev.valnook.domain.coroutines.runCatchingCancellable
 import dev.valnook.domain.model.*
 import dev.valnook.domain.money.DecimalRules as R
 import dev.valnook.domain.quote.PriceSource
@@ -12,16 +13,21 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.UUID
 
+/** [symbolOnce]: traded without a symbol, from before one was required, so the one given now is fixed by saving it. */
 data class InstrumentEditUiState(val name: String = "", val symbol: String = "", val typeId: Long? = null,
     val currency: Currency = Currency.of("CNY"), val priceInput: String = "", val expectedRevision: Long? = null,
-    val currencyLocked: Boolean = false, val symbolLocked: Boolean = false,
+    val currencyLocked: Boolean = false, val symbolLocked: Boolean = false, val symbolOnce: Boolean = false,
     val currencyPriceConfirmed: Boolean = false, val loaded: Boolean = false,
     val loadFailed: Boolean = false)
+
+/** The instruments that already have the symbol and currency about to be saved: the first one's [name], and how many. */
+data class SameSymbol(val name: String, val count: Int)
+
 /**
  * Adds or edits an instrument, and links it to the price services in the same save: see [InstrumentQuoteEditor].
  */
 class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: InstrumentRepository,
-    investments: InvestmentRepository, commands: FinancialCommands, private val saved: SavedStateHandle,
+    investments: InvestmentRepository, private val commands: FinancialCommands, private val saved: SavedStateHandle,
     quotes: QuoteSync = UnavailableQuoteSync) : ViewModel() {
     private val operationId = saved.get<String>("operationId") ?: UUID.randomUUID().toString().also { saved["operationId"] = it }
     private val linkOperationId = saved.get<String>("linkOperationId")
@@ -51,9 +57,12 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), AssetTypesState.Loading)
     private val mutable = MutableStateFlow(InstrumentEditUiState(saved["name"] ?: "", saved["symbol"] ?: "",
         saved["typeId"], Currency.of(saved["currency"] ?: "CNY"), saved["price"] ?: "", saved["revision"],
-        saved["locked"] ?: false, saved["symbolLocked"] ?: false,
+        saved["locked"] ?: false, saved["symbolLocked"] ?: false, saved["symbolOnce"] ?: false,
         saved["confirmed"] ?: false, saved["loaded"] ?: false))
     val state = mutable.asStateFlow()
+    private val mutableSameSymbol = MutableStateFlow<SameSymbol?>(null)
+    /** Asks whether to save all the same; null when there is nothing to ask. */
+    val sameSymbol = mutableSameSymbol.asStateFlow()
     init {
         if (!state.value.loaded) viewModelScope.launch {
             try {
@@ -62,10 +71,13 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
                 if (instrument != null) quote.load(instrument.quoteLink, instruments.observePriceHistory(instrument.id, Int.MAX_VALUE)
                     .first().any { it.source == PriceSource.MANUAL || it.source == PriceSource.TRADE })
                 saved["loadedPrice"] = instrument?.let { priceText(it.currentPriceE5) }
+                saved["loadedSymbol"] = instrument?.symbol
+                val traded = instrument?.symbolLocked == true
                 updateInternal(if (instrument == null) state.value.copy(loaded = true) else InstrumentEditUiState(instrument.name,
                     instrument.symbol, instrument.typeId, instrument.currency,
                     priceText(instrument.currentPriceE5),
-                    instrument.revision, instrument.currencyLocked, instrument.symbolLocked, false, true))
+                    instrument.revision, instrument.currencyLocked, traded && instrument.symbol.isNotBlank(),
+                    traded && instrument.symbol.isBlank(), false, true))
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { mutable.value = state.value.copy(loadFailed = true) }
         }
@@ -80,18 +92,47 @@ class InstrumentEditViewModel(val instrumentId: Long?, private val instruments: 
         saved["revision"] = value.expectedRevision
         saved["locked"] = value.currencyLocked
         saved["symbolLocked"] = value.symbolLocked
+        saved["symbolOnce"] = value.symbolOnce
         saved["confirmed"] = value.currencyPriceConfirmed
         saved["loaded"] = value.loaded
     }
     fun update(transform: (InstrumentEditUiState) -> InstrumentEditUiState) {
         if (submission.value.editable) updateInternal(transform(state.value))
     }
+    /** Saves, or asks first when other instruments have the same symbol and currency. */
     fun submit() {
-        if (!quote.state.value.blocking(state.value.currency)) session.submit { saveCommand() }
+        if (quote.state.value.blocking(state.value.currency) || sameSymbol.value != null) return
+        viewModelScope.launch {
+            val same = runCatchingCancellable { sameSymbol(state.value) }.getOrNull()
+            if (same == null) save() else mutableSameSymbol.value = same
+        }
+    }
+
+    fun confirmSameSymbol() {
+        mutableSameSymbol.value = null
+        save()
+    }
+
+    fun dismissSameSymbol() { mutableSameSymbol.value = null }
+
+    private fun save() = session.submit { saveCommand() }
+
+    /**
+     * One code can name different things on different markets, so a repeated one is only asked about. Null when none
+     * has it, when this one's is as it was, and once the first step of this save is stored: a retry would find itself.
+     */
+    private suspend fun sameSymbol(input: InstrumentEditUiState): SameSymbol? {
+        val symbol = input.symbol.trim()
+        if (symbol.isEmpty() || symbol == saved.get<String>("loadedSymbol")) return null
+        if (commands.operationResult(operationId) != null) return null
+        val same = instruments.observeInstruments().first().filter { it.id != instrumentId &&
+            it.currency == input.currency && it.symbol.trim().equals(symbol, ignoreCase = true) }
+        return same.firstOrNull()?.let { SameSymbol(it.name, same.size) }
     }
 
     private fun saveCommand(): SaveInstrument {
         val input = state.value
+        if (input.symbol.isBlank()) throw DomainException(ErrorCode.SYMBOL_REQUIRED)
         return SaveInstrument(operationId, instrumentId, input.expectedRevision, input.name, input.symbol,
             input.typeId ?: throw DomainException(ErrorCode.NOT_FOUND), input.currency.code,
             R.parse_units(input.priceInput, 5), input.currencyPriceConfirmed)

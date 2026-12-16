@@ -61,7 +61,10 @@ data class QuoteSyncStatus(
     val savedKeys: Set<QuoteProviderId> = emptySet(),
     /** Keys a request has accepted since they were saved; a restored key counts as unchecked. */
     val verifiedKeys: Set<QuoteProviderId> = emptySet(),
-    /** The switch for the daily Finnhub update. Off, instruments set to update daily keep their price locked. */
+    /**
+     * The switch for the daily Finnhub update. Off, no instrument updates daily and every price can be typed by hand;
+     * those in [daily] keep their setting and start again once it is on.
+     */
     val autoEnabled: Boolean = false,
     /** "Don't show again" for the note on what the daily update sends. */
     val noticeDismissed: Boolean = false,

@@ -19,6 +19,9 @@
     <string name="prices_key_clear">清除</string>
     <string name="prices_key_clear_title">删除 %1$s 的 API Key？</string>
     <string name="prices_key_clear_finnhub">每日更新将同时关闭。已获取的价格和标的代码保留。</string>
+    <plurals name="prices_key_clear_daily">
+        <item quantity="other">%1$d 个标的的价格将停止更新，可手动修改。</item>
+    </plurals>
     <string name="prices_key_clear_eodhd">之后将无法获取历史收盘价或补齐缺失日期。已获取的价格保留。</string>
     <string name="prices_key_clear_confirm">删除</string>
     <string name="prices_key_not_saved">没有保存。%1$s</string>
@@ -47,9 +50,15 @@
     <string name="prices_auto_summary">更新所有开启了每日更新的标的。</string>
     <string name="prices_auto_needs_key">需要先保存 Finnhub 的 API Key。</string>
     <string name="prices_auto_none">还没有标的开启每日更新，可在标的编辑页开启。</string>
-    <plurals name="prices_auto_locked">
-        <item quantity="other">%1$d 个标的仍设为每日更新：目前价格不会更新，也不能手动修改。请开启每日更新，或在标的编辑页关闭该标的的每日更新。</item>
+    <string name="prices_auto_on_title">开启每日更新？</string>
+    <plurals name="prices_auto_resume">
+        <item quantity="other">之前开启的 %1$d 个标的将恢复每日更新。自获取到的首个收盘日起，手动填写和由成交价设定的价格将被替换。</item>
     </plurals>
+    <string name="prices_auto_off_title">关闭每日更新？</string>
+    <plurals name="prices_auto_off_text">
+        <item quantity="other">所有标的的每日更新将一并关闭，其中 %1$d 个标的的价格将停止更新，可手动修改。已获取的收盘价保留。</item>
+    </plurals>
+    <string name="prices_auto_off_confirm">关闭</string>
     <string name="prices_last_run_never">尚未检查</string>
     <string name="prices_last_run_ok">上次检查：%1$s</string>
     <string name="prices_last_run_failed">上次检查：%1$s，未能更新。%2$s</string>

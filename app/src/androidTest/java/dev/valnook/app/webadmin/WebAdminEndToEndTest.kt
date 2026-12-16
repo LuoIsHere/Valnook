@@ -9,6 +9,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.di.DataMode
+import dev.valnook.data.database.QuoteLocalStateEntity
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.transaction.RoomFinancialCommands
@@ -367,6 +368,7 @@ class WebAdminEndToEndTest {
         val position=commands.execute(CreateInvestmentPosition(id(),account,daily)).id
         val today=java.time.LocalDate.now().toEpochDay()
         commands.execute(SetInstrumentQuoteLink(id(),daily,revision(daily),InstrumentQuoteLink("SPY.US","SPY",true)))
+        database.quotes().saveLocalState(QuoteLocalStateEntity(auto_enabled=true))
         commands.execute(ApplyQuotedCloses(id(),daily,revision(daily),QuoteProviderId.EODHD,listOf(QuotedClose(today-3,49_000_000))))
         // The latest close replaces the price typed when the instrument was added.
         commands.execute(ApplyQuotedCloses(id(),daily,revision(daily),QuoteProviderId.FINNHUB,
@@ -424,6 +426,21 @@ class WebAdminEndToEndTest {
                 .put(JSONObject().put("instrumentId",linked).put("expectedRevision",revision(linked)).put("price","1600"))))
             assertEquals(typedPrice.body,200,typedPrice.status)
             assertEquals(160_000_000L,database.instruments().instrument(linked)!!.current_price_e5)
+            // With the phone's switch for all daily updates off, this one is typed too, and stays set to update daily.
+            database.quotes().saveLocalState(QuoteLocalStateEntity(auto_enabled=false))
+            assertEquals("LINKED",list("/api/v1/instruments").single { it.getLong("id")==daily }.getString("priceSource"))
+            val unlocked=write("PUT","/api/v1/instruments/$daily",instrument(daily,"Example index fund A","510"))
+            assertEquals(unlocked.body,200,unlocked.status)
+            assertEquals(51_000_000L,database.instruments().instrument(daily)!!.current_price_e5)
+            assertTrue(database.quotes().link(daily)!!.auto_update)
+            // A code can be shared, but not left out or taken away.
+            fun code(result:HttpResult)=JSONObject(result.body).getJSONObject("error").getString("code")
+            val added=JSONObject().put("name","Example fund").put("typeId",type).put("currencyCode","CNY").put("currentPrice","1")
+            assertEquals("SYMBOL_REQUIRED",code(write("POST","/api/v1/instruments",JSONObject(added.toString()).put("symbol"," "))))
+            assertEquals("SYMBOL_REQUIRED",code(write("PUT","/api/v1/instruments/$linked",
+                instrument(linked,"Example A share","1600").put("symbol",""))))
+            val repeated=write("POST","/api/v1/instruments",JSONObject(added.toString()).put("symbol","600519"))
+            assertTrue(repeated.body,repeated.status in 200..201)
         }
     }
 

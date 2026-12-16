@@ -34,7 +34,7 @@ class RecordDetailReadTest {
     @Test fun trade_detail_is_account_scoped_live_and_independent_of_history_page()=runBlocking {
         val account=commands.testAccount("A");val other=commands.testAccount("B")
         val repo=RoomInvestments(db);val type=commands.testType("基金")
-        val asset=commands.testInvestment(account,"QQQ","",type,"USD",0,R.parse_e8("10"),null)
+        val asset=commands.testInvestment(account,"QQQ","SYN",type,"USD",0,R.parse_e8("10"),null)
         val trade=commands.execute(RecordInvestmentTrade(id(),asset,Direction.BUY,R.parse_e8("1"),R.parse_e8("10"),clock.millis(),false)).id
         repeat(60){commands.execute(RecordInvestmentTrade(id(),asset,Direction.BUY,R.parse_e8("1"),R.parse_e8("10"),clock.millis(),false))}
         assertFalse(repo.trade_page(asset,null,50).any{it.id==trade})

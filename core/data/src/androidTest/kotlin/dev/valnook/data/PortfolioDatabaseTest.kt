@@ -69,7 +69,7 @@ class PortfolioDatabaseTest {
         assertEquals(listOf(second),deposits.observe_deposits(account,50,true).first().map{it.id})
     }}
     @Test fun empty_position_and_first_buy_are_separate_and_buy_cost_is_editable() {runBlocking {
-        val instrument=commands.testInstrument("QQQ","",type,"USD",e("180"))
+        val instrument=commands.testInstrument("QQQ","SYN",type,"USD",e("180"))
         val creation=CreateInvestmentPosition(id(),account,instrument)
         val asset=commands.execute(creation).id
         assertEquals(commands.operationResult(creation.operation_id), commands.execute(creation))

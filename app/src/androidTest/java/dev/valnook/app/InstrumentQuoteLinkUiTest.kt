@@ -301,6 +301,47 @@ class InstrumentQuoteLinkUiTest {
         assertEquals(50_500_000L, saved.currentPriceE5)
     }
 
+    @Test fun with_the_settings_switch_off_daily_updates_are_greyed_out_and_their_setting_is_kept() {
+        val sync = Sync(QuoteProviderId.entries.toSet())
+        sync.status.update { it.copy(autoEnabled = false) }
+        val id = instrument("Example index fund", "SPY", "USD", 50_000_000, InstrumentQuoteLink("SPY.US", "SPY", true))
+        open(id, sync)
+        node("instrument-quote-auto").assertIsOff().assertIsNotEnabled()
+            .assertTextContains(text(InvestR.string.instrument_quote_auto_switch_off), substring = true)
+        rule.onNodeWithTag("instrument-edit-price-synced").assertDoesNotExist()
+        input("instrument-edit-price").performScrollTo().assertIsEnabled().performTextReplacement("505")
+        save()
+        rule.waitUntil(10_000) { closed }
+        val saved = stored(id)
+        assertEquals(50_500_000L, saved.currentPriceE5)
+        assertEquals(InstrumentQuoteLink("SPY.US", "SPY", true), saved.quoteLink)
+        assertTrue("daily" !in sync.calls)
+    }
+
+    @Test fun a_symbol_is_required_and_one_already_used_is_asked_about() {
+        instrument("Example fund", "SYN1", "CNY", 1_000_000)
+        val vm = open(null, Sync(emptySet()))
+        rule.runOnIdle { vm.update { it.copy(typeId = type, name = "Another fund", priceInput = "10") } }
+        val symbol = "input-" + text(InvestR.string.instrument_symbol)
+        save()
+        rule.waitForIdle()
+        rule.onNodeWithText(text(DesignR.string.error_symbol_required), useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag(symbol).performTextReplacement("syn1")
+        save()
+        waitFor("instrument-same-symbol")
+        rule.onNodeWithTag("instrument-same-symbol-text", useUnmergedTree = true)
+            .assertTextEquals(text(InvestR.string.instrument_same_symbol, "Example fund"))
+        rule.onNodeWithTag("instrument-same-symbol-cancel").performClick()
+        rule.waitForIdle()
+        fun count() = runBlocking { graph.instruments.observeInstruments().first().size }
+        assertEquals(1, count())
+        save()
+        waitFor("instrument-same-symbol")
+        rule.onNodeWithTag("instrument-same-symbol-ok").performClick()
+        rule.waitUntil(10_000) { closed }
+        assertEquals(2, count())
+    }
+
     @Test fun each_option_says_which_key_it_needs() {
         val sync = Sync(emptySet())
         // No key and no link: nothing to offer.

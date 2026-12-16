@@ -6,9 +6,11 @@ import dev.valnook.data.database.InstrumentPriceEntity
 import dev.valnook.data.database.InstrumentQuoteStateEntity
 import dev.valnook.data.database.QuoteGapEntity
 import dev.valnook.data.database.QuoteGapStatus
+import dev.valnook.data.database.QuoteLocalStateEntity
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.quote.CloseDates
 import dev.valnook.data.repository.RoomInstruments
+import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.data.repository.RoomStatistics
 import dev.valnook.data.transaction.RoomFinancialCommands
@@ -71,6 +73,9 @@ class QuoteCommandTest {
         arrayOf(id)).use { cursor ->
         buildList { while (cursor.moveToNext()) add(Triple(cursor.getLong(0), cursor.getLong(1), cursor.getString(2))) }
     }
+    /** This device's switch for every instrument's daily update. */
+    private suspend fun dailySwitch(on: Boolean) = db.quotes().saveLocalState(
+        (db.quotes().localState() ?: QuoteLocalStateEntity()).copy(auto_enabled = on))
     private fun expect(code: ErrorCode, block: suspend () -> Unit) = runBlocking {
         try { block(); fail("expected $code") } catch (error: DomainException) { assertEquals(code, error.code) }
     }
@@ -78,6 +83,7 @@ class QuoteCommandTest {
     @Test fun a_daily_updated_price_cannot_be_set_by_hand_on_the_phone() = runBlocking {
         val (id, position) = instrument()
         link(id, InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = true))
+        dailySwitch(true)
         val instrument = db.instruments().instrument(id)!!
         // Editing the instrument's price, the detail page's price (even the same one, which would date it now), and a
         // trade's price set as the current one.
@@ -96,6 +102,31 @@ class QuoteCommandTest {
             instrument.asset_type_id, "USD", instrument.current_price_e5))
         assertEquals(listOf(10_000_000L), rows(id).map { it.second })
         assertTrue(RoomInstruments(db).observeInstrument(id).first()!!.priceSynced)
+    }
+
+    @Test fun a_price_is_locked_only_while_its_own_and_the_devices_switch_are_both_on() = runBlocking {
+        val (id, position) = instrument()
+        suspend fun refused(block: suspend () -> Unit) = try { block(); false } catch (error: DomainException) {
+            assertEquals(ErrorCode.PRICE_SYNCED, error.code)
+            true
+        }
+        for (device in listOf(true, false)) for (own in listOf(true, false)) {
+            dailySwitch(device)
+            link(id, InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = own))
+            val locked = device && own
+            val case = "device $device, own $own"
+            assertEquals(case, locked, RoomInstruments(db).observeInstrument(id).first()!!.priceSynced)
+            assertEquals(case, locked, RoomOverview(db).snapshot().instruments.single().priceSynced)
+            fun old() = runBlocking { db.instruments().instrument(id)!! }
+            assertEquals(case, locked, refused { commands.execute(UpdateInstrumentPrices(testOperationId(),
+                listOf(InstrumentPriceChange(id, old().revision, old().current_price_e5 + 100_000)))) })
+            assertEquals(case, locked, refused { commands.execute(SaveInstrument(testOperationId(), id, old().revision,
+                old().name, old().symbol, old().asset_type_id, "USD", old().current_price_e5 + 100_000)) })
+            assertEquals(case, locked, refused { commands.execute(RecordInvestmentTrade(testOperationId(), position,
+                Direction.BUY, e("1"), e("101"), clock.millis(), false, setAsCurrentPrice = true)) })
+            // Whatever the device's switch says, the instrument keeps its own setting.
+            assertEquals(case, own, db.quotes().link(id)!!.auto_update)
+        }
     }
 
     @Test fun a_price_linked_to_eodhd_alone_is_still_typed_by_hand() = runBlocking {

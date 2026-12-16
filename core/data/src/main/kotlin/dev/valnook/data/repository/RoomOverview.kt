@@ -12,7 +12,8 @@ import java.time.Clock
 class RoomOverview(private val db: ValnookDatabase) : OverviewRepository {
     override fun observeSnapshot(): Flow<AssetSnapshot> = db.invalidationTracker.createFlow(
         "savings_accounts", "cash_accounts", "credit_account_profiles", "term_deposits", "investments", "instruments",
-        "asset_types", "app_settings", "fx_rates", "account_groups", "fx_rate_history", "fx_local_state"
+        "asset_types", "app_settings", "fx_rates", "account_groups", "fx_rate_history", "fx_local_state",
+        "quote_local_state"
     ).map { snapshot() }.flowOn(Dispatchers.IO)
 
     override fun observeFxContext(): Flow<dev.valnook.domain.fx.FxContext> = db.invalidationTracker.createFlow(

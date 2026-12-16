@@ -70,6 +70,7 @@
     <string name="error_precision">小数位过多：金额按币种精度，当前价最多 5 位，成交价、份额与利率最多 8 位。</string>
     <string name="error_overflow">数值超出可保存范围，请减小输入。</string>
     <string name="error_name">名称必填，且不得超过 200 字。</string>
+    <string name="error_symbol_required">请填写代码。没有官方代码时可自行填写。</string>
     <string name="error_type">该类型已存在，请选择已有类型。</string>
     <string name="source_trade_removed_buy">已删除标的的买入</string>
     <string name="source_trade_removed_sell">已删除标的的卖出</string>

@@ -55,6 +55,13 @@
     <string name="instrument_types_loading">Loading asset classes</string>
     <string name="instrument_types_failed">Could not load asset classes. Go back and try again.</string>
     <string name="instrument_symbol">Symbol</string>
+    <string name="instrument_symbol_hint">Make one up if there is no official one</string>
+    <string name="instrument_symbol_once">The symbol can\'t be changed once saved. Check it first.</string>
+    <string name="instrument_same_symbol_title">Symbol already used</string>
+    <string name="instrument_same_symbol">The instrument “%1$s” already has this symbol. Save anyway?</string>
+    <!-- %2$d: two or more instruments; %1$s: the first one's name. -->
+    <string name="instrument_same_symbol_more">%2$d instruments already have this symbol, including “%1$s”. Save anyway?</string>
+    <string name="instrument_same_symbol_save">Save anyway</string>
     <string name="instrument_asset_class">Asset class</string>
     <string name="instrument_current_price">Current price per unit (up to 5 decimal places)</string>
     <string name="instrument_confirm_currency_price">The current price is in the new currency</string>
@@ -184,7 +191,6 @@
     <string name="instrument_price_close_daily">Close %1$s · daily from %2$s</string>
     <string name="instrument_quote_title">Price sources</string>
     <string name="instrument_quote_auto">Finnhub updates the price after each US trading day closes.</string>
-    <string name="instrument_quote_auto_off">Daily updates are off in Settings › Price sources, so this price is no longer updated. Turn them on there to continue, or edit the instrument and turn off its daily updates to change the price by hand.</string>
     <string name="instrument_quote_no_key">No Finnhub API key is saved, so daily updates are paused and the price can\'t be changed by hand. Save one in Settings › Price sources, or edit the instrument and turn off its daily updates.</string>
     <!-- %1$s in the next two: the reason, a full sentence. -->
     <string name="instrument_quote_failed">The last update failed. %1$s</string>
@@ -238,7 +244,7 @@
     <string name="instrument_quote_auto_option_summary">From Finnhub, for US stocks and ETFs.</string>
     <string name="instrument_quote_auto_needs_key">Needs a Finnhub API key. Save one in Settings › Price sources.</string>
     <string name="instrument_quote_auto_paused">No Finnhub API key saved, so daily updates are paused. Turn this off to change the price by hand.</string>
-    <string name="instrument_quote_auto_all_off">Daily updates are off in Settings › Price sources. Until they are turned on there, this price isn\'t updated and can\'t be changed by hand.</string>
+    <string name="instrument_quote_auto_switch_off">Turn on daily updates in Settings › Price sources first.</string>
     <string name="instrument_quote_first_failed">Saved, but the first update brought no close. %1$s</string>
     <string name="instrument_quote_auto_not_us">Only US stocks and ETFs can update daily.</string>
     <string name="instrument_quote_overwrite">After saving, Finnhub updates the price every US trading day. It can\'t be changed by hand, and trades can\'t set it. One request is sent when you save.</string>

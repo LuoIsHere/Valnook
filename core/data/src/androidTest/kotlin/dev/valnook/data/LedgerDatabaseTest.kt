@@ -289,7 +289,7 @@ class LedgerDatabaseTest {
         assertEquals(result,commands.execute(opening.copy(currency_code=" cny ")))
         assertEquals(1,count("term_deposits"));assertEquals(1000000,db.ledger().cash_one(a,"CNY")!!.balance_minor)
         val type=commands.testType("合成类型")
-        val instrument=commands.testInstrument("合成资产","",type,"CNY",e("100"))
+        val instrument=commands.testInstrument("合成资产","SYN",type,"CNY",e("100"))
         val creation=CreateInvestmentPosition(id(),a,instrument)
         assertEquals(commands.execute(creation),commands.execute(creation));assertEquals(1,count("investments"))
         val attempts=(1..2).map{async(Dispatchers.IO){runCatching{commands.execute(CloseTermDeposit(id(),result.id,true))}}}.awaitAll()
@@ -429,7 +429,7 @@ class LedgerDatabaseTest {
             val a=f.testAccount("合成账户")
             val t=f.testType("类型")
             f.execute(SetCashBalance(id(),a,"CNY",10000,null))
-            val i=f.testInvestment(a,"资产","",t,"CNY",e("10"),e("100"),e("100"))
+            val i=f.testInvestment(a,"资产","SYN",t,"CNY",e("10"),e("100"),e("100"))
             f.execute(RecordInvestmentTrade(id(),i,Direction.BUY,e("1"),e("1"),1,true))
             val d=f.execute(OpenTermDeposit(id(),a,"CNY",1000000,e("3"),day("2026-01-01"),day("2026-04-01"),false)).id
             f.execute(CloseTermDeposit(id(),d,false))

@@ -25,20 +25,18 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
         R.exact_long(java.math.BigDecimal.valueOf(command.currentPriceE5).multiply(java.math.BigDecimal("1000")))
         val old = command.instrumentId?.let { db.instruments().instrument(it) ?: throw DomainException(ErrorCode.NOT_FOUND) }
         if (old?.revision != command.expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
-        val link = old?.let { db.quotes().link(it.id) }
-        if (link?.auto_update == true && old.current_price_e5 != command.currentPriceE5) {
+        if (old != null && old.current_price_e5 != command.currentPriceE5 && db.quotes().priceSynced(old.id)) {
             throw DomainException(ErrorCode.PRICE_SYNCED)
         }
         if (old != null && old.currency_code != currency.code) {
             // The services price it in their currency, so a linked instrument keeps that one.
-            if (old.currency_locked || link != null) throw DomainException(ErrorCode.CURRENCY_LOCKED)
+            if (old.currency_locked || db.quotes().link(old.id) != null) throw DomainException(ErrorCode.CURRENCY_LOCKED)
             if (!command.currencyPriceConfirmed) throw DomainException(ErrorCode.PRICE_CONFIRMATION)
         }
-        if (old != null && old.symbol_locked && old.symbol != command.symbol.trim()) {
-            throw DomainException(ErrorCode.SYMBOL_LOCKED)
-        }
+        val symbol = command.symbol.trim()
+        checkSymbol(old, symbol)
         val value = InstrumentEntity(id = old?.id ?: 0, asset_type_id = command.typeId, name = name,
-            symbol = command.symbol.trim(), currency_code = currency.code, current_price_e5 = command.currentPriceE5,
+            symbol = symbol, currency_code = currency.code, current_price_e5 = command.currentPriceE5,
             currency_locked = old?.currency_locked ?: false, revision = R.add(old?.revision ?: 0, 1),
             symbol_locked = old?.symbol_locked ?: false,
             price_updated_at_ms = if (old?.current_price_e5 == command.currentPriceE5 && old.currency_code == currency.code)
@@ -57,6 +55,16 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
         return OperationResult("INSTRUMENT", id)
     }
 
+    /**
+     * Every instrument has a code, fixed by its first trade. One saved without a code, before codes were required, may
+     * stay so through other changes and be given one at any time: there is nothing yet for a trade to have fixed.
+     */
+    private fun checkSymbol(old: InstrumentEntity?, symbol: String) {
+        val before = old?.symbol.orEmpty()
+        if (symbol.isEmpty() && (old == null || before.isNotEmpty())) throw DomainException(ErrorCode.SYMBOL_REQUIRED)
+        if (old?.symbol_locked == true && before.isNotEmpty() && before != symbol) throw DomainException(ErrorCode.SYMBOL_LOCKED)
+    }
+
     suspend fun updatePrices(command: UpdateInstrumentPrices, now: Long): OperationResult {
         if (command.changes.isEmpty() ||
             command.changes.map { it.instrumentId }.distinct().size != command.changes.size) {
@@ -65,8 +73,7 @@ internal class InstrumentCommandHandler(private val db: ValnookDatabase, private
         val rows = command.changes.map { change ->
             val old = db.instruments().instrument(change.instrumentId) ?: throw DomainException(ErrorCode.NOT_FOUND)
             if (old.revision != change.expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
-            if (db.quotes().link(old.id)?.auto_update == true &&
-                (old.current_price_e5 != change.priceE5 || command.recordUnchanged)) {
+            if ((old.current_price_e5 != change.priceE5 || command.recordUnchanged) && db.quotes().priceSynced(old.id)) {
                 throw DomainException(ErrorCode.PRICE_SYNCED)
             }
             R.check_nonnegative(change.priceE5)

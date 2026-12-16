@@ -19,6 +19,10 @@
     <string name="prices_key_clear">Remove</string>
     <string name="prices_key_clear_title">Remove the %1$s API key?</string>
     <string name="prices_key_clear_finnhub">Daily updates are turned off too. Prices already fetched and the instruments\' codes stay.</string>
+    <plurals name="prices_key_clear_daily">
+        <item quantity="one">The price of %1$d instrument stops updating and can be changed by hand.</item>
+        <item quantity="other">The prices of %1$d instruments stop updating and can be changed by hand.</item>
+    </plurals>
     <string name="prices_key_clear_eodhd">Past closes can no longer be fetched and missing days no longer filled in. Prices already fetched stay.</string>
     <string name="prices_key_clear_confirm">Remove</string>
     <!-- %1$s: the reason, a full sentence. -->
@@ -51,10 +55,17 @@
     <string name="prices_auto_summary">Updates every instrument that has daily updates turned on.</string>
     <string name="prices_auto_needs_key">Save a Finnhub API key first.</string>
     <string name="prices_auto_none">No instrument has daily updates turned on yet. Turn them on when editing an instrument.</string>
-    <plurals name="prices_auto_locked">
-        <item quantity="one">%1$d instrument is still set to update daily: its price isn\'t updated now and can\'t be edited by hand. Turn on daily updates here, or turn them off when editing the instrument.</item>
-        <item quantity="other">%1$d instruments are still set to update daily: their prices aren\'t updated now and can\'t be edited by hand. Turn on daily updates here, or turn them off when editing each instrument.</item>
+    <string name="prices_auto_on_title">Turn on daily updates?</string>
+    <plurals name="prices_auto_resume">
+        <item quantity="one">%1$d instrument that had daily updates on starts updating again. From the day of the first close fetched, prices typed or set from trades are replaced.</item>
+        <item quantity="other">%1$d instruments that had daily updates on start updating again. From the day of the first close fetched, prices typed or set from trades are replaced.</item>
     </plurals>
+    <string name="prices_auto_off_title">Turn off daily updates?</string>
+    <plurals name="prices_auto_off_text">
+        <item quantity="one">This turns daily updates off for every instrument. The price of %1$d instrument stops updating and can be changed by hand. Closes already fetched stay.</item>
+        <item quantity="other">This turns daily updates off for every instrument. The prices of %1$d instruments stop updating and can be changed by hand. Closes already fetched stay.</item>
+    </plurals>
+    <string name="prices_auto_off_confirm">Turn off</string>
     <string name="prices_last_run_never">Not checked yet</string>
     <string name="prices_last_run_ok">Last check: %1$s</string>
     <!-- %2$s: the reason, a full sentence. -->

@@ -70,6 +70,7 @@
     <string name="error_precision">Too many decimal places. Amounts follow currency precision; current prices allow up to 5, and trade prices, quantities, and rates up to 8.</string>
     <string name="error_overflow">The value is too large to save. Use a smaller value.</string>
     <string name="error_name">Name is required and must be at most 200 characters.</string>
+    <string name="error_symbol_required">Enter a symbol. If there is no official one, make one up.</string>
     <string name="error_type">This class already exists. Choose the existing class.</string>
     <string name="source_trade_removed_buy">Purchase of a deleted instrument</string>
     <string name="source_trade_removed_sell">Sale of a deleted instrument</string>

@@ -78,9 +78,12 @@ internal class QuoteRecords(private val db: ValnookDatabase, private val clock: 
         )
     }
 
-    /** The pending gaps by instrument, without the days that were holidays or have a close by now. */
-    suspend fun gaps(): List<QuoteGap> = db.quotes().pendingGaps().groupBy { it.instrument_id }
-        .mapNotNull { (instrumentId, gaps) ->
+    /**
+     * The pending gaps by instrument, without the days that were holidays or have a close by now. None while the switch
+     * is off: prices are then typed by hand, and the days are asked about again once it is on.
+     */
+    suspend fun gaps(): List<QuoteGap> = (if (autoEnabled()) db.quotes().pendingGaps() else emptyList())
+        .groupBy { it.instrument_id }.mapNotNull { (instrumentId, gaps) ->
             val instrument = db.instruments().instrument(instrumentId) ?: return@mapNotNull null
             val closed = db.quotes().closeDays(instrumentId, gaps.minOf { it.from_day }, gaps.maxOf { it.to_day })
                 .toHashSet()

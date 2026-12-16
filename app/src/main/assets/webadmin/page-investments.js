@@ -406,7 +406,9 @@ export function tradeDialog(p, trade, preset = {}) {
 
 export function instrumentDialog(i, presetName = "") {
   const name = input("name", i?.name || presetName, { maxlength: 60, "data-field": "name" });
-  const symbol = input("symbol", i?.symbol || "", { maxlength: 20, readOnly: !!i?.symbolLocked, "data-field": "symbol" });
+  // The first trade fixes the symbol; one traded without any, from before it was required, can still be given one.
+  const symbolFixed = !!i?.symbolLocked && !!i.symbol;
+  const symbol = input("symbol", i?.symbol || "", { maxlength: 20, readOnly: symbolFixed, "data-field": "symbol" });
   const type = select("type", state.assetTypes.map(x => ({ value: x.id, label: typeLabel(x.name, x.isDefault) })), i?.typeId ?? state.assetTypes.find(x => x.isDefault)?.id);
   // A linked instrument keeps the service's currency; one Finnhub updates daily keeps its price as well.
   const auto = i?.priceSource === "AUTO", linked = !!i && i.priceSource !== "MANUAL";
@@ -416,7 +418,7 @@ export function instrumentDialog(i, presetName = "") {
   const lockedNote = t("lockedByTrades");
   const priceHint = auto ? t("priceAuto") : linked ? t("priceLinked") : "";
   const form = el("form", { class: "form", onsubmit: e => e.preventDefault() },
-    field(t("name"), name, { full: true }), field(t("symbol"), symbol, { hint: i?.symbolLocked ? lockedNote : "" }), field(t("assetType"), type),
+    field(t("name"), name, { full: true }), field(t("symbol"), symbol, { hint: symbolFixed ? lockedNote : i?.symbolLocked ? t("symbolOnce") : i?.symbol ? "" : t("symbolHint") }), field(t("assetType"), type),
     field(t("currency"), cur, { hint: i?.currencyLocked ? lockedNote : linked ? t("currencyLinked") : t("currencyHint") }),
     field(t("currentPrice"), pr, { hint: priceHint, full: !!priceHint }), el("div", { class: "full" }, confirmPrice));
   // Changing an instrument's currency asks to check the price as well, as the phone does.
@@ -431,12 +433,23 @@ export function instrumentDialog(i, presetName = "") {
     if (!state.assetTypes.length) { d.fail(t("createTypeFirst")); return; }
     const changed = !!i && c !== i.currencyCode;
     if (changed && !$("input", confirmPrice).checked) { d.fail(t("PRICE_CONFIRMATION")); return; }
+    if (!(await confirmSameSymbol(i, symbol.value.trim(), c))) return;
     await submit(d, ok, i ? `/api/v1/instruments/${i.id}` : "/api/v1/instruments", i ? "PUT" : "POST", write({ expectedRevision: i?.revision ?? null,
       name: name.value.trim(), symbol: symbol.value.trim(), typeId: Number(type.value), currencyCode: c, currentPrice: plainDecimal(pr.value),
       currencyPriceConfirmed: !!i?.currencyLocked || changed }), { message: i ? t("saved") : t("instrumentAdded") });
   }, "primary");
   const d = dialog({ title: i ? t("editInstrument") : t("newInstrument"), sub: i ? `${i.name} · ${i.symbol}` : t("instrumentShared"), width: 520, body: form,
     foot: [btn(t("cancel"), () => d.close(), "ghost"), ok] });
+}
+
+/** One code can name different things on different markets, so a new or changed one that repeats is asked about. */
+async function confirmSameSymbol(i, symbol, currency) {
+  if (symbol === i?.symbol) return true;
+  const key = symbol.toLowerCase();
+  const same = state.instruments.filter(x => x.id !== i?.id && x.currencyCode === currency && x.symbol.trim().toLowerCase() === key);
+  if (!same.length) return true;
+  return confirmDialog({ title: t("sameSymbolTitle"), confirm: t("saveAnyway"),
+    message: t(same.length === 1 ? "sameSymbol" : "sameSymbolMore").replace("{n}", same.length).replace("{name}", () => same[0].name) });
 }
 
 export function assetTypesDialog() {

@@ -136,7 +136,7 @@ internal class QuoteSyncCoordinator(
     }
 
     override fun observeGaps(): Flow<List<QuoteGap>> =
-        db.invalidationTracker.createFlow("quote_gaps", "instruments", "instrument_quote_links")
+        db.invalidationTracker.createFlow("quote_gaps", "instruments", "instrument_quote_links", "quote_local_state")
             .map { records.gaps() }.flowOn(Dispatchers.IO)
 
     override fun attach(gate: QuoteWriteGate) {

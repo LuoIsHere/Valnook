@@ -180,8 +180,11 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
             Column(Modifier.padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilledField(stringResource(R.string.instrument_name), state.name, { value -> vm.update { it.copy(name = value) } },
                     enabled = editable)
+                val noSymbol = submission.error == ErrorCode.SYMBOL_REQUIRED && state.symbol.isBlank()
                 FilledField(stringResource(R.string.instrument_symbol), state.symbol, { value -> vm.update { it.copy(symbol = value) } },
-                    enabled = editable && !state.symbolLocked)
+                    enabled = editable && !state.symbolLocked, placeholder = stringResource(R.string.instrument_symbol_hint),
+                    error = ErrorCode.SYMBOL_REQUIRED.name.takeIf { noSymbol }, requestAttention = noSymbol)
+                if (state.symbolOnce) LockedNote(R.string.instrument_symbol_once, "instrument-edit-symbol-once")
                 when (typeState) {
                     AssetTypesState.Loading -> Text(stringResource(R.string.instrument_types_loading))
                     AssetTypesState.Failed -> Text(stringResource(R.string.instrument_types_failed), color = MaterialTheme.colorScheme.error)
@@ -220,6 +223,8 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
         if (quote.shown) InstrumentQuoteSection(vm.quote, quote, InstrumentQuoteForm(state.currency, currencyEditable,
             state.priceInput), editable)
         when (submission.error) {
+            // Said at the field.
+            ErrorCode.SYMBOL_REQUIRED -> Unit
             ErrorCode.CURRENCY_LOCKED -> Text(stringResource(R.string.instrument_currency_locked_error), color = MaterialTheme.colorScheme.error)
             ErrorCode.SYMBOL_LOCKED -> Text(stringResource(R.string.instrument_symbol_locked_error), color = MaterialTheme.colorScheme.error)
             ErrorCode.PRICE_CONFIRMATION -> Text(stringResource(R.string.instrument_price_confirmation_error), color = MaterialTheme.colorScheme.error)
@@ -229,13 +234,28 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
         }
         if (submission.phase == SubmissionPhase.UNKNOWN) Text(stringResource(R.string.investment_unknown_result))
     }
+    SameSymbolDialog(vm)
     quote.firstUpdateError?.let { error ->
         QuoteResultDialog(stringResource(R.string.instrument_quote_auto_option),
             stringResource(R.string.instrument_quote_first_failed, quoteErrorText(error)), vm.quote::dismissFirstUpdateError)
     }
 }
 
-/** Why the field above cannot be changed. */
+/** Other instruments have this symbol and currency: they may be another market's, so the user decides. */
+@Composable private fun SameSymbolDialog(vm: InstrumentEditViewModel) {
+    val same = vm.sameSymbol.collectAsStateWithLifecycle().value ?: return
+    ValnookDialog(vm::dismissSameSymbol, modifier = Modifier.testTag("instrument-same-symbol"),
+        title = { Text(stringResource(R.string.instrument_same_symbol_title)) },
+        text = { Text(if (same.count == 1) stringResource(R.string.instrument_same_symbol, same.name)
+            else stringResource(R.string.instrument_same_symbol_more, same.name, same.count),
+            Modifier.testTag("instrument-same-symbol-text")) },
+        confirmButton = { TextButton(vm::confirmSameSymbol, Modifier.testTag("instrument-same-symbol-ok")) {
+            Text(stringResource(R.string.instrument_same_symbol_save)) } },
+        dismissButton = { TextButton(vm::dismissSameSymbol, Modifier.testTag("instrument-same-symbol-cancel")) {
+            Text(stringResource(R.string.instrument_delete_cancel)) } })
+}
+
+/** What to know of the field above, such as why it cannot be changed. */
 @Composable private fun LockedNote(text: Int, tag: String) = Text(stringResource(text), Modifier.testTag(tag),
     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 /** What the title bar needs: saving the class, and deleting it once it exists. */
