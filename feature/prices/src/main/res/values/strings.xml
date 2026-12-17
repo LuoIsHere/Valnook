@@ -90,8 +90,8 @@
     <!-- %1$s: the reason, a full sentence. -->
     <string name="prices_connection_failed">Check failed. %1$s</string>
 
-    <string name="prices_note_accuracy">Prices are for reference only and may be delayed or inaccurate.</string>
-    <string name="prices_note_terms">The terms of EODHD and Finnhub apply to the data. Their personal plans are for personal use only.</string>
+    <string name="prices_note_accuracy">Prices are for reference only, may be delayed, missing or inaccurate, and are not investment advice.</string>
+    <string name="prices_note_terms">The terms of EODHD and Finnhub apply to the data. Their personal plans are for personal use only, and charges for using them are yours to pay.</string>
     <string name="prices_note_backup">API keys are stored encrypted on this device. To include them in encrypted backups, turn on Include the price source API keys in Settings › Encryption.</string>
 
     <string name="prices_notice_title">About daily updates</string>
@@ -102,7 +102,7 @@
     <string name="prices_notice_storage">Storage: retrieved closes are stored in the database on this device and included in backups.</string>
     <string name="prices_notice_replace">Price replacement: once an instrument updates daily, its current price comes from the closes. It can\'t be edited by hand or set from a trade.</string>
     <string name="prices_notice_eodhd">EODHD: requests that use a call are sent only after you confirm them. Reading the calls left uses none and happens when you open Automatic price updates and before each confirmation.</string>
-    <string name="prices_notice_disclaimer">Price data is provided by third parties for reference only and may be delayed or inaccurate. Valnook does not guarantee the accuracy, completeness or timeliness of this data, and neither the data nor any results calculated from it constitute investment, wealth-management or other financial advice.</string>
+    <string name="prices_notice_disclaimer">Disclaimer: price data is provided by third parties for reference only and may be delayed, missing or inaccurate. Valnook does not guarantee the accuracy, completeness or timeliness of this data, and neither the data nor any results calculated from it constitute investment, wealth-management or other financial advice.\n\nYou sign up for the price services yourself, and they are responsible for their data, charges and quality of service; you are responsible for following their terms, including those on personal use and on keeping or passing on data. To the fullest extent permitted by applicable law, the developer is not liable for charges or losses arising from:\n1. An API key being leaked, misused or used without authorization;\n2. A service\'s charges, changes to its plans or prices, or calls running out or exceeding your limit;\n3. A service interrupting, limiting or ending, or restricting or closing your account;\n4. A service keeping, using or leaking the data it receives;\n5. Delayed, missing or inaccurate price data, and valuations, profits and statistics calculated from it;\n6. Investment or other decisions you make based on the prices or calculated results.\n\nNothing here excludes or limits liability that cannot be excluded or limited by law.</string>
     <string name="prices_notice_skip">Don\'t show again</string>
     <string name="prices_notice_enable">Turn on</string>
 
@@ -119,8 +119,8 @@
     <string name="prices_guide_notice_keys">Both services are optional: EODHD for past closes and markets outside the US, Finnhub for daily updates of US stocks and ETFs.</string>
     <string name="prices_guide_notice_funds">Over-the-counter funds from the Chinese mainland aren\'t covered.</string>
     <string name="prices_guide_notice_personal">Their personal plans are for personal use only. Don\'t share an account or pass the data on.</string>
-    <string name="prices_guide_notice_affiliation">Valnook is not affiliated with EODHD or Finnhub. See their websites for current plans, limits and terms.</string>
-    <string name="prices_guide_notice_storage">An API key works like a password. It is stored encrypted on this device; don\'t share it or send screenshots of it. If it leaks, replace it on the service\'s website or contact its support, then save the new one here.</string>
+    <string name="prices_guide_notice_affiliation">Valnook is not affiliated with EODHD or Finnhub. Charges for using them are billed by them and are yours to pay; see their websites for current plans, limits, prices and terms.</string>
+    <string name="prices_guide_notice_storage">An API key works like a password. It is stored encrypted on this device; don\'t share it or send screenshots of it. If it leaks, replace it on the service\'s website or contact its support, then save the new one here. To the fullest extent permitted by applicable law, the developer is not liable for charges or losses arising from an API key being leaked, misused or used without authorization.</string>
     <string name="prices_guide_notice_network">Some networks can\'t reach these services. Use Connection check in Automatic price updates to find out.</string>
     <string name="prices_guide_eodhd_title">EODHD</string>
     <string name="prices_guide_eodhd_body">Past closes, and prices for other markets such as China A shares, Hong Kong and US mutual funds. You confirm every request that uses a call.</string>
@@ -163,4 +163,6 @@
         <item quantity="one">%1$d instrument was not filled in. %2$s</item>
         <item quantity="other">%1$d instruments were not filled in. %2$s</item>
     </plurals>
+    <string name="prices_notice_cost">Costs: charges for using Finnhub and EODHD are billed by them and are yours to pay, and their bills are what count; Valnook does not charge for price updates. Daily updates send requests automatically, so keep an eye on your account\'s limits and subscription. Plans, limits and prices may change; see their websites.</string>
+    <string name="prices_notice_key">Recommendations: keep your API keys safe; do not give them to others, share screenshots of them, or enter them in unknown apps or websites. If one may have leaked, replace it on the service\'s website or contact its support at once. Removing an API key from the app does not cancel your subscription with the service; cancel a paid plan yourself if you no longer use it.</string>
 </resources>

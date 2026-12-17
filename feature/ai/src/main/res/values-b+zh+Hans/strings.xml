@@ -213,13 +213,13 @@
     <string name="ai_notice_sent">发送的数据：您输入或分享的文字和图片，以及同一对话中之前的文字往来（之前的图片不再发送）；当前日期时间与主币种；未隐藏的账单分类名称；账户页上显示的子账户（最多 100 个）的名称、币种、类型和是否收藏，以及它们所属主账户的名称；“我的规则”与双方昵称；开启“发送最近的记账习惯作为参考”后，最近 20 条不同的备注及其分类；开启“AI 查询”并提问时的查询结果（每次提问最多查询 12 次），包括收支汇总金额，每次查询最多 20 笔账单的日期、分类（包括已隐藏的分类）、账户、金额和备注，信用卡账期的日期及各期消费、退款和还款合计，以及按账户、资产类型、币种的资产占比（只有百分比；按账户时含主账户的名称，不计入未在账户页显示的子账户）；开启“发送余额和信用额度”后，另发送该功能说明中列出的余额、欠款和信用额度。API Key 通过请求头发送。</string>
     <string name="ai_notice_not_sent">不发送的数据：净资产、定期存款和投资的金额、卡包内容、投资持仓与交易记录、头像及设备信息；未开启“发送余额和信用额度”时，账户余额和信用额度也不发送。</string>
     <string name="ai_notice_storage">API Key 保存：API Key 加密保存在本机，使用 Android Keystore 管理密钥，并通过 AES-GCM 加密内容。不会上传至 Valnook 的服务器（Valnook 没有服务器）。除非您在“设置 › 加密”中开启“备份包含 AI 的 API Key”，否则不会纳入本地备份、OneDrive 等云备份；不会出现在其他文件导出中，网页端管理也无法访问。卸载应用、清除应用数据、清空全部数据或换机后，需重新填写，或从包含 API Key 的加密备份中恢复。</string>
-    <string name="ai_notice_cost">费用：使用 AI 功能产生的费用由您与服务提供方结算。</string>
+    <string name="ai_notice_cost">费用：使用 AI 功能产生的费用由服务提供方收取，由您自行承担，并以服务提供方的账单为准；Valnook 不就 AI 功能收取费用。一次提问或识别可能发送多次请求，能力检测、重试、已取消或失败的请求也可能计费；应用内显示的用量仅供参考。服务提供方可能调整价格或计费方式，请以其官方说明为准。</string>
     <string name="ai_notice_local">本地部署：如不希望数据离开您的设备或网络，可将接口地址指向本地部署的模型。</string>
-    <string name="ai_notice_disclaimer">AI 生成的内容可能存在错误，仅供参考，不代表 Valnook 的立场，不构成投资、理财或其他财务建议，所有账单须经您确认后方可保存。在适用法律允许的最大范围内，开发者不对服务提供方的可用性、收费、数据处理，以及 API Key 被盗用造成的损失承担责任。</string>
+    <string name="ai_notice_disclaimer">免责声明：AI 生成的内容可能存在错误，仅供参考，不代表 Valnook 的立场，不构成投资、理财或其他财务建议；所有账单须经您确认后方可保存。\n\nAI 服务由您自行选择的第三方提供，其服务质量、收费和数据处理由该第三方负责。在适用法律允许的最大范围内，开发者不对以下情形造成的费用或损失承担责任：\n1. API Key 泄露、被盗用或未经授权使用；\n2. 服务提供方的收费、价格或计费方式调整，以及超出您预期的用量；\n3. 服务提供方中断、限制或终止服务，或限制、停用您的账户；\n4. 服务提供方保存、使用或泄露其收到的数据；\n5. 您依据 AI 生成的内容作出的决定，或确认保存的内容有误。\n\n以上内容不排除或限制依法不得排除或限制的责任。</string>
     <string name="ai_notice_skip">不再提示</string>
     <string name="ai_notice_enable">开启</string>
     <string name="ai_notice_records">对话记录保存：对话记录与用量统计仅保存在本机，不纳入备份。对话记录保留 30 天，其中可能包含查询到的金额；用量统计只记录时间、来源（对话或分享）、请求次数和 token 数，保留约 13 个月。服务提供方如何保存和使用其收到的数据，以其自身政策为准，Valnook 无法控制。</string>
-    <string name="ai_notice_limit">使用建议：建议在服务提供方处为该 API Key 设置用量或消费上限（如每日或每月限额），并仅授予所需权限；如怀疑 API Key 已泄露，请立即在服务提供方处停用或更换。</string>
+    <string name="ai_notice_limit">使用建议：请妥善保管 API Key，不要提供给他人、截图转发，或填写到来源不明的应用和网站。建议在服务提供方处为该 API Key 设置用量或消费上限（如每日或每月限额），仅授予所需权限，并定期核对账单；如怀疑 API Key 已泄露，请立即在服务提供方处停用或更换。</string>
     <string name="ai_chat_example_3">工资到账 8000</string>
     <string name="ai_chat_shared">来自分享</string>
     <string name="ai_share_saved">已记一笔</string>
@@ -230,8 +230,8 @@
     <string name="ai_guide_notice_example">本指南以 DeepSeek 为例说明填写方法。Valnook 与 DeepSeek 及其关联方不存在任何合作或隶属关系，示例不构成推荐。</string>
     <string name="ai_guide_notice_checked">示例依据 DeepSeek 官方文档整理，核对日期为 %1$s。服务提供方可能调整网址、模型名称、参数或价格，请以官方最新说明为准。</string>
     <string name="ai_guide_notice_links">指南中的链接指向第三方网站，内容由对方负责。打开前请核对网址。</string>
-    <string name="ai_guide_notice_costs">使用 AI 功能产生的费用由服务提供方收取。记账时，您输入的文字、发送的图片以及分类和账户名称会发送给您所填写的服务提供方；开启“AI 查询”或“发送余额和信用额度”后，提问时查询到的内容也会发送。</string>
-    <string name="ai_guide_notice_key">建议为 Valnook 单独创建一个 API Key，便于查看用量，也可以单独停用。请妥善保管 API Key，不要截图、转发，或填写到来源不明的应用和网站；如怀疑已经泄露，请立即在服务提供方平台删除该 API Key。因 API Key 泄露或被盗用造成的损失，Valnook 不承担责任。</string>
+    <string name="ai_guide_notice_costs">使用 AI 功能产生的费用由服务提供方收取，由您自行承担，并以其账单为准。记账时，您输入的文字、发送的图片以及分类和账户名称会发送给您所填写的服务提供方；开启“AI 查询”或“发送余额和信用额度”后，提问时查询到的内容也会发送。</string>
+    <string name="ai_guide_notice_key">建议为 Valnook 单独创建一个 API Key，便于查看用量，也可以单独停用。请妥善保管 API Key，不要截图、转发，或填写到来源不明的应用和网站；如怀疑已经泄露，请立即在服务提供方平台删除该 API Key。在适用法律允许的最大范围内，开发者不对 API Key 泄露、被盗用或未经授权使用造成的费用或损失承担责任。</string>
     <string name="ai_guide_prepare_title">需要准备的信息</string>
     <string name="ai_guide_prepare_body">Valnook 支持兼容 OpenAI 对话接口（Chat Completions）的服务。完成配置需要以下三项信息：</string>
     <string name="ai_guide_prepare_url">接口地址：服务提供方提供的请求地址。</string>

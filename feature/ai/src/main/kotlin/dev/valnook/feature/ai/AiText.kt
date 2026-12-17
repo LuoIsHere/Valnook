@@ -49,18 +49,32 @@ object AiText {
 
 /**
  * Reminders remembered on this device: the first picture in a chat and turning on shared pictures (once each), and
- * the AI notice, shown on every switch-on until "Don't show again" ([ENABLE]).
+ * the AI notice, shown on every switch-on until "Don't show again" for its current version ([enableSkipped]).
  */
 object AiNotices {
     private const val FILE = "valnook_ai_notices"
     const val CHAT_PICTURES = "chat_pictures"
-    // Renamed when it changed from "seen once" to "Don't show again", so an old mark does not hide the notice.
-    const val ENABLE = "enable_skip"
+    /**
+     * The AI notice's version, raised when what it says changes: "Don't show again" holds for the version it was
+     * ticked on, so the changed notice shows again. Version 1 was kept as a flag under "enable_skip".
+     */
+    private const val ENABLE_VERSION = 2
+    private const val ENABLE_SKIPPED = "enable_skipped_version"
+    private const val ENABLE_SKIP_V1 = "enable_skip"
 
     fun seen(context: Context, key: String): Boolean = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(key, false)
 
     fun mark(context: Context, key: String) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit { putBoolean(key, true) }
+
+    /** "Don't show again" was ticked on the AI notice as it reads now. */
+    fun enableSkipped(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(ENABLE_SKIPPED, 0) >= ENABLE_VERSION
+
+    fun skipEnable(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit {
+        putInt(ENABLE_SKIPPED, ENABLE_VERSION)
+        remove(ENABLE_SKIP_V1)
+    }
 
     fun picturesSeen(context: Context) = seen(context, CHAT_PICTURES)
     fun markPicturesSeen(context: Context) = mark(context, CHAT_PICTURES)

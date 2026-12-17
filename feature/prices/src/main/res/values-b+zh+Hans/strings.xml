@@ -79,8 +79,8 @@
     <string name="prices_connection_key_refused">API Key 无效，请更换</string>
     <string name="prices_connection_failed">检测失败。%1$s</string>
 
-    <string name="prices_note_accuracy">价格仅供参考，可能存在延迟或错误。</string>
-    <string name="prices_note_terms">使用数据须遵守 EODHD 和 Finnhub 的服务条款，其个人方案仅限个人使用。</string>
+    <string name="prices_note_accuracy">价格仅供参考，可能存在延迟、缺失或错误，不构成投资建议。</string>
+    <string name="prices_note_terms">使用数据须遵守 EODHD 和 Finnhub 的服务条款，其个人方案仅限个人使用；使用服务产生的费用由您自行承担。</string>
     <string name="prices_note_backup">API Key 加密保存在本机。如需纳入加密备份，请在“设置 › 加密”中开启“备份包含价格数据源的 API Key”。</string>
 
     <string name="prices_notice_title">每日更新说明</string>
@@ -91,7 +91,7 @@
     <string name="prices_notice_storage">数据保存：获取的收盘价保存在本机数据库中，并随备份一同保存。</string>
     <string name="prices_notice_replace">价格替换：标的开启每日更新后，当前价格取自收盘价，无法手动修改，也无法由成交价设定。</string>
     <string name="prices_notice_eodhd">EODHD：消耗调用次数的请求仅在您确认后发送。查询剩余次数不消耗调用次数，会在打开“投资品价格自动更新”和每次确认前自动进行。</string>
-    <string name="prices_notice_disclaimer">价格数据由第三方提供，仅供参考，可能存在延迟或错误。本应用不保证价格数据的准确性、完整性或及时性，相关数据及据此计算的结果不构成投资、理财或其他财务建议。</string>
+    <string name="prices_notice_disclaimer">免责声明：价格数据由第三方提供，仅供参考，可能存在延迟、缺失或错误。本应用不保证价格数据的准确性、完整性或及时性，相关数据及据此计算的结果不构成投资、理财或其他财务建议。\n\n价格服务由您自行开通，其数据、收费和服务质量由服务提供方负责；您应自行遵守其条款，包括关于个人使用、保存和转发数据的规定。在适用法律允许的最大范围内，开发者不对以下情形造成的费用或损失承担责任：\n1. API Key 泄露、被盗用或未经授权使用；\n2. 服务提供方收取的费用、方案或价格调整，以及调用次数用尽或超出额度；\n3. 服务提供方中断、限制或终止服务，或限制、停用您的账户；\n4. 服务提供方保存、使用或泄露其收到的数据；\n5. 价格数据延迟、缺失或错误，以及据此计算的估值、盈亏和统计结果有误；\n6. 您依据价格数据或计算结果作出的投资或其他决定。\n\n以上内容不排除或限制依法不得排除或限制的责任。</string>
     <string name="prices_notice_skip">不再提示</string>
     <string name="prices_notice_enable">开启</string>
 
@@ -107,8 +107,8 @@
     <string name="prices_guide_notice_keys">两项服务均为可选：EODHD 用于历史收盘价和美股以外的市场，Finnhub 用于美股和美国 ETF 的每日更新。</string>
     <string name="prices_guide_notice_funds">不支持中国内地的场外基金。</string>
     <string name="prices_guide_notice_personal">两项服务的个人方案仅限个人使用，请勿共用账户或转发数据。</string>
-    <string name="prices_guide_notice_affiliation">Valnook 与 EODHD、Finnhub 不存在任何合作或隶属关系。方案、额度和条款以服务提供方官网为准。</string>
-    <string name="prices_guide_notice_storage">API Key 相当于密码，加密保存在本机，请勿截图或转发。如怀疑已经泄露，请在服务提供方官网更换或联系其客服，然后在本应用中保存新的 API Key。</string>
+    <string name="prices_guide_notice_affiliation">Valnook 与 EODHD、Finnhub 不存在任何合作或隶属关系。使用服务产生的费用由服务提供方收取，由您自行承担；方案、额度、价格和条款以服务提供方官网为准。</string>
+    <string name="prices_guide_notice_storage">API Key 相当于密码，加密保存在本机，请勿截图或转发。如怀疑已经泄露，请在服务提供方官网更换或联系其客服，然后在本应用中保存新的 API Key。在适用法律允许的最大范围内，开发者不对 API Key 泄露、被盗用或未经授权使用造成的费用或损失承担责任。</string>
     <string name="prices_guide_notice_network">部分网络可能无法连接这两项服务，可在“投资品价格自动更新”中使用“连接检测”确认。</string>
     <string name="prices_guide_eodhd_title">EODHD</string>
     <string name="prices_guide_eodhd_body">历史收盘价，以及 A 股、港股、美国共同基金等其他市场的价格。消耗调用次数的请求须经您确认后发送。</string>
@@ -148,4 +148,6 @@
     <plurals name="prices_gap_left">
         <item quantity="other">另有 %1$d 个标的未能补齐。%2$s</item>
     </plurals>
+    <string name="prices_notice_cost">费用：使用 Finnhub 和 EODHD 产生的费用由服务提供方收取，由您自行承担，并以服务提供方的账单为准；Valnook 不就价格更新收取费用。每日更新会自动发送请求，请留意账户的额度和订阅状态。方案、额度和价格可能调整，请以服务提供方官网为准。</string>
+    <string name="prices_notice_key">使用建议：请妥善保管 API Key，不要提供给他人、截图转发，或填写到来源不明的应用和网站；如怀疑已经泄露，请立即在服务提供方官网更换或联系其客服。在本应用中删除 API Key 不会取消您在服务提供方处的订阅，如不再使用付费方案，请自行取消。</string>
 </resources>

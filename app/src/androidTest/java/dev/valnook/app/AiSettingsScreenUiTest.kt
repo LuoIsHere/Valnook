@@ -325,6 +325,27 @@ class AiSettingsScreenUiTest {
         rule.waitUntil(5_000) { !settings.value.billChat }
     }
 
+    @Test fun a_changed_notice_shows_again_though_the_earlier_one_was_not_to_be_shown() {
+        report.value = AiCheckReport(settings.value.connection.fingerprint, 0, mapOf(
+            AiCheckItem.CONNECT to AiCheck(AiCheckState.PASSED), AiCheckItem.TOOLS to AiCheck(AiCheckState.PASSED)))
+        show()
+        // "Don't show again" as the earlier notice kept it.
+        InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("valnook_ai_notices",
+            android.content.Context.MODE_PRIVATE).edit().putBoolean("enable_skip", true).commit()
+        rule.onNodeWithTag("ai-enable").performClick()
+        rule.onNodeWithTag("ai-enable-notice").assertExists()
+        rule.onNodeWithTag("ai-enable-notice-skip").performClick()
+        rule.onNodeWithTag("ai-enable-notice-ok").performClick()
+        rule.waitUntil(5_000) { settings.value.enabled }
+        // Ticked on this one, it stays away.
+        rule.onNodeWithTag("ai-enable").performClick()
+        rule.waitUntil(5_000) { !settings.value.enabled }
+        rule.onNodeWithTag("ai-enable").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("ai-enable-notice").assertDoesNotExist()
+        rule.waitUntil(5_000) { settings.value.enabled }
+    }
+
     @Test fun sending_balances_needs_queries_and_shows_its_notice_on_every_switch_on() {
         settings.value = settings.value.copy(enabled = true, query = false)
         report.value = AiCheckReport(settings.value.connection.fingerprint, 0, mapOf(

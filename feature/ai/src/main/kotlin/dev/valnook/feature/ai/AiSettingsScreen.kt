@@ -113,12 +113,12 @@ private fun EnableCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {
     var notice by remember { mutableStateOf(false) }
     Section(stringResource(R.string.ai_section_enable)) {
         SwitchRow(stringResource(R.string.ai_enable), ui.settings.enabled && ui.canEnable, { on ->
-            if (on && !AiNotices.seen(context, AiNotices.ENABLE)) notice = true else vm.setEnabled(on)
+            if (on && !AiNotices.enableSkipped(context)) notice = true else vm.setEnabled(on)
         }, Modifier.testTag("ai-enable"), summary = if (ui.canEnable) null else stringResource(R.string.ai_enable_needs_checks), enabled = ui.canEnable || ui.settings.enabled,
             contentPadding = PaddingValues(vertical = Space.xs))
     }
     if (notice) AiEnableNotice({ notice = false }) { skip ->
-        if (skip) AiNotices.mark(context, AiNotices.ENABLE)
+        if (skip) AiNotices.skipEnable(context)
         notice = false
         vm.setEnabled(true)
     }

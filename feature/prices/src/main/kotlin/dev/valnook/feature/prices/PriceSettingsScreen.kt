@@ -296,7 +296,8 @@ private fun DailyNotice(resume: String?, onCancel: () -> Unit, onConfirm: (dontS
     PolicyNoticeDialog(stringResource(R.string.prices_notice_title),
         listOfNotNull(resume, stringResource(R.string.prices_notice_source), stringResource(R.string.prices_notice_when,
             utcHourText(CLOSE_FINAL_UTC_HOUR))) + listOf(R.string.prices_notice_sent, R.string.prices_notice_not_sent,
-            R.string.prices_notice_storage, R.string.prices_notice_replace, R.string.prices_notice_eodhd)
+            R.string.prices_notice_storage, R.string.prices_notice_replace, R.string.prices_notice_eodhd, R.string.prices_notice_cost,
+            R.string.prices_notice_key)
             .map { stringResource(it) },
         stringResource(R.string.prices_notice_disclaimer), stringResource(R.string.prices_cancel),
         stringResource(R.string.prices_notice_skip), stringResource(R.string.prices_notice_enable), onCancel, onConfirm,
