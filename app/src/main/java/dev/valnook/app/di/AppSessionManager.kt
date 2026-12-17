@@ -351,6 +351,7 @@ class AppSessionManager @Inject internal constructor(
                     realDatabaseGraph.aiKeys.destroy()
                     realDatabaseGraph.quoteKeys.destroy()
                     realDatabaseGraph.aiChecks.clear()
+                    realDatabaseGraph.aiBalances.clear()
                     AiAvatars.directory(context).deleteRecursively()
                     realDatabaseGraph.assistant.clearAll()
                     AiNotices.clear(context)
@@ -647,6 +648,8 @@ class AppSessionManager @Inject internal constructor(
                 }
                 // FK cascades have already invalidated all local card identities transactionally.
                 runCatching { realDatabaseGraph.walletPrivate.cleanup() }
+                // The restored AI settings may name the same base URL; balances still need a consent given here.
+                realDatabaseGraph.aiBalances.clear()
                 engine.close(pending.staged)
                 pendingRestore = null
                 publishRealSession()

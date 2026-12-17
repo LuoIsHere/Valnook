@@ -8,11 +8,11 @@ import kotlinx.coroutines.flow.Flow
  * Conversations live in a database of their own: the main database's version and backups never see them, and losing
  * them loses nothing that was saved. Versions move on by automatic migrations; one that cannot starts over ([open]
  * drops old tables). Version 2: messages remember whether they were shared from another app. Version 3: the bill
- * queries an answer ran.
+ * queries an answer ran. Version 4: the base URL a conversation looked up balances through.
  */
 @Database(entities = [AiConversationEntity::class, AiMessageEntity::class, AiPictureEntity::class,
-    AiDraftEntity::class, AiUsageEntity::class, AiQueryStepEntity::class], version = 3, exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)])
+    AiDraftEntity::class, AiUsageEntity::class, AiQueryStepEntity::class], version = 4, exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)])
 abstract class AiChatDatabase : RoomDatabase() {
     abstract fun chat(): AiChatDao
 
@@ -25,6 +25,10 @@ abstract class AiChatDatabase : RoomDatabase() {
     }
 }
 
+/**
+ * [balance_address]: the base URL through which an answer of this conversation looked up balances, amounts owed or
+ * credit limits; null if none did. Such a conversation is read-only while sending them is off or the address differs.
+ */
 @Entity(tableName = "conversations", indices = [Index("last_at_ms")])
 data class AiConversationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -32,6 +36,7 @@ data class AiConversationEntity(
     val created_at_ms: Long,
     val last_at_ms: Long,
     val tokens: Long,
+    val balance_address: String? = null,
 )
 
 /**
@@ -138,6 +143,9 @@ interface AiChatDao {
 
     @Query("UPDATE conversations SET last_at_ms=:at, tokens=tokens+:tokens WHERE id=:id")
     suspend fun touch(id: Long, at: Long, tokens: Long)
+
+    @Query("UPDATE conversations SET balance_address=:address WHERE id=:id")
+    suspend fun setBalanceAddress(id: Long, address: String)
 
     @Query("DELETE FROM conversations WHERE id=:id")
     suspend fun deleteConversation(id: Long)

@@ -162,9 +162,36 @@ data class AiChatMessage(
 /** A query running for an answer in [conversationId]; [call] is null while its arguments are read. */
 data class AiQueryProgress(val conversationId: Long, val call: AiQueryCall?)
 
-/** A conversation in the history; [pending] is how many of its drafts wait to be confirmed. */
+/**
+ * Why a conversation can be read but not continued: its earlier replies may hold balances, which continuing would
+ * send again. Its drafts can still be confirmed, edited or discarded.
+ */
+enum class AiReadOnly {
+    /** It looked up balances, and sending them is off now; turning it on again for the same address lifts this. */
+    BALANCES_OFF,
+    /** It looked up balances through another base URL: continuing would send them to another provider. */
+    OTHER_ADDRESS;
+
+    companion object {
+        /**
+         * For a conversation that looked up balances through [address] (null: never), with [balances] as
+         * [AiFeatures.balances] and the saved [baseUrl]; null when it can go on.
+         */
+        fun of(address: String?, balances: Boolean, baseUrl: String): AiReadOnly? = when {
+            address == null -> null
+            address != baseUrl -> OTHER_ADDRESS
+            !balances -> BALANCES_OFF
+            else -> null
+        }
+    }
+}
+
+/**
+ * A conversation in the history; [pending] is how many of its drafts wait to be confirmed, [readOnly] why it cannot
+ * be continued, if so.
+ */
 data class AiConversation(val id: Long, val title: String, val createdAtMs: Long, val lastAtMs: Long, val tokens: Long,
-    val pending: Int = 0)
+    val pending: Int = 0, val readOnly: AiReadOnly? = null)
 
 /** This month's requests and tokens, chat and shares together. */
 data class AiUsageSummary(val requests: Int = 0, val tokens: Long = 0, val input: Long = 0, val output: Long = 0)
@@ -178,7 +205,10 @@ interface AiAssistant {
     fun observeUsage(): Flow<AiUsageSummary>
     /** The bill query an answer is running now, if any. */
     fun observeQuerying(): Flow<AiQueryProgress?> = kotlinx.coroutines.flow.flowOf(null)
-    /** The latest conversation when its last message is recent enough to go on with; null starts a new one. */
+    /**
+     * The latest conversation when its last message is recent enough to go on with and it is not read-only; null
+     * starts a new one.
+     */
     suspend fun conversationToContinue(): Long?
     /**
      * Sends [text] and [pictures] (pictures already in the bill picture library) in [conversationId], or in a new
@@ -186,16 +216,20 @@ interface AiAssistant {
      * conversation's and the message's ids as soon as the message itself is stored, before anything else is done for
      * the request, so the page shows it at once. [thinking] turns deep thinking on or off for this message where it is
      * available; null follows the setting. Without [allowQueries] the model gets no bill queries for this message,
-     * whatever the setting: neither the tools nor their rules, and a query it asks for anyway is not run.
+     * whatever the setting: neither the tools nor their rules, and a query it asks for anyway is not run. Throws
+     * [IllegalStateException] for a read-only conversation, before anything is stored.
      */
     suspend fun send(conversationId: Long?, text: String, pictures: List<BillImage>, thinking: Boolean? = null,
         allowQueries: Boolean = true, onStored: (conversationId: Long, messageId: Long) -> Unit = { _, _ -> }): Long
-    /** Sends the last message of [conversationId] again after an error; [thinking] and [allowQueries] as for [send]. */
+    /**
+     * Sends the last message of [conversationId] again after an error; [thinking] and [allowQueries] as for [send].
+     * Throws [IllegalStateException] for a read-only conversation.
+     */
     suspend fun retry(conversationId: Long, thinking: Boolean? = null, allowQueries: Boolean = true)
     /**
      * Sends what another app shared as the user's message in [conversationId] (a new one when null), as if sent in
-     * the chat: it is read with the draft tool required, thinking off and its currency read off it. [onStored] as for
-     * [send].
+     * the chat: it is read with the draft tool required, thinking off and its currency read off it. [onStored] and a
+     * read-only conversation as for [send].
      */
     suspend fun sendShared(conversationId: Long?, text: String, pictures: List<BillImage>,
         onStored: (conversationId: Long, messageId: Long) -> Unit = { _, _ -> }): Long

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import dev.valnook.data.repository.EncryptedPrivateRecords
+import dev.valnook.domain.ai.AiBalanceConsent
 import dev.valnook.domain.ai.AiCheck
 import dev.valnook.domain.ai.AiCheckItem
 import dev.valnook.domain.ai.AiCheckReport
@@ -106,6 +107,49 @@ class MemoryAiCheckStore : AiCheckStore {
     override val report = MutableStateFlow<AiCheckReport?>(null)
     override fun save(report: AiCheckReport) { this.report.value = report }
     override fun clear() { report.value = null }
+}
+
+/**
+ * The consent to send balances, on this device only: the app's data is never backed up by the system, and backups
+ * and other devices start without it. [offByAddress]: it was taken back because the base URL changed.
+ */
+interface AiBalanceConsentStore {
+    val consent: StateFlow<AiBalanceConsent?>
+    val offByAddress: StateFlow<Boolean>
+    /** Records [consent]; any earlier [offByAddress] is over. */
+    fun save(consent: AiBalanceConsent)
+    /** Takes the consent back; [byAddress] when the base URL changed, otherwise [offByAddress] goes too. */
+    fun clear(byAddress: Boolean = false)
+}
+
+class PreferencesAiBalanceConsentStore(context: Context) : AiBalanceConsentStore {
+    private val preferences = context.getSharedPreferences("valnook_ai_balances", Context.MODE_PRIVATE)
+    override val consent = MutableStateFlow(preferences.getString(URL, null)?.let { AiBalanceConsent(it, preferences.getInt(NOTICE, 0)) })
+    override val offByAddress = MutableStateFlow(preferences.getBoolean(OFF_BY_ADDRESS, false))
+
+    override fun save(consent: AiBalanceConsent) = synchronized(this) {
+        preferences.edit().putString(URL, consent.baseUrl).putInt(NOTICE, consent.notice).remove(OFF_BY_ADDRESS).apply()
+        this.consent.value = consent
+        offByAddress.value = false
+    }
+    override fun clear(byAddress: Boolean) = synchronized(this) {
+        preferences.edit().remove(URL).remove(NOTICE).putBoolean(OFF_BY_ADDRESS, byAddress).apply()
+        consent.value = null
+        offByAddress.value = byAddress
+    }
+
+    private companion object {
+        const val URL = "base_url"
+        const val NOTICE = "notice"
+        const val OFF_BY_ADDRESS = "off_by_address"
+    }
+}
+
+class MemoryAiBalanceConsentStore : AiBalanceConsentStore {
+    override val consent = MutableStateFlow<AiBalanceConsent?>(null)
+    override val offByAddress = MutableStateFlow(false)
+    override fun save(consent: AiBalanceConsent) { this.consent.value = consent; offByAddress.value = false }
+    override fun clear(byAddress: Boolean) { consent.value = null; offByAddress.value = byAddress }
 }
 
 /** The picture check's image: [code] in large black digits on white, as a JPEG drawn here and now. */

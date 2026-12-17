@@ -53,11 +53,14 @@ class RoomAiAssistant(
 
     override fun observeQuerying(): Flow<AiQueryProgress?> = querying
 
-    override fun observeConversations(): Flow<List<AiConversation>> =
-        combine(dao.observeConversations(), dao.observePendingConversations()) { list, pending ->
-            val counts = pending.groupingBy { it }.eachCount()
-            list.map { AiConversation(it.id, it.title, it.created_at_ms, it.last_at_ms, it.tokens, counts[it.id] ?: 0) }
+    override fun observeConversations(): Flow<List<AiConversation>> = combine(dao.observeConversations(),
+        dao.observePendingConversations(), service.observeFeatures(), service.observeSettings()) { list, pending, features, settings ->
+        val counts = pending.groupingBy { it }.eachCount()
+        list.map {
+            AiConversation(it.id, it.title, it.created_at_ms, it.last_at_ms, it.tokens, counts[it.id] ?: 0,
+                AiReadOnly.of(it.balance_address, features.balances, settings.connection.baseUrl))
         }
+    }
 
     override fun observeMessages(conversationId: Long): Flow<List<AiChatMessage>> = combine(
         dao.observeMessages(conversationId), dao.observePictures(conversationId), dao.observeDrafts(conversationId),
@@ -90,7 +93,15 @@ class RoomAiAssistant(
 
     override suspend fun conversationToContinue(): Long? {
         val latest = dao.latestConversation() ?: return null
-        return latest.id.takeIf { clock.millis() - latest.last_at_ms < AiRules.CONVERSATION_IDLE_MS }
+        if (clock.millis() - latest.last_at_ms >= AiRules.CONVERSATION_IDLE_MS) return null
+        return latest.id.takeIf { readOnly(it) == null }
+    }
+
+    /** Why [conversationId] cannot go on, as of now; null when it can or does not exist. */
+    private suspend fun readOnly(conversationId: Long): AiReadOnly? {
+        val address = dao.conversation(conversationId)?.balance_address ?: return null
+        return AiReadOnly.of(address, service.observeFeatures().first().balances,
+            service.observeSettings().first().connection.baseUrl)
     }
 
     override suspend fun send(conversationId: Long?, text: String, pictures: List<BillImage>, thinking: Boolean?,
@@ -111,6 +122,8 @@ class RoomAiAssistant(
     /** Stores the message first, so the page has it at once; what the request is built from is read after. */
     private suspend fun sendMessage(conversationId: Long?, text: String, pictures: List<BillImage>, shared: Boolean,
         thinking: Boolean?, allowQueries: Boolean, onStored: (Long, Long) -> Unit): Long {
+        // Its earlier replies may hold balances that must not be sent again.
+        if (conversationId != null) check(readOnly(conversationId) == null)
         val now = clock.millis()
         val thumbs = pictures.map { this.pictures.thumbnail(it.key) ?: ByteArray(0) }
         val (id, messageId) = chatDb.withTransaction {
@@ -130,6 +143,7 @@ class RoomAiAssistant(
     }
 
     override suspend fun retry(conversationId: Long, thinking: Boolean?, allowQueries: Boolean) {
+        check(readOnly(conversationId) == null)
         val messages = dao.messages(conversationId)
         val last = messages.lastOrNull { it.kind == AiMessageKind.USER.name } ?: return
         // Only an unanswered message is sent again: everything after it is an error or a cancel.
@@ -186,6 +200,7 @@ class RoomAiAssistant(
         try {
             var reply: AiReply
             while (true) {
+                if (steps.isNotEmpty()) checkBalances(context)
                 // Queries used up: one more request without tools, to answer from what was found.
                 val toolsOff = asks && steps.size >= AiRules.QUERY_STEPS
                 fun body() = AiPrompt.chatRequest(system, sent, thinking, bills, asks, force, toolsOff, afterQuery = steps.isNotEmpty())
@@ -205,6 +220,7 @@ class RoomAiAssistant(
                 lastCalls = calls
                 val asked = if (asks && !toolsOff) reply.toolCalls.filter { it.name in AiQueryTools.names } else emptyList()
                 if (asked.isEmpty()) break
+                checkBalances(context)
                 val step = steps.size + 1
                 val ran = asked.withIndex().associate { (index, call) -> call.id to runQuery(conversationId, context, call, step, index) }
                 // The reply goes back as received, each of its calls followed by its result: a query's in full.
@@ -225,6 +241,9 @@ class RoomAiAssistant(
             throw cancelled
         } catch (error: AiException) {
             withContext(NonCancellable) { storeError(conversationId, error.problem, round, source) }
+        } catch (_: BalancesTurnedOff) {
+            // As if the user had cancelled: nothing found is sent on, and the round ends without an answer.
+            withContext(NonCancellable) { storeError(conversationId, null, round, source) }
         } catch (_: Exception) {
             // A failing query, database or the like: the user still sees that this round went wrong.
             withContext(NonCancellable) { storeError(conversationId, AiProblem.INTERNAL, round, source) }
@@ -232,6 +251,16 @@ class RoomAiAssistant(
             querying.value = null
         }
     }
+
+    /**
+     * Throws [BalancesTurnedOff] when the answer began with balances available and sending them is off now: no more
+     * queries are run and no more requests sent for it. Checked before each step's queries and the request after them.
+     */
+    private suspend fun checkBalances(context: Context) {
+        if (context.features.balances && !service.observeFeatures().first().balances) throw BalancesTurnedOff()
+    }
+
+    private class BalancesTurnedOff : Exception()
 
     /**
      * Runs the [index]th query call of [step]: its stored form and what goes back to the model now. A call past

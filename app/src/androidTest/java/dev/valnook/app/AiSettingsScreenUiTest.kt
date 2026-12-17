@@ -78,6 +78,8 @@ class AiSettingsScreenUiTest {
         }
         override suspend fun saveKeepImages(keep: Boolean) { settings.value = settings.value.copy(defaultKeepImages = keep) }
         override suspend fun saveQuery(query: Boolean) { settings.value = settings.value.copy(query = query) }
+        override suspend fun saveBalances(on: Boolean) {}
+        override fun observeBalancesOffByAddress() = MutableStateFlow(false)
     }
 
     private fun category(id: Long, key: String?, name: String, kind: BillCategoryKind = BillCategoryKind.EXPENSE) =

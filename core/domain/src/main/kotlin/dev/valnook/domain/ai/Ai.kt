@@ -54,6 +54,11 @@ object AiRules {
     const val QUERY_KEYWORD_MAX = 50
     /** Sub-accounts one bill query may filter by: enough for every sub-account of an account. */
     const val QUERY_ACCOUNTS = 20
+    /**
+     * The version of the notice shown when sending balances is turned on. A consent given to an older one no longer
+     * counts: raise it whenever more is sent, so everyone reads the notice again.
+     */
+    const val BALANCE_NOTICE = 1
 }
 
 /**
@@ -131,6 +136,12 @@ data class AiSettings(
 )
 
 /**
+ * The user turned on sending balances and credit limits after reading notice [notice], with the connection at
+ * [baseUrl]. Kept on this device only, never in backups: a consent counts for that address and notice alone.
+ */
+data class AiBalanceConsent(val baseUrl: String, val notice: Int)
+
+/**
  * What can be used right now: the switches as set, limited by what the saved connection's checks passed. A changed
  * connection voids its checks, and with them every entry, until it is checked again.
  */
@@ -147,20 +158,27 @@ data class AiFeatures(
     val thinkingAvailable: Boolean = false,
     /** Questions about bills can be answered: the conversation offers the query tools. */
     val query: Boolean = false,
+    /**
+     * Balances, amounts owed and credit limits may be looked up for an answer: [query] is on and the user consented
+     * for the saved base URL, to the current notice.
+     */
+    val balances: Boolean = false,
 ) {
     /** The chat page has something to offer: bookkeeping, questions about bills, or both. */
     val chatEntry: Boolean get() = enabled && (billChat || query)
 
     companion object {
-        fun of(settings: AiSettings, report: AiCheckReport?): AiFeatures {
+        fun of(settings: AiSettings, report: AiCheckReport?, consent: AiBalanceConsent? = null): AiFeatures {
             val on = settings.enabled && report?.usable == true
             if (!on) return AiFeatures()
             val image = report!!.of(AiCheckItem.IMAGE).state == AiCheckState.PASSED
             val thinking = report.of(AiCheckItem.THINKING).state == AiCheckState.PASSED &&
                 settings.connection.thinkingOnParams.isNotBlank()
             // A share goes to the AI whenever it is on; pictures once the model has passed the picture check.
+            val balances = settings.query && consent != null && consent.baseUrl == settings.connection.baseUrl &&
+                consent.notice == AiRules.BALANCE_NOTICE
             return AiFeatures(true, settings.billChat, true, image,
-                settings.thinking && thinking, settings.chat, image, thinking, settings.query)
+                settings.thinking && thinking, settings.chat, image, thinking, settings.query, balances)
         }
     }
 }
@@ -246,8 +264,21 @@ interface AiService {
         sendHabits: Boolean)
     /** [AiSettings.defaultKeepImages]. */
     suspend fun saveKeepImages(keep: Boolean)
-    /** [AiSettings.query]: whether conversations may look up bills to answer questions. */
+    /**
+     * [AiSettings.query]: whether conversations may look up bills to answer questions. Turning it off also takes back
+     * the consent to send balances, so turning it on again does not send them without the notice.
+     */
     suspend fun saveQuery(query: Boolean)
+    /**
+     * Sending balances and credit limits ([AiFeatures.balances]). On records the consent for the saved base URL and
+     * the current notice, and needs AI and its queries on; off takes the consent back.
+     */
+    suspend fun saveBalances(on: Boolean)
+    /**
+     * Sending balances went off because the base URL changed; true until it is turned on again or AI queries are
+     * turned off, so the settings page can say why.
+     */
+    fun observeBalancesOffByAddress(): Flow<Boolean>
     /** The models [connection] offers, with [apiKey] or else the saved key; throws [AiException]. */
     suspend fun fetchModels(connection: AiConnection, apiKey: String?): List<String>
     /** Runs every check against the saved connection, telling [progress] which one runs. */

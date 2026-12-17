@@ -12,8 +12,8 @@ import java.time.Clock
 import java.time.LocalDateTime
 
 /**
- * The AI settings of one database with the device's key and check report. [english] says which language the user
- * reads, for category names and the language replies come in.
+ * The AI settings of one database with the device's key, check report and consent to send balances. [english] says
+ * which language the user reads, for category names and the language replies come in.
  */
 class RoomAiService(
     private val db: ValnookDatabase,
@@ -23,6 +23,7 @@ class RoomAiService(
     private val english: () -> Boolean,
     private val client: AiClient = AiClient(),
     private val checker: AiChecker = AiChecker(client, AiCheckImage::jpeg),
+    private val consents: AiBalanceConsentStore = MemoryAiBalanceConsentStore(),
 ) : AiService {
 
     override fun observeSettings(): Flow<AiSettings> = db.ai().observeSettings().map { it?.toModel() ?: AiSettings() }
@@ -38,7 +39,11 @@ class RoomAiService(
     }
 
     override fun observeFeatures(): Flow<AiFeatures> =
-        combine(observeSettings(), observeChecks()) { settings, report -> AiFeatures.of(settings, report) }.distinctUntilChanged()
+        combine(observeSettings(), observeChecks(), consents.consent) { settings, report, consent ->
+            AiFeatures.of(settings, report, consent)
+        }.distinctUntilChanged()
+
+    override fun observeBalancesOffByAddress(): Flow<Boolean> = consents.offByAddress
 
     override suspend fun setEnabled(enabled: Boolean) {
         if (enabled) require(observeChecks().first()?.usable == true)
@@ -57,6 +62,14 @@ class RoomAiService(
 
     override suspend fun saveQuery(query: Boolean) {
         update { it.copy(query_enabled = query) }
+        if (!query) consents.clear()
+    }
+
+    override suspend fun saveBalances(on: Boolean) {
+        if (!on) return consents.clear()
+        val settings = observeSettings().first()
+        require(observeFeatures().first().query)
+        consents.save(AiBalanceConsent(settings.connection.baseUrl, AiRules.BALANCE_NOTICE))
     }
 
     override suspend fun saveConnection(connection: AiConnection, apiKey: String?) {
@@ -76,6 +89,9 @@ class RoomAiService(
             checks.clear()
         }
         if (old.connection.fingerprint != clean.fingerprint) checks.clear()
+        // Balances looked up for one provider are not sent to another without a new consent; a new model or new
+        // parameters on the same address keep it.
+        if (old.connection.baseUrl != clean.baseUrl && consents.consent.value != null) consents.clear(byAddress = true)
     }
 
     override suspend fun saveDefaults(timeMinutes: Int, timeNow: Boolean, cashAccountId: Long?, expenseCategoryId: Long?,

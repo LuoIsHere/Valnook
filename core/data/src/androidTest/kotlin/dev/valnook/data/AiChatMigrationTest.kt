@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.valnook.data.ai.AiChatDatabase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +50,25 @@ class AiChatMigrationTest {
             db.execSQL("PRAGMA foreign_keys=ON")
             db.execSQL("DELETE FROM messages WHERE id=1")
             db.query("SELECT COUNT(*) FROM query_steps").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        }
+    }
+
+    @Test fun v3_to_v4_keeps_conversations_as_never_having_looked_up_balances() {
+        val name = "ai-chat-migration-v4-test.db"
+        helper.createDatabase(name, 3).use { db ->
+            db.execSQL("INSERT INTO conversations(id,title,created_at_ms,last_at_ms,tokens) VALUES (1,'Cards',1,2,440)")
+            db.execSQL("INSERT INTO messages(id,conversation_id,kind,text,raw,reasoning,thinking_ms,input_tokens,output_tokens," +
+                "total_tokens,cached_tokens,calls,problem,no_drafts,confirmed_bills,created_at_ms,shared) " +
+                "VALUES (1,1,'ASSISTANT','Two cycles found.',NULL,NULL,NULL,NULL,NULL,NULL,NULL,1,NULL,1,'[]',1,0)")
+        }
+        helper.runMigrationsAndValidate(name, 4, true).use { db ->
+            db.query("SELECT title, tokens, balance_address FROM conversations WHERE id=1").use {
+                it.moveToFirst()
+                assertEquals("Cards", it.getString(0))
+                assertEquals(440, it.getInt(1))
+                assertTrue(it.isNull(2))
+            }
+            db.query("SELECT text FROM messages WHERE id=1").use { it.moveToFirst(); assertEquals("Two cycles found.", it.getString(0)) }
         }
     }
 }

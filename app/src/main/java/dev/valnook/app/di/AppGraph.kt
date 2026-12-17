@@ -12,6 +12,7 @@ import dev.valnook.app.cloud.MicrosoftAuthorizationGateway
 import dev.valnook.app.cloud.WorkManagerBackupScheduler
 import dev.valnook.app.onboarding.OnboardingPreferences
 import dev.valnook.app.onboarding.OnboardingStorage
+import dev.valnook.data.ai.AiBalanceConsentStore
 import dev.valnook.data.ai.AiBillQueries
 import dev.valnook.data.ai.AiChatDatabase
 import dev.valnook.data.ai.AiCheckStore
@@ -20,11 +21,13 @@ import dev.valnook.data.ai.AiCycleSource
 import dev.valnook.data.ai.AiKeyStore
 import dev.valnook.data.ai.AiTransport
 import dev.valnook.data.ai.EncryptedAiKeyStore
+import dev.valnook.data.ai.MemoryAiBalanceConsentStore
 import dev.valnook.data.ai.MemoryAiCheckStore
 import dev.valnook.data.ai.MemoryAiKeyStore
 import dev.valnook.data.quote.EncryptedQuoteKeyStore
 import dev.valnook.data.quote.MemoryQuoteKeyStore
 import dev.valnook.data.quote.QuoteKeyStore
+import dev.valnook.data.ai.PreferencesAiBalanceConsentStore
 import dev.valnook.data.ai.PreferencesAiCheckStore
 import dev.valnook.data.ai.RoomAiAssistant
 import dev.valnook.data.ai.RoomAiService
@@ -150,6 +153,8 @@ internal data class DatabaseGraph(
     /** On this device only, cleared with all data. */
     val aiKeys: AiKeyStore,
     val aiChecks: AiCheckStore,
+    /** The consent to send balances; on this device only, taken back with all data and by a restore. */
+    val aiBalances: AiBalanceConsentStore,
     val assistant: RoomAiAssistant,
     /** The price data services' keys; on this device only unless carried by an encrypted backup, cleared with all data. */
     val quoteKeys: QuoteKeyStore,
@@ -177,10 +182,11 @@ internal fun createDatabaseGraph(
     // The key and check report belong to the device; a demo or test database gets throwaway ones.
     val aiKeys = if (persistentPrivateCards) EncryptedAiKeyStore(context) else MemoryAiKeyStore()
     val aiChecks = if (persistentPrivateCards) PreferencesAiCheckStore(context) else MemoryAiCheckStore()
+    val aiBalances = if (persistentPrivateCards) PreferencesAiBalanceConsentStore(context) else MemoryAiBalanceConsentStore()
     val quoteKeys = if (persistentPrivateCards) EncryptedQuoteKeyStore(context) else MemoryQuoteKeyStore()
     val english = { !appLanguageIsChinese(context) }
     val aiClient = AiClient(aiTransport)
-    val ai = RoomAiService(database, aiKeys, aiChecks, clock, english, aiClient)
+    val ai = RoomAiService(database, aiKeys, aiChecks, clock, english, aiClient, consents = aiBalances)
     // Conversations belong to the device like the key; a demo or test database gets a throwaway one.
     val chat = if (persistentPrivateCards) AiChatDatabase.open(context)
         else AiChatDatabase.inMemory(context)
@@ -225,6 +231,7 @@ internal fun createDatabaseGraph(
         ai = ai,
         aiKeys = aiKeys,
         aiChecks = aiChecks,
+        aiBalances = aiBalances,
         assistant = RoomAiAssistant(database, chat, ai, aiKeys, clock, english, aiPictures, aiPictures, aiClient,
             aiQueries),
         quoteKeys = quoteKeys,
