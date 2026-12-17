@@ -92,7 +92,8 @@ enum class AiDistributionBy { ALL, ACCOUNT, ASSET_TYPE, CURRENCY }
  * (every account when empty). [shortened]: the range asked for was longer than [AiRules.QUERY_MONTHS] and was cut to
  * its last months. With [distribution], it is instead a look at how today's assets are spread, and only that field
  * counts. With [cycles], it is a look at credit card billing cycles: only [accountIds] (one card, or every sent card
- * when empty) and [cycleMonth] count.
+ * when empty) and [cycleMonth] count. With [balances], it is a look at today's balances and credit limits: only
+ * [accountIds] (every sent account when empty) and [actualBalanceMinor] count.
  */
 data class AiQueryCall(
     val summary: Boolean,
@@ -112,7 +113,21 @@ data class AiQueryCall(
     val cycles: Boolean = false,
     /** The statement month of the one cycle asked for; null gives each card's current and previous cycles. */
     val cycleMonth: java.time.YearMonth? = null,
-)
+    /** Set for a query of balances, amounts owed and credit limits now; only with sending balances on. */
+    val balances: Boolean = false,
+    /**
+     * What the user's bank shows for the one account in [accountIds], in its minor units, to compare with: a balance,
+     * or for a credit card what is owed (below zero for a credit balance).
+     */
+    val actualBalanceMinor: Long? = null,
+) {
+    /**
+     * Whether running it sends balances, amounts owed or limits, so the conversation is marked for them;
+     * [balancesOn] as [AiFeatures.balances] when it ran, under which a cycle query without [cycleMonth] also gives
+     * what the last statements left to pay.
+     */
+    fun touchesBalances(balancesOn: Boolean): Boolean = balances || (cycles && cycleMonth == null && balancesOn)
+}
 
 /**
  * One query of an answer, in [step] (from 1): [call] as run, or null when its arguments could not be used; [rows]

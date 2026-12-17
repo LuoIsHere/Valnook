@@ -10,15 +10,24 @@ import dev.valnook.data.repository.RoomBills
 import dev.valnook.data.repository.RoomCash
 import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.repository.RoomSettings
+import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.domain.ai.*
-import dev.valnook.domain.repository.BillCounter
+import dev.valnook.domain.model.BalanceAccountType
+import dev.valnook.domain.model.BillDraft
+import dev.valnook.domain.model.BillType
+import dev.valnook.domain.model.CreditAccountInput
+import dev.valnook.domain.model.CreditDueRule
+import dev.valnook.domain.model.TransferKind
+import dev.valnook.domain.repository.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
+import java.math.BigDecimal
 import java.time.*
+import java.util.UUID
 
 /**
  * Sending balances is a consent for one address, taken back with AI queries or a new address; a conversation that
@@ -63,8 +72,8 @@ class AiBalanceConsentTest {
         service.saveQuery(true)
         val bills = RoomBills(db)
         val queries = AiBillQueries(bills, BillCounter(bills, RoomSettings(db, clock).observeSettings(),
-            RoomOverview(db).observeFxContext(), zone), zone,
-            cycles = AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())))
+            RoomOverview(db).observeFxContext(), zone), zone, assets = { RoomOverview(db).snapshot() },
+            cycles = AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())), clock = clock)
         assistant = RoomAiAssistant(db, chat, service, keys, clock, { true }, pictures, pictures, client, queries)
     }
 
@@ -84,6 +93,19 @@ class AiBalanceConsentTest {
         AiHttpResponse(200, """{"choices":[{"message":{"role":"assistant","content":"$words"}}],
             "usage":{"prompt_tokens":200,"completion_tokens":20,"total_tokens":220}}""")
     }
+    private fun call(id: String, name: String, arguments: String) =
+        """{"id":"$id","type":"function","function":{"name":"$name","arguments":${JsonPrimitive(arguments)}}}"""
+    private fun calls(vararg calls: String): suspend () -> AiHttpResponse = {
+        AiHttpResponse(200, """{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"",
+            "tool_calls":[${calls.joinToString(",")}]}}],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110}}""")
+    }
+    private fun toolNames(request: JsonObject) = request["tools"]?.jsonArray.orEmpty()
+        .map { it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }
+    private fun results(request: JsonObject) = request["messages"]!!.jsonArray.map { it.jsonObject }
+        .filter { it["role"]!!.jsonPrimitive.content == "tool" }.map { it["content"]!!.jsonPrimitive.content }
+    private fun money(minor: Long) = BigDecimal.valueOf(minor, 2).toPlainString()
+    private fun at(month: Int, day: Int) = LocalDate.of(2026, month, day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+
     private suspend fun conversation(words: String): Long {
         replies += text("Noted.")
         return assistant.send(null, words, emptyList())
@@ -172,6 +194,63 @@ class AiBalanceConsentTest {
         replies += text("Ask away.")
         assistant.send(looked, "And now?", emptyList())
         assertEquals(AiMessageKind.ASSISTANT, assistant.observeMessages(looked).first().last().kind)
+    }
+
+    @Test fun balances_and_what_cards_owe_agree_with_the_app_and_mark_the_conversation() = runBlocking {
+        // Synthetic: savings, and a card with its statement on the 7th that existed before the last statement.
+        val commands = RoomFinancialCommands(db, clock)
+        val bank = commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "Synthetic Bank", "",
+            listOf(CashBalanceChange("CNY", 1_000_000, null, name = "Savings")))).id
+        val cardBank = commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "Synthetic Card Bank", "",
+            listOf(CashBalanceChange("CNY", -123_456, null, name = "Card", type = BalanceAccountType.CREDIT,
+                credit = CreditAccountInput(5_000_000, 7, CreditDueRule.AfterStatementDays(20), null))))).id
+        val savings = RoomOverview(db).snapshot().cash.single { it.account_id == bank }.id
+        val card = RoomOverview(db).snapshot().cash.single { it.account_id == cardBank }.id
+        db.openHelper.writableDatabase.execSQL("UPDATE cash_accounts SET created_at_ms=? WHERE id=?", arrayOf<Any>(at(10, 1), card))
+        val food = db.openHelper.readableDatabase.query("SELECT id FROM bill_categories WHERE builtin_key='food'")
+            .use { it.moveToFirst(); it.getLong(0) }
+        commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE, at(11, 3), 60_000,
+            "CNY", 0, card, 60_000, categoryId = food, note = "Synthetic dinner")))
+        commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.TRANSFER, at(11, 10), 20_000,
+            "CNY", 0, savings, 20_000, transferKind = TransferKind.INTERNAL, toCashAccountId = card, toAmountMinor = 20_000)))
+        service.saveBalances(true)
+
+        replies += calls(call("b1", "query_balances", "{}"), call("c1", "query_credit_cycles", "{}"))
+        replies += text("Noted.")
+        val id = assistant.send(null, "How much do my cards owe?", emptyList())
+        assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_credit_cycles", "query_distribution",
+            "query_balances"), toolNames(requests[0]))
+        val (balances, cycles) = results(requests[1])
+        // As the Accounts page shows it: the balances now and the card's limit.
+        val now = RoomOverview(db).snapshot().cash.associateBy { it.id }
+        assertTrue(balances, balances.startsWith("As of 2026-11-20 12:00, from the records in the app."))
+        assertTrue(balances, balances.contains("$savings Synthetic Bank · Savings CNY | ${money(now.getValue(savings).balance_minor)} | counts as available cash"))
+        assertTrue(balances, balances.contains("$card Synthetic Card Bank · Card CNY | owes ${money(-now.getValue(card).balance_minor)} | " +
+            "total 50000.00, used ${money(-now.getValue(card).balance_minor)}"))
+        // As the card's page works it out.
+        val page = RoomCash(db.cash()).observeCreditCycleSummary(card, requireNotNull(now.getValue(card).creditProfile),
+            LocalDate.of(2026, 11, 20), zone).first()
+        assertEquals(20_000L, page.previousRepaidMinor)
+        assertTrue(cycles, cycles.contains("- last statement 2026-11-07: owed ${money(page.previousOwedMinor!!)} at the statement, " +
+            "paid 200.00 since, left to pay ${money(page.previousRemainingMinor!!)}, due 2026-11-27 (in 7 days)"))
+        assertTrue(cycles, cycles.contains("Left to pay on the last statements: CNY ${money(page.previousRemainingMinor!!)}"))
+        // The conversation now holds balances: marked for this address, and later rounds get a dated summary only.
+        assertEquals(url, chat.chat().conversation(id)!!.balance_address)
+        assertNull(readOnly(id))
+        replies += text("Ok.")
+        assistant.send(id, "Thanks", emptyList())
+        val later = results(requests.last())
+        assertEquals(listOf("Gave 2 row(s) at 2026-11-20 12:00; not repeated here, and balances may have changed since.",
+            "Gave 2 row(s) at 2026-11-20 12:00; not repeated here, and balances may have changed since."), later)
+        service.saveBalances(false)
+        assertEquals(AiReadOnly.BALANCES_OFF, readOnly(id))
+
+        // A question about bills alone leaves a conversation unmarked, even with balances on.
+        service.saveBalances(true)
+        replies += calls(call("s1", "query_summary", """{"bill_type":"EXPENSE","from":"2026-11-01","to":"2026-11-30"}"""))
+        replies += text("Spent 600.00.")
+        val plain = assistant.send(null, "Spending this month?", emptyList())
+        assertNull(chat.chat().conversation(plain)!!.balance_address)
     }
 
     @Test fun turning_balances_off_while_answering_ends_the_answer_as_cancelled() = runBlocking {

@@ -189,6 +189,7 @@ class RoomAiAssistant(
         val bills = shared || context.features.billChat
         // One switch for both: the request offers no query tools, and a query asked for anyway is not run.
         val asks = !shared && allowQueries && context.features.query && queries != null
+        val balances = asks && context.features.balances
         val system = context.system(english(), bills, asks)
         val timeout = when { thinking -> AiRules.TIMEOUT_THINKING_MS; jpegs.isNotEmpty() -> AiRules.TIMEOUT_IMAGE_MS; else -> AiRules.TIMEOUT_TEXT_MS }
         val source = if (shared) "SHARE" else "CHAT"
@@ -197,13 +198,16 @@ class RoomAiAssistant(
         val steps = mutableListOf<AiQueryStepEntity>()
         val made = mutableListOf<AiDraftCall>()
         var lastCalls = emptyList<AiDraftCall>()
+        // Some query of this answer gave balances, amounts owed or limits: the conversation is marked when it is stored.
+        var touchedBalances = false
         try {
             var reply: AiReply
             while (true) {
                 if (steps.isNotEmpty()) checkBalances(context)
                 // Queries used up: one more request without tools, to answer from what was found.
                 val toolsOff = asks && steps.size >= AiRules.QUERY_STEPS
-                fun body() = AiPrompt.chatRequest(system, sent, thinking, bills, asks, force, toolsOff, afterQuery = steps.isNotEmpty())
+                fun body() = AiPrompt.chatRequest(system, sent, thinking, bills, asks, force, toolsOff,
+                    afterQuery = steps.isNotEmpty(), balances = balances)
                 // Pictures and shares are read for the currency they show.
                 val (next, calls) = askForDrafts(context, round, currencyExpected = shared || jpegs.isNotEmpty()) { key ->
                     try { client.chat(context.settings.connection, key, body(), thinking, timeout) }
@@ -223,6 +227,9 @@ class RoomAiAssistant(
                 checkBalances(context)
                 val step = steps.size + 1
                 val ran = asked.withIndex().associate { (index, call) -> call.id to runQuery(conversationId, context, call, step, index) }
+                if (ran.values.any { (stored, _) -> stored.record?.takeIf { !it.error }?.call?.touchesBalances(balances) == true }) {
+                    touchedBalances = true
+                }
                 // The reply goes back as received, each of its calls followed by its result: a query's in full.
                 sent += reply.message
                 sent += reply.toolCalls.map { call ->
@@ -235,7 +242,8 @@ class RoomAiAssistant(
             if (reply.content.isBlank() && made.none { it.drafts.isNotEmpty() || it.message.isNotBlank() }) throw AiException(AiProblem.EMPTY_REPLY)
             // An answer written after queries says what its earlier drafts were itself; their own words would repeat it.
             val words = (if (reply.content.isBlank()) made else lastCalls).map { it.message }
-            store(conversationId, reply, made, round, images, drafts, source, context.settings.defaultKeepImages, steps, words)
+            store(conversationId, reply, made, round, images, drafts, source, context.settings.defaultKeepImages, steps, words,
+                balanceAddress = context.settings.connection.baseUrl.takeIf { touchedBalances })
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) { storeError(conversationId, null, round, source) }
             throw cancelled
@@ -274,7 +282,13 @@ class RoomAiAssistant(
             catch (error: AiQueryError) { return refused("Error: ${error.message} Correct it and call again.") }
         querying.value = AiQueryProgress(conversationId, checked)
         val result = withContext(Dispatchers.IO) { requireNotNull(queries).run(checked, context.queryRunner(english())) }
-        val summary = if (result.rows == 0) "Gave no rows; not repeated here." else "Gave ${result.rows} row(s); not repeated here."
+        // Later rounds get only this; one holding balances says when, as they may have changed by then.
+        val summary = when {
+            checked.touchesBalances(context.features.balances) -> "Gave ${result.rows} row(s) at " +
+                AiBalanceText.time(LocalDateTime.now(clock)) + "; not repeated here, and balances may have changed since."
+            result.rows == 0 -> "Gave no rows; not repeated here."
+            else -> "Gave ${result.rows} row(s); not repeated here."
+        }
         return AiStepCall(call.id, call.name, summary, AiQueryRecord(step, checked, result.rows, false)) to result.text
     }
 
@@ -302,10 +316,14 @@ class RoomAiAssistant(
         throw AiException(AiProblem.UNREADABLE_DRAFTS)
     }
 
-    /** [keepImages]: whether a new card starts with its pictures kept; one taking over a waiting card's keeps its choice. */
+    /**
+     * [keepImages]: whether a new card starts with its pictures kept; one taking over a waiting card's keeps its choice.
+     * [balanceAddress]: the base URL the answer looked up balances through, which marks the conversation.
+     */
     private suspend fun store(conversationId: Long, reply: AiReply, calls: List<AiDraftCall>, round: Round,
         images: List<BillImage>, before: List<AiDraftEntity>, source: String, keepImages: Boolean,
-        steps: List<AiQueryStepEntity> = emptyList(), words: List<String> = calls.map { it.message }) {
+        steps: List<AiQueryStepEntity> = emptyList(), words: List<String> = calls.map { it.message },
+        balanceAddress: String? = null) {
         val now = clock.millis()
         val latest = before.groupBy { it.label }.mapValues { (_, rows) -> rows.maxBy { it.id } }
         val proposed = calls.flatMap { it.drafts }
@@ -341,6 +359,7 @@ class RoomAiAssistant(
                 pinned += cardPictures.map { it.key }
             }
             if (confirmed.isNotEmpty()) dao.setConfirmedBills(messageId, AiConversations.encodeIds(confirmed))
+            balanceAddress?.let { dao.setBalanceAddress(conversationId, it) }
             dao.touch(conversationId, now, round.total ?: 0)
         }
         // Pinned before letting go, so a picture moving from a replaced card to its successor is never unheld.
@@ -455,8 +474,10 @@ class RoomAiAssistant(
         val habits: List<AiHabit>, val now: LocalDateTime) {
         fun system(english: Boolean, bills: Boolean, queries: Boolean) =
             AiPrompt.system(settings, choices.categories, choices.accounts, now, base, english, habits, bills, queries)
-        fun queryReader() = AiQueryReader(choices.categories, AiPrompt.sentAccounts(choices.accounts), now.toLocalDate())
-        fun queryRunner(english: Boolean) = AiQueryRunner(choices.categories, AiPrompt.sentAccounts(choices.accounts), english)
+        fun queryReader() = AiQueryReader(choices.categories, AiPrompt.sentAccounts(choices.accounts), now.toLocalDate(),
+            features.balances)
+        fun queryRunner(english: Boolean) =
+            AiQueryRunner(choices.categories, AiPrompt.sentAccounts(choices.accounts), english, features.balances)
         fun reader(currencyExpected: Boolean) = AiDraftReader(settings, choices.categories,
             AiPrompt.sentAccounts(choices.accounts), choices.accounts, now, base, currencyExpected)
     }

@@ -198,7 +198,7 @@ internal fun createDatabaseGraph(
     val aiQueries = AiBillQueries(bills, BillCounter(bills,
         settings.observeSettings(), RoomOverview(database).observeFxContext(), clock.zone), clock.zone,
         assets = { RoomOverview(database).snapshot() },
-        cycles = AiCycleSource({ RoomOverview(database).snapshot().cash }, cash))
+        cycles = AiCycleSource({ RoomOverview(database).snapshot().cash }, cash), clock = clock)
     val walletPrivate = LocalWalletPrivateRepository(context, database, persistentPrivateCards, copyKeys = backupKeys)
     return DatabaseGraph(
         database = database,

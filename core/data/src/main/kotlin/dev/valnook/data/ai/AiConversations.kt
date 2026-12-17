@@ -119,6 +119,8 @@ internal object AiConversations {
         call.distribution?.let { put("distribution", JsonPrimitive(it.name)) }
         if (call.cycles) put("cycles", JsonPrimitive(true))
         call.cycleMonth?.let { put("cycleMonth", JsonPrimitive(it.toString())) }
+        if (call.balances) put("balances", JsonPrimitive(true))
+        call.actualBalanceMinor?.let { put("actual", JsonPrimitive(it)) }
     })
 
     /** A stored query; one stored with a single "account" reads as that one id. */
@@ -134,7 +136,8 @@ internal object AiConversations {
             (o["limit"] as? JsonPrimitive)?.intOrNull ?: AiRules.QUERY_BILL_ROWS,
             (o["shortened"] as? JsonPrimitive)?.booleanOrNull ?: false,
             string("distribution")?.let(dev.valnook.domain.ai.AiDistributionBy::valueOf),
-            (o["cycles"] as? JsonPrimitive)?.booleanOrNull ?: false, string("cycleMonth")?.let(java.time.YearMonth::parse))
+            (o["cycles"] as? JsonPrimitive)?.booleanOrNull ?: false, string("cycleMonth")?.let(java.time.YearMonth::parse),
+            (o["balances"] as? JsonPrimitive)?.booleanOrNull ?: false, long("actual"))
     }.getOrNull()
 
     fun toolResult(callId: String, content: String) = JsonObject(mapOf("role" to JsonPrimitive("tool"),

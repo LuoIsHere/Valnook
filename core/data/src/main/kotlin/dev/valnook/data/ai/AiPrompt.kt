@@ -85,17 +85,21 @@ object AiPrompt {
 
     /**
      * A conversation's request body before the model and connection parameters, offering the bill tool ([bills]) and
-     * the query tools ([queries]). [forceTool] requires the bill tool; [toolsOff] forbids every tool, once the queries
-     * of an answer are used up. [afterQuery]: the model is answering from query results, which needs less room.
+     * the query tools ([queries]), with the balance tool too when [balances]. [forceTool] requires the bill tool;
+     * [toolsOff] forbids every tool, once the queries of an answer are used up. [afterQuery]: the model is answering
+     * from query results, which needs less room.
      */
     fun chatRequest(system: String, conversation: List<JsonObject>, thinking: Boolean, bills: Boolean, queries: Boolean,
-        forceTool: Boolean = false, toolsOff: Boolean = false, afterQuery: Boolean = false): JsonObject = JsonObject(buildMap {
+        forceTool: Boolean = false, toolsOff: Boolean = false, afterQuery: Boolean = false,
+        balances: Boolean = false): JsonObject = JsonObject(buildMap {
         put("messages", JsonArray(listOf(message("system", system)) + conversation))
         val tools = buildList {
             if (bills) add(billTool)
             if (queries) {
-                add(AiQueryTools.summaryTool); add(AiQueryTools.billsTool); add(AiQueryTools.cyclesTool)
+                add(AiQueryTools.summaryTool); add(AiQueryTools.billsTool)
+                add(if (balances) AiQueryTools.cyclesToolWithBalances else AiQueryTools.cyclesTool)
                 add(AiQueryTools.distributionTool)
+                if (balances) add(AiBalanceTools.balancesTool)
             }
         }
         if (tools.isNotEmpty()) put("tools", JsonArray(tools))
