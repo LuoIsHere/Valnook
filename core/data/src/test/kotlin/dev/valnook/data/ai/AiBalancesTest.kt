@@ -116,7 +116,7 @@ class AiBalancesTest {
         assertTrue(off[3]["description"]!!.jsonPrimitive.content.endsWith("Gives no balances, amounts owed or limits."))
         val on = tools(true)
         assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_credit_cycles", "query_distribution",
-            "query_balances", "query_cash_plan"), on.map { it["name"]!!.jsonPrimitive.content })
+            "query_balances", "query_cash_plan", "query_balance_changes"), on.map { it["name"]!!.jsonPrimitive.content })
         assertTrue(on[3]["description"]!!.jsonPrimitive.content.contains("what is left to pay"))
     }
 

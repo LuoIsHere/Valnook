@@ -32,6 +32,7 @@ import java.time.temporal.ChronoUnit
 object AiBalanceTools {
     const val BALANCES = "query_balances"
     const val CASH_PLAN = "query_cash_plan"
+    const val CHANGES = "query_balance_changes"
 
     val balancesTool: JsonObject = AiQueryTools.tool(BALANCES,
         "Balances of the user's listed accounts now, as the app's Accounts page shows them: each balance and whether " +
@@ -42,9 +43,26 @@ object AiBalanceTools {
             "account_ids" to JsonObject(mapOf("type" to JsonPrimitive("array"), "items" to AiQueryTools.prop("integer"),
                 "maxItems" to JsonPrimitive(AiRules.QUERY_ACCOUNTS),
                 "description" to JsonPrimitive("Only these accounts; all listed accounts when left out"))),
+            "on" to AiQueryTools.prop("string", "YYYY-MM-DD, a past day: the balances at its end, without credit " +
+                "limits; today when left out"),
             "actual_balance" to AiQueryTools.prop("string", "Only with one account in account_ids: what the user's " +
                 "bank shows for it, to compare, e.g. \"3200.00\"; for a credit card what is owed, negative for a credit balance"),
         ), emptyList())
+
+    val changesTool: JsonObject = AiQueryTools.tool(CHANGES,
+        "How the balances of the user's listed accounts changed from one day to another, up to " +
+            "${AiRules.QUERY_MONTHS} months: start, end, net change, lowest and highest with their days, and what made " +
+            "the change: income, expenses, refunds and reimbursements, credit card repayments, transfers, balance edits " +
+            "by hand and other changes. Without account_ids, totals by currency only. group_by MONTH gives month-end " +
+            "balances and each month's change instead. Never the balance of each day.",
+        linkedMapOf(
+            "from" to AiQueryTools.prop("string", "YYYY-MM-DD"),
+            "to" to AiQueryTools.prop("string", "YYYY-MM-DD, not after today"),
+            "account_ids" to JsonObject(mapOf("type" to JsonPrimitive("array"), "items" to AiQueryTools.prop("integer"),
+                "maxItems" to JsonPrimitive(AiRules.QUERY_ACCOUNTS),
+                "description" to JsonPrimitive("Each of these accounts; totals of all listed accounts when left out"))),
+            "group_by" to AiQueryTools.prop("string", null, listOf("NONE", "MONTH")),
+        ), listOf("from", "to"))
 
     val cashPlanTool: JsonObject = AiQueryTools.tool(CASH_PLAN,
         "Whether the user's cash covers what falls due: available cash; what the last credit card statements leave to " +
@@ -78,18 +96,37 @@ object AiBalanceText {
     fun asOf(now: LocalDateTime) = "As of ${time(now)}, from the records in the app."
 
     /**
-     * Today's balances of the [sent] accounts in [snapshot] (all of them, or [AiQueryCall.accountIds]), with totals by
-     * currency and in the base currency first. A shared limit is worked out over every card of its group, shown or not,
-     * as the Accounts page does; only its total is given.
+     * Balances at the end of [day], a day before today: by sub-account id, null where not known that day; [rate] gives
+     * a currency's rate into the base currency on that day.
      */
-    fun balances(call: AiQueryCall, snapshot: AssetSnapshot, sent: List<AiAccountChoice>, now: LocalDateTime): AiQueryResult {
+    class Past(val day: LocalDate, val balances: Map<Long, Long?>, val rate: (String) -> BigDecimal?)
+
+    /**
+     * Today's balances of the [sent] accounts in [snapshot] (all of them, or [AiQueryCall.accountIds]), with totals by
+     * currency and in the base currency first, or with [past] those at the end of a past day, without limits. A shared
+     * limit is worked out over every card of its group, shown or not, as the Accounts page does; only its total is given.
+     */
+    fun balances(call: AiQueryCall, snapshot: AssetSnapshot, sent: List<AiAccountChoice>, now: LocalDateTime,
+        past: Past? = null): AiQueryResult {
         val byId = snapshot.cash.associateBy { it.id }
         val listed = sent.mapNotNull { choice -> byId[choice.id]?.let { choice to it } }
-        val asked = if (call.accountIds.isEmpty()) listed else listed.filter { (choice, _) -> choice.id in call.accountIds }
-        val lines = mutableListOf(asOf(now), "Balances now, in each account's own currency" +
-            (if (call.accountIds.isEmpty()) "" else ", accounts ${call.accountIds.joinToString()}") + ".")
-        if (asked.isEmpty()) return AiQueryResult((lines + "No listed accounts match.").joinToString("\n"), 0)
-        lines += totals(asked.map { it.second }, snapshot)
+        val matching = if (call.accountIds.isEmpty()) listed else listed.filter { (choice, _) -> choice.id in call.accountIds }
+        // On a past day each account carries its balance then; one whose records start later has none.
+        val unknown = if (past == null) emptyList() else matching.filter { past.balances[it.second.id] == null }
+        val asked = if (past == null) matching
+            else matching.mapNotNull { (choice, account) -> past.balances[account.id]?.let { choice to account.copy(balance_minor = it) } }
+        val lines = mutableListOf(asOf(now), (if (past == null) "Balances now" else "Balances at the end of ${past.day}") +
+            ", in each account's own currency" + (if (call.accountIds.isEmpty()) "" else ", accounts ${call.accountIds.joinToString()}") +
+            "." + if (past == null) "" else " Worked back from today's balances less later entries, for accounts that still " +
+                "exist, with today's settings for available cash; credit limits are not available for past days.")
+        val noRecord = unknown.takeIf { it.isNotEmpty() }?.let { list ->
+            "No record on ${past?.day}, as their records start later: ${list.joinToString { "${it.first.id} ${it.first.name}" }}."
+        }
+        if (asked.isEmpty()) return AiQueryResult((lines + (noRecord ?: "No listed accounts match.")).joinToString("\n"), 0)
+        lines += if (past == null) totals(asked.map { it.second }, snapshot.settings.baseCurrency,
+            FxRateResolver(snapshot.settings, snapshot.fx)::today, "today's rates")
+            else totals(asked.map { it.second }, snapshot.settings.baseCurrency, past.rate,
+                "the rates of ${past.day} (today's where that day has none)")
         val shown = asked.take(AiRules.QUERY_SUMMARY_ROWS)
         val cards = snapshot.cash.mapNotNull { it.limitCard() }
         val cash = shown.filter { it.second.type == BalanceAccountType.SAVINGS }
@@ -102,22 +139,24 @@ object AiBalanceText {
         }
         val credit = shown.filter { it.second.type == BalanceAccountType.CREDIT }
         if (credit.isNotEmpty()) {
-            lines += "Credit cards (id name currency | now | limit):"
+            lines += if (past == null) "Credit cards (id name currency | now | limit):" else "Credit cards (id name currency | then):"
             credit.forEach { (choice, account) ->
-                lines += "${choice.id} ${choice.name} ${account.currency.code} | ${owedNow(account)} | ${limit(account, cards)}"
+                lines += "${choice.id} ${choice.name} ${account.currency.code} | ${owedNow(account)}" +
+                    if (past == null) " | ${limit(account, cards)}" else ""
             }
         }
         if (asked.size > shown.size) lines += "${asked.size - shown.size} more accounts not listed; ask with account_ids for them."
+        noRecord?.let(lines::add)
         call.actualBalanceMinor?.let { actual -> asked.singleOrNull()?.second?.let { lines += compared(it, actual) } }
         if (call.accountIds.isEmpty()) leftOut(snapshot, sent)?.let(lines::add)
         return AiQueryResult(lines.joinToString("\n"), shown.size)
     }
 
     /**
-     * The totals of [accounts] by currency, and in the base currency at today's rates; a currency without a rate is
-     * named instead. Cash accounts and cards are kept apart: one is money, the other is owed.
+     * The totals of [accounts] by currency, and in [base] at [rate] ([rates] says which); a currency without a rate
+     * is named instead. Cash accounts and cards are kept apart: one is money, the other is owed.
      */
-    private fun totals(accounts: List<CashAccount>, snapshot: AssetSnapshot): List<String> {
+    private fun totals(accounts: List<CashAccount>, base: Currency?, rate: (String) -> BigDecimal?, rates: String): List<String> {
         class Sums(var cash: Long = 0, var available: Long = 0, var owed: Long = 0, var creditBalance: Long = 0,
             var anyCash: Boolean = false, var anyCard: Boolean = false)
         val sums = sortedMapOf<String, Sums>()
@@ -142,15 +181,13 @@ object AiBalanceText {
                     (if (sum.creditBalance > 0) " and hold ${amount(sum.creditBalance, currency)} in credit balances" else "") else null,
             ).joinToString("; ")
         }
-        val base = snapshot.settings.baseCurrency
         if (base == null) {
             lines += "No base currency is set in the app, so there is no total in one currency."
             return lines
         }
-        val rates = FxRateResolver(snapshot.settings, snapshot.fx)
-        val missing = sums.keys.filter { rates.today(it) == null }
-        fun inBase(pick: (Sums) -> Long) = toBase(sums.mapValues { pick(it.value) }, base, rates::today).toPlainString()
-        lines += "In ${base.code} at today's rates: " + listOfNotNull(
+        val missing = sums.keys.filter { rate(it) == null }
+        fun inBase(pick: (Sums) -> Long) = toBase(sums.mapValues { pick(it.value) }, base, rate).toPlainString()
+        lines += "In ${base.code} at $rates: " + listOfNotNull(
             if (sums.values.any { it.anyCash }) "cash accounts ${inBase { it.cash }}, available cash ${inBase { it.available }}" else null,
             if (sums.values.any { it.anyCard }) "credit cards owe ${inBase { it.owed }}" else null,
         ).joinToString("; ") + "." +

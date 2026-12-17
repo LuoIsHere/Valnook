@@ -8,9 +8,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.filters.LargeTest
 import androidx.test.platform.io.PlatformTestStorageRegistry
+import dev.valnook.data.ai.AiBillQueries
+import dev.valnook.data.ai.AiQueryRunner
+import dev.valnook.data.ai.RoomAiHistory
 import dev.valnook.data.database.*
 import dev.valnook.data.repository.*
 import dev.valnook.data.transaction.RoomFinancialCommands
+import dev.valnook.domain.ai.AiAccountChoice
+import dev.valnook.domain.ai.AiQueryCall
+import dev.valnook.domain.ai.AiQueryGroup
 import dev.valnook.domain.calculation.AssetValuation
 import dev.valnook.domain.calculation.InvestmentProfitCalculator
 import dev.valnook.domain.model.*
@@ -24,6 +30,7 @@ import org.junit.Test
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
@@ -451,6 +458,27 @@ class QueryPerformanceTest {
                                 100000000, 10000000000, 50001 + db.positions().investment(1)!!.revision, false))
                             1
                         })
+                    }
+                    // Balance history for the assistant over every sub-account. The fixture's entries come before the
+                    // statistics baseline it was seeded with, so the baseline moves back for all of them to count.
+                    db.openHelper.writableDatabase.execSQL("UPDATE statistics_state SET baseline_at_ms=0 WHERE id=1")
+                    val bills = RoomBills(db)
+                    val ai = AiBillQueries(bills, BillCounter(bills, settings.observeSettings(), overview.observeFxContext(), clock.zone),
+                        clock.zone, assets = { overview.snapshot() }, clock = clock, history = RoomAiHistory(db, clock))
+                    val sent = overview.snapshot().cash.map {
+                        AiAccountChoice(it.id, it.name, it.currency.code, false, credit = it.creditProfile != null)
+                    }
+                    val runner = AiQueryRunner(emptyList(), sent, english = true, balances = true)
+                    val today = LocalDate.now(clock)
+                    listOf("ai-balance-changes-13-months-by-month" to AiQueryCall(true, null, today.minusMonths(13).plusDays(1),
+                            today, AiQueryGroup.MONTH, balanceChanges = true),
+                        "ai-balance-changes-13-months" to AiQueryCall(true, null, today.minusMonths(13).plusDays(1), today,
+                            balanceChanges = true),
+                        "ai-balances-a-year-ago" to AiQueryCall(true, null, today.minusYears(1), today.minusYears(1),
+                            balances = true, pastBalances = true)).forEach { (path, call) ->
+                        val rows = ai.run(call, runner).rows
+                        assertTrue(path, rows > 0)
+                        results.put(measure(db, path, rows) { ai.run(call, runner).rows })
                     }
                     datasets.put(JSONObject().put("label", fixture.label).put("accounts", fixture.accounts)
                         .put("instruments", fixture.instruments).put("positions", positions).put("trades", fixture.trades)

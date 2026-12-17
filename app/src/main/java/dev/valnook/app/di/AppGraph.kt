@@ -31,6 +31,7 @@ import dev.valnook.data.quote.QuoteKeyStore
 import dev.valnook.data.ai.PreferencesAiBalanceConsentStore
 import dev.valnook.data.ai.PreferencesAiCheckStore
 import dev.valnook.data.ai.RoomAiAssistant
+import dev.valnook.data.ai.RoomAiHistory
 import dev.valnook.data.ai.RoomAiService
 import dev.valnook.data.ai.StoreAiPictures
 import dev.valnook.data.ai.UrlConnectionAiTransport
@@ -207,7 +208,7 @@ internal fun createDatabaseGraph(
             val summary = ReimbursementsViewModel.summary(bills.observeReimbursable().first(), settings.observeSettings().first(),
                 RoomOverview(database).observeFxContext().first())
             AiReimbursements(summary.count, summary.pending.takeIf { !summary.partial }, summary.byCurrency)
-        })
+        }, history = RoomAiHistory(database, clock))
     val walletPrivate = LocalWalletPrivateRepository(context, database, persistentPrivateCards, copyKeys = backupKeys)
     return DatabaseGraph(
         database = database,

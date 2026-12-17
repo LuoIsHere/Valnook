@@ -59,6 +59,11 @@ object AiRules {
     const val CASH_PLAN_DEFAULT_DAYS = 30
     /** Full months before this one that a cash plan averages spending and income over. */
     const val CASH_PLAN_MONTHS = 3
+    /** How many of a card's last statements one cycle query may give, from the latest back. */
+    const val CYCLE_LAST_MIN = 2
+    const val CYCLE_LAST_MAX = 13
+    /** Accounts a balance query by month lists one by one; past this it gives totals by currency only. */
+    const val CHANGES_MONTH_ACCOUNTS = 4
     /**
      * The version of the notice shown when sending balances is turned on. A consent given to an older one no longer
      * counts: raise it whenever more is sent, so everyone reads the notice again.

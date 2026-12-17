@@ -92,9 +92,11 @@ enum class AiDistributionBy { ALL, ACCOUNT, ASSET_TYPE, CURRENCY }
  * (every account when empty). [shortened]: the range asked for was longer than [AiRules.QUERY_MONTHS] and was cut to
  * its last months. With [distribution], it is instead a look at how today's assets are spread, and only that field
  * counts. With [cycles], it is a look at credit card billing cycles: only [accountIds] (one card, or every sent card
- * when empty) and [cycleMonth] count. With [balances], it is a look at today's balances and credit limits: only
- * [accountIds] (every sent account when empty) and [actualBalanceMinor] count. With [cashPlanDays], it is a look at
- * whether cash covers what falls due in that many days: only the planned spending fields count.
+ * when empty) and [cycleMonth] count, or [cycleLast]. With [balances], it is a look at today's balances and credit
+ * limits, or with [pastBalances] at the balances at the end of [from]: only [accountIds] (every sent account when
+ * empty) and [actualBalanceMinor] count. With [balanceChanges], it is a look at how balances changed from [from] to
+ * [to], by [group] (NONE or MONTH). With [cashPlanDays], it is a look at whether cash covers what falls due in that
+ * many days: only the planned spending fields count.
  */
 data class AiQueryCall(
     val summary: Boolean,
@@ -126,6 +128,12 @@ data class AiQueryCall(
     /** A planned purchase the cash plan takes off, in the minor units of [plannedCurrency]. */
     val plannedMinor: Long? = null,
     val plannedCurrency: String? = null,
+    /** With [balances]: the balances at the end of [from], a day before today, without credit limits. */
+    val pastBalances: Boolean = false,
+    /** Set for a query of how balances changed over [from] to [to]; only with sending balances on. */
+    val balanceChanges: Boolean = false,
+    /** With [cycles]: this many of the one card's last statements instead, with what each left owing. */
+    val cycleLast: Int? = null,
 ) {
     /**
      * Whether running it sends balances, amounts owed or limits, so the conversation is marked for them;
@@ -133,7 +141,7 @@ data class AiQueryCall(
      * what the last statements left to pay.
      */
     fun touchesBalances(balancesOn: Boolean): Boolean =
-        balances || cashPlanDays != null || (cycles && cycleMonth == null && balancesOn)
+        balances || balanceChanges || cashPlanDays != null || cycleLast != null || (cycles && cycleMonth == null && balancesOn)
 }
 
 /**

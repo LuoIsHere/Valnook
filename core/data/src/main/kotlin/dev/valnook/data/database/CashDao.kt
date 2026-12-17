@@ -65,6 +65,33 @@ interface CashDao {
         FROM cash_accounts c WHERE c.id=:cashAccountId AND c.created_at_ms<:timeMs""")
     fun balanceBefore(cashAccountId: Long, timeMs: Long): Flow<Long?>
 
+    /**
+     * Every entry of the sub-accounts [ids] from [startMs] on, oldest first, with what made it: the bill's type, and
+     * whether the bill moves money into a credit card. Balances over a range are worked back from these, as
+     * [balanceBefore] does for one moment, so a long range needs one read rather than one per day or month.
+     */
+    @Query("""SELECT e.cash_account_id AS cashId,e.occurred_at_ms AS occurredAt,e.delta_minor AS delta,
+        e.source_kind AS source,b.type AS billType,
+        EXISTS(SELECT 1 FROM credit_account_profiles p WHERE p.account_id=b.to_cash_account_id) AS toCard
+        FROM cash_entries e
+        LEFT JOIN bill_entries b ON e.source_kind IN ('BILL','BILL_TRANSFER_IN') AND b.id=e.source_id
+        WHERE e.cash_account_id IN (:ids) AND e.is_deleted=0 AND e.occurred_at_ms>=:startMs
+        ORDER BY e.occurred_at_ms,e.id""")
+    suspend fun historyEntries(ids: List<Long>, startMs: Long): List<HistoryEntryRow>
+
+    /**
+     * What the entries of each of [ids] from [timeMs] on add up to, so a balance on a past day is today's balance less
+     * it without reading the entries; sub-accounts with none are absent.
+     */
+    @Query("""SELECT cash_account_id AS cashId,SUM(delta_minor) AS total FROM cash_entries
+        WHERE cash_account_id IN (:ids) AND is_deleted=0 AND occurred_at_ms>=:timeMs GROUP BY cash_account_id""")
+    suspend fun historySumsFrom(ids: List<Long>, timeMs: Long): List<HistorySumRow>
+
+    /** When each of [ids] was added, and the statistics baseline: past balances are known from the later of the two. */
+    @Query("""SELECT id AS cashId,created_at_ms AS createdAt,
+        (SELECT baseline_at_ms FROM statistics_state WHERE id=1) AS baseline FROM cash_accounts WHERE id IN (:ids)""")
+    suspend fun historyStarts(ids: List<Long>): List<HistoryStartRow>
+
     @Query("""SELECT e.*,t.investment_id,c.name AS cash_account_name FROM cash_entries e
         JOIN cash_accounts c ON c.id=e.cash_account_id
         LEFT JOIN investment_trades t ON e.source_kind IN ('TRADE','DIVIDEND') AND t.id=e.source_id
@@ -260,3 +287,10 @@ data class BalanceAccountRow(
 )
 
 data class CashTrendRow(val cashId:Long,val balance:Long,val createdAt:Long,val baseline:Long?,val occurredAt:Long?,val delta:Long?)
+
+data class HistoryEntryRow(val cashId: Long, val occurredAt: Long, val delta: Long, val source: String, val billType: String?,
+    val toCard: Boolean)
+
+data class HistorySumRow(val cashId: Long, val total: Long)
+
+data class HistoryStartRow(val cashId: Long, val createdAt: Long, val baseline: Long?)
