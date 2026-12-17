@@ -317,8 +317,9 @@ object AiHistoryText {
             val future = spans.fold(0L) { total, it -> Math.addExact(total, it.future) }
             lines += "$label: " + spanText(start, end, totals.minBy { it.second }, totals.maxBy { it.second }, byKind,
                 group.currency, netTransfers = true) + manualText(manualCount, byKind[AiChangeKind.MANUAL], latest, group.currency) +
-                (if (brought != 0L) "; accounts whose records start in the range brought ${amount(brought, group.currency)}, " +
-                    "from the end of their first day" else "") +
+                (if (brought != 0L) "; of the change, ${amount(brought, group.currency)} is what accounts whose records start in the " +
+                    "range held at the end of their first day, not money coming in or going out, and " +
+                    "${signed(Math.subtractExact(Math.subtractExact(end, start), brought), group.currency)} is the changes listed" else "") +
                 (if (future != 0L) "; the end includes ${amount(future, group.currency)} from bills dated after today" else "")
             val key = group.currency.code + if (group.credit) "/credit" else "/cash"
             startTotals[key] = start

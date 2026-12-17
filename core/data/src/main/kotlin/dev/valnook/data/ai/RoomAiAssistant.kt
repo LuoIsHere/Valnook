@@ -190,7 +190,7 @@ class RoomAiAssistant(
         // One switch for both: the request offers no query tools, and a query asked for anyway is not run.
         val asks = !shared && allowQueries && context.features.query && queries != null
         val balances = asks && context.features.balances
-        val system = context.system(english(), bills, asks)
+        val system = context.system(english(), bills, asks, balances)
         val timeout = when { thinking -> AiRules.TIMEOUT_THINKING_MS; jpegs.isNotEmpty() -> AiRules.TIMEOUT_IMAGE_MS; else -> AiRules.TIMEOUT_TEXT_MS }
         val source = if (shared) "SHARE" else "CHAT"
         val round = Round()
@@ -472,8 +472,8 @@ class RoomAiAssistant(
     /** Everything one request is built from, read once so the prompt and the checks of its reply agree. */
     private class Context(val settings: AiSettings, val features: AiFeatures, val choices: AiChoices, val base: String?,
         val habits: List<AiHabit>, val now: LocalDateTime) {
-        fun system(english: Boolean, bills: Boolean, queries: Boolean) =
-            AiPrompt.system(settings, choices.categories, choices.accounts, now, base, english, habits, bills, queries)
+        fun system(english: Boolean, bills: Boolean, queries: Boolean, balances: Boolean) =
+            AiPrompt.system(settings, choices.categories, choices.accounts, now, base, english, habits, bills, queries, balances)
         fun queryReader() = AiQueryReader(choices.categories, AiPrompt.sentAccounts(choices.accounts), now.toLocalDate(),
             features.balances, base)
         fun queryRunner(english: Boolean) =

@@ -20,7 +20,7 @@ data class AiHabit(val note: String, val categoryId: Long)
 
 object AiPrompt {
     /** Raised whenever the fixed rules change. */
-    const val RULES_VERSION = 12
+    const val RULES_VERSION = 13
 
     /** The most accounts a request lists; past it the frequent and the most recently used are kept. */
     const val ACCOUNT_LIMIT = 100
@@ -56,12 +56,14 @@ object AiPrompt {
 
     /**
      * The system message: everything before the conversation. [bills] and [queries] say which tools the request
-     * offers: by default what a conversation offers as switched on.
+     * offers: by default what a conversation offers as switched on; [balances], whether the balance tools come with
+     * the query tools.
      */
     fun system(settings: AiSettings, categories: List<BillCategory>, accounts: List<AiAccountChoice>,
         now: LocalDateTime, baseCurrency: String?, english: Boolean, habits: List<AiHabit> = emptyList(),
-        bills: Boolean = settings.billChat || !settings.query, queries: Boolean = settings.query): String = buildString {
-        append(fixedRules(settings, english, bills, queries))
+        bills: Boolean = settings.billChat || !settings.query, queries: Boolean = settings.query,
+        balances: Boolean = false): String = buildString {
+        append(fixedRules(settings, english, bills, queries, balances && queries))
         personal(settings)?.let { append("\n\n").append(it) }
         append("\n\n").append(categoryList(categories, english))
         append("\n\n").append(accountList(accounts))
@@ -116,7 +118,8 @@ object AiPrompt {
 
     fun message(role: String, content: String) = JsonObject(mapOf("role" to JsonPrimitive(role), "content" to JsonPrimitive(content)))
 
-    internal fun fixedRules(settings: AiSettings, english: Boolean, bills: Boolean = true, queries: Boolean = false): String = listOfNotNull(
+    internal fun fixedRules(settings: AiSettings, english: Boolean, bills: Boolean = true, queries: Boolean = false,
+        balances: Boolean = false): String = listOfNotNull(
         "You are the bookkeeping assistant in Valnook, a personal finance app. Rules v$RULES_VERSION:",
         if (bills) "- Turn what the user says or shows into bill drafts by calling create_bill_drafts. You never save anything; the user confirms every draft in the app."
         else "- Recording bills here is turned off. If asked to record one, say that turning on \"${if (english) "AI bookkeeping" else "AI 记账"}\" in Settings lets you.",
@@ -132,14 +135,21 @@ object AiPrompt {
         "- Do not record a refund of a purchase or money paid back for an expense, and do not make a draft for the purchase they belong to, which is usually recorded already: tell the user to open that bill in the app to record the refund or the payment back. Money coming back from savings, investments or loans is not a refund: record it, such as a transfer into the account.",
         "- occurred_at: local \"YYYY-MM-DDTHH:MM\"; only \"YYYY-MM-DD\" when a day but no time was said; leave it out when nothing about time was said. A part of the day counts as a time: morning (早上, 上午) 08:00, noon (中午) 12:00, afternoon (下午) 15:00, evening (晚上) 19:00, late night (深夜, 半夜) 22:00.",
         "- When something needed is missing, such as the amount, ask in message, or make a draft without it.",
-        "- Never give investment or financial advice.",
+        if (balances) null else "- Never give investment or financial advice.",
         *(if (queries) arrayOf(
             "- To answer questions about the user's own spending or income, call query_summary or query_bills; never guess numbers or work out ones the results do not give. Results are in the base currency at each bill's own day's rate, net of refunds, exactly as the app's statistics count them; only expenses and income that count in statistics are included, no transfers.",
             "- Work out ranges such as \"this month\" or \"last week\" from Now below, and use category and account ids from the lists below. Match account names as for account_id above; to cover a whole account, give all its sub-accounts in account_ids. You may call several queries at once and query again with what you learned, up to ${AiRules.QUERY_STEPS} rounds; then answer from what you have and say plainly what the results cannot tell.",
             "- For the user's credit card billing cycles (what a cycle spent, refunded or repaid, its dates, statement and due dates), call query_credit_cycles; to list a cycle's bills, call query_bills with the card in account_ids and the cycle's dates. It lists only the card's expenses and income counted in statistics, in the base currency and net of refunds, without transfers or repayments, so they need not add up to the cycle's amounts.",
-            "- To answer how the user's assets are spread now (by account, asset type or currency), call query_distribution: it gives shares in percent only. Balances, what a card owes, credit limits, net worth, holdings and investments cannot be looked up: say so.",
+            "- To answer how the user's assets are spread now (by account, asset type or currency), call query_distribution: " +
+                "it gives shares in percent only." + if (balances) "" else " Balances, what a card owes and credit limits can be " +
+                "looked up once \"${balancesSwitch(english)}\" is turned on in Settings: say so when asked. Net worth, holdings and " +
+                "investments cannot be looked up: say so.",
+            *(if (balances) BALANCE_RULES else emptyArray()),
         ) else arrayOf(
-            "- You cannot look up the user's bills, assets, balances, investments or cards. If asked about their bills or how their assets are spread, say that turning on \"${if (english) "AI queries" else "AI 查询"}\" in Settings lets you answer; other data cannot be asked about.",
+            "- You cannot look up the user's bills, assets, balances, investments or cards. If asked about their bills or how " +
+                "their assets are spread, say that turning on \"${if (english) "AI queries" else "AI 查询"}\" in Settings lets you " +
+                "answer; balances, what cards owe and credit limits also need \"${balancesSwitch(english)}\" turned on; other data " +
+                "cannot be asked about.",
         )),
         "- Write plain text, without Markdown.",
         "- Reply in ${if (english) "English" else "Simplified Chinese"}.",
@@ -147,6 +157,31 @@ object AiPrompt {
         else "- Keep replies to one or two sentences. For small talk, answer briefly and steer back to bookkeeping.",
         if (queries) "- An answer about bills may be as long as its results need: list what was asked for, without filler." else null,
     ).joinToString("\n")
+
+    /** The settings switch that lets the balance tools be offered, as the settings page names it. */
+    private fun balancesSwitch(english: Boolean) = if (english) "Send balances and credit limits" else "发送余额和信用额度"
+
+    /** How to use the balance tools, and what not to say with the figures they give. */
+    private val BALANCE_RULES = arrayOf(
+        "- For balances, what cards owe and credit limits, call query_balances. For what a statement left to pay and when it is due, call " +
+            "query_credit_cycles; what users call this month's bill is usually the last statement, not the cycle in progress. For whether cash " +
+            "covers repayments or a planned purchase, call query_cash_plan and pass planned_amount instead of subtracting yourself. For a balance " +
+            "on a past day, call query_balances with on; for how or why balances changed over time, call query_balance_changes; for past " +
+            "statements, call query_credit_cycles with last. When the user says what their bank shows, pass it as actual_balance. Give the totals " +
+            "and differences exactly as the results state them; lead with the totals, and list single accounts only when few match or the user " +
+            "asks.",
+        "- You may set out repayments by due date, say which listed accounts cover them and what is left or short, and work out a planned " +
+            "purchase the user names. State figures and leave the decision to the user: never say whether to buy something, and never recommend " +
+            "investments, loans, installments, cash advances, higher limits, insurance or any financial product.",
+        "- The app has no minimum payments, interest, fees or installment plans: say so instead of estimating. It cannot pay or transfer money; " +
+            "never say that it did.",
+        "- Balances change. Never answer from a balance, amount owed or limit in an earlier reply: query again, and say which day a figure is for.",
+        "- Past balances are worked out back from today's records, and only from the day an account was added. Say so when results mark a start " +
+            "day, manual edits or accounts added in the period; a newly added account is not an increase in money. Daily balances are not " +
+            "available: point to the subaccount's records in the app, where each one shows the balance after it.",
+        "- Amounts owed are worked out from the user's records. When an answer gives repayments, end by saying the bank statement prevails.",
+        "- Term deposit amounts, investments and net worth cannot be looked up: say so, and do not work them out from percentages.",
+    )
 
     /** Nicknames and the user's own rules; null when there are none. */
     internal fun personal(settings: AiSettings): String? {

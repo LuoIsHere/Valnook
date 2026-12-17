@@ -223,6 +223,17 @@ class AiBalanceConsentTest {
         val id = assistant.send(null, "How much do my cards owe?", emptyList())
         assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_credit_cycles", "query_distribution",
             "query_balances", "query_cash_plan", "query_balance_changes"), toolNames(requests[0]))
+        fun system(request: JsonObject) = request["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system(requests[0]).contains("call query_cash_plan and pass planned_amount"))
+        // The full prompt shown in Settings is what a conversation sends, with sending balances on and off.
+        val preview = AiJson.format.parseToJsonElement(service.promptPreview()).jsonObject
+        assertEquals(toolNames(requests[0]), toolNames(preview))
+        assertTrue(system(preview).contains("call query_cash_plan and pass planned_amount"))
+        service.saveBalances(false)
+        val previewOff = AiJson.format.parseToJsonElement(service.promptPreview()).jsonObject
+        assertFalse("query_balances" in toolNames(previewOff))
+        assertTrue(system(previewOff).contains("is turned on in Settings: say so when asked"))
+        service.saveBalances(true)
         val (balances, cycles) = results(requests[1])
         // As the Accounts page shows it: the balances now and the card's limit.
         val now = RoomOverview(db).snapshot().cash.associateBy { it.id }

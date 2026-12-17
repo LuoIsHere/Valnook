@@ -117,8 +117,9 @@ class AiBalanceHistoryTest {
             "on 2026-08-20, highest -1540.00 on 2026-08-01; changes: expenses -1500.00, refunds and reimbursements +50.00, " +
             "credit card repayments +1000.00; balance edits by hand: 1, -10.00 in all, the latest on 2026-10-02"))
         assertTrue(totals, totals.contains("- USD cash accounts (1): start 0.00, end 500.00, change +500.00; lowest 400.00 on " +
-            "2026-09-10, highest 500.00 on 2026-10-05; changes: income +100.00; accounts whose records start in the range " +
-            "brought 400.00, from the end of their first day"))
+            "2026-09-10, highest 500.00 on 2026-10-05; changes: income +100.00; of the change, 400.00 is what accounts whose " +
+            "records start in the range held at the end of their first day, not money coming in or going out, and +100.00 is " +
+            "the changes listed"))
         assertTrue(totals, totals.contains("In CNY at each day's rates (today's where a day has none), so changes include " +
             "exchange-rate effects: cash accounts 6770.00 at the end of 2026-07-31, 13600.00 at the end of 2026-10-31; credit " +
             "cards -1540.00 at the end of 2026-07-31, -2000.00 at the end of 2026-10-31."))
@@ -166,7 +167,9 @@ class AiBalanceHistoryTest {
             return AiBalanceText.Past(date, accounts.associate { account ->
                 account.account.id to AiBalanceHistory.balanceOn(account,
                     entries.filter { it.accountId == account.account.id && it.atMs >= cut }.sumOf { it.deltaMinor }, date, zone)
-            }) { code -> if (code == "USD") BigDecimal("7.0") else BigDecimal.ONE }
+            }, accounts.associate { it.account.id to AiBalanceHistory.dayOf(it.knownFromMs, zone) }) { code ->
+                if (code == "USD") BigDecimal("7.0") else BigDecimal.ONE
+            }
         }
         val call = AiQueryCall(true, null, LocalDate.parse("2026-09-30"), LocalDate.parse("2026-09-30"), balances = true, pastBalances = true)
         val text = AiBalanceText.balances(call, data().snapshot, sent, now, past("2026-09-30")).text
@@ -179,7 +182,7 @@ class AiBalanceHistoryTest {
         assertTrue(text, text.contains("Credit cards (id name currency | then):\n2 Synthetic Card · A CNY | owes 1990.00"))
         assertFalse(text, text.contains("| total"))
         val before = AiBalanceText.balances(call, data().snapshot, sent, now, past("2026-09-05")).text
-        assertTrue(before, before.contains("No record on 2026-09-05, as their records start later: 3 Synthetic Bank · Dollars."))
+        assertTrue(before, before.contains("No record on 2026-09-05, as their records start later: 3 Synthetic Bank · Dollars (from 2026-09-10)."))
         assertFalse(before.contains("USD"))
     }
 

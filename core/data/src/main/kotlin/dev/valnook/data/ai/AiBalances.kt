@@ -96,10 +96,11 @@ object AiBalanceText {
     fun asOf(now: LocalDateTime) = "As of ${time(now)}, from the records in the app."
 
     /**
-     * Balances at the end of [day], a day before today: by sub-account id, null where not known that day; [rate] gives
-     * a currency's rate into the base currency on that day.
+     * Balances at the end of [day], a day before today: by sub-account id, null where not known that day; [starts], the
+     * first day each one's balance is known; [rate] gives a currency's rate into the base currency on that day.
      */
-    class Past(val day: LocalDate, val balances: Map<Long, Long?>, val rate: (String) -> BigDecimal?)
+    class Past(val day: LocalDate, val balances: Map<Long, Long?>, val starts: Map<Long, LocalDate> = emptyMap(),
+        val rate: (String) -> BigDecimal?)
 
     /**
      * Today's balances of the [sent] accounts in [snapshot] (all of them, or [AiQueryCall.accountIds]), with totals by
@@ -120,7 +121,8 @@ object AiBalanceText {
             "." + if (past == null) "" else " Worked back from today's balances less later entries, for accounts that still " +
                 "exist, with today's settings for available cash; credit limits are not available for past days.")
         val noRecord = unknown.takeIf { it.isNotEmpty() }?.let { list ->
-            "No record on ${past?.day}, as their records start later: ${list.joinToString { "${it.first.id} ${it.first.name}" }}."
+            "No record on ${past?.day}, as their records start later: " +
+                list.joinToString { (choice, _) -> "${choice.id} ${choice.name}" + (past?.starts?.get(choice.id)?.let { " (from $it)" } ?: "") } + "."
         }
         if (asked.isEmpty()) return AiQueryResult((lines + (noRecord ?: "No listed accounts match.")).joinToString("\n"), 0)
         lines += if (past == null) totals(asked.map { it.second }, snapshot.settings.baseCurrency,

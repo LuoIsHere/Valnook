@@ -76,7 +76,7 @@ class AiPromptTest {
 
     @Test fun accounts_are_matched_by_both_parts_of_their_names() {
         val rules = AiPrompt.fixedRules(AiSettings(), english = true)
-        assertTrue(rules.contains("Rules v12:"))
+        assertTrue(rules.contains("Rules v13:"))
         assertTrue(rules.contains("compare their words with both parts of each name"))
         assertTrue(rules.contains("several sub-accounts of one account, pick the one in the currency paid, then one marked frequent"))
         assertTrue(rules.contains("tell them apart by the account part, then prefer frequent"))
@@ -129,7 +129,11 @@ class AiPromptTest {
         assertTrue(on.contains("call query_credit_cycles"))
         // A cycle's bills are counted as the statistics count them, not as the cycle is.
         assertTrue(on.contains("so they need not add up to the cycle's amounts"))
-        assertTrue(on.contains("Balances, what a card owes, credit limits"))
+        // Balances wait for their own switch, named as Settings names it; net worth never comes.
+        assertTrue(on.contains("Balances, what a card owes and credit limits can be looked up once \"Send balances and credit limits\" is turned on"))
+        assertTrue(on.contains("Net worth, holdings and investments cannot be looked up"))
+        assertTrue(on.contains("Never give investment or financial advice."))
+        assertTrue(off.contains("also need \"发送余额和信用额度\" turned on"))
         assertTrue(off.contains("how their assets are spread"))
         assertFalse(on.contains("You cannot look up the user's bills"))
         // Only questions: no drafts made in conversation, and the user is told where to turn them on.
@@ -151,5 +155,28 @@ class AiPromptTest {
         assertTrue(system.contains("call query_summary"))
         assertFalse(AiPrompt.system(AiSettings(query = true), categories, accounts, LocalDateTime.of(2026, 11, 20, 9, 0), "CNY", true,
             queries = false).contains("call query_summary"))
+    }
+
+    @Test fun sending_balances_brings_their_rules_with_the_query_tools_only() {
+        val at = LocalDateTime.of(2026, 11, 20, 9, 0)
+        val on = AiPrompt.system(AiSettings(query = true), categories, accounts, at, "CNY", english = true, balances = true)
+        listOf("call query_balances", "call query_cash_plan and pass planned_amount", "call query_balances with on",
+            "call query_balance_changes", "call query_credit_cycles with last", "pass it as actual_balance",
+            "never recommend investments, loans, installments", "no minimum payments, interest, fees or installment plans",
+            "Never answer from a balance, amount owed or limit in an earlier reply: query again",
+            "a newly added account is not an increase in money", "Daily balances are not available",
+            "end by saying the bank statement prevails", "Term deposit amounts, investments and net worth cannot be looked up")
+            .forEach { assertTrue(it, on.contains(it)) }
+        // The general no-advice rule gives way to the one that says what may be worked out; the shares stay.
+        assertFalse(on.contains("Never give investment or financial advice."))
+        assertFalse(on.contains("is turned on in Settings: say so when asked"))
+        assertTrue(on.contains("call query_distribution: it gives shares in percent only."))
+        // Without the query tools there is nothing to look balances up with.
+        val noQueries = AiPrompt.system(AiSettings(query = true), categories, accounts, at, "CNY", english = true, queries = false,
+            balances = true)
+        assertFalse(noQueries.contains("call query_balances"))
+        assertTrue(noQueries.contains("Never give investment or financial advice."))
+        assertEquals(on.substringAfter("Rules v13:").lines().size,
+            AiPrompt.system(AiSettings(query = true), categories, accounts, at, "CNY", english = true).substringAfter("Rules v13:").lines().size + 6)
     }
 }

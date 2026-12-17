@@ -130,12 +130,14 @@ class RoomAiService(
         val base = db.overview().settings()?.base_currency
         val habits = if (settings.sendHabits) db.bills().recentHabits(AiRules.HABITS).map { AiHabit(it.note, it.category_id) }
             else emptyList()
+        // What a conversation sends: the bookkeeping tool, the query tools, or both, as switched on, and the balance
+        // tools with the queries once sending balances is on.
+        val balances = observeFeatures().first().balances
         val system = AiPrompt.system(settings, choices.categories, choices.accounts,
-            LocalDateTime.now(clock), base, english(), habits)
+            LocalDateTime.now(clock), base, english(), habits, balances = balances)
         val placeholder = if (english()) "(what you type or share)" else "（您输入或分享的内容）"
-        // What a conversation sends: the bookkeeping tool, the query tools, or both, as switched on.
         val body = AiPrompt.chatRequest(system, listOf(AiPrompt.message("user", placeholder)), settings.thinking,
-            bills = settings.billChat || !settings.query, queries = settings.query)
+            bills = settings.billChat || !settings.query, queries = settings.query, balances = balances)
         return AiJson.pretty.encodeToString(kotlinx.serialization.json.JsonObject.serializer(),
             client.request(settings.connection, body, settings.thinking))
     }

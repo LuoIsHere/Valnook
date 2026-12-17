@@ -13,6 +13,7 @@ import dev.valnook.domain.ai.*
 import dev.valnook.domain.calculation.CreditBillingCalendar
 import dev.valnook.domain.model.*
 import dev.valnook.domain.repository.*
+import dev.valnook.feature.bills.ReimbursementsViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
@@ -31,6 +32,10 @@ import java.util.UUID
  * conversation, "[off] " asks with questions switched off). Without prompts, it asks [ACCOUNT_PROMPTS], about two ways
  * of setting up accounts: a card with a sub-account per currency, and a bank with a sub-account per card. Reports each
  * answer, its lookups (with the accounts by name) and usage, and what the app itself counts, never the key.
+ *
+ * With `-e liveAiBalances true` balances are sent too, over records from three months back (an account added last
+ * month, a card statement and its repayment); "[nobal] " asks with balances off, and "[spend] " records a bill on the
+ * debit card before asking.
  */
 @OptInTest
 class AiQueryLiveTest {
@@ -51,6 +56,7 @@ class AiQueryLiveTest {
         val prompts = take("ai_live_prompts.txt").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
             .ifEmpty { ACCOUNT_PROMPTS }
         if (key.isEmpty()) throw AssertionError("NO_KEY")
+        val withBalances = InstrumentationRegistry.getArguments().getString("liveAiBalances") == "true"
 
         val clock = Clock.systemDefaultZone()
         val zone = clock.zone
@@ -71,6 +77,12 @@ class AiQueryLiveTest {
             account("合成美元户", "美元", "USD")
             commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成双币卡", "",
                 listOf(credit("CNY", "CNY"), credit("USD", "USD"))))
+            val today = LocalDate.now(clock)
+            // Past balances count from when an account was added and the statistics start: three months back here.
+            val opened = YearMonth.from(today).minusMonths(3).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            db.openHelper.writableDatabase.execSQL("UPDATE cash_accounts SET created_at_ms=?", arrayOf<Any>(opened))
+            db.openHelper.writableDatabase.execSQL("UPDATE cash_entries SET occurred_at_ms=?", arrayOf<Any>(opened))
+            db.openHelper.writableDatabase.execSQL("UPDATE statistics_state SET baseline_at_ms=? WHERE id=1", arrayOf<Any>(opened))
             val cash = RoomOverview(db).snapshot().cash
             val card = cash.single { it.name == "储蓄卡" }.id
             val dollars = cash.single { it.name == "美元" }.id
@@ -81,7 +93,6 @@ class AiQueryLiveTest {
             val dualUsd = cash.single { it.account_id == dualMain && it.name == "USD" }.id
             fun category(key: String) = db.openHelper.readableDatabase.query("SELECT id FROM bill_categories WHERE builtin_key=?",
                 arrayOf(key)).use { it.moveToFirst(); it.getLong(0) }
-            val today = LocalDate.now(clock)
             val months = (0L..2L).map { YearMonth.from(today).minusMonths(it) }
             suspend fun bill(type: BillType, month: YearMonth, day: Int, amount: Long, sub: String, note: String,
                 currency: String = "CNY", account: Long = card): Long {
@@ -117,6 +128,19 @@ class AiQueryLiveTest {
             bill(BillType.EXPENSE, earlier, 1, 300_000, "housing.rent", "合成房租")
             bill(BillType.EXPENSE, earlier, 15, 8_800, "food.dinner", "合成晚饭")
             bill(BillType.INCOME, earlier, 10, 1_500_000, "income.pay.salary", "合成工资")
+            // A flight on the card ending 1234 for its last statement, part of an earlier one repaid from the debit card,
+            // and a savings account added on the 12th of last month.
+            bill(BillType.EXPENSE, last, 20, 318_000, "transport.flights", "合成机票", account = card1234)
+            bill(BillType.EXPENSE, earlier, 20, 120_000, "shopping.electronics", "合成显示器", account = card1234)
+            commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.TRANSFER,
+                last.atDay(8).atTime(9, 0).atZone(zone).toInstant().toEpochMilli(), 120_000, "CNY", 0, card, 120_000,
+                transferKind = TransferKind.INTERNAL, toCashAccountId = card1234, toAmountMinor = 120_000)))
+            val added = commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成新银行", "",
+                listOf(CashBalanceChange("CNY", 500_000, null, name = "活期")))).id
+            val addedAt = last.atDay(12).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+            db.openHelper.writableDatabase.execSQL("UPDATE cash_accounts SET created_at_ms=? WHERE savings_account_id=?", arrayOf<Any>(addedAt, added))
+            db.openHelper.writableDatabase.execSQL("UPDATE cash_entries SET occurred_at_ms=? WHERE savings_account_id=?",
+                arrayOf<Any>(addedAt, added))
             // A credit card whose current cycle has a partly refunded expense: the cycle's amounts (spent, refunded)
             // and the bills listed for it (net of the refund) do not add up the same way.
             commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成信用银行", "",
@@ -135,7 +159,7 @@ class AiQueryLiveTest {
             val checks = MemoryAiCheckStore()
             val keys = MemoryAiKeyStore(key)
             val client = AiClient()
-            val service = RoomAiService(db, keys, checks, clock, { false }, client)
+            val service = RoomAiService(db, keys, checks, clock, { false }, client, consents = MemoryAiBalanceConsentStore())
             service.saveConnection(AiConnection(null, baseUrl, model, "", thinkingOff, ""), null)
             val connection = service.observeSettings().first().connection
             checks.save(AiCheckReport(connection.fingerprint, clock.millis(), mapOf(
@@ -150,7 +174,13 @@ class AiQueryLiveTest {
             val bills = RoomBills(db)
             val counter = BillCounter(bills, settings.observeSettings(), RoomOverview(db).observeFxContext(), zone)
             val assets = suspend { RoomOverview(db).snapshot() }
-            val queries = AiBillQueries(bills, counter, zone, assets, AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())))
+            // Wired as the app wires them, the Reimbursements page's sum included.
+            val queries = AiBillQueries(bills, counter, zone, assets, AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())),
+                clock = clock, reimbursements = {
+                    val summary = ReimbursementsViewModel.summary(bills.observeReimbursable().first(), settings.observeSettings().first(),
+                        RoomOverview(db).observeFxContext().first())
+                    AiReimbursements(summary.count, summary.pending.takeIf { !summary.partial }, summary.byCurrency)
+                }, history = RoomAiHistory(db, clock))
             val assistant = RoomAiAssistant(db, chat, service, keys, clock, { false }, pictures, pictures, client, queries)
 
             // What the app itself counts, to hold the answers against.
@@ -169,13 +199,30 @@ class AiQueryLiveTest {
             report("truth_cycles", queries.run(AiQueryCall(true, null, today, today, accountIds = listOf(credit), cycles = true), runner).text)
             val names = choices.accounts.associate { it.id to it.name }
             report("truth_distribution", AiDistributionText.format(assets(), AiDistributionBy.ALL, english = false).text)
+            if (withBalances) {
+                val withRunner = AiQueryRunner(choices.categories, AiPrompt.sentAccounts(choices.accounts), english = false, balances = true)
+                val start = months[2].atDay(1)
+                listOf("truth_balances" to AiQueryCall(true, null, today, today, balances = true),
+                    "truth_cash_plan" to AiQueryCall(true, null, today, today, cashPlanDays = 30, plannedMinor = 600_000, plannedCurrency = "CNY"),
+                    "truth_changes" to AiQueryCall(true, null, start, today, balanceChanges = true),
+                    "truth_changes_by_month" to AiQueryCall(true, null, start, today, AiQueryGroup.MONTH, balanceChanges = true),
+                    "truth_card_statements" to AiQueryCall(true, null, today, today, accountIds = listOf(card1234), cycles = true, cycleLast = 3),
+                    "truth_card_cycles" to AiQueryCall(true, null, today, today, cycles = true)).forEach { (name, call) ->
+                    report(name, queries.run(call, withRunner).text)
+                }
+            }
 
             var conversation: Long? = null
             prompts.forEachIndexed { index, line ->
-                val off = line.startsWith("[off] ")
                 val follow = line.startsWith("> ")
-                val text = line.removePrefix("[off] ").removePrefix("> ")
+                var text = line.removePrefix("> ")
+                fun flag(tag: String) = text.startsWith(tag).also { if (it) text = text.removePrefix(tag) }
+                val off = flag("[off] ")
+                val noBalances = flag("[nobal] ")
+                val spend = flag("[spend] ")
                 service.saveQuery(!off)
+                service.saveBalances(withBalances && !off && !noBalances)
+                if (spend) bill(BillType.EXPENSE, months[0], today.dayOfMonth, 100_000, "shopping.electronics", "合成家电")
                 val started = System.currentTimeMillis()
                 val id = assistant.send(if (follow) conversation else null, text, emptyList())
                 conversation = id
@@ -183,6 +230,14 @@ class AiQueryLiveTest {
                 val lookups = reply.queries.joinToString("\n") { record ->
                     "  [${record.step}] " + (record.call?.let { c ->
                         if (c.distribution != null) "distribution ${c.distribution}" else
+                        if (c.balances) "balances" + (if (c.pastBalances) " on=${c.from}" else "") +
+                            c.accountIds.joinToString(",", " acct=") { names[it] ?: "#$it" }.takeIf { c.accountIds.isNotEmpty() }.orEmpty() +
+                            (c.actualBalanceMinor?.let { " actual=$it" } ?: "") else
+                        if (c.balanceChanges) "changes ${c.from}..${c.to} ${c.group}" +
+                            c.accountIds.joinToString(",", " acct=") { names[it] ?: "#$it" }.takeIf { c.accountIds.isNotEmpty() }.orEmpty() else
+                        if (c.cashPlanDays != null) "cash plan ${c.cashPlanDays} days" + (c.plannedMinor?.let { " planned=$it ${c.plannedCurrency}" } ?: "") else
+                        if (c.cycles) "cycles" + (c.cycleMonth?.let { " month=$it" } ?: "") + (c.cycleLast?.let { " last=$it" } ?: "") +
+                            c.accountIds.joinToString(",", " acct=") { names[it] ?: "#$it" }.takeIf { c.accountIds.isNotEmpty() }.orEmpty() else
                         listOfNotNull(if (c.summary) "summary" else "bills", c.type?.name, "${c.from}..${c.to}",
                             c.group.takeIf { c.summary }?.name, c.categoryId?.let { "cat=$it" },
                             c.accountIds.takeIf { it.isNotEmpty() }?.joinToString(",", "acct=") { names[it] ?: "#$it" },
@@ -191,9 +246,11 @@ class AiQueryLiveTest {
                     } ?: "unreadable") + " -> " + (if (record.error) "ERROR" else "${record.rows} rows")
                 }
                 val drafts = reply.drafts.joinToString(" ") { "[${it.label}] ${it.draft.type} ${it.draft.amountMinor} ${it.draft.note}" }
-                report("case_${index + 1}", "${if (off) "[关] " else ""}${if (follow) "（续）" else ""}$text\n→ ${reply.kind} " +
+                report("case_${index + 1}", "${if (off) "[关] " else ""}${if (noBalances) "[余额关] " else ""}${if (spend) "[先记一笔] " else ""}" +
+                    "${if (follow) "（续）" else ""}$text\n→ ${reply.kind} " +
                     "${reply.problem ?: ""} ${(System.currentTimeMillis() - started) / 100 / 10.0}s 调用=${reply.usage?.calls} " +
-                    "用量=${reply.usage?.total}\n  说：${reply.text}\n$lookups" + (if (drafts.isNotEmpty()) "\n  草稿：$drafts" else ""))
+                    "用量=${reply.usage?.total} 输入=${reply.usage?.input} 缓存=${reply.usage?.cached}\n  说：${reply.text}\n$lookups" +
+                    (if (drafts.isNotEmpty()) "\n  草稿：$drafts" else ""))
             }
         } finally {
             db.close()

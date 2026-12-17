@@ -498,7 +498,9 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
             val past = data.accounts.associate { it.account.id to AiBalanceHistory.balanceOn(it, data.sums[it.account.id] ?: 0L, day, zone) }
             val rateOn = dayRates(data.snapshot, data.accounts.map { it.account.currency.code }.toSet(), day, day)
             return AiBalanceText.balances(call, data.snapshot, runner.accounts, LocalDateTime.now(clock),
-                AiBalanceText.Past(day, past) { rateOn(it, day) })
+                AiBalanceText.Past(day, past, data.accounts.associate { it.account.id to AiBalanceHistory.dayOf(it.knownFromMs, zone) }) {
+                    rateOn(it, day)
+                })
         }
         if (call.balances) {
             val source = assets ?: return AiQueryResult("Not available here.", 0)
