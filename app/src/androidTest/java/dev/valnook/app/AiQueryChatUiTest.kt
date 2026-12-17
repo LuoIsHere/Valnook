@@ -156,4 +156,67 @@ class AiQueryChatUiTest {
         rule.waitUntil(5_000) { runBlocking { graph.ai!!.observeSettings().first().query } }
         assertTrue(runBlocking { graph.ai!!.observeFeatures().first().query })
     }
+
+    @Test fun a_balance_answer_names_its_lookups_and_reads_only_once_sending_balances_is_off() {
+        runBlocking { graph.ai!!.saveQuery(true); graph.ai!!.saveBalances(true) }
+        openChat()
+        // Two bookkeeping examples make room for the two about cards and cash.
+        rule.onNodeWithText("信用卡还有多少待还").assertExists()
+        rule.onNodeWithText("还款后可用现金剩余多少").assertExists()
+        rule.onNodeWithText("工资到账 8000").assertDoesNotExist()
+        ScriptedAiTransport.reply {
+            AiHttpResponse(200, """{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"",
+                "tool_calls":[{"id":"q1","type":"function","function":{"name":"query_balances",
+                "arguments":${JsonPrimitive("""{"account_ids":[$cash]}""")}}}]}}],
+                "usage":{"prompt_tokens":900,"completion_tokens":40,"total_tokens":940}}""")
+        }
+        ScriptedAiTransport.reply {
+            AiHttpResponse(200, """{"choices":[{"message":{"role":"assistant","content":"按应用内的记录，合成储蓄卡余额 965.00。"}}],
+                "usage":{"prompt_tokens":1000,"completion_tokens":20,"total_tokens":1020}}""")
+        }
+        send("储蓄卡还有多少钱")
+        rule.waitUntil(10_000) { rule.onAllNodes(tagStarting("ai-chat-queries-")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(tagStarting("ai-chat-queries-")).performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(tagStarting("ai-chat-query-"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(tagStarting("ai-chat-query-"), useUnmergedTree = true)
+            .assertTextContains("1. 账户余额 · 合成银行 · 合成储蓄卡 — ", substring = true)
+        // Balances have no page in the statistics.
+        rule.onAllNodes(tagStarting("ai-chat-open-stats-")).assertCountEquals(0)
+        // Once sending balances is off, the conversation can be read but not continued.
+        runBlocking { graph.ai!!.saveBalances(false) }
+        waitTag("ai-chat-read-only")
+        rule.onNodeWithTag("ai-chat-read-only-text")
+            .assertTextEquals("该对话查询过余额或信用额度。“发送余额和信用额度”已关闭，此对话仅可查看。")
+        rule.onNodeWithTag("ai-chat-input").assertDoesNotExist()
+        rule.onNodeWithTag("ai-chat-read-only-turn-on").assertExists()
+        rule.onNodeWithTag("ai-chat-history-open").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(tagStarting("ai-chat-history-read-only-"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        val label = rule.onNode(tagStarting("ai-chat-history-read-only-"), useUnmergedTree = true).assertTextEquals("只读")
+        // Opening it again closes the list.
+        val row = label.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.TestTag]
+            .removePrefix("ai-chat-history-read-only-")
+        rule.onNodeWithTag("ai-chat-history-$row").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("ai-chat-history").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithTag("ai-chat-read-only-new").performClick()
+        waitTag("ai-chat-input")
+        // A reply naming the balances switch leads to it, though it looked up bills.
+        ScriptedAiTransport.reply {
+            AiHttpResponse(200, """{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"",
+                "tool_calls":[{"id":"q2","type":"function","function":{"name":"query_summary","arguments":${JsonPrimitive(
+                    """{"bill_type":"EXPENSE","from":"${month.atDay(1)}","to":"${month.atEndOfMonth()}"}""")}}}]}}],
+                "usage":{"prompt_tokens":900,"completion_tokens":40,"total_tokens":940}}""")
+        }
+        ScriptedAiTransport.reply {
+            AiHttpResponse(200, """{"choices":[{"message":{"role":"assistant","content":"本月支出 35.00。当前无法查询余额，您可在设置中开启“发送余额和信用额度”。"}}],
+                "usage":{"prompt_tokens":1000,"completion_tokens":20,"total_tokens":1020}}""")
+        }
+        send("这个月花了多少，卡里还剩多少")
+        rule.waitUntil(10_000) { rule.onAllNodes(tagStarting("ai-chat-turn-on-query-")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(tagStarting("ai-chat-turn-on-query-")).performScrollTo().performClick()
+        waitTag("ai-settings")
+        rule.onNodeWithTag("ai-settings").performScrollToNode(hasTestTag("ai-feature-balances"))
+        rule.onNodeWithTag("ai-feature-balances").assertIsEnabled().assertIsOff()
+    }
 }

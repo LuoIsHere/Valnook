@@ -53,6 +53,10 @@ data class AiSettingsUi(
     val saveFailed: Boolean = false,
     /** This month's AI requests; null without conversations (demo, tests). */
     val usage: AiUsageSummary? = null,
+    /** Balances and credit limits may be sent ([AiFeatures.balances]). */
+    val balances: Boolean = false,
+    /** Sending balances went off because the base URL changed, and has not been turned on again since. */
+    val balancesOffByAddress: Boolean = false,
 ) {
     /** The master switch can be turned on: the required checks of the saved connection passed. */
     val canEnable: Boolean get() = report?.usable == true
@@ -93,6 +97,10 @@ class AiSettingsViewModel(private val service: AiService, val avatars: AiAvatars
 
     init {
         assistant?.let { chat -> viewModelScope.launch { chat.observeUsage().collect { usage -> mutable.update { it.copy(usage = usage) } } } }
+        viewModelScope.launch {
+            combine(service.observeFeatures(), service.observeBalancesOffByAddress()) { features, off -> features.balances to off }
+                .collect { (on, off) -> mutable.update { it.copy(balances = on, balancesOffByAddress = off) } }
+        }
         viewModelScope.launch {
             combine(service.observeSettings(), service.observeKeySaved(), service.observeChecks(), service.observeChoices()) {
                 settings, keySaved, report, choices -> listOf(settings, keySaved, report, choices)
@@ -135,6 +143,11 @@ class AiSettingsViewModel(private val service: AiService, val avatars: AiAvatars
     /** Whether conversations may look up bills; what is found is sent to the model, as the switch says. */
     fun setQuery(query: Boolean) {
         viewModelScope.launch { runCatching { service.saveQuery(query) } }
+    }
+
+    /** Sending balances; the page shows the notice before each switch-on. */
+    fun setBalances(on: Boolean) {
+        viewModelScope.launch { runCatching { service.saveBalances(on) } }
     }
 
     fun clearConversations() {

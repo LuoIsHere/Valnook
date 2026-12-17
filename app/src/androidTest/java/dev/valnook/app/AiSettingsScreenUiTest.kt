@@ -30,6 +30,9 @@ class AiSettingsScreenUiTest {
     private val settings = MutableStateFlow(AiSettings(connection = AiConnection(null, "https://api.example.test/v1", "synthetic-small")))
     private val keySaved = MutableStateFlow(false)
     private val report = MutableStateFlow<AiCheckReport?>(null)
+    /** The consent to send balances, as the service keeps it; and whether a changed address took it away. */
+    private val consent = MutableStateFlow<AiBalanceConsent?>(null)
+    private val balancesOffByAddress = MutableStateFlow(false)
     private val savedKeys = mutableListOf<String?>()
     private var checks = 0
     private var dirty = false
@@ -69,7 +72,7 @@ class AiSettingsScreenUiTest {
                 AiCheckItem.THINKING to AiCheck(AiCheckState.UNKNOWN, AiProblem.TIMEOUT))).also { report.value = it }
         }
         override suspend fun promptPreview() = ""
-        override fun observeFeatures() = combine(settings, observeChecks()) { s, r -> AiFeatures.of(s, r) }
+        override fun observeFeatures() = combine(settings, observeChecks(), consent) { s, r, c -> AiFeatures.of(s, r, c) }
         override suspend fun setEnabled(enabled: Boolean) { settings.value = settings.value.copy(enabled = enabled) }
         override suspend fun saveFeatures(billChat: Boolean, shareText: Boolean, shareImage: Boolean, thinking: Boolean,
             chat: Boolean, sendHabits: Boolean) {
@@ -77,9 +80,15 @@ class AiSettingsScreenUiTest {
                 thinking = thinking, chat = chat, sendHabits = sendHabits)
         }
         override suspend fun saveKeepImages(keep: Boolean) { settings.value = settings.value.copy(defaultKeepImages = keep) }
-        override suspend fun saveQuery(query: Boolean) { settings.value = settings.value.copy(query = query) }
-        override suspend fun saveBalances(on: Boolean) {}
-        override fun observeBalancesOffByAddress() = MutableStateFlow(false)
+        override suspend fun saveQuery(query: Boolean) {
+            settings.value = settings.value.copy(query = query)
+            if (!query) consent.value = null
+        }
+        override suspend fun saveBalances(on: Boolean) {
+            consent.value = if (on) AiBalanceConsent(settings.value.connection.baseUrl, AiRules.BALANCE_NOTICE) else null
+            if (on) balancesOffByAddress.value = false
+        }
+        override fun observeBalancesOffByAddress() = balancesOffByAddress
     }
 
     private fun category(id: Long, key: String?, name: String, kind: BillCategoryKind = BillCategoryKind.EXPENSE) =
@@ -314,5 +323,52 @@ class AiSettingsScreenUiTest {
         rule.waitUntil(5_000) { settings.value.chat }
         rule.scrollToTag("ai-feature-bill-chat").assertIsOn().performClick()
         rule.waitUntil(5_000) { !settings.value.billChat }
+    }
+
+    @Test fun sending_balances_needs_queries_and_shows_its_notice_on_every_switch_on() {
+        settings.value = settings.value.copy(enabled = true, query = false)
+        report.value = AiCheckReport(settings.value.connection.fingerprint, 0, mapOf(
+            AiCheckItem.CONNECT to AiCheck(AiCheckState.PASSED), AiCheckItem.TOOLS to AiCheck(AiCheckState.PASSED)))
+        show()
+        // Greyed out and off while "AI queries" is off.
+        rule.scrollToTag("ai-feature-balances").assertIsNotEnabled().assertIsOff()
+        rule.onNodeWithText("需先开启“AI 查询”").assertExists()
+        rule.onNodeWithTag("ai-feature-query").performClick()
+        rule.waitUntil(5_000) { settings.value.query }
+        rule.scrollToTag("ai-feature-balances").assertIsEnabled().assertIsOff()
+        // Cancelling the notice leaves it off; it has no "Don't show again".
+        rule.onNodeWithTag("ai-feature-balances").performClick()
+        rule.onNodeWithTag("ai-balances-notice").assertExists()
+        rule.onNodeWithText("余额和信用额度发送说明").assertExists()
+        rule.onNodeWithTag("ai-enable-notice-skip").assertDoesNotExist()
+        rule.onNodeWithText("不再提示").assertDoesNotExist()
+        rule.onNodeWithTag("ai-balances-notice-cancel").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("ai-balances-notice").fetchSemanticsNodes().isEmpty() }
+        assertNull(consent.value)
+        rule.onNodeWithTag("ai-feature-balances").assertIsOff().performClick()
+        rule.onNodeWithTag("ai-balances-notice-ok").performClick()
+        rule.waitUntil(5_000) { consent.value != null }
+        rule.onNodeWithTag("ai-feature-balances").assertIsOn()
+        // Off without asking; on again only through the notice, every time.
+        rule.onNodeWithTag("ai-feature-balances").performClick()
+        rule.waitUntil(5_000) { consent.value == null }
+        rule.onNodeWithTag("ai-balances-notice").assertDoesNotExist()
+        rule.onNodeWithTag("ai-feature-balances").performClick()
+        rule.onNodeWithTag("ai-balances-notice").assertExists()
+        rule.onNodeWithTag("ai-balances-notice-ok").performClick()
+        rule.waitUntil(5_000) { consent.value != null }
+        // A changed address turned it off: the page says so until it is on again.
+        consent.value = null
+        balancesOffByAddress.value = true
+        rule.onNodeWithTag("ai-feature-balances-address", useUnmergedTree = true)
+            .assertTextEquals("接口地址已更改，“发送余额和信用额度”已关闭。如需继续使用，请重新开启。")
+        rule.onNodeWithTag("ai-feature-balances").assertIsOff().performClick()
+        rule.onNodeWithTag("ai-balances-notice-ok").performClick()
+        rule.waitUntil(5_000) { consent.value != null }
+        rule.onNodeWithTag("ai-feature-balances-address", useUnmergedTree = true).assertDoesNotExist()
+        // Turning "AI queries" off takes it along.
+        rule.onNodeWithTag("ai-feature-query").performClick()
+        rule.waitUntil(5_000) { !settings.value.query && consent.value == null }
+        rule.onNodeWithTag("ai-feature-balances").assertIsNotEnabled().assertIsOff()
     }
 }

@@ -35,6 +35,8 @@ import dev.valnook.domain.ai.AiQuerySort
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillType
+import dev.valnook.domain.model.Currency
+import dev.valnook.domain.money.DecimalRules
 import dev.valnook.domain.repository.BillAccountChoice
 import java.time.LocalDate
 import java.time.YearMonth
@@ -61,8 +63,8 @@ fun aiStatsTarget(records: List<AiQueryRecord>, categories: Map<Long, BillCatego
 
 private fun statsTarget(call: AiQueryCall, categories: Map<Long, BillCategory>): AiStatsTarget? {
     if (call.distribution != null) return AiStatsTarget.Assets
-    // Billing cycles are on a card's own page, not in the statistics.
-    if (call.cycles) return null
+    // Billing cycles are on a card's own page, not in the statistics; balances and cash plans have no page there.
+    if (call.cycles || call.balances || call.balanceChanges || call.cashPlanDays != null) return null
     if (call.from == call.to) return AiStatsTarget.Day(call.from)
     val month = YearMonth.from(call.from)
     if (YearMonth.from(call.to) != month) return null
@@ -107,18 +109,22 @@ fun aiQueryAccounts(ids: List<Long>, accounts: Map<Long, BillAccountChoice>, eng
     }.joinToString(if (english) ", " else "、")
 }
 
-/** What a query looked up, such as "11 月支出 · 按分类 · 餐饮", "资产分布 · 按币种", or "信用卡账期 · 11 月出账". */
+/**
+ * What a query looked up, as parts joined by a middle dot: "November expense", "by category", "Food"; "Asset
+ * distribution", "by currency"; "Credit card billing cycles", "November statement"; never the amounts it found.
+ */
 @Composable
 fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts: Map<Long, BillAccountChoice>): String {
     if (call.cycles) {
         val english = LocalConfiguration.current.locales[0].language != "zh"
-        val month = call.cycleMonth?.let { month ->
+        val month = call.cycleLast?.let { pluralStringResource(R.plurals.ai_query_cycles_last, it, it) } ?: call.cycleMonth?.let { month ->
             val label = aiQueryRange(month.atDay(1), month.atEndOfMonth(), LocalDate.now(), english)
             stringResource(R.string.ai_query_statement_month, label)
         } ?: stringResource(R.string.ai_query_cycles_recent)
         return listOfNotNull(stringResource(R.string.ai_query_cycles), aiQueryAccounts(call.accountIds, accounts, english), month)
             .joinToString(" · ")
     }
+    balanceQueryText(call, accounts)?.let { return it }
     call.distribution?.let { by ->
         val what = stringResource(R.string.ai_query_distribution)
         return when (by) {
@@ -153,6 +159,31 @@ fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts
     if (call.keyword.isNotEmpty()) parts += stringResource(R.string.ai_query_keyword, call.keyword)
     if (call.shortened) parts += stringResource(R.string.ai_query_shortened)
     return parts.joinToString(" · ")
+}
+
+/** A look at balances, how they changed or a cash plan, as [aiQueryText] says it; null for any other query. */
+@Composable
+private fun balanceQueryText(call: AiQueryCall, accounts: Map<Long, BillAccountChoice>): String? {
+    val english = LocalConfiguration.current.locales[0].language != "zh"
+    call.cashPlanDays?.let { days ->
+        val planned = call.plannedMinor?.let { minor ->
+            val code = call.plannedCurrency.orEmpty()
+            val digits = runCatching { Currency.of(code).fraction_digits }.getOrDefault(2)
+            // Grouped with spaces: kept unbroken, so a narrow screen does not wrap inside the amount.
+            stringResource(R.string.ai_query_planned, (DecimalRules.format_display(minor, digits) + " " + code).replace(' ', '\u00A0'))
+        }
+        return listOfNotNull(pluralStringResource(R.plurals.ai_query_cash_plan, days, days), planned).joinToString(" · ")
+    }
+    if (call.balanceChanges) return listOfNotNull(stringResource(R.string.ai_query_balance_changes),
+        aiQueryRange(call.from, call.to, LocalDate.now(), english),
+        if (call.group == AiQueryGroup.MONTH) stringResource(R.string.ai_query_by_month) else null,
+        aiQueryAccounts(call.accountIds, accounts, english),
+        if (call.shortened) stringResource(R.string.ai_query_shortened) else null).joinToString(" · ")
+    if (!call.balances) return null
+    return listOfNotNull(stringResource(R.string.ai_query_balances),
+        if (call.pastBalances) aiQueryRange(call.from, call.from, LocalDate.now(), english) else null,
+        aiQueryAccounts(call.accountIds, accounts, english),
+        call.actualBalanceMinor?.let { stringResource(R.string.ai_query_balances_compare) }).joinToString(" · ")
 }
 
 /** The line under the working dots: what the answer is waiting on. */

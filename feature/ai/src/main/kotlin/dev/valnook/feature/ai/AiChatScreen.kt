@@ -124,11 +124,12 @@ fun AiChatScreen(vm: AiChatViewModel, onEdit: (prefill: String, operation: Strin
             }
         }
         // On an empty page, the examples sit just above the box, on the left.
-        if (ui.messages.isEmpty() && !ui.sending) Examples(vm, bills = ui.features.billChat, queries = ui.features.query)
+        if (ui.messages.isEmpty() && !ui.sending) Examples(vm, ui.features)
         if (ui.cardFailed) Text(stringResource(R.string.ai_chat_save_failed), Modifier.fillMaxWidth()
             .padding(horizontal = 16.dp).clickable { vm.dismissCardError() }.testTag("ai-chat-save-failed"),
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        InputBar(ui, vm)
+        val readOnly = ui.readOnly
+        if (readOnly != null) ReadOnlyBar(readOnly, vm, onOpenSettings) else InputBar(ui, vm)
     }
     if (history) HistorySheet(ui, vm) { history = false }
 }
@@ -188,14 +189,21 @@ private fun rememberAvatars(): Avatars {
     }
 }
 
-/** Things to say, for what the chat offers: bookkeeping, questions about bills, or both. */
+/**
+ * Things to say, for what the chat offers: bookkeeping, questions about bills, balances. Five at most: with balances,
+ * bookkeeping gives up its third example to the two about cards and cash.
+ */
 @Composable
-private fun Examples(vm: AiChatViewModel, bills: Boolean, queries: Boolean) {
+private fun Examples(vm: AiChatViewModel, features: AiFeatures) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("ai-chat-examples")) {
         Text(stringResource(R.string.ai_chat_examples), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        (if (bills) listOf(R.string.ai_chat_example_1, R.string.ai_chat_example_2, R.string.ai_chat_example_3) else emptyList<Int>())
-            .plus(if (queries) listOf(R.string.ai_chat_example_query) else emptyList()).forEach { id ->
+        val bookkeeping = listOf(R.string.ai_chat_example_1, R.string.ai_chat_example_2, R.string.ai_chat_example_3)
+        buildList {
+            if (features.billChat) addAll(if (features.balances) bookkeeping.take(2) else bookkeeping)
+            if (features.query) add(R.string.ai_chat_example_query)
+            if (features.balances) addAll(listOf(R.string.ai_chat_example_balance_1, R.string.ai_chat_example_balance_2))
+        }.forEach { id ->
             val text = stringResource(id)
             SuggestionChip({ vm.setInput(text) }, { Text(text) })
         }
@@ -287,10 +295,13 @@ private fun AssistantMessage(message: AiChatMessage, ui: AiChatUi, avatar: Image
         val target = remember(message.queries, ui.categories) { aiStatsTarget(message.queries, ui.categories) }
         if (target != null && onOpenStats != null) SecondaryButton(stringResource(R.string.ai_chat_open_stats),
             { onOpenStats(target) }, Modifier.testTag("ai-chat-open-stats-${message.id}"))
-        // With questions switched off, a reply that names the switch leads to it.
-        val switchName = stringResource(R.string.ai_feature_query)
-        val leadsToSwitch = !ui.features.query && message.queries.isEmpty() && onOpenSettings != null &&
-            message.text.contains(switchName, ignoreCase = true)
+        // A reply that names a switch that is off leads to it: "AI queries" when it ran no query, and sending
+        // balances even after looking up bills, since those are answered without it.
+        val queryName = stringResource(R.string.ai_feature_query)
+        val balancesName = stringResource(R.string.ai_feature_balances)
+        val leadsToSwitch = onOpenSettings != null &&
+            ((!ui.features.query && message.queries.isEmpty() && message.text.contains(queryName, ignoreCase = true)) ||
+                (!ui.features.balances && message.text.contains(balancesName, ignoreCase = true)))
         if (leadsToSwitch) SecondaryButton(stringResource(R.string.ai_chat_turn_on_query), { onOpenSettings?.invoke() },
             Modifier.testTag("ai-chat-turn-on-query-${message.id}"))
         // A reply that answered a question, or pointed to the switch, has nothing to record by hand.
@@ -401,7 +412,9 @@ private fun InputBar(ui: AiChatUi, vm: AiChatViewModel) {
             }
             ValnookTextField(ui.input, vm::setInput, Modifier.weight(1f), placeholder = stringResource(when {
                 !ui.features.query -> R.string.ai_chat_input_hint
+                ui.features.billChat && ui.features.balances -> R.string.ai_chat_input_hint_balances
                 ui.features.billChat -> R.string.ai_chat_input_hint_query
+                ui.features.balances -> R.string.ai_chat_input_hint_balances_only
                 else -> R.string.ai_chat_input_hint_query_only
             }),
                 maxLines = 5, shape = RoundedCornerShape(24.dp), tag = "ai-chat-input")
@@ -417,6 +430,30 @@ private fun InputBar(ui: AiChatUi, vm: AiChatViewModel) {
         }
     }
     if (notice) PictureNotice({ notice = false }) { AiNotices.markPicturesSeen(context); notice = false; pick() }
+}
+
+/**
+ * In place of the input bar while the conversation can only be read: why, and a new conversation. Turning sending
+ * balances on again lifts it, unless the balances were looked up through another base URL.
+ */
+@Composable
+private fun ReadOnlyBar(readOnly: AiReadOnly, vm: AiChatViewModel, onOpenSettings: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        .testTag("ai-chat-read-only").padding(start = 16.dp, end = 16.dp, top = Space.sm, bottom = Space.sm),
+        verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text(stringResource(when (readOnly) {
+            AiReadOnly.BALANCES_OFF -> R.string.ai_chat_read_only
+            AiReadOnly.OTHER_ADDRESS -> R.string.ai_chat_read_only_address
+        }), Modifier.testTag("ai-chat-read-only-text"), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            PrimaryButton(stringResource(R.string.ai_chat_new), vm::newConversation, Modifier.testTag("ai-chat-read-only-new"))
+            if (readOnly == AiReadOnly.BALANCES_OFF && onOpenSettings != null) SecondaryButton(
+                stringResource(R.string.ai_chat_turn_on_query), onOpenSettings, Modifier.testTag("ai-chat-read-only-turn-on"))
+        }
+        Text(stringResource(R.string.ai_disclaimer), Modifier.testTag("ai-disclaimer"),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** Deep thinking for the next messages. Greyed out while it cannot be used or a message is on its way; a tap then says why. */
@@ -470,6 +507,9 @@ private fun HistorySheet(ui: AiChatUi, vm: AiChatViewModel, onDismiss: () -> Uni
                         if (conversation.pending > 0) Text(pluralStringResource(R.plurals.ai_chat_history_pending,
                             conversation.pending, conversation.pending), Modifier.testTag("ai-chat-history-pending-${conversation.id}"),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        if (conversation.readOnly != null) Text(stringResource(R.string.ai_chat_history_read_only),
+                            Modifier.testTag("ai-chat-history-read-only-${conversation.id}"), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     val delete = stringResource(R.string.ai_chat_delete)
                     IconButton({ vm.deleteConversation(conversation.id) }, Modifier.semantics { contentDescription = delete }

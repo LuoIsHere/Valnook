@@ -68,8 +68,12 @@ data class AiChatUi(
     /** The AI's typing bubble shows under the user's message, never before it is in the list. */
     val typing: Boolean get() = replyPending && messages.lastOrNull()?.kind == AiMessageKind.USER
 
+    /** Why the open conversation can only be read, if so: it looked up balances that may no longer be sent. */
+    val readOnly: AiReadOnly? get() = conversations.firstOrNull { it.id == conversationId }?.readOnly
+
     /** The last message is the user's, waiting for a reply or for a retry after an error. */
-    val canRetry: Boolean get() = !sending && messages.lastOrNull()?.kind.let { it == AiMessageKind.ERROR || it == AiMessageKind.USER }
+    val canRetry: Boolean get() = !sending && readOnly == null &&
+        messages.lastOrNull()?.kind.let { it == AiMessageKind.ERROR || it == AiMessageKind.USER }
 }
 
 /**

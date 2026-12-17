@@ -145,6 +145,7 @@ private fun FeaturesCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {
             contentPadding = PaddingValues(vertical = Space.xs))
         SwitchRow(stringResource(R.string.ai_feature_query), s.query, vm::setQuery, Modifier.testTag("ai-feature-query"),
             summary = stringResource(R.string.ai_feature_query_summary), contentPadding = PaddingValues(vertical = Space.xs))
+        BalancesSwitch(ui, vm)
         SwitchRow(stringResource(R.string.ai_feature_thinking), s.thinking && ui.thinkingPassed, { on -> vm.setFeatures { it.copy(thinking = on) } }, Modifier.testTag("ai-feature-thinking"), summary = stringResource(if (ui.thinkingPassed)
             R.string.ai_feature_thinking_summary else R.string.ai_feature_thinking_unavailable), enabled = ui.thinkingPassed,
             contentPadding = PaddingValues(vertical = Space.xs))
@@ -156,6 +157,38 @@ private fun FeaturesCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {
             Modifier.testTag("ai-feature-keep-images"), summary = stringResource(R.string.ai_feature_keep_images_summary),
             contentPadding = PaddingValues(vertical = Space.xs))
     }
+}
+
+/**
+ * Sending balances and credit limits, under "AI queries": greyed out and off while that is off. Turning it on shows
+ * its notice every time, with no "Don't show again", since it widens what is sent. After the base URL changed it is
+ * off, and says so until it is turned on again.
+ */
+@Composable
+private fun BalancesSwitch(ui: AiSettingsUi, vm: AiSettingsViewModel) {
+    var notice by remember { mutableStateOf(false) }
+    val query = ui.settings.query
+    SwitchRow(stringResource(R.string.ai_feature_balances), query && ui.balances, { on -> if (on) notice = true else vm.setBalances(false) },
+        Modifier.testTag("ai-feature-balances"), summary = stringResource(if (query) R.string.ai_feature_balances_summary
+            else R.string.ai_feature_balances_needs_query), enabled = query, contentPadding = PaddingValues(vertical = Space.xs),
+        extra = {
+            if (query && ui.balancesOffByAddress) Text(stringResource(R.string.ai_feature_balances_address),
+                Modifier.testTag("ai-feature-balances-address"), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+        })
+    if (notice) AiBalancesNotice({ notice = false }) { notice = false; vm.setBalances(true) }
+}
+
+/** What sending balances means, worded like the privacy policy (keep the two in step, both languages). */
+@Composable
+fun AiBalancesNotice(onCancel: () -> Unit, onAccept: () -> Unit) {
+    PolicyNoticeDialog(stringResource(R.string.ai_balances_notice_title),
+        listOf(R.string.ai_balances_notice_purpose, R.string.ai_balances_notice_sent, R.string.ai_balances_notice_not_sent,
+            R.string.ai_balances_notice_when, R.string.ai_balances_notice_inferred, R.string.ai_balances_notice_records,
+            R.string.ai_balances_notice_off).map { stringResource(it) },
+        stringResource(R.string.ai_balances_notice_disclaimer), stringResource(R.string.ai_chat_cancel), null,
+        stringResource(R.string.ai_notice_enable), onCancel, { onAccept() },
+        PolicyNoticeTags("ai-balances-notice", "ai-balances-notice-text", "ai-balances-notice-cancel", confirm = "ai-balances-notice-ok"))
 }
 
 @Composable
