@@ -47,7 +47,7 @@ object AiQueryTools {
     const val BILLS = "query_bills"
     const val CYCLES = "query_credit_cycles"
     const val DISTRIBUTION = "query_distribution"
-    val names = setOf(SUMMARY, BILLS, CYCLES, DISTRIBUTION, AiBalanceTools.BALANCES)
+    val names = setOf(SUMMARY, BILLS, CYCLES, DISTRIBUTION, AiBalanceTools.BALANCES, AiBalanceTools.CASH_PLAN)
 
     internal fun prop(type: String, description: String? = null, values: List<String>? = null) = JsonObject(buildMap {
         put("type", JsonPrimitive(type))
@@ -117,10 +117,11 @@ class AiQueryError(message: String) : IllegalArgumentException(message)
 /**
  * Reads a query call's arguments against what the request sent. Unknown values are errors for the model to correct;
  * a range past [AiRules.QUERY_MONTHS] is cut to its last months, and dates the wrong way round are swapped. The
- * balance tool is read only with [balances], as [dev.valnook.domain.ai.AiFeatures.balances] was for the request.
+ * balance tools are read only with [balances], as [dev.valnook.domain.ai.AiFeatures.balances] was for the request;
+ * a planned purchase without a currency is in [base], the base currency code.
  */
 class AiQueryReader(private val categories: List<BillCategory>, accounts: List<AiAccountChoice>,
-    private val today: LocalDate = LocalDate.now(), private val balances: Boolean = false) {
+    private val today: LocalDate = LocalDate.now(), private val balances: Boolean = false, private val base: String? = null) {
     private val categoryById = categories.associateBy { it.id }
     private val accountById = accounts.associateBy { it.id }
     private val sentAccounts = accounts.map { it.id }.toSet()
@@ -161,6 +162,25 @@ class AiQueryReader(private val categories: List<BillCategory>, accounts: List<A
                     ?: throw AiQueryError("actual_balance must be an amount in the account's currency, e.g. \"3200.00\".")
             }
             return AiQueryCall(true, null, today, today, accountIds = ids, balances = true, actualBalanceMinor = actual)
+        }
+        if (name == AiBalanceTools.CASH_PLAN) {
+            if (!balances) throw AiQueryError("$name is not available: sending balances is turned off.")
+            val days = text("days")?.let { value ->
+                (value.toIntOrNull() ?: value.toDoubleOrNull()?.takeIf { it % 1.0 == 0.0 }?.toInt())
+                    ?.takeIf { it in 1..AiRules.CASH_PLAN_DAYS }
+                    ?: throw AiQueryError("days must be a whole number from 1 to ${AiRules.CASH_PLAN_DAYS}.")
+            } ?: AiRules.CASH_PLAN_DEFAULT_DAYS
+            val amount = text("planned_amount")
+            val code = text("currency")
+            if (amount == null) {
+                if (code != null) throw AiQueryError("currency goes with planned_amount.")
+                return AiQueryCall(true, null, today, today, cashPlanDays = days)
+            }
+            val currency = (code ?: base ?: throw AiQueryError("currency is needed: no base currency is set."))
+                .let { runCatching { Currency.of(it) }.getOrNull() ?: throw AiQueryError("currency $it is not supported.") }
+            val planned = AiBalanceTools.minor(amount, currency)?.takeIf { it > 0 }
+                ?: throw AiQueryError("planned_amount must be an amount above zero in ${currency.code}, e.g. \"5000.00\".")
+            return AiQueryCall(true, null, today, today, cashPlanDays = days, plannedMinor = planned, plannedCurrency = currency.code)
         }
         val summary = when (name) {
             AiQueryTools.SUMMARY -> true
@@ -420,11 +440,12 @@ class AiCycleSource(val accounts: suspend () -> List<CashAccount>, val cash: Pag
 /**
  * Runs a query on the bills it covers, read when it runs, at the rates statistics use; a distribution or balance query
  * on today's [assets], and a cycle query on [cycles], all read when it runs. What holds balances is worked out as of
- * [clock]'s now, the moment it runs, not when the question was sent: a retry may come much later.
+ * [clock]'s now, the moment it runs, not when the question was sent: a retry may come much later. A cash plan also
+ * takes what is to be paid back from [reimbursements], summed as the Reimbursements page sums it.
  */
 class AiBillQueries(private val bills: BillRepository, private val counter: BillCounter, private val zone: ZoneId,
     private val assets: (suspend () -> AssetSnapshot)? = null, private val cycles: AiCycleSource? = null,
-    private val clock: Clock = Clock.system(zone)) {
+    private val clock: Clock = Clock.system(zone), private val reimbursements: (suspend () -> AiReimbursements)? = null) {
     suspend fun run(call: AiQueryCall, runner: AiQueryRunner): AiQueryResult {
         call.distribution?.let { by ->
             val source = assets ?: return AiQueryResult("Not available here.", 0)
@@ -433,6 +454,14 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
         if (call.balances) {
             val source = assets ?: return AiQueryResult("Not available here.", 0)
             return AiBalanceText.balances(call, source(), runner.accounts, LocalDateTime.now(clock))
+        }
+        if (call.cashPlanDays != null) {
+            val snapshot = assets?.invoke() ?: return AiQueryResult("Not available here.", 0)
+            val today = LocalDate.now(clock)
+            val sent = runner.accounts.map { it.id }.toSet()
+            val owed = cycles?.let { source -> owed(source, snapshot.cash.filter { it.creditProfile != null && it.id in sent }, today) }
+            return AiCashPlanText.format(call, snapshot, runner.accounts, owed.orEmpty(),
+                monthly(today, snapshot.settings.baseCurrency), reimbursements?.invoke(), LocalDateTime.now(clock))
         }
         if (call.cycles) {
             val source = cycles ?: return AiQueryResult("Not available here.", 0)
@@ -455,17 +484,37 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
             val snapshot = assets?.invoke()
             val rates = snapshot?.let { FxRateResolver(it.settings, it.fx) }
             val sent = runner.accounts.map { it.id }.toSet()
-            val owed = cards.filter { it.id in sent }.associate { card ->
-                val profile = requireNotNull(card.creditProfile)
-                val summary = runCatching { source.cash.observeCreditCycleSummary(card.id, profile, today, zone).first() }.getOrNull()
-                val earlier = summary?.let { runCatching { CreditBillingCalendar.cycle(it.previous.month.minusMonths(1), profile) }.getOrNull() }
-                card.id to AiBalanceText.CardOwed(summary, card.balance_minor, earlier?.due)
-            }
-            return runner.cycles(call, list, AiBalanceText.CycleOwed(LocalDateTime.now(clock), owed,
-                snapshot?.settings?.baseCurrency) { code -> rates?.today(code) })
+            return runner.cycles(call, list, AiBalanceText.CycleOwed(LocalDateTime.now(clock),
+                owed(source, cards.filter { it.id in sent }, today), snapshot?.settings?.baseCurrency) { code -> rates?.today(code) })
         }
         val list = bills.observeRange(call.from, call.to.plusDays(1), zone).first()
         return runner.run(call, counter.observe(list).first())
+    }
+
+    /** What each of [cards] owes on its last statement, as its page works it out on [today]. */
+    private suspend fun owed(source: AiCycleSource, cards: List<CashAccount>, today: LocalDate) = cards.associate { card ->
+        val profile = requireNotNull(card.creditProfile)
+        // Statement settings the calendar rejects give no summary; the card is then listed by what it owes now.
+        val summary = runCatching { source.cash.observeCreditCycleSummary(card.id, profile, today, zone).first() }.getOrNull()
+        val earlier = summary?.let { runCatching { CreditBillingCalendar.cycle(it.previous.month.minusMonths(1), profile) }.getOrNull() }
+        card.id to AiBalanceText.CardOwed(summary, card.balance_minor, earlier?.due)
+    }
+
+    /**
+     * Spending and income of the full months before [today]'s, at most [AiRules.CASH_PLAN_MONTHS] of them and none
+     * before the first bill, as the statistics page counts them; null without a [base] currency.
+     */
+    private suspend fun monthly(today: LocalDate, base: Currency?): AiMonthlyTotals? {
+        if (base == null) return null
+        val last = YearMonth.from(today).minusMonths(1)
+        val none = AiMonthlyTotals(0, null, null, BigDecimal.ZERO, BigDecimal.ZERO, false)
+        val first = bills.observeFirstBillAt().first()?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: return none
+        val from = maxOf(last.minusMonths(AiRules.CASH_PLAN_MONTHS - 1L), YearMonth.from(first))
+        if (from > last) return none
+        val totals = counter.observe(bills.observeRange(from.atDay(1), last.plusMonths(1).atDay(1), zone).first()).first().totals()
+        val months = (last.year - from.year) * 12 + last.monthValue - from.monthValue + 1
+        return AiMonthlyTotals(months, from, last, totals.expense, totals.income, totals.partial,
+            first.takeIf { YearMonth.from(it) == from && it.dayOfMonth > 1 })
     }
 }
 

@@ -99,7 +99,7 @@ object AiPrompt {
                 add(AiQueryTools.summaryTool); add(AiQueryTools.billsTool)
                 add(if (balances) AiQueryTools.cyclesToolWithBalances else AiQueryTools.cyclesTool)
                 add(AiQueryTools.distributionTool)
-                if (balances) add(AiBalanceTools.balancesTool)
+                if (balances) { add(AiBalanceTools.balancesTool); add(AiBalanceTools.cashPlanTool) }
             }
         }
         if (tools.isNotEmpty()) put("tools", JsonArray(tools))

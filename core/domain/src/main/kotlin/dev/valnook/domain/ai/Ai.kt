@@ -54,6 +54,11 @@ object AiRules {
     const val QUERY_KEYWORD_MAX = 50
     /** Sub-accounts one bill query may filter by: enough for every sub-account of an account. */
     const val QUERY_ACCOUNTS = 20
+    /** How far ahead a cash plan looks for what falls due, in days, and how far when not asked. */
+    const val CASH_PLAN_DAYS = 90
+    const val CASH_PLAN_DEFAULT_DAYS = 30
+    /** Full months before this one that a cash plan averages spending and income over. */
+    const val CASH_PLAN_MONTHS = 3
     /**
      * The version of the notice shown when sending balances is turned on. A consent given to an older one no longer
      * counts: raise it whenever more is sent, so everyone reads the notice again.

@@ -19,6 +19,7 @@ import dev.valnook.data.ai.AiCheckStore
 import dev.valnook.data.ai.AiClient
 import dev.valnook.data.ai.AiCycleSource
 import dev.valnook.data.ai.AiKeyStore
+import dev.valnook.data.ai.AiReimbursements
 import dev.valnook.data.ai.AiTransport
 import dev.valnook.data.ai.EncryptedAiKeyStore
 import dev.valnook.data.ai.MemoryAiBalanceConsentStore
@@ -69,6 +70,7 @@ import dev.valnook.domain.repository.BillImageLibrary
 import dev.valnook.domain.repository.BillImageStorage
 import dev.valnook.domain.webadmin.WebAdminReadRepository
 import dev.valnook.feature.backup.CloudAuthorization
+import dev.valnook.feature.bills.ReimbursementsViewModel
 import dev.valnook.fx.FxSyncEngine
 import dev.valnook.fx.createFxSyncCoordinator
 import dev.valnook.quote.QuoteSyncEngine
@@ -83,6 +85,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 
 /** The only graph exposed to screens. Every mutable capability is bound to [sessionId]. */
 class AppGraph(
@@ -198,7 +201,13 @@ internal fun createDatabaseGraph(
     val aiQueries = AiBillQueries(bills, BillCounter(bills,
         settings.observeSettings(), RoomOverview(database).observeFxContext(), clock.zone), clock.zone,
         assets = { RoomOverview(database).snapshot() },
-        cycles = AiCycleSource({ RoomOverview(database).snapshot().cash }, cash), clock = clock)
+        cycles = AiCycleSource({ RoomOverview(database).snapshot().cash }, cash), clock = clock,
+        // Summed by the Reimbursements page's own code, so the AI and that page always agree.
+        reimbursements = {
+            val summary = ReimbursementsViewModel.summary(bills.observeReimbursable().first(), settings.observeSettings().first(),
+                RoomOverview(database).observeFxContext().first())
+            AiReimbursements(summary.count, summary.pending.takeIf { !summary.partial }, summary.byCurrency)
+        })
     val walletPrivate = LocalWalletPrivateRepository(context, database, persistentPrivateCards, copyKeys = backupKeys)
     return DatabaseGraph(
         database = database,

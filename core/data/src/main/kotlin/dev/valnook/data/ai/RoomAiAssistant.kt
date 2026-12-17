@@ -475,7 +475,7 @@ class RoomAiAssistant(
         fun system(english: Boolean, bills: Boolean, queries: Boolean) =
             AiPrompt.system(settings, choices.categories, choices.accounts, now, base, english, habits, bills, queries)
         fun queryReader() = AiQueryReader(choices.categories, AiPrompt.sentAccounts(choices.accounts), now.toLocalDate(),
-            features.balances)
+            features.balances, base)
         fun queryRunner(english: Boolean) =
             AiQueryRunner(choices.categories, AiPrompt.sentAccounts(choices.accounts), english, features.balances)
         fun reader(currencyExpected: Boolean) = AiDraftReader(settings, choices.categories,

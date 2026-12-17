@@ -49,6 +49,7 @@ class AiBalanceConsentTest {
     private val consents = MemoryAiBalanceConsentStore()
     private val requests = mutableListOf<JsonObject>()
     private val replies = ArrayDeque<suspend () -> AiHttpResponse>()
+    private var reimbursed = AiReimbursements(0, BigDecimal.ZERO, emptyList())
 
     private val transport = AiTransport { request ->
         requests += AiJson.format.parseToJsonElement(String(request.body!!)).jsonObject
@@ -73,7 +74,8 @@ class AiBalanceConsentTest {
         val bills = RoomBills(db)
         val queries = AiBillQueries(bills, BillCounter(bills, RoomSettings(db, clock).observeSettings(),
             RoomOverview(db).observeFxContext(), zone), zone, assets = { RoomOverview(db).snapshot() },
-            cycles = AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())), clock = clock)
+            cycles = AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())), clock = clock,
+            reimbursements = { reimbursed })
         assistant = RoomAiAssistant(db, chat, service, keys, clock, { true }, pictures, pictures, client, queries)
     }
 
@@ -219,7 +221,7 @@ class AiBalanceConsentTest {
         replies += text("Noted.")
         val id = assistant.send(null, "How much do my cards owe?", emptyList())
         assertEquals(listOf("create_bill_drafts", "query_summary", "query_bills", "query_credit_cycles", "query_distribution",
-            "query_balances"), toolNames(requests[0]))
+            "query_balances", "query_cash_plan"), toolNames(requests[0]))
         val (balances, cycles) = results(requests[1])
         // As the Accounts page shows it: the balances now and the card's limit.
         val now = RoomOverview(db).snapshot().cash.associateBy { it.id }
@@ -251,6 +253,41 @@ class AiBalanceConsentTest {
         replies += text("Spent 600.00.")
         val plain = assistant.send(null, "Spending this month?", emptyList())
         assertNull(chat.chat().conversation(plain)!!.balance_address)
+    }
+
+    @Test fun a_cash_plan_averages_full_months_as_the_statistics_page_counts_them() = runBlocking {
+        val commands = RoomFinancialCommands(db, clock)
+        val bank = commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "Synthetic Bank", "",
+            listOf(CashBalanceChange("CNY", 1_000_000, null, name = "Savings")))).id
+        val savings = RoomOverview(db).snapshot().cash.single { it.account_id == bank }.id
+        fun category(key: String) = db.openHelper.readableDatabase.query("SELECT id FROM bill_categories WHERE builtin_key=?",
+            arrayOf(key)).use { it.moveToFirst(); it.getLong(0) }
+        // Records start in mid-September; this month's spending is not a full month and is left out.
+        listOf(at(9, 15) to 30_000L, at(10, 3) to 50_000L, at(11, 2) to 70_000L).forEach { (time, amount) ->
+            commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE, time, amount, "CNY",
+                0, savings, amount, categoryId = category("food"), note = "Synthetic groceries")))
+        }
+        commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.INCOME, at(10, 20), 200_000,
+            "CNY", 0, savings, 200_000, categoryId = category("income.pay"), note = "Synthetic pay")))
+        reimbursed = AiReimbursements(2, BigDecimal("150.00"), emptyList())
+        service.saveBalances(true)
+
+        replies += calls(call("p1", "query_cash_plan", """{"planned_amount":"1000"}"""))
+        replies += text("Noted.")
+        val id = assistant.send(null, "Can I spend 1000?", emptyList())
+        val plan = results(requests[1]).single()
+        val bills = RoomBills(db)
+        val months = BillCounter(bills, RoomSettings(db, clock).observeSettings(), RoomOverview(db).observeFxContext(), zone)
+            .observe(bills.observeRange(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 11, 1), zone).first()).first().totals()
+        assertEquals(BigDecimal("800.00"), months.expense)
+        assertTrue(plan, plan.contains("Monthly average over 2 full month(s), 2026-09 to 2026-10, as the statistics page counts: " +
+            "spending 400.00, income 1000.00 CNY; the records cover fewer than 3 full months."))
+        assertTrue(plan, plan.contains("Records start on 2026-09-15, so 2026-09 may be incomplete."))
+        val available = RoomOverview(db).snapshot().cash.single { it.id == savings }.balance_minor
+        assertTrue(plan, plan.contains("- CNY: available cash ${money(available)}"))
+        assertTrue(plan, plan.contains("Planned spending 1000.00 CNY: after it, available cash: ${money(available - 100_000)} CNY left"))
+        assertTrue(plan, plan.contains("To be paid back: 2 expense(s), 150.00 CNY, as the Reimbursements page counts"))
+        assertEquals(url, chat.chat().conversation(id)!!.balance_address)
     }
 
     @Test fun turning_balances_off_while_answering_ends_the_answer_as_cancelled() = runBlocking {

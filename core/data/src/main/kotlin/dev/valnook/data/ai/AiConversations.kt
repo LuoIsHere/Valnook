@@ -121,6 +121,9 @@ internal object AiConversations {
         call.cycleMonth?.let { put("cycleMonth", JsonPrimitive(it.toString())) }
         if (call.balances) put("balances", JsonPrimitive(true))
         call.actualBalanceMinor?.let { put("actual", JsonPrimitive(it)) }
+        call.cashPlanDays?.let { put("cashPlan", JsonPrimitive(it)) }
+        call.plannedMinor?.let { put("planned", JsonPrimitive(it)) }
+        call.plannedCurrency?.let { put("plannedCurrency", JsonPrimitive(it)) }
     })
 
     /** A stored query; one stored with a single "account" reads as that one id. */
@@ -137,7 +140,8 @@ internal object AiConversations {
             (o["shortened"] as? JsonPrimitive)?.booleanOrNull ?: false,
             string("distribution")?.let(dev.valnook.domain.ai.AiDistributionBy::valueOf),
             (o["cycles"] as? JsonPrimitive)?.booleanOrNull ?: false, string("cycleMonth")?.let(java.time.YearMonth::parse),
-            (o["balances"] as? JsonPrimitive)?.booleanOrNull ?: false, long("actual"))
+            (o["balances"] as? JsonPrimitive)?.booleanOrNull ?: false, long("actual"),
+            (o["cashPlan"] as? JsonPrimitive)?.intOrNull, long("planned"), string("plannedCurrency"))
     }.getOrNull()
 
     fun toolResult(callId: String, content: String) = JsonObject(mapOf("role" to JsonPrimitive("tool"),

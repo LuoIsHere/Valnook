@@ -93,7 +93,8 @@ enum class AiDistributionBy { ALL, ACCOUNT, ASSET_TYPE, CURRENCY }
  * its last months. With [distribution], it is instead a look at how today's assets are spread, and only that field
  * counts. With [cycles], it is a look at credit card billing cycles: only [accountIds] (one card, or every sent card
  * when empty) and [cycleMonth] count. With [balances], it is a look at today's balances and credit limits: only
- * [accountIds] (every sent account when empty) and [actualBalanceMinor] count.
+ * [accountIds] (every sent account when empty) and [actualBalanceMinor] count. With [cashPlanDays], it is a look at
+ * whether cash covers what falls due in that many days: only the planned spending fields count.
  */
 data class AiQueryCall(
     val summary: Boolean,
@@ -120,13 +121,19 @@ data class AiQueryCall(
      * or for a credit card what is owed (below zero for a credit balance).
      */
     val actualBalanceMinor: Long? = null,
+    /** Set for a cash plan: how many days ahead it looks for what falls due. Only with sending balances on. */
+    val cashPlanDays: Int? = null,
+    /** A planned purchase the cash plan takes off, in the minor units of [plannedCurrency]. */
+    val plannedMinor: Long? = null,
+    val plannedCurrency: String? = null,
 ) {
     /**
      * Whether running it sends balances, amounts owed or limits, so the conversation is marked for them;
      * [balancesOn] as [AiFeatures.balances] when it ran, under which a cycle query without [cycleMonth] also gives
      * what the last statements left to pay.
      */
-    fun touchesBalances(balancesOn: Boolean): Boolean = balances || (cycles && cycleMonth == null && balancesOn)
+    fun touchesBalances(balancesOn: Boolean): Boolean =
+        balances || cashPlanDays != null || (cycles && cycleMonth == null && balancesOn)
 }
 
 /**
