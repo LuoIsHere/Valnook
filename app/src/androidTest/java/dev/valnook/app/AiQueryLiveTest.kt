@@ -149,8 +149,8 @@ class AiQueryLiveTest {
             }
             val bills = RoomBills(db)
             val counter = BillCounter(bills, settings.observeSettings(), RoomOverview(db).observeFxContext(), zone)
-            val distribution = suspend { dev.valnook.domain.calculation.AssetDistribution.calculate(RoomOverview(db).snapshot()) }
-            val queries = AiBillQueries(bills, counter, zone, distribution, AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())))
+            val assets = suspend { RoomOverview(db).snapshot() }
+            val queries = AiBillQueries(bills, counter, zone, assets, AiCycleSource({ RoomOverview(db).snapshot().cash }, RoomCash(db.cash())))
             val assistant = RoomAiAssistant(db, chat, service, keys, clock, { false }, pictures, pictures, client, queries)
 
             // What the app itself counts, to hold the answers against.
@@ -168,7 +168,7 @@ class AiQueryLiveTest {
                 thisMonth.atDay(1), thisMonth.atEndOfMonth(), AiQueryGroup.ACCOUNT), runner).text)
             report("truth_cycles", queries.run(AiQueryCall(true, null, today, today, accountIds = listOf(credit), cycles = true), runner).text)
             val names = choices.accounts.associate { it.id to it.name }
-            report("truth_distribution", AiDistributionText.format(distribution(), AiDistributionBy.ALL, english = false).text)
+            report("truth_distribution", AiDistributionText.format(assets(), AiDistributionBy.ALL, english = false).text)
 
             var conversation: Long? = null
             prompts.forEachIndexed { index, line ->

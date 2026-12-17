@@ -228,6 +228,30 @@ class AiQueriesTest {
         assertTrue(AiDistributionText.format(distribution, AiDistributionBy.ASSET_TYPE, english = false).text.contains("未分类: 75.0%"))
     }
 
+    @Test fun distribution_leaves_out_subaccounts_hidden_from_the_accounts_page() {
+        val snapshot = AssetSnapshot(
+            listOf(SavingsAccount(1, "Synthetic bank", ""), SavingsAccount(2, "Synthetic vault", ""),
+                SavingsAccount(3, "Synthetic broker", "")),
+            listOf(CashAccount(1, cny, 100_000, 1, id = 11), CashAccount(1, cny, 300_000, 1, id = 12, showOnAccountsPage = false),
+                CashAccount(2, cny, 500_000, 1, id = 21, showOnAccountsPage = false), CashAccount(3, usd, 10_000, 1, id = 31)),
+            emptyList(), emptyList(), emptyList(), AppSettings(cny, listOf(FxRate(usd, cny, BigDecimal("7.0")))))
+        // The statistics page still counts every subaccount.
+        assertEquals(listOf("Synthetic bank", "Synthetic vault", "Synthetic broker"),
+            AssetDistribution.calculate(snapshot).accounts.filter { it.value.signum() > 0 }.map { it.label })
+
+        val all = AiDistributionText.format(snapshot, AiDistributionBy.ALL, english = true)
+        // CNY 1,000 shown in the bank and USD 100 (CNY 700) in the broker; the vault has nothing shown, so no name.
+        assertTrue(all.text, all.text.contains("Synthetic bank: 58.8%\nSynthetic broker: 41.2%"))
+        assertTrue(all.text.contains("CNY: 58.8%\nUSD: 41.2%"))
+        assertFalse(all.text.contains("Synthetic vault"))
+        assertTrue(all.text.contains("Subaccounts not shown on the Accounts page are left out"))
+        assertEquals(4, all.rows)
+        // Asset types come from investments only, so nothing there is left out; nor when nothing is hidden.
+        assertFalse(AiDistributionText.format(snapshot, AiDistributionBy.ASSET_TYPE, english = true).text.contains("Accounts page"))
+        val shownOnly = snapshot.copy(cash = snapshot.cash.filter { it.showOnAccountsPage })
+        assertFalse(AiDistributionText.format(shownOnly, AiDistributionBy.ALL, english = true).text.contains("Accounts page"))
+    }
+
     @Test fun cycle_queries_take_a_listed_card_and_a_month_and_give_no_balances() {
         val today = LocalDate.parse("2026-11-20")
         val withCard = accounts + AiAccountChoice(9, "Synthetic credit", "USD", favorite = false, credit = true)

@@ -9,6 +9,7 @@ import dev.valnook.domain.ai.AiRules
 import dev.valnook.domain.calculation.AssetDistribution
 import dev.valnook.domain.calculation.CreditBillingCalendar
 import dev.valnook.domain.calculation.CreditCycle
+import dev.valnook.domain.model.AssetSnapshot
 import dev.valnook.domain.model.AssetTypeRules
 import dev.valnook.domain.model.Bill
 import dev.valnook.domain.model.BillCategory
@@ -371,13 +372,13 @@ class AiCycleSource(val accounts: suspend () -> List<CashAccount>, val cash: Pag
 
 /**
  * Runs a query on the bills it covers, read when it runs, at the rates statistics use; a distribution query on
- * today's [distribution], and a cycle query on [cycles], both read when it runs.
+ * today's [assets], and a cycle query on [cycles], both read when it runs.
  */
 class AiBillQueries(private val bills: BillRepository, private val counter: BillCounter, private val zone: ZoneId,
-    private val distribution: (suspend () -> AssetDistribution)? = null, private val cycles: AiCycleSource? = null) {
+    private val assets: (suspend () -> AssetSnapshot)? = null, private val cycles: AiCycleSource? = null) {
     suspend fun run(call: AiQueryCall, runner: AiQueryRunner): AiQueryResult {
         call.distribution?.let { by ->
-            val source = distribution ?: return AiQueryResult("Not available here.", 0)
+            val source = assets ?: return AiQueryResult("Not available here.", 0)
             return AiDistributionText.format(source(), by, runner.english)
         }
         if (call.cycles) {
@@ -405,7 +406,21 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
  * statistics page shows them. Never an amount.
  */
 object AiDistributionText {
-    fun format(distribution: AssetDistribution, by: AiDistributionBy, english: Boolean): AiQueryResult {
+    /**
+     * Shares of today's [snapshot] without the subaccounts hidden from the Accounts page. The model is never told
+     * their names or balances, and a share next to one known balance would give theirs away; a main account with
+     * nothing else left drops out with them. The statistics page still counts them, so the text says so.
+     */
+    fun format(snapshot: AssetSnapshot, by: AiDistributionBy, english: Boolean): AiQueryResult {
+        val shown = snapshot.cash.filter { it.showOnAccountsPage }
+        val leftOut = shown.size < snapshot.cash.size
+        return format(AssetDistribution.calculate(if (leftOut) snapshot.copy(cash = shown) else snapshot), by, english,
+            leftOut = leftOut && by != AiDistributionBy.ASSET_TYPE)
+    }
+
+    /** [leftOut]: subaccounts were taken out of [distribution] that the statistics page counts. */
+    fun format(distribution: AssetDistribution, by: AiDistributionBy, english: Boolean,
+        leftOut: Boolean = false): AiQueryResult {
         val groups = buildList {
             if (by == AiDistributionBy.ALL || by == AiDistributionBy.ACCOUNT)
                 add("By account (accounts below zero left out)" to distribution.accounts)
@@ -417,7 +432,9 @@ object AiDistributionText {
                 add("By currency (cash, deposits and investments; currencies without a rate left out)" to distribution.currencies)
         }
         var rows = 0
-        val text = groups.joinToString("\n\n", prefix = "Shares of the user's assets today, in percent; amounts are not available.\n\n") { (title, all) ->
+        val header = "Shares of the user's assets today, in percent; amounts are not available.\n" +
+            (if (leftOut) "Subaccounts not shown on the Accounts page are left out, so shares may differ from the statistics page.\n" else "")
+        val text = groups.joinToString("\n\n", prefix = header + "\n") { (title, all) ->
             val parts = all.filter { it.value.signum() > 0 }.sortedByDescending { it.value }
             val total = parts.fold(BigDecimal.ZERO) { sum, part -> sum + part.value }
             val shown = parts.take(AiRules.QUERY_SUMMARY_ROWS)
