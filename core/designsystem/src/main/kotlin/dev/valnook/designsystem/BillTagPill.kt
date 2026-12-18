@@ -11,6 +11,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -32,6 +39,57 @@ import androidx.compose.ui.unit.dp
         .padding(horizontal = 6.dp, vertical = 1.dp),
         style = MaterialTheme.typography.labelMedium, color = tagPillText(dark), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
+
+/** A tag as a row of pills shows it. */
+data class TagPillItem(val name: String, val colorKey: String)
+
+/**
+ * Tags in one line, in the order given, within the width the line is given: as many whole pills as fit, the rest
+ * counted in one "+N"; when not even the first fits, it is cut short before the "+N". Nothing is drawn for no tags.
+ * The pills are not read out one by one: [description] is read instead, and with null the caller says what they are.
+ */
+@Composable fun TagPillRow(tags: List<TagPillItem>, description: String?, modifier: Modifier = Modifier) {
+    if (tags.isEmpty()) return
+    val gap = with(LocalDensity.current) { TAG_PILL_GAP.roundToPx() }
+    // Read as text, not a description: inside a row read as one, a description would be read instead of the row's text.
+    SubcomposeLayout(modifier.clearAndSetSemantics { if (description != null) text = AnnotatedString(description) }) { constraints ->
+        val free = Constraints()
+        val pills = subcompose("pills") { tags.forEach { TagPill(it.name, it.colorKey) } }.map { it.measure(free) }
+        val counts = mutableMapOf<Int, Placeable>()
+        fun more(n: Int) = counts.getOrPut(n) { subcompose("more-$n") { MoreTags(n) }.single().measure(free) }
+        val max = constraints.maxWidth
+        fun widthOf(k: Int) = pills.take(k).sumOf { it.width } + gap * (k - 1).coerceAtLeast(0)
+        val shown: List<Placeable> = when {
+            widthOf(pills.size) <= max -> pills
+            else -> {
+                val whole = (pills.size - 1 downTo 1).firstOrNull { k -> widthOf(k) + gap + more(pills.size - k).width <= max }
+                if (whole != null) pills.take(whole) + more(pills.size - whole)
+                else {
+                    // Not even the first fits beside the count: it gives way, down to nothing, before the count does.
+                    val rest = if (pills.size > 1) more(pills.size - 1) else null
+                    val room = (max - (rest?.let { it.width + gap } ?: 0)).coerceAtLeast(0)
+                    val first = subcompose("first") { TagPill(tags[0].name, tags[0].colorKey) }.single()
+                        .measure(Constraints(maxWidth = room))
+                    listOfNotNull(first, rest)
+                }
+            }
+        }
+        val height = shown.maxOf { it.height }
+        val width = (shown.sumOf { it.width } + gap * (shown.size - 1)).coerceAtMost(max)
+        layout(width, height) {
+            var x = 0
+            shown.forEach { it.placeRelative(x, (height - it.height) / 2); x += it.width + gap }
+        }
+    }
+}
+
+/** How many more tags a line has than it shows, as a pill without a colour of its own. */
+@Composable private fun MoreTags(count: Int) {
+    Text("+$count", Modifier.padding(horizontal = 2.dp, vertical = 1.dp), style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+}
+
+private val TAG_PILL_GAP = 4.dp
 
 /** A tag's colour on its own, where its name is written beside it. */
 @Composable fun TagColorDot(colorKey: String, modifier: Modifier = Modifier) {

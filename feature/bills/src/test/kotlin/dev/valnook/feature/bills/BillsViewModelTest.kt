@@ -47,12 +47,13 @@ class BillsViewModelTest {
 
     private var nextId = 1L
     private fun bill(on: String, amount: Long, account: Long, type: BillType = BillType.EXPENSE, category: Long? = FOOD,
-        sub: Long? = null, counted: Boolean = true, note: String = "") = Bill(
+        sub: Long? = null, counted: Boolean = true, note: String = "", tags: List<Long> = emptyList()) = Bill(
         id = nextId++, type = type, occurredAtMs = at(LocalDate.parse(on)), amountMinor = amount, currency = cny,
         discountMinor = 0, cashAccountId = account, accountCurrency = cny, accountAmountMinor = amount, rate = BigDecimal.ONE,
         rateSource = BillRateSource.SAME, transferKind = null, toCashAccountId = null, toCurrency = null, toAmountMinor = null,
         feeMinor = 0, counterparty = "", categoryId = category, subCategoryId = sub, countInStats = counted, reimbursable = false,
-        reimburseState = ReimburseState.NONE, parentId = null, note = note, revision = 1, createdAtMs = 0, updatedAtMs = 0)
+        reimburseState = ReimburseState.NONE, parentId = null, note = note, revision = 1, createdAtMs = 0, updatedAtMs = 0,
+        tagIds = tags)
     private fun at(day: LocalDate) = day.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
 
     private fun category(id: Long, kind: BillCategoryKind, parent: Long? = null) = BillCategory(id, kind, parent, null,
@@ -71,8 +72,11 @@ class BillsViewModelTest {
     private var monthHeld: CompletableDeferred<Unit>? = null
     private var accountsHeld: CompletableDeferred<Unit>? = null
 
+    private val tags = kotlinx.coroutines.flow.MutableStateFlow(listOf(1L, 2L).map { BillTag(it, "Synthetic $it", "blue", it, false, 1) })
+
     private val bills = object : BillRepository {
         override fun observeCategories() = flowOf(categories)
+        override fun observeTags() = tags
         override fun observeBill(billId: Long) = flowOf<Bill?>(null)
         override fun observeMonth(month: YearMonth, zone: ZoneId): Flow<List<Bill>> {
             months += month
@@ -364,5 +368,35 @@ class BillsViewModelTest {
         const val PAY = 3L
         const val LUNCH = 11L
         const val DINNER = 12L
+    }
+
+    @Test fun tags_keep_bills_with_any_of_them_and_count_each_bill_once() = runTest(dispatcher) {
+        all = listOf(bill("2026-11-03", 3_000, 6, tags = listOf(1)), bill("2026-11-04", 2_000, 6, tags = listOf(1, 2)),
+            bill("2026-11-05", 1_000, 6, tags = listOf(2)), bill("2026-11-06", 700, 6))
+        val saved = SavedStateHandle()
+        val vm = viewModel(saved)
+        vm.toggleTag(1)
+        assertEquals(listOf(2_000L, 3_000L), vm.listed())
+        assertEquals(BigDecimal("50.00"), vm.expense())
+        vm.toggleTag(2)
+        // The bill with both is listed and counted once.
+        assertEquals(listOf(1_000L, 2_000L, 3_000L), vm.listed())
+        assertEquals(BigDecimal("60.00"), vm.expense())
+        // Put back after the app was ended, the tags are still looked for.
+        assertEquals(setOf(1L, 2L), viewModel(saved).state.value.filter.tagIds)
+
+        // Without tags excludes the tags looked for, and the other way round.
+        vm.setUntagged(true)
+        assertEquals(listOf(700L), vm.listed())
+        assertEquals(BillFilter(untagged = true), vm.state.value.filter)
+        vm.toggleTag(2)
+        assertEquals(BillFilter(tagIds = setOf(2L)), vm.state.value.filter)
+        vm.toggleTag(1)
+
+        // A tag deleted or merged away leaves the filter.
+        tags.value = tags.value.filter { it.id == 2L }
+        assertEquals(setOf(2L), vm.state.value.filter.tagIds)
+        vm.clearTags()
+        assertFalse(vm.state.value.filter.active)
     }
 }

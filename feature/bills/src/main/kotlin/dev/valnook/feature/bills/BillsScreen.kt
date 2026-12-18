@@ -18,7 +18,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -32,6 +36,7 @@ import dev.valnook.domain.calculation.CreditBillingCalendar
 import dev.valnook.domain.calculation.CreditCycle
 import dev.valnook.domain.model.Bill
 import dev.valnook.domain.model.BillCategoryKind
+import dev.valnook.domain.model.BillTag
 import dev.valnook.domain.model.BillTotals
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.ReimburseState
@@ -128,12 +133,13 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
             CategoryFilterSheet(state.allCategories, filter.categoryId, kind, vm::setCategory) { sheet = null }
         }
         FilterSheet.ACCOUNT -> AccountFilterSheet(state.accountList, state.filter.cashAccountId, vm::setAccount) { sheet = null }
+        FilterSheet.TAGS -> TagFilterSheet(state.tagList, state.filter, vm::toggleTag, vm::setUntagged, vm::clearTags) { sheet = null }
         null -> Unit
     }
 }
 
 /** The bottom sheets the filter bar opens. */
-private enum class FilterSheet { CATEGORY, ACCOUNT }
+private enum class FilterSheet { CATEGORY, ACCOUNT, TAGS }
 
 /** The month's expense large, its income and balance small under it, and the month switcher below. */
 /** Where the search looks: the month on screen, one chosen month or year, or everywhere. */
@@ -300,6 +306,7 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
     val settled = bill.refundedMinor + bill.reimbursedMinor
     // Everything came back: the bill no longer costs anything, so it greys out.
     val spent = bill.type == BillType.EXPENSE && settled > 0 && bill.remainingMinor <= 0
+    val tags = billTags(bill, state.tags)
     Column(Modifier.fillMaxWidth().combinedClickable(role = Role.Button, onClick = onOpen,
         onLongClick = if (bill.isSettlement) null else onCopy).alpha(if (spent) 0.5f else 1f)
         .testTag("bill-row-${bill.id}")) {
@@ -308,15 +315,15 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
             if (transfer) CategoryIcon(if (bill.transferKind == TransferKind.INTERNAL) "repeat" else "globe", "grey", size = 38.dp)
             else CategoryIcon(shownCategory?.iconKey ?: "circle-question", shownCategory?.colorKey ?: "grey", size = 38.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                // A bill with pictures shows how many beside its title, which gives way first when space runs out.
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (bill.imageCount > 0) Row(Modifier.testTag("bill-row-images-${bill.id}"),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        FaIcon(dev.valnook.designsystem.BillIcons.resource("paperclip"), null, Modifier.size(11.dp), tint = colors.onSurfaceVariant)
-                        Text("${bill.imageCount}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                    }
-                }
+                // Tags and the number of pictures follow the title, which gives way first when space runs out.
+                TitleLine(title, tags.map { TagPillItem(it.name, it.colorKey) }, Modifier.testTag("bill-row-title-${bill.id}"),
+                    images = if (bill.imageCount == 0) null else ({
+                        Row(Modifier.testTag("bill-row-images-${bill.id}"),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            FaIcon(dev.valnook.designsystem.BillIcons.resource("paperclip"), null, Modifier.size(11.dp), tint = colors.onSurfaceVariant)
+                            Text("${bill.imageCount}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        }
+                    }))
                 Text(details.joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
@@ -338,7 +345,7 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
                     if (bill.currency.code != bill.shownCurrencyCode) " ${bill.currency.code}" else ""),
                     Modifier.testTag("bill-row-discount-${bill.id}"),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = palette.gain)
-                val tags = listOfNotNull(
+                val marks = listOfNotNull(
                     if (!counted) stringResource(R.string.bill_not_counted) else null,
                     if (bill.refundedMinor > 0) stringResource(R.string.bill_refunded_tag, plainAmount(bill.refundedMinor, digits)) else null,
                     if (bill.reimbursedMinor > 0) stringResource(R.string.bill_reimbursed_tag, plainAmount(bill.reimbursedMinor, digits)) else null,
@@ -351,20 +358,59 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
                         else -> null
                     },
                     if (future) stringResource(R.string.bill_future) else null)
-                if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                if (marks.isNotEmpty()) Text(marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
+        }
+        // The tags are read after the rest of the row, by name; the pills themselves are silent. Takes no room.
+        if (tags.isNotEmpty()) {
+            val label = stringResource(R.string.bill_row_tags, tags.joinToString(stringResource(R.string.bill_tag_separator)) { it.name })
+            Box(Modifier.semantics { text = AnnotatedString(label) })
         }
         if (showDivider) FormDivider()
     }
 }
 
+/** A bill's tags in the tags' own order; ones not known (yet) are left out. */
+internal fun billTags(bill: Bill, tags: Map<Long, BillTag>): List<BillTag> =
+    bill.tagIds.mapNotNull(tags::get).sortedWith(compareBy({ it.sortOrder }, { it.id }))
+
+/**
+ * A row's first line: the title, then the tags, then [images]. The tags take what a whole title leaves, and when the
+ * title would be cut short, half the line: the title gives way first, until the tags have that half. The picture count
+ * is always whole. No tags leave the line as it was without them.
+ */
+@Composable private fun TitleLine(title: String, tags: List<TagPillItem>, modifier: Modifier,
+    images: (@Composable () -> Unit)?) {
+    androidx.compose.ui.layout.Layout(content = {
+        Text(title, Modifier.layoutId("title"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (tags.isNotEmpty()) TagPillRow(tags, null, Modifier.layoutId("tags"))
+        if (images != null) Box(Modifier.layoutId("images")) { images() }
+    }, modifier) { measurables, constraints ->
+        val gap = 4.dp.roundToPx()
+        val max = constraints.maxWidth
+        fun part(id: String) = measurables.firstOrNull { it.layoutId == id }
+        val pictures = part("images")?.measure(Constraints())
+        val title = part("title")!!
+        val leftByTitle = max - title.maxIntrinsicWidth(Constraints.Infinity) - gap - (pictures?.let { it.width + gap } ?: 0)
+        val pills = part("tags")?.measure(Constraints(maxWidth = maxOf(max / 2, leftByTitle)))
+        val after = listOfNotNull(pills, pictures).sumOf { it.width + gap }
+        val name = title.measure(Constraints(maxWidth = (max - after).coerceAtLeast(0)))
+        val height = maxOf(name.height, pills?.height ?: 0, pictures?.height ?: 0)
+        layout((name.width + after).coerceAtMost(max), height) {
+            var x = 0
+            listOfNotNull(name, pills, pictures).forEach { it.placeRelative(x, (height - it.height) / 2); x += it.width + gap }
+        }
+    }
+}
+
 /** What each set filter is called, for its chip and the summary; null where that filter is not set. */
-internal data class FilterLabels(val category: String?, val account: String?, val cycle: String?, val counted: String?) {
+internal data class FilterLabels(val category: String?, val account: String?, val cycle: String?, val counted: String?,
+    val tags: String? = null) {
     /**
      * The set filters in a line, or null when none is set. The type is never in it: the type control above the list
      * already shows it.
      */
-    fun summary(): String? = listOfNotNull(category, account, cycle, counted).joinToString(" · ").ifEmpty { null }
+    fun summary(): String? = listOfNotNull(category, account, tags, cycle, counted).joinToString(" · ").ifEmpty { null }
 }
 
 @Composable private fun filterLabels(state: BillsState): FilterLabels {
@@ -378,16 +424,25 @@ internal data class FilterLabels(val category: String?, val account: String?, va
             { kind -> if (kind == BillCategoryKind.EXPENSE) expense else income }) } ?: missing
     }
     val cycle = state.cycle?.let(cycleLabel(state))
+    // The first tag looked for by name, in the tags' order, and how many more.
+    val picked = state.tagList.filter { it.id in filter.tagIds }
+    val tags = when {
+        filter.untagged -> stringResource(R.string.bills_filter_untagged)
+        picked.isEmpty() -> null
+        picked.size == 1 -> "#" + picked[0].name
+        else -> stringResource(R.string.bills_filter_tags_more, picked[0].name, picked.size - 1)
+    }
     return FilterLabels(category,
         filter.cashAccountId?.let { state.accounts[it]?.label() ?: stringResource(R.string.bills_filter_account) }, cycle,
-        filter.counted?.let { stringResource(if (it) R.string.bills_filter_counted_yes_chip else R.string.bills_filter_counted_no_chip) })
+        filter.counted?.let { stringResource(if (it) R.string.bills_filter_counted_yes_chip else R.string.bills_filter_counted_no_chip) },
+        tags)
 }
 
 /** The type picker's choices; "all" stands for no type filter. */
 private enum class TypeChoice(val type: BillType?) { ALL(null), EXPENSE(BillType.EXPENSE), INCOME(BillType.INCOME), TRANSFER(BillType.TRANSFER) }
 
 /**
- * The filters, in two rows: the type, picked in one tap; then category and account (each in a sheet), the billing
+ * The filters, in two rows: the type, picked in one tap; then category, account and tags (each in a sheet), the billing
  * cycle while the account is a credit card with a statement day, and whether bills are counted in income and expense.
  * A transfer has no category, so that chip is off for one.
  */
@@ -407,6 +462,7 @@ private enum class TypeChoice(val type: BillType?) { ALL(null), EXPENSE(BillType
             FilterSheetChip(stringResource(R.string.bills_filter_account), labels.account, "bills-filter-account") {
                 onSheet(FilterSheet.ACCOUNT)
             }
+            FilterSheetChip(stringResource(R.string.bill_tags), labels.tags, "bills-filter-tags") { onSheet(FilterSheet.TAGS) }
             // A credit card with a statement day can be read by billing cycle instead of by month.
             if (state.cycleProfile != null) {
                 val label = cycleLabel(state)

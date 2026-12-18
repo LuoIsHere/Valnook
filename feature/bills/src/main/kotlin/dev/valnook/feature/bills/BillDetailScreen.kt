@@ -38,6 +38,8 @@ data class BillDetailState(
     val images: List<BillImage> = emptyList(),
     /** What the account paid in the base currency, when neither the bill's nor the account's currency is it. */
     val inBase: BillInBase? = null,
+    /** The bill's tags (its own bill's, for a refund or reimbursement), in the tags' order. */
+    val tags: List<BillTag> = emptyList(),
 )
 
 /** [value] in [base], at the rate stored for [day], or at today's rate when [day] is null. */
@@ -73,10 +75,10 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
         }
     }
     val state: StateFlow<BillDetailState> = combine(combine(bill, pictures, inBase) { b, p, x -> Triple(b, p, x) }, related,
-        bills.observeCategories(), bills.observeAccountChoices(), action) { (b, images, converted), (children, parent),
-        categories, accounts, (deleting, deleted, error) ->
+        combine(bills.observeCategories(), bills.observeTags(), ::Pair), bills.observeAccountChoices(), action) {
+        (b, images, converted), (children, parent), (categories, tags), accounts, (deleting, deleted, error) ->
         BillDetailState(true, b, children, parent, categories.associateBy { it.id }, accounts.associateBy { it.cashAccountId },
-            deleting, deleted, error, images, converted)
+            deleting, deleted, error, images, converted, b?.let { billTags(it, tags.associateBy(BillTag::id)) }.orEmpty())
     }.stateIn(viewModelScope, SharingStarted.Eagerly, BillDetailState())
 
     private fun run(command: FinancialCommand, leaves: Boolean) {
@@ -105,8 +107,10 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
     }
 }
 
+/** [onTag] opens a tag's page from the bill's tags; null leaves them as they are. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun BillDetailScreen(vm: BillDetailViewModel, onEdit: (Long) -> Unit, onCopy: (Long) -> Unit, onDeleted: () -> Unit,
-    onOpen: (Long) -> Unit = {}, onSettle: (Long, BillType) -> Unit = { _, _ -> }) {
+    onOpen: (Long) -> Unit = {}, onSettle: (Long, BillType) -> Unit = { _, _ -> }, onTag: ((Long) -> Unit)? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
     if (!state.loaded) { PageLoading(); return }
@@ -122,7 +126,18 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
         else -> categoryName((bill.subCategoryId ?: bill.categoryId)?.let(state.categories::get))
     }
     val owed = bill.reimburseState == ReimburseState.PENDING || bill.reimburseState == ReimburseState.PARTIAL
-    RecordDetailLayout(title, rows) {
+    // Under the note, the tags as pills, wrapping when they do not fit; none, no row.
+    val tagRow: (@Composable () -> Unit)? = if (state.tags.isEmpty()) null else ({
+        DetailRow(stringResource(R.string.bill_tags), Modifier.testTag("bill-detail-tags")) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                state.tags.forEach { tag ->
+                    TagPill(tag.name, tag.colorKey, Modifier.testTag("bill-detail-tag-${tag.id}"),
+                        onClick = onTag?.let { open -> { open(tag.id) } })
+                }
+            }
+        }
+    })
+    RecordDetailLayout(title, rows, tagRow) {
         if (state.images.isNotEmpty()) BillImageStrip(state.images.map { it.key }, Modifier.fillMaxWidth())
         if (state.children.isNotEmpty()) SettlementList(state.children, state, onOpen) { undoing = it }
         ErrorMessage(state.error?.name)

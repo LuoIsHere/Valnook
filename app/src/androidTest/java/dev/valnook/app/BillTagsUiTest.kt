@@ -21,6 +21,7 @@ import dev.valnook.feature.bills.BillTab
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -195,5 +196,62 @@ class BillTagsUiTest {
         val again = editor()
         rule.waitUntil(8_000) { again.state.value.loaded && again.state.value.tags.isNotEmpty() }
         assertEquals(listOf(trip), again.state.value.selectedTags.map { it.id })
+    }
+
+    private fun record(note: String, tags: List<Long>) = runBlocking {
+        val food = graph.bills!!.observeCategories().first().single { it.builtinKey == "food" }.id
+        graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE,
+            graph.clock.millis() - 60_000, 1_500, "CNY", 0, cashId, 1_500, categoryId = food, note = note, tagIds = tags))).id
+    }
+
+    private fun shown(note: String) = rule.onAllNodesWithText(note).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * A row shows its tags after the note and reads them out after the rest; a row without tags is as before. The tag
+     * filter keeps bills with any tag picked, or those without; a search finds a tag's name; the detail lists them.
+     */
+    @Test fun tags_show_on_rows_and_the_detail_and_narrow_the_list() {
+        val trip = newTag("合成出差")
+        val client = newTag("合成客户", "green")
+        val tagged = record("合成高铁", listOf(client, trip))
+        val plain = record("合成早餐", emptyList())
+        // A long note gives way to the tags until they have half the line; what does not fit is counted.
+        val long = newTag("合成一个名字很长的标签")
+        record("合成一段很长很长的备注，用来查看截断", listOf(trip, client, long))
+        waitTag("bill-row-$tagged")
+        TestShots.capture(rule.onRoot(), "bill-tags", "rows")
+        rule.onNodeWithTag("bill-row-$tagged").assert(hasText("标签：合成出差、合成客户"))
+        rule.onNodeWithTag("bill-row-$plain").assert(!hasText("标签：", substring = true))
+        // The pill may be laid out twice on a narrow screen, whole and cut short, so at least one is enough.
+        assertTrue(rule.onAllNodes(hasText("#合成出差") and hasAnyAncestor(hasTestTag("bill-row-title-$tagged")),
+            useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+
+        rule.onNodeWithTag("bills-filter-tags").performClick()
+        waitTag("bills-tag-sheet")
+        rule.onNodeWithTag("bills-tag-$client").performClick()
+        androidx.test.espresso.Espresso.pressBack()
+        gone("bills-tag-sheet")
+        rule.waitUntil(8_000) { shown("合成高铁") && !shown("合成早餐") }
+        rule.onNodeWithTag("bills-filter-tags").assertTextContains("#合成客户", substring = true)
+        rule.onNodeWithTag("bills-filter-tags").performClick()
+        waitTag("bills-tag-sheet")
+        rule.onNodeWithTag("bills-tag-untagged").performClick()
+        androidx.test.espresso.Espresso.pressBack()
+        gone("bills-tag-sheet")
+        rule.waitUntil(8_000) { !shown("合成高铁") && shown("合成早餐") }
+        rule.onNodeWithTag("bills-filter-clear").performClick()
+        rule.waitUntil(8_000) { shown("合成高铁") && shown("合成早餐") }
+
+        rule.onNodeWithTag("bills-search-toggle").performClick()
+        waitTag("bills-search")
+        input("bills-search", "合成客")
+        rule.waitUntil(8_000) { shown("合成高铁") && !shown("合成早餐") }
+        rule.onNodeWithTag("bills-search-toggle").performClick()
+
+        rule.onNodeWithTag("bill-row-$tagged").performClick()
+        waitTag("bill-detail-tags")
+        rule.onNodeWithTag("bill-detail-tag-$trip").assertExists()
+        rule.onNodeWithTag("bill-detail-tag-$client").assertExists()
+        TestShots.capture(rule.onRoot(), "bill-tags", "detail")
     }
 }

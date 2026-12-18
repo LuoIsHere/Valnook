@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
+import dev.valnook.domain.model.BillTag
 import dev.valnook.domain.repository.BillAccountChoice
 
 /**
@@ -136,5 +137,51 @@ import dev.valnook.domain.repository.BillAccountChoice
                 }
             }
         }
+    }
+}
+
+/**
+ * Picks the tags to filter by: any number of them (a bill with any one is listed), or bills without tags, which
+ * excludes the rest. Hidden tags are offered too, as older bills still have them. A tap applies at once; the sheet
+ * stays open for more.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun TagFilterSheet(tags: List<BillTag>, filter: BillFilter, onToggle: (Long) -> Unit,
+    onUntagged: (Boolean) -> Unit, onClear: () -> Unit, onDismiss: () -> Unit) {
+    val any = filter.tagIds.isEmpty() && !filter.untagged
+    ValnookBottomSheet(onDismiss, Modifier.testTag("bills-tag-sheet"),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        SheetHeader(stringResource(R.string.bill_tags), Modifier.padding(horizontal = Space.cardInset)) {
+            TextButton(onClear, Modifier.testTag("bills-tag-any"), enabled = !any) {
+                Text(stringResource(R.string.bills_filter_any_tag))
+            }
+        }
+        LazyColumn(Modifier.fillMaxWidth().testTag("bills-tag-options"), contentPadding = sheetBottomPadding(Space.lg)) {
+            item(key = "untagged") {
+                TagOption(stringResource(R.string.bills_filter_untagged), null, filter.untagged, "bills-tag-untagged") {
+                    onUntagged(!filter.untagged)
+                }
+            }
+            items(tags, key = { it.id }) { tag ->
+                TagOption("#" + tag.name + if (tag.hidden) " · " + stringResource(R.string.bill_category_hidden) else "",
+                    tag.colorKey, tag.id in filter.tagIds, "bills-tag-${tag.id}") { onToggle(tag.id) }
+            }
+            if (tags.isEmpty()) item(key = "none") {
+                Text(stringResource(R.string.bills_filter_no_tags), Modifier.padding(Space.cardInset),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** One choice in the tag filter: the tag's colour (none for "without tags"), its name, and a check when chosen. */
+@Composable private fun TagOption(label: String, colorKey: String?, selected: Boolean, tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Space.sm).clip(RoundedCornerShape(12.dp))
+        .clickable(role = Role.Checkbox, onClick = onClick).semantics { this.selected = selected }.testTag(tag)
+        .padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { if (colorKey != null) TagColorDot(colorKey) }
+        Text(label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (selected) FaIcon(FaIcons.check, null, Modifier.size(14.dp))
     }
 }

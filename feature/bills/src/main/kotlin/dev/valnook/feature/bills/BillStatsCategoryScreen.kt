@@ -44,6 +44,7 @@ data class BillStatsCategoryState(
     val days: List<BillDay> = emptyList(),
     val categories: Map<Long, BillCategory> = emptyMap(),
     val accounts: Map<Long, BillAccountChoice> = emptyMap(),
+    val tags: Map<Long, BillTag> = emptyMap(),
 )
 
 /**
@@ -70,13 +71,13 @@ class BillStatsCategoryViewModel(
             bills.observeMonth(m, clock.zone).map { list -> list.filter { it.type == type && it.categoryId == categoryId } }
                 .flatMapLatest { list -> counter.observe(list).map { m to it } }
         },
-        bills.observeCategories(), bills.observeAccountChoices(),
-    ) { (m, counting), categories, accounts ->
+        bills.observeCategories(), bills.observeAccountChoices(), bills.observeTags(),
+    ) { (m, counting), categories, accounts, tags ->
         val days = counting.bills.groupBy(counting::dateOf).map { (date, list) -> BillDay(date, list, counting.totals(list)) }
             .sortedByDescending { it.date }
         BillStatsCategoryState(m, true, counting.base, counting.totals(),
             counting.shares(type) { null }.sumOf { it.count }, counting.shares(type) { it.subCategoryId }, days,
-            categories.associateBy { it.id }, accounts.associateBy { it.cashAccountId })
+            categories.associateBy { it.id }, accounts.associateBy { it.cashAccountId }, tags.associateBy { it.id })
     }.stateIn(viewModelScope, SharingStarted.Eagerly, BillStatsCategoryState(month.value))
 
     fun setMonth(value: YearMonth) { month.value = value; saved["month"] = value.toString() }
@@ -90,7 +91,7 @@ fun BillStatsCategoryScreen(vm: BillStatsCategoryViewModel, onOpen: (Long) -> Un
     val locale = LocalConfiguration.current.locales[0]
     // The bill rows read names and accounts from the list's own state.
     val rows = BillsState(state.month, "", BillFilter(), categories = state.categories, accounts = state.accounts,
-        base = state.base, loaded = state.loaded)
+        tags = state.tags, base = state.base, loaded = state.loaded)
     LazyColumn(Modifier.fillMaxSize().testTag("bill-stats-category"), contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item("header") {

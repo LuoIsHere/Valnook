@@ -147,9 +147,9 @@ interface BillRepository {
      */
     fun observeStoredRates(currencies: Set<String>, first: java.time.LocalDate, last: java.time.LocalDate):
         Flow<Map<String, Map<java.time.LocalDate, java.math.BigDecimal>>> = kotlinx.coroutines.flow.flowOf(emptyMap())
-    /** Bills whose note contains [query], newest first. */
+    /** Bills whose note or a tag's name contains [query], newest first. */
     fun observeSearch(query: String, limit: Int = 200): Flow<List<Bill>>
-    /** Bills whose note contains [query] dated from [startMs] up to before [endMs] (either open when null), newest first. */
+    /** Bills whose note or a tag's name contains [query] dated from [startMs] up to before [endMs] (either open when null), newest first. */
     fun observeSearch(query: String, startMs: Long?, endMs: Long?, limit: Int = 500): Flow<List<Bill>> =
         observeSearch(query, limit)
     /** The earliest month that has a bill, if any. */

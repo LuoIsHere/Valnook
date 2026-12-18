@@ -79,7 +79,7 @@
     <string name="bill_reimbursement">Reimbursement</string>
     <string name="bill_save">Save</string>
     <string name="bill_search_accounts">Search accounts</string>
-    <string name="bill_search_notes">Search notes</string>
+    <string name="bill_search_notes">Search notes and tags</string>
     <string name="bill_time">Time</string>
     <string name="bill_today">Today</string>
     <string name="bill_transfer">Transfer</string>
@@ -264,4 +264,10 @@
     </plurals>
     <string name="bill_tag_delete_unused">No bill uses this tag.</string>
     <string name="bill_tag_merge_action">Merge</string>
+    <string name="bill_row_tags">Tags: %1$s</string>
+    <string name="bill_tag_separator">,\u0020</string>
+    <string name="bills_filter_untagged">No tags</string>
+    <string name="bills_filter_tags_more">#%1$s +%2$d</string>
+    <string name="bills_filter_any_tag">All tags</string>
+    <string name="bills_filter_no_tags">No tags yet.</string>
 </resources>

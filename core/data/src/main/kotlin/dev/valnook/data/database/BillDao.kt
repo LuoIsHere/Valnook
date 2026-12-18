@@ -193,7 +193,10 @@ interface BillDao {
         ORDER BY b.occurred_at_ms DESC,b.id DESC""")
     fun observeRange(startMs: Long, endMs: Long): Flow<List<BillRow>>
 
-    @Query(BILL_ROWS + """ WHERE b.is_deleted=0 AND b.note LIKE '%' || :escaped || '%' ESCAPE '\'
+    /** Bills whose note holds [escaped], or one of whose tags' names does; a refund or reimbursement goes by its bill's. */
+    @Query(BILL_ROWS + """ WHERE b.is_deleted=0 AND (b.note LIKE '%' || :escaped || '%' ESCAPE '\'
+            OR EXISTS (SELECT 1 FROM bill_tag_links l JOIN bill_tags t ON t.id=l.tag_id
+                WHERE l.bill_id=COALESCE(b.parent_id,b.id) AND t.name LIKE '%' || :escaped || '%' ESCAPE '\'))
         AND (:startMs IS NULL OR b.occurred_at_ms>=:startMs) AND (:endMs IS NULL OR b.occurred_at_ms<:endMs)
         ORDER BY b.occurred_at_ms DESC,b.id DESC LIMIT :limit""")
     fun observeSearch(escaped: String, startMs: Long?, endMs: Long?, limit: Int): Flow<List<BillRow>>

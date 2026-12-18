@@ -11,6 +11,7 @@ import dev.valnook.domain.repository.BillAccountChoice
 import dev.valnook.domain.repository.BillCounter
 import dev.valnook.domain.repository.BillRepository
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -23,8 +24,13 @@ data class BillFilter(
     val cashAccountId: Long? = null,
     /** True: only bills counted in income and expense; false: only those left out. */
     val counted: Boolean? = null,
+    /** Bills with any of these tags; a refund or reimbursement goes by its bill's. Empty: any. */
+    val tagIds: Set<Long> = emptySet(),
+    /** Only bills without tags; never set together with [tagIds]. */
+    val untagged: Boolean = false,
 ) {
-    val active: Boolean get() = type != null || categoryId != null || cashAccountId != null || counted != null
+    val active: Boolean get() = type != null || categoryId != null || cashAccountId != null || counted != null ||
+        tagIds.isNotEmpty() || untagged
 
     /**
      * A type keeps the bills its total counts, by [listedType]. A top-level category matches its bills and its
@@ -34,7 +40,15 @@ data class BillFilter(
         (type == null || bill.listedType == type) &&
             (categoryId == null || bill.categoryId == categoryId || bill.subCategoryId == categoryId) &&
             (cashAccountId == null || bill.cashAccountId == cashAccountId || bill.toCashAccountId == cashAccountId) &&
-            (counted == null || (bill.type != BillType.TRANSFER && bill.counted == counted))
+            (counted == null || (bill.type != BillType.TRANSFER && bill.counted == counted)) &&
+            (tagIds.isEmpty() || bill.tagIds.any { it in tagIds }) &&
+            (!untagged || bill.tagIds.isEmpty())
+
+    /** Adds tag [id] to the tags looked for, or takes it out; "untagged" goes, as the two cannot both hold. */
+    fun withTag(id: Long): BillFilter = copy(tagIds = if (id in tagIds) tagIds - id else tagIds + id, untagged = false)
+
+    /** Looks only for bills without tags, or stops; the tags looked for go, as the two cannot both hold. */
+    fun withUntagged(on: Boolean): BillFilter = copy(untagged = on, tagIds = if (on) emptySet() else tagIds)
 
     /** Picks [category] (null: any), and the type of its kind with it, so the two never contradict each other. */
     fun withCategory(category: BillCategory?): BillFilter =
@@ -95,6 +109,9 @@ data class BillsState(
     val searchCapped: Boolean = false,
     val categories: Map<Long, BillCategory> = emptyMap(),
     val allCategories: List<BillCategory> = emptyList(),
+    /** Every tag by id, hidden ones included: a row shows its bill's tags whether or not they are hidden. */
+    val tags: Map<Long, BillTag> = emptyMap(),
+    val tagList: List<BillTag> = emptyList(),
     val accounts: Map<Long, BillAccountChoice> = emptyMap(),
     val accountList: List<BillAccountChoice> = emptyList(),
     val base: Currency? = null,
@@ -127,7 +144,7 @@ class BillsViewModel(
     private val query = MutableStateFlow(saved.get<String>("query") ?: "")
     private val filter = MutableStateFlow(BillFilter(
         saved.get<String>("type")?.let(BillType::valueOf), saved.get<Long>("category"), saved.get<Long>("account"),
-        saved.get<Boolean>("counted")))
+        saved.get<Boolean>("counted"), saved.get<LongArray>("tags")?.toSet().orEmpty(), saved.get<Boolean>("untagged") ?: false))
 
     private val scope = MutableStateFlow(BillSearchScope.decode(saved.get<String>("scope")))
     /** The statement month of the cycle shown, while the account filter is a credit card; null shows [month]. */
@@ -136,6 +153,17 @@ class BillsViewModel(
     private val counter = BillCounter(bills, settings, fx, clock.zone)
     private val accountChoices = bills.observeAccountChoices().shareIn(viewModelScope, SharingStarted.Eagerly, 1)
     private val categoryList = bills.observeCategories().shareIn(viewModelScope, SharingStarted.Eagerly, 1)
+    private val tagList = bills.observeTags().shareIn(viewModelScope, SharingStarted.Eagerly, 1)
+
+    init {
+        // A tag deleted or merged away while it is filtered by leaves the filter, not an empty list nobody can clear.
+        viewModelScope.launch {
+            tagList.collect { list ->
+                val known = list.mapTo(mutableSetOf()) { it.id }
+                updateFilter { f -> f.copy(tagIds = f.tagIds.filterTo(mutableSetOf()) { it in known }) }
+            }
+        }
+    }
     /** The latest categories by id, to keep the type and category filters consistent. */
     private val categoryMap = categoryList.map { list -> list.associateBy { it.id } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
@@ -174,8 +202,8 @@ class BillsViewModel(
         }
     }
 
-    val state: StateFlow<BillsState> = combine(listed, filter, categoryList, accountChoices,
-        bills.observeFirstBillAt()) { fetched, filterValue, categories, accounts, first ->
+    val state: StateFlow<BillsState> = combine(listed, filter, combine(categoryList, tagList, ::Pair), accountChoices,
+        bills.observeFirstBillAt()) { fetched, filterValue, (categories, tags), accounts, first ->
         // A cycle listed for another account than the filter's now is not loaded yet: the account changed and the
         // month is still being asked for. The screen keeps what it shows until then, as for another month.
         if (fetched.cycle != null && fetched.cycle.cashAccountId != filterValue.cashAccountId) return@combine null
@@ -200,7 +228,8 @@ class BillsViewModel(
         }
         BillsState(listed.month, listed.query, listed.filter, days, totals,
             if (narrowed) shown.size else null, fetched.capped,
-            categories.associateBy { it.id }, categories, accounts.associateBy { it.cashAccountId }, accounts,
+            categories.associateBy { it.id }, categories, tags.associateBy { it.id }, tags,
+            accounts.associateBy { it.cashAccountId }, accounts,
             counting.base, true, firstMonth,
             listed.scope, first?.let { firstAt ->
                 val from = YearMonth.from(Instant.ofEpochMilli(firstAt).atZone(clock.zone))
@@ -257,6 +286,7 @@ class BillsViewModel(
         filter.value = value
         saved["type"] = value.type?.name; saved["category"] = value.categoryId
         saved["account"] = value.cashAccountId; saved["counted"] = value.counted
+        saved["tags"] = value.tagIds.toLongArray(); saved["untagged"] = value.untagged
     }
 
     /** The category goes with a type it cannot match (see [BillFilter.withType]). */
@@ -265,6 +295,10 @@ class BillsViewModel(
     fun setCategory(categoryId: Long?) = updateFilter { it.withCategory(categoryId?.let(categoryMap.value::get)) }
     fun setAccount(cashAccountId: Long?) = updateFilter { it.copy(cashAccountId = cashAccountId) }
     fun setCounted(counted: Boolean?) = updateFilter { it.copy(counted = counted) }
+    fun toggleTag(id: Long) = updateFilter { it.withTag(id) }
+    fun setUntagged(on: Boolean) = updateFilter { it.withUntagged(on) }
+    /** Looks for bills with any tag again. */
+    fun clearTags() = updateFilter { it.copy(tagIds = emptySet(), untagged = false) }
     /** Clears every filter; with the account gone, a cycle goes back to the month. */
     fun clearFilter() = updateFilter { BillFilter() }
 }

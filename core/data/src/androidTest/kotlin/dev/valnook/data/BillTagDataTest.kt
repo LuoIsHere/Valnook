@@ -129,6 +129,22 @@ class BillTagDataTest {
         assertEquals(0, links())
     }
 
+    @Test fun a_search_finds_bills_by_a_tag_name_with_their_refunds() = runBlocking {
+        val a = cash()
+        val trip = newTag("Trip 50%")
+        val lunch = save(expense(a, 2_000, listOf(trip)))
+        save(expense(a, 900).copy(note = "Synthetic trip notes"))
+        val refund = commands.execute(SettleBill(id(), lunch, bill(lunch)!!.revision, BillType.REFUND,
+            SettlementDraft(now + 60_000, 500, a, 500, java.math.BigDecimal.ONE, BillRateSource.SAME))).id
+        // Notes and tag names alike, case ignored; the refund goes by its bill's tags.
+        assertEquals(setOf(lunch, refund), bills.observeSearch("p 50%").first().map { it.id }.toSet())
+        assertEquals(3, bills.observeSearch("TRIP").first().size)
+        // "%" is looked for as itself.
+        assertEquals(emptyList<Bill>(), bills.observeSearch("p 5%0").first())
+        commands.execute(DeleteBillTag(id(), trip, tag(trip).revision))
+        assertEquals(emptyList<Bill>(), bills.observeSearch("p 50%").first())
+    }
+
     @Test fun merging_leaves_one_tag_on_bills_that_had_both_and_deleting_keeps_the_bills() = runBlocking {
         val a = cash()
         val trip = newTag("Trip")
