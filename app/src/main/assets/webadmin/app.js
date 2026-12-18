@@ -95,10 +95,10 @@ function endedPage(key) {
 
 /* ---------- Workspace ---------- */
 async function preload() {
-  const [accounts, instruments, types, positions, categories] = await Promise.all([api("/api/v1/accounts"), api("/api/v1/instruments"),
-    api("/api/v1/asset-types"), api("/api/v1/positions"), api("/api/v1/bill-categories")]);
+  const [accounts, instruments, types, positions, categories, tags] = await Promise.all([api("/api/v1/accounts"), api("/api/v1/instruments"),
+    api("/api/v1/asset-types"), api("/api/v1/positions"), api("/api/v1/bill-categories"), api("/api/v1/bill-tags")]);
   state.accounts = accounts.items; state.accountGroups = accounts.groups; state.creditSources = accounts.creditSourceCandidates || []; state.instruments = instruments.items; state.assetTypes = types.items; state.positions = positions.items;
-  state.billCategories = categories.items;
+  state.billCategories = categories.items; state.billTags = tags.items;
   state.lastSync = Date.now();
 }
 let idleTimer = null, lastPage = null, enterTimer = 0, switchTimer = 0, shownNumbers = {}, shownDetail = null, refreshing = false;

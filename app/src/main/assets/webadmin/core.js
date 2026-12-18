@@ -15,7 +15,7 @@ const state = {
   // The pages: filters and open sections kept while the session lasts.
   accountQuery: "", accountTab: "subs", collapsedGroups: new Map(), invCollapsed: new Set(), closedOpen: new Set(), insType: "",
   rec: { type: "", account: "", period: "", from: "", to: "", q: "" }, recordItems: [], range: "6m", motion: null, lastSync: 0,
-  bills: { month: "", type: "", cat: "", sub: "", counted: "", q: "", scope: "month", shown: 80, day: "" }, billCategories: [], statsMonth: "", statsOpen: new Set()
+  bills: { month: "", type: "", cat: "", sub: "", counted: "", tag: "", q: "", scope: "month", shown: 80, day: "" }, billCategories: [], billTags: [], statsMonth: "", statsOpen: new Set()
 };
 const copy = {
   "zh-CN": {
@@ -416,8 +416,8 @@ const v3 = {
   nonePending: ["没有待回款", "Nothing to be paid back"], filteredCount: ["已筛选 · {n} 笔", "Filtered · {n} bills", "Filtered · {n} bill"], ratesMissingLeftOut: ["没有汇率的币种未计入合计。", "Currencies without a rate are left out of the totals."],
   allCategories: ["全部分类", "All categories"], filterCategory: ["按分类筛选", "Filter by category"], countedAll: ["计入收支：全部", "Counted: all"],
   countedYes: ["计入收支", "Counted"], countedNo: ["不计入收支", "Not counted"], filterCounted: ["按是否计入收支筛选", "Filter by counted"],
-  thisMonthShort: ["当月", "This month"], allMonths: ["全部月份", "All months"], searchScope: ["搜索范围", "Search in"], searchNotes: ["搜索备注", "Search notes"],
-  noNoteMatch: ["未找到备注相符的账单", "No bill notes match"], noBillMatch: ["没有符合条件的账单", "No bills match the filters"], noBillsThisMonth: ["这个月还没有账单", "No bills this month"],
+  thisMonthShort: ["当月", "This month"], allMonths: ["全部月份", "All months"], searchScope: ["搜索范围", "Search in"], searchNotes: ["搜索备注和标签", "Search notes and tags"],
+  noNoteMatch: ["未找到备注或标签相符的账单", "No bills match this note or tag"], noBillMatch: ["没有符合条件的账单", "No bills match the filters"], noBillsThisMonth: ["这个月还没有账单", "No bills this month"],
   foundCount: ["找到 {n} 笔", "{n} found"], foundAllMonths: ["在全部月份找到 {n} 笔", "{n} found in all months"], loadMoreLeft: ["加载更多（还有 {n} 笔）", "Load more ({n} left)"],
   imageCount: ["{n} 张图片", "{n} images", "{n} image"], discountShort: ["优惠", "Discount"], transferOut: ["转出", "From"], transferIn: ["转入", "To"], notFilled: ["未填写", "Not given"],
   amountOut: ["转出金额", "Amount sent"], amountIn: ["转入金额", "Amount received"], receivedIn: ["到账账户", "Received in"], category: ["分类", "Category"],
@@ -460,6 +460,10 @@ const v3 = {
   sameSymbolMore: ["已有 {n} 个使用相同代码的标的，包括“{name}”，仍要保存吗？",
     "{n} instruments already have this symbol, including “{name}”. Save anyway?"],
   PRICE_SYNCED: ["价格由 Finnhub 每日更新，无法手动修改。", "Finnhub updates this price daily, so it can't be changed by hand."],
+  // Bill tags. They are created and changed on the phone; the web only shows them and filters by them.
+  tags: ["标签", "Tags"], allTags: ["全部标签", "All tags"], untagged: ["未加标签", "No tags"], filterTag: ["按标签筛选", "Filter by tag"],
+  filterByTag: ["查看带“{name}”的账单", "Bills tagged “{name}”"], byTag: ["按标签", "By tag"], showAllTags: ["显示全部 {n} 个", "Show all {n}"],
+  tagsOverlap: ["一笔账单可带多个标签，各标签金额之和可能大于总额。", "A bill can have several tags, so the tag amounts can add up to more than the total."],
 };
 Object.entries(v3).forEach(([key, [zh, en, enOne]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; if (enOne) singular.en[key] = enOne; });
 // The built-in class is stored under its Chinese name; other classes read as the user named them.

@@ -704,6 +704,7 @@ internal class WebAdminApiRouter(
         put("bill", value.bill?.let { b -> buildJsonObject {
             put("type", b.type); put("note", b.note); put("categoryId", b.categoryId); put("subCategoryId", b.subCategoryId)
             put("transferKind", b.transferKind); put("counterparty", b.counterparty); put("parentNote", b.parentNote)
+            put("tagIds", buildJsonArray { b.tagIds.forEach { add(it) } })
         } } ?: JsonNull)
     }
 

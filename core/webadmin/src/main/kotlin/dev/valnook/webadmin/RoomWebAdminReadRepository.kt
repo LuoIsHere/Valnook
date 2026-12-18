@@ -90,7 +90,8 @@ class RoomWebAdminReadRepository(
                     'CASH:' || printf('%020d',e.id) stable_key,
                     lower(a.name || ' ' || c.name || ' ' || COALESCE(i.name,'') || ' ' || e.note || ' ' || COALESCE(b.note,'')) search_text,
                     b.type bill_type,b.note bill_note,b.category_id bill_category_id,b.sub_category_id bill_sub_category_id,
-                    b.transfer_kind bill_transfer_kind,b.counterparty bill_counterparty,pb.note bill_parent_note
+                    b.transfer_kind bill_transfer_kind,b.counterparty bill_counterparty,pb.note bill_parent_note,
+                    (SELECT GROUP_CONCAT(l.tag_id) FROM bill_tag_links l WHERE l.bill_id=COALESCE(b.parent_id,b.id)) bill_tag_ids
                 FROM cash_entries e
                 JOIN savings_accounts a ON a.id=e.savings_account_id
                 JOIN cash_accounts c ON c.id=e.cash_account_id
@@ -105,7 +106,7 @@ class RoomWebAdminReadRepository(
                 SELECT 'DEPOSIT',d.id,d.revision,d.start_epoch_day*86400000,d.savings_account_id,
                     a.name,d.id,d.currency_code,CASE WHEN d.status='CLOSED' THEN 'CLOSE' ELSE 'OPEN' END,
                     d.currency_code,d.principal_minor,NULL,NULL,NULL,NULL,NULL,d.id,NULL,d.currency_code,'',d.updated_at_ms,curr.fraction_digits,
-                    'DEPOSIT:' || printf('%020d',d.id),lower(a.name || ' ' || d.currency_code),NULL,NULL,NULL,NULL,NULL,NULL,NULL
+                    'DEPOSIT:' || printf('%020d',d.id),lower(a.name || ' ' || d.currency_code),NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL
                 FROM term_deposits d
                 JOIN savings_accounts a ON a.id=d.savings_account_id
                 JOIN currencies curr ON curr.code=d.currency_code
@@ -114,7 +115,7 @@ class RoomWebAdminReadRepository(
                     i.name,t.direction,i.name,t.amount_minor,t.quantity_e8,t.execution_price_e8,t.fee_minor,
                     t.cash_linked,t.cash_account_id,t.id,p.id,t.currency_code,i.symbol,t.updated_at_ms,
                     curr.fraction_digits,'TRADE:' || printf('%020d',t.id),
-                    lower(a.name || ' ' || i.name || ' ' || i.symbol || ' ' || t.direction),NULL,NULL,NULL,NULL,NULL,NULL,NULL
+                    lower(a.name || ' ' || i.name || ' ' || i.symbol || ' ' || t.direction),NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL
                 FROM investment_trades t
                 JOIN investments p ON p.id=t.investment_id
                 JOIN instruments i ON i.id=p.instrument_id
@@ -163,7 +164,8 @@ class RoomWebAdminReadRepository(
             bill = index("bill_type").takeUnless(::isNull)?.let {
                 WebRecordBill(string("bill_type"), string("bill_note"), nullableLong("bill_category_id"), nullableLong("bill_sub_category_id"),
                     index("bill_transfer_kind").takeUnless(::isNull)?.let(::getString), string("bill_counterparty"),
-                    index("bill_parent_note").takeUnless(::isNull)?.let(::getString))
+                    index("bill_parent_note").takeUnless(::isNull)?.let(::getString),
+                    index("bill_tag_ids").takeUnless(::isNull)?.let(::getString)?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty())
             }
         )
     }

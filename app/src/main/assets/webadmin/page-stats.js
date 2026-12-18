@@ -1,9 +1,9 @@
 import { api, state, t, tn, typeLabel } from "./core.js";
 import { decAdd } from "./decimal.js";
-import { el, sym, money, fmt, gradient, compact, seg, tone, when, pctText, pct, paren } from "./ui.js";
+import { el, sym, money, fmt, btn, gradient, compact, seg, tone, when, pctText, pct, paren } from "./ui.js";
 import { pageHead, chartDefs, kpi, tabBar, emptyState } from "./layout.js";
 import { go } from "./router.js";
-import { monthSwitcher, keyed, compareTag, catIcon, category, categoryName, ymNow, ymLabel } from "./page-bills.js";
+import { monthSwitcher, keyed, compareTag, catIcon, category, categoryName, ymNow, ymLabel, billTag, tagPill } from "./page-bills.js";
 
 const B = () => state.session?.baseCurrency;
 let chartSeq = 0;
@@ -192,7 +192,7 @@ function flowStats(side, ym, data) {
           expense && Number(data.savings.value) > 0 ? el("span", {}, `${t("savedByDiscounts")} `, el("span", { class: "mask gain", text: fmt(data.savings.value, B()) })) : null))),
     data.totals.partial ? el("p", { class: "incomplete-note", text: t("ratesMissingLeftOut") }) : null,
     dailyBars(s, ym, side));
-  return el("div", {}, hero, categoryCard(s, total, ym, side));
+  return el("div", {}, hero, categoryCard(s, total, ym, side), tagCard(s, total, ym, side));
 }
 
 /** One bar a day; hover or arrow keys read a day, a click or Enter opens that day's bills. */
@@ -204,7 +204,7 @@ function dailyBars(s, ym, side) {
     future: future || (thisMonth && i + 1 > now.getDate()) }));
   const wrap = el("div", { class: "chart-wrap bars-wrap", tabindex: "0", role: "img", "aria-label": t(side === "expense" ? "dailyExpenseAria" : "dailyIncomeAria") });
   const label = el("div", { class: "chart-cap" }, el("span", { text: t(side === "expense" ? "dailyExpense" : "dailyIncome") }), el("span", { class: "avg-key" }, el("i"), t("dailyAverage")));
-  const open = i => { Object.assign(state.bills, { month: ym, type: "", cat: "", sub: "", counted: "", q: "", scope: "month", day: `${ym}-${String(i + 1).padStart(2, "0")}` }); go(`bills/${ym}`); };
+  const open = i => { Object.assign(state.bills, { month: ym, type: "", cat: "", sub: "", counted: "", tag: "", q: "", scope: "month", day: `${ym}-${String(i + 1).padStart(2, "0")}` }); go(`bills/${ym}`); };
   function render() {
     const W = wrap.clientWidth || 800, H = wrap.clientHeight || 220, L = 56, R = 8, T = 12, Bm = 26, avg = Number(s.average);
     const max = Math.max(...daily.map(d => d.value), avg) || 1;
@@ -268,7 +268,7 @@ function categoryCard(s, total, ym, side) {
     center.textContent = i == null ? compact(total, B()) : pctText(pct(items[i].value, sum));
     centerLabel.textContent = i == null ? word : categoryName(category(items[i].categoryId)) || t("uncategorized");
   };
-  const toBills = catId => { Object.assign(state.bills, { month: ym, type: "", cat: catId ? String(catId) : "", sub: "", counted: "", q: "", scope: "month", day: "" }); go(`bills/${ym}`); };
+  const toBills = catId => { Object.assign(state.bills, { month: ym, type: "", cat: catId ? String(catId) : "", sub: "", counted: "", tag: "", q: "", scope: "month", day: "" }); go(`bills/${ym}`); };
   const rows = items.map((c, i) => {
     const cat = category(c.categoryId), isOpen = state.statsOpen.has(c.categoryId);
     const subs = el("div", { class: "cat-subs" }, el("div", {}, c.subcategories.map(x => el("button", { type: "button", class: "sub-row", onclick: () => toBills(x.categoryId ?? c.categoryId) },
@@ -294,4 +294,27 @@ function categoryCard(s, total, ym, side) {
     el("div", { class: "cat-grid" },
       el("svg", { class: "donut big", viewBox: "0 0 120 120", role: "img", "aria-label": t("categoryShares") }, el("circle", { cx: 60, cy: 60, r: R, stroke: "var(--fill)" }), ...segs, center, centerLabel),
       el("div", { class: "cat-list" }, rows)));
+}
+
+/**
+ * Each tag against the month's total, as the app's card: a bill counts in each of its tags, so the rows can add up to
+ * more than the total; "no tags" comes last. Shown only when some bill of the month has a tag. A row lists its bills.
+ */
+function tagCard(s, total, ym, side) {
+  const items = (s.tags || []).filter(x => x.tagId == null || billTag(x.tagId)), sum = Number(total) || 1, LIMIT = 8;
+  if (!items.some(x => x.tagId != null)) return null;
+  const toBills = id => { Object.assign(state.bills, { month: ym, type: side === "expense" ? "EXPENSE" : "INCOME", cat: "", sub: "", counted: "",
+    tag: id == null ? "none" : String(id), q: "", scope: "month", day: "" }); go(`bills/${ym}`); };
+  const row = x => {
+    const tag = x.tagId == null ? null : billTag(x.tagId);
+    return el("button", { type: "button", class: "tag-share", onclick: () => toBills(x.tagId) },
+      el("span", { class: "name" }, tag ? tagPill(tag) : el("span", { class: "lbl", text: t("untagged") }),
+        el("span", { class: "share" }, el("i", { css: { width: `${Math.min(100, Number(x.value) / sum * 100)}%`, background: `var(--bc-${tag?.color || "grey"})` } }))),
+      el("span", { class: "amt" }, el("span", { class: "mask", text: fmt(x.value, B()) }), el("small", { text: tn("billCount", x.count) })),
+      sym("chevron_right", "sm faint"));
+  };
+  const list = el("div", { class: "cat-list" }, items.slice(0, LIMIT).map(row));
+  const more = items.length > LIMIT ? btn(t("showAllTags").replace("{n}", items.length), () => { list.replaceChildren(...items.map(row)); more.remove(); }, "ghost sm") : null;
+  return el("section", { class: "tile cat-card" }, el("div", { class: "section-head" }, el("h2", { text: t("byTag") })),
+    s.tagsOverlap ? el("p", { class: "faint small", text: t("tagsOverlap") }) : null, list, more);
 }

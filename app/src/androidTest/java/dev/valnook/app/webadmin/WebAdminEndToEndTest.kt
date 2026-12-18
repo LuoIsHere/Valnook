@@ -1298,9 +1298,13 @@ class WebAdminEndToEndTest {
         val zone = clock.zone
         fun at(month: Int, day: Int) = java.time.LocalDate.of(2025, month, day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
         suspend fun save(draft: BillDraft) = commands.execute(SaveBill(id(), null, null, draft)).id
+        // Lunch has one tag and the coat two, so the tags add up to more than the month's expense.
+        val travel = commands.execute(dev.valnook.domain.repository.SaveBillTag(id(), null, null, "Synthetic travel", "blue")).id
+        val client = commands.execute(dev.valnook.domain.repository.SaveBillTag(id(), null, null, "Synthetic client", "green")).id
         val lunchBill = save(BillDraft(BillType.EXPENSE, at(3, 3), 10_500, "CNY", 500, cash, 10_000,
-            categoryId = food, subCategoryId = lunch, note = "Synthetic web lunch"))
-        val coat = save(BillDraft(BillType.EXPENSE, at(3, 5), 30_000, "CNY", 0, cash, 30_000, categoryId = shopping, note = "Synthetic coat"))
+            categoryId = food, subCategoryId = lunch, note = "Synthetic web lunch", tagIds = listOf(travel)))
+        val coat = save(BillDraft(BillType.EXPENSE, at(3, 5), 30_000, "CNY", 0, cash, 30_000, categoryId = shopping, note = "Synthetic coat",
+            tagIds = listOf(client, travel)))
         val bills = dev.valnook.data.repository.RoomBills(database)
         commands.execute(SettleBill(id(), coat, bills.observeBill(coat).first()!!.revision, BillType.REFUND,
             SettlementDraft(at(3, 9), 10_000, cash, 10_000)))
@@ -1336,9 +1340,19 @@ class WebAdminEndToEndTest {
             val coatJson = (0 until march.getJSONArray("items").length()).map { march.getJSONArray("items").getJSONObject(it) }
                 .single { it.getLong("id") == coat }
             listOf("type", "occurredAtMs", "amount", "paid", "currencyCode", "cashAccountId", "accountAmount", "categoryId",
-                "subCategoryId", "counted", "reimburseState", "refunded", "remaining", "imageCount", "value", "note").forEach {
+                "subCategoryId", "counted", "reimburseState", "refunded", "remaining", "imageCount", "value", "note", "tagIds").forEach {
                 assertTrue(it, coatJson.has(it)) }
             assertEquals("100.00", coatJson.getString("refunded")); assertEquals("200.00", coatJson.getString("value"))
+            coatJson.getJSONArray("tagIds").let { ids -> assertEquals(setOf(client, travel), (0 until ids.length()).map(ids::getLong).toSet()) }
+            // A tag keeps its bills, the coat's refund with them, and counts only them; "none" keeps the untagged.
+            val travelled = get("/api/v1/bills?month=2025-03&tag=$travel")
+            assertEquals(listOf("", "Synthetic coat", "Synthetic web lunch"), notes(travelled))
+            assertTrue(travelled.getBoolean("filtered")); assertEquals("300.00", travelled.getJSONObject("totals").getString("expense"))
+            assertEquals(listOf("", "Synthetic gift", "Synthetic pay", "Synthetic trip"), notes(get("/api/v1/bills?month=2025-03&tag=none")))
+            assertTrue(notes(get("/api/v1/bills?month=2025-03&query=synthetic%20client")).contains("Synthetic coat"))
+            assertEquals(400, http(endpoint, "GET", "/api/v1/bills?month=2025-03&tag=travel", cookie = cookie).status)
+            val tags = get("/api/v1/bill-tags").getJSONArray("items")
+            assertEquals(setOf("Synthetic travel", "Synthetic client"), (0 until tags.length()).map { tags.getJSONObject(it).getString("name") }.toSet())
             assertEquals(listOf("Synthetic pay"), notes(get("/api/v1/bills?month=2025-03&type=income")))
             // Expense lists the refund and the reimbursement its total nets out, newest first; the total stays.
             fun types(value: JSONObject) = value.getJSONArray("items")
@@ -1381,6 +1395,10 @@ class WebAdminEndToEndTest {
                 .single { it.getLong("categoryId") == food }
             assertEquals("100.00", foodShare.getString("value"))
             assertEquals(lunch, foodShare.getJSONArray("subcategories").getJSONObject(0).getLong("categoryId"))
+            // Each tag counts every bill it is on: 100 + 200 for travel, 200 for the client; no counted expense is untagged.
+            val tagShares = expense.getJSONArray("tags").let { list -> (0 until list.length()).map { list.getJSONObject(it) } }
+            assertEquals(listOf(travel to "300.00", client to "200.00"), tagShares.map { it.getLong("tagId") to it.getString("value") })
+            assertTrue(expense.getBoolean("tagsOverlap"))
             val categories = get("/api/v1/bill-categories").getJSONArray("items")
             val foodCategory = (0 until categories.length()).map { categories.getJSONObject(it) }.single { it.getLong("id") == food }
             assertEquals("餐饮", foodCategory.getString("nameZh")); assertEquals("Food & drink", foodCategory.getString("nameEn"))

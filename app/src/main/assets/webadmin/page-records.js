@@ -6,7 +6,7 @@ import { pageHead, detailPanel, split, emptyState, rowKeys, kv } from "./layout.
 import { submit, write } from "./forms.js";
 import { openTrade } from "./page-investments.js";
 import { depositDialog } from "./page-accounts.js";
-import { billTitle, billIcon, catIcon } from "./page-bills.js";
+import { billTitle, billIcon, catIcon, tagsOf, tagPill } from "./page-bills.js";
 
 const PAGE = 50;
 const keyOf = r => `${r.kind}-${r.id}`;
@@ -175,6 +175,8 @@ function recordDetail(r) {
       if (dep) depositDialog(detail, dep);
     }, "primary", "deposit"));
   } else if (isBill(r)) {
+    const billTags = tagsOf(r.bill?.tagIds);
+    if (billTags.length) rows.push([t("tags"), el("span", { class: "tag-row" }, billTags.map(x => tagPill(x)))]);
     if (r.action !== "BILL_REMOVED" && r.sourceId) actions.push(btn(t("viewBill"), () => go(`bills/${r.sourceId}`), "primary", "bills"));
     if (r.action !== "BILL_REMOVED") notes.push(t("billOnPhone"));
   }

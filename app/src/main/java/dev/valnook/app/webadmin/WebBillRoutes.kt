@@ -16,6 +16,7 @@ import dev.valnook.feature.bills.listedType
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -37,15 +38,21 @@ internal data class WebBillFilter(
     val cashAccountId: Long? = null,
     /** True: only bills counted in income and expense; false: only those left out. Transfers are neither. */
     val counted: Boolean? = null,
+    /** Only bills with this tag; a refund or reimbursement goes by its bill's tags. */
+    val tagId: Long? = null,
+    /** Only bills without tags; never set together with [tagId]. */
+    val untagged: Boolean = false,
 ) {
-    val active: Boolean get() = type != null || categoryId != null || cashAccountId != null || counted != null
+    val active: Boolean get() = type != null || categoryId != null || cashAccountId != null || counted != null ||
+        tagId != null || untagged
 
     /** Expense also keeps refunds and reimbursements, which its total nets out ([listedType]). */
     fun matches(bill: Bill): Boolean =
         (type == null || bill.listedType == type) &&
             (categoryId == null || bill.categoryId == categoryId || bill.subCategoryId == categoryId) &&
             (cashAccountId == null || bill.cashAccountId == cashAccountId || bill.toCashAccountId == cashAccountId) &&
-            (counted == null || (bill.type != BillType.TRANSFER && bill.counted == counted))
+            (counted == null || (bill.type != BillType.TRANSFER && bill.counted == counted)) &&
+            (tagId == null || tagId in bill.tagIds) && (!untagged || bill.tagIds.isEmpty())
 }
 
 /**
@@ -61,6 +68,7 @@ internal class WebBillRoutes(private val source: () -> WebBillSource) {
         val s = source()
         return when {
             path == "/api/v1/bill-categories" -> categories(s)
+            path == "/api/v1/bill-tags" -> tags(s)
             path == "/api/v1/bills" -> list(s, query)
             path == "/api/v1/statistics/bills" -> statistics(s, month(s, query))
             else -> BILL.matchEntire(path)?.let { detail(s, it.groupValues[1].toLong()) }
@@ -81,6 +89,14 @@ internal class WebBillRoutes(private val source: () -> WebBillSource) {
         put("items", buildJsonArray { s.bills.observeCategories().first().forEach { add(category(it)) } })
     }
 
+    /** Every tag, hidden ones included: a bill shows its tags whether or not they are hidden. */
+    private suspend fun tags(s: WebBillSource) = buildJsonObject {
+        put("items", buildJsonArray { s.bills.observeTags().first().forEach { add(buildJsonObject {
+            put("id", it.id); put("name", it.name); put("color", it.colorKey); put("hidden", it.hidden)
+            put("sortOrder", it.sortOrder)
+        }) } })
+    }
+
     private suspend fun list(s: WebBillSource, query: Map<String, String>): JsonObject {
         val month = month(s, query)
         val text = query["query"].orEmpty().trim().take(100)
@@ -90,7 +106,9 @@ internal class WebBillRoutes(private val source: () -> WebBillSource) {
                 require(it == BillType.EXPENSE || it == BillType.INCOME || it == BillType.TRANSFER) } },
             categoryId = query["categoryId"]?.toLong(),
             cashAccountId = query["cashAccountId"]?.toLong(),
-            counted = query["counted"]?.let { require(it == "true" || it == "false"); it == "true" })
+            counted = query["counted"]?.let { require(it == "true" || it == "false"); it == "true" },
+            tagId = query["tag"]?.takeIf { it != "none" }?.toLong(),
+            untagged = query["tag"] == "none")
         val monthBills = s.bills.observeMonth(month, s.clock.zone).first()
         val pool = when {
             text.isEmpty() -> monthBills
@@ -192,6 +210,12 @@ internal class WebBillRoutes(private val source: () -> WebBillSource) {
                     put("count", sub.count)
                 }) } })
             }) } })
+            // A bill counts in each of its tags, so the tags can add up to more than the total; null is untagged, last.
+            put("tags", buildJsonArray { now.tagShares(type).forEach { share -> add(buildJsonObject {
+                put("tagId", share.tagId); put("value", decimal(share.value.setScale(digits, RoundingMode.HALF_UP)))
+                put("count", share.count)
+            }) } })
+            put("tagsOverlap", now.tagsOverlap(type))
         }
         val (first, last) = monthRange(s)
         return buildJsonObject {
@@ -243,6 +267,7 @@ internal class WebBillRoutes(private val source: () -> WebBillSource) {
         put("remaining", money(value.remainingMinor))
         put("parentId", value.parentId); put("parentNote", value.parentNote)
         put("note", value.note); put("imageCount", value.imageCount)
+        put("tagIds", buildJsonArray { value.tagIds.forEach { add(it) } })
         // What it adds to income or expense in the base currency; null for transfers and settlements, and when no
         // rate is known.
         put("value", if (!counting.counts(value)) null else counting.valueOf(value)

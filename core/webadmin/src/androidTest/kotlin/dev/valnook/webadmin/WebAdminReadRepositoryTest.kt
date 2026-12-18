@@ -86,9 +86,10 @@ class WebAdminReadRepositoryTest {
         fun category(key: String) = database.openHelper.readableDatabase.query("SELECT id FROM bill_categories WHERE builtin_key=?", arrayOf(key))
             .use { it.moveToFirst(); it.getLong(0) }
         val food = category("food"); val lunch = category("food.lunch")
+        val tag = commands.execute(dev.valnook.domain.repository.SaveBillTag(id(), null, null, "Synthetic trip", "blue")).id
         val lunchBill = commands.execute(dev.valnook.domain.repository.SaveBill(id(), null, null, dev.valnook.domain.model.BillDraft(
             dev.valnook.domain.model.BillType.EXPENSE, clock.millis(), 3_000, "CNY", 0, cash, 3_000, categoryId = food, subCategoryId = lunch,
-            note = "Synthetic lunch"))).id
+            note = "Synthetic lunch", tagIds = listOf(tag)))).id
         val revision = dev.valnook.data.repository.RoomBills(database).observeBill(lunchBill).first()!!.revision
         commands.execute(dev.valnook.domain.repository.SettleBill(id(), lunchBill, revision, dev.valnook.domain.model.BillType.REFUND,
             dev.valnook.domain.model.SettlementDraft(clock.millis() + 1_000, 1_000, cash, 1_000)))
@@ -99,6 +100,8 @@ class WebAdminReadRepositoryTest {
         assertEquals("Synthetic lunch", expense.bill?.note)
         assertEquals(food, expense.bill?.categoryId); assertEquals(lunch, expense.bill?.subCategoryId)
         assertEquals("Synthetic lunch", bills.single { it.bill?.type == "REFUND" }.bill?.parentNote)
+        // The refund carries its bill's tags, as on the bills page.
+        assertEquals(listOf(listOf(tag), listOf(tag)), bills.map { it.bill?.tagIds })
         // The opening balance is a hand-made adjustment: CASH, with no bill.
         val manual = repository.records(WebRecordFilter(kind = WebRecordKind.CASH, pageSize = 50)).items
         assertTrue(manual.isNotEmpty() && manual.all { it.bill == null && it.action != "BILL" })

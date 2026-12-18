@@ -10,7 +10,7 @@ import dev.valnook.domain.model.OperationResult
 import kotlinx.coroutines.flow.StateFlow
 
 const val WEB_API_VERSION = 1
-const val WEB_ASSET_VERSION = 3
+const val WEB_ASSET_VERSION = 4
 const val WEB_DEFAULT_PORT = 8765
 
 enum class WebAdminPhase { CLOSED, WAITING, ACTIVE }
@@ -62,9 +62,12 @@ object UnavailableWebAdminService : WebAdminService {
 /** BILL is the cash a bill moved (its own side, a transfer's receiving side, or a deleted bill's); CASH is all other cash. */
 enum class WebRecordKind { CASH, DEPOSIT, TRADE, BILL }
 
-/** The bill behind a BILL record, to name it as the bills page does; [parentNote] is a refund's or reimbursement's expense. */
+/**
+ * The bill behind a BILL record, to name it as the bills page does; [parentNote] is a refund's or reimbursement's expense.
+ * [tagIds] are the bill's tags, a refund's or reimbursement's being its expense's, in no particular order.
+ */
 data class WebRecordBill(val type: String, val note: String, val categoryId: Long?, val subCategoryId: Long?,
-    val transferKind: String?, val counterparty: String, val parentNote: String?)
+    val transferKind: String?, val counterparty: String, val parentNote: String?, val tagIds: List<Long> = emptyList())
 
 data class WebRecord(
     val kind: WebRecordKind,

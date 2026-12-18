@@ -13,6 +13,13 @@ export function catTitle(b) {
   const top = categoryName(category(b.categoryId)), sub = categoryName(category(b.subCategoryId));
   return top && sub ? `${top}-${sub}` : sub || top || "";
 }
+/** Every tag, hidden ones included; a bill's tags in the app's order. A tag deleted since the page loaded is left out. */
+export const billTag = id => state.billTags?.find(x => x.id === id);
+export const tagsOf = ids => (ids || []).map(billTag).filter(Boolean).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+/** "#name" in the tag's colour, as the app's tag pill; a button when it does something. */
+export const tagPill = (tag, attrs = {}) => el(attrs.onclick ? "button" : "span",
+  { class: `btag c-${tag.color || "grey"}`, ...(attrs.onclick ? { type: "button" } : {}), ...attrs }, `#${tag.name}`);
+const tagNames = list => list.map(x => x.name).join(state.locale.startsWith("zh") ? "、" : ", ");
 export function catIcon(icon, color, size = "") {
   return el("span", { class: `cat-icon c-${color || "grey"} ${size}` }, sym(icon || "circle-question", size === "lg" ? "" : "sm"));
 }
@@ -91,10 +98,13 @@ function where(b, accounts) {
 
 /* ---------- Page ---------- */
 const PAGE = 80;
-const active = () => { const f = state.bills; return !!(f.type || f.cat || f.sub || f.counted || f.q); };
+const active = () => { const f = state.bills; return !!(f.type || f.cat || f.sub || f.counted || f.tag || f.q); };
 function query(ym) {
   const f = state.bills, p = new URLSearchParams({ month: ym });
+  // A tag deleted or merged away on the phone leaves the filter, not an empty list nobody can clear.
+  if (f.tag && f.tag !== "none" && !billTag(Number(f.tag))) f.tag = "";
   if (f.type) p.set("type", f.type); if (f.cat) p.set("categoryId", f.cat); if (f.sub) p.set("cashAccountId", f.sub);
+  if (f.tag) p.set("tag", f.tag);
   if (f.counted) p.set("counted", f.counted); if (f.q.trim()) { p.set("query", f.q.trim()); if (f.scope === "all") p.set("scope", "all"); }
   return `/api/v1/bills?${p}`;
 }
@@ -183,18 +193,23 @@ function filterBar(ym, data) {
   acc.setAttribute("aria-label", t("filterAccount")); acc.addEventListener("change", () => set({ sub: acc.value }));
   const counted = select("counted", [{ value: "", label: t("countedAll") }, { value: "true", label: t("countedYes") }, { value: "false", label: t("countedNo") }], f.counted);
   counted.setAttribute("aria-label", t("filterCounted")); counted.addEventListener("change", () => set({ counted: counted.value }));
+  // Hidden tags are offered too: their bills keep them.
+  const tagList = tagsOf((state.billTags || []).map(x => x.id));
+  const tag = tagList.length || f.tag ? select("tag", [{ value: "", label: t("allTags") }, { value: "none", label: t("untagged") },
+    ...tagList.map(x => ({ value: x.id, label: `#${x.name}` }))], f.tag) : null;
+  if (tag) { tag.setAttribute("aria-label", t("filterTag")); tag.addEventListener("change", () => set({ tag: tag.value })); }
   const scope = seg([{ value: "month", label: t("thisMonthShort") }, { value: "all", label: t("allMonths") }], f.scope, v => set({ scope: v }), "sm");
   scope.setAttribute("aria-label", t("searchScope")); scope.hidden = !f.q.trim();
   let timer;
   const search = el("label", { class: "search" }, sym("search", "sm"),
     el("input", { type: "search", placeholder: t("searchNotes"), value: f.q, "aria-label": t("searchNotes"),
       oninput: e => { f.q = e.target.value; scope.hidden = !f.q.trim(); clear.hidden = !active(); clearTimeout(timer); timer = setTimeout(redraw, 250); } }));
-  const clear = btn(t("clearFilters"), () => set({ type: "", cat: "", sub: "", counted: "", q: "", scope: "month" }), "ghost sm", "filter_x");
+  const clear = btn(t("clearFilters"), () => set({ type: "", cat: "", sub: "", counted: "", tag: "", q: "", scope: "month" }), "ghost sm", "filter_x");
   clear.hidden = !active();
   return el("div", { class: "filters", role: "search" },
     chip("", t("all")), chip("EXPENSE", t("expense")), chip("INCOME", t("income")), chip("TRANSFER", t("transfer")), el("span", { class: "gap6" }),
     el("label", { class: "chip field-chip" }, sym("shapes", "sm"), cat), el("label", { class: "chip field-chip" }, sym("accounts", "sm"), acc),
-    el("label", { class: "chip field-chip" }, counted), clear, el("span", { class: "grow" }), scope, search);
+    el("label", { class: "chip field-chip" }, counted), tag ? el("label", { class: "chip field-chip" }, tag) : null, clear, el("span", { class: "grow" }), scope, search);
 }
 
 function billList(ym, data, selected, accounts) {
@@ -240,13 +255,21 @@ function billRow(b, selected, ym, accounts) {
   const month = ymOf(b.occurredAtMs);
   return rowKeys(el("div", { class: `row cols-records ${spent ? "spent" : ""}`, role: "option", "data-key": String(b.id), "aria-selected": String(b.id === selected) },
     catIcon(ic.icon, ic.color),
-    el("div", { class: "min0" }, el("div", { class: "rec-title" }, el("strong", { text: billTitle(b) }),
+    el("div", { class: "min0" }, el("div", { class: "rec-title" }, el("strong", { text: billTitle(b) }), rowTags(b),
       b.imageCount ? el("span", { class: "clip", title: tn("imageCount", b.imageCount) }, sym("paperclip", "sm"), String(b.imageCount)) : null),
       el("div", { class: "rec-sub", text: details.join(" · ") })),
     el("div", { class: "rec-amt" }, el("strong", { class: `mask ${amountTone(b)}`, text: signed(b) }),
       Number(b.discount) > 0 ? el("div", { class: "sub gain" }, `${t("discountShort")} `, el("span", { class: "mask", text: plain(b, b.discount) })) : null,
       tg.length ? el("div", { class: "sub" }, joined(b, tg)) : null)),
   () => go(selected === b.id ? `bills/${ym}` : `bills/${month}/${b.id}`));
+}
+
+/** Beside the title, as in the app's row: the first two tags and how many more; hovering names them all. */
+function rowTags(b) {
+  const list = tagsOf(b.tagIds);
+  if (!list.length) return null;
+  return el("span", { class: "btags", title: tagNames(list) }, list.slice(0, 2).map(x => tagPill(x)),
+    list.length > 2 ? el("span", { class: "btag-more", text: `+${list.length - 2}` }) : null);
 }
 
 /* ---------- Detail ---------- */
@@ -273,6 +296,10 @@ function billDetail(data, accounts) {
     if (b.reimbursable) rows.push([t("reimbursementLabel"), el("span", {}, t(`reimburse_${b.reimburseState}`),
       b.reimburseState === "PENDING" || b.reimburseState === "PARTIAL" ? [` · ${t("leftToReceive")} `, money(b.remaining, b.currencyCode)] : null)], [t("payer"), b.counterparty || t("notFilled")]);
   }
+  // A tag lists the month's bills with it, as the filter does.
+  const billTags = tagsOf(b.tagIds);
+  if (billTags.length) rows.push([t("tags"), el("span", { class: "tag-row" }, billTags.map(x => tagPill(x, { title: t("filterByTag").replace("{name}", x.name),
+    onclick: () => { Object.assign(state.bills, { tag: String(x.id), shown: PAGE, day: "" }); go(`bills/${state.bills.month}`); } })))]);
   if (b.imageCount) rows.push([t("images"), tn("imagesOnPhone", b.imageCount)]);
   if (b.note && billTitle(b) !== b.note) rows.push([t("note"), b.note, true]);
   const mini = (x, title) => { const i = billIcon(x), m = ymOf(x.occurredAtMs);
