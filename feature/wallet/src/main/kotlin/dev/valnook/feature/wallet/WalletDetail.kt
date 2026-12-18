@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
@@ -84,7 +85,9 @@ import java.time.*
             }
         }) {
             val viewportHeight=with(LocalDensity.current){maxHeight.roundToPx()}
-            val panelMotion=Modifier.graphicsLayer{val motion=frame();translationY=viewportHeight*motion.panelOffset}
+            // Moved where it is laid out, not only where it is drawn: the panel works out the page's light under it from
+            // its place, which a drawing offset would leave behind.
+            val panelMotion=Modifier.offset{IntOffset(0,(viewportHeight*frame().panelOffset).roundToInt())}
             val width=(maxWidth-48.dp).coerceAtMost(440.dp).coerceAtMost(maxHeight*.7f)
             val headerHeight=width/WalletRules.ASPECT+24.dp
             val headerPx=with(LocalDensity.current){headerHeight.toPx()}
@@ -126,7 +129,8 @@ import java.time.*
                         indication=null,enabled=returnEnabled&&cardTappable&&squareOnFront&&!privateState.desiredBack,
                         onClickLabel=stringResource(R.string.wallet_back_wallet),onClick=onReturn),returnEnabled,{glow()*glowFade()},::glowFade)
                 }
-                GlassSurface(Modifier.fillMaxWidth().weight(1f,fill=false).padding(horizontal=16.dp).then(panelMotion),RoundedCornerShape(panelCorner),tintAlpha=1f) {
+                GlassSurface(Modifier.fillMaxWidth().weight(1f,fill=false).padding(horizontal=16.dp).then(panelMotion),RoundedCornerShape(panelCorner),tintAlpha=1f,
+                    prominent=true) {
                     // Cards in the panel take a deeper colour than it, as on the page background.
                     CompositionLocalProvider(LocalGlassInset provides true) {
                     // The panel arrives solid; only its content fades in as it nears its place, and out as it leaves.

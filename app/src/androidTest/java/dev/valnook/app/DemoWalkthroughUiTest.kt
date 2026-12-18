@@ -16,6 +16,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.ValnookRoot
+import dev.valnook.feature.settings.AppearanceSettings
 import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.domain.model.AppLanguage
 import dev.valnook.domain.repository.SaveLanguage
@@ -33,6 +34,9 @@ import java.util.Locale
  * Walks the bundled demo in both languages and both themes: every root page, an account, a ledger with notes and a
  * wallet card. Checks that each demo text appears in the chosen language and saves a screenshot of every stop.
  * Also checks that the demo's balance trends are drawn from its daily balances.
+ *
+ * The walks go through the liquid glass on glowing pages, the richest look; the other UI tests show the root in the
+ * classic one.
  */
 @HiltAndroidTest
 class DemoWalkthroughUiTest {
@@ -114,7 +118,7 @@ class DemoWalkthroughUiTest {
             val context = activity.createConfigurationContext(config)
             rule.runOnUiThread { activity.setContent {
                 CompositionLocalProvider(LocalConfiguration provides config, LocalContext provides context) {
-                    ValnookRoot(sessions, webAdmin)
+                    ValnookRoot(sessions, webAdmin, AppearanceSettings(pageGlow = true))
                 }
             } }
             val graph = sessions.session.value.graph

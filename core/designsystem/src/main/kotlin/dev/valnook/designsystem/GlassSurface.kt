@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -96,11 +97,15 @@ fun GlassPage(backdrop: GlassBackdrop?, modifier: Modifier = Modifier, content: 
  * [shown], from 0 to 1, fades the whole surface in, such as a title bar's background as the page scrolls under it.
  * It is read only while drawing, and fades each part as it is drawn rather than the surface as one picture, which
  * would take one more offscreen pass on every frame of the fade.
+ *
+ * A [prominent] surface on the page, at most one a page such as its summary, is a liquid card in the liquid style
+ * (see [LiquidCardSpec]); elsewhere it is an ordinary one.
  */
 @Composable
 fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(20.dp),
     backdrop: GlassBackdrop? = null, tintAlpha: Float = pageCardAlpha(), floating: Boolean = shape != RectangleShape,
-    onClick: (() -> Unit)? = null, shown: (() -> Float)? = null, content: @Composable BoxScope.() -> Unit) {
+    onClick: (() -> Unit)? = null, shown: (() -> Float)? = null, prominent: Boolean = false,
+    content: @Composable BoxScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dialogBlur = LocalGlassDialogBlur.current
     val alpha = when (dialogBlur) { true -> GlassMaterial.panelAlpha; false -> 1f; null -> tintAlpha }
@@ -108,6 +113,10 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
     val sample = if (backdrop != null) rememberGraphicsLayer() else null
     // Without the shader the surface is classic in every respect, shadow and content colours included.
     val liquid = if (drawsLiquid(backdrop)) rememberLiquidGlass(floating).takeIf { it.available } else null
+    val card = if (prominent && backdrop == null) rememberLiquidCard() else null
+    // What a surface over the page stands on when it does not show the page itself (the classic glass, or the
+    // liquid one before the page is recorded): the page's own background, so on a glowing page it is no flat patch.
+    val foundation = if (backdrop != null) rememberPageBackground() else null
     var origin by remember { mutableStateOf(Offset.Zero) }
     val radius = with(LocalDensity.current) { GlassMaterial.blurRadius.toPx() }
     val blur = remember(radius, backdrop) { if (backdrop != null) BlurEffect(radius, radius, TileMode.Clamp) else null }
@@ -116,13 +125,26 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
             this.alpha = shown()
             compositingStrategy = CompositingStrategy.ModulateAlpha
         } else Modifier)
-        .then(if (liquid != null && floating)
-            Modifier.shadow(GlassMaterial.shadow, shape, clip = false, ambientColor = GlassShadow, spotColor = GlassShadow)
-            else Modifier)
+        .then(when {
+            liquid != null && floating ->
+                Modifier.shadow(GlassMaterial.shadow, shape, clip = false, ambientColor = GlassShadow, spotColor = GlassShadow)
+            card != null -> Modifier.shadow(LiquidCardSpec.shadow, shape, clip = false,
+                ambientColor = LiquidCardSpec.shadowColor, spotColor = LiquidCardSpec.shadowColor)
+            else -> Modifier
+        })
         .clip(shape)
         .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-        .then(if (backdrop != null) Modifier.onGloballyPositioned { origin = it.positionInRoot() } else Modifier)
+        .then(if (backdrop != null) Modifier.onGloballyPositioned {
+            origin = it.positionInRoot()
+            foundation?.origin = it.positionInWindow()
+        } else Modifier)
+        .then(if (card != null) Modifier.onGloballyPositioned { card.origin = it.positionInWindow() } else Modifier)
         .drawWithContent {
+            if (card != null) {
+                with(card) { draw(shape) }
+                drawContent()
+                return@drawWithContent
+            }
             if (liquid != null && backdrop != null && sample != null &&
                 with(liquid) { draw(backdrop, sample, origin, shape) }) {
                 drawContent()
@@ -130,7 +152,7 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
             }
             // Keep the material tint and the blurred scene contribution independent.
             // An opaque foundation prevents the unblurred page leaking through overlays.
-            if (backdrop != null) drawRect(colors.background)
+            if (foundation != null) with(foundation) { draw() }
             drawRect(tint)
             if (backdrop != null && sample != null && backdrop.generation > 0 && size.width > 0 && size.height > 0) {
                 val overscan = ceil(radius * 2).toInt()
@@ -146,9 +168,13 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
             }
             drawContent()
         }
-    // Only the few surfaces over the page tell their content what they are; a card stays as cheap as it was.
-    if (backdrop == null) Box(surface, content = content)
-    else CompositionLocalProvider(LocalOnLiquidGlass provides (liquid != null)) { Box(surface, content = content) }
+    // Only the few surfaces over the page, and the liquid card, tell their content what they are; a card stays as
+    // cheap as it was.
+    when {
+        card != null -> CompositionLocalProvider(LocalOnLiquidCard provides true) { Box(surface, content = content) }
+        backdrop == null -> Box(surface, content = content)
+        else -> CompositionLocalProvider(LocalOnLiquidGlass provides (liquid != null)) { Box(surface, content = content) }
+    }
 }
 
 private val GlassShadow = Color.Black.copy(alpha = 0.5f)
@@ -189,7 +215,7 @@ fun Modifier.pageHeaderBackground(background: PageHeaderBackground): Modifier =
 @Composable
 fun GlassCard(modifier: Modifier = Modifier, prominent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit) {
-    GlassSurface(modifier.fillMaxWidth(), RoundedCornerShape(if (prominent) 24.dp else 18.dp)) {
+    GlassSurface(modifier.fillMaxWidth(), RoundedCornerShape(if (prominent) 24.dp else 18.dp), prominent = prominent) {
         Column(content = content)
     }
 }

@@ -63,7 +63,7 @@ fun BillStatsPage(vm: BillStatsViewModel, expense: Boolean, onCategory: ((Long?,
     val base = state.base?.code
     val colors = MaterialTheme.colorScheme
     val palette = LocalGainLossPalette.current
-    GlassCard {
+    GlassCard(prominent = true) {
         Column(Modifier.fillMaxWidth().padding(Space.cardInset).testTag("bill-stats-summary"),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(if (expense) R.string.stats_total_expense else R.string.stats_total_income),

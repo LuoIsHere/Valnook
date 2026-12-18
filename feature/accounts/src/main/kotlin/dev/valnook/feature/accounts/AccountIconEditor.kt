@@ -1,6 +1,5 @@
 package dev.valnook.feature.accounts
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -37,11 +36,13 @@ internal fun AccountIconEditor(state: AccountEditUiState, enabled: Boolean,
                 AccountAvatar(state.icon.symbol, state.icon.imageKey, size = 76.dp, preview = state.iconImage,
                     modifier = Modifier.testTag("account-icon-preview"))
             }
-            if (enabled) Surface(Modifier.align(Alignment.BottomEnd).size(26.dp), shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(2.dp, MaterialTheme.colorScheme.background)) {
-                Box(contentAlignment = Alignment.Center) {
-                    FaIcon(FaIcons.pen, null, Modifier.size(11.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+            // A ring of the page itself sets the pen apart from the avatar, glowing page included.
+            if (enabled) Box(Modifier.align(Alignment.BottomEnd).size(26.dp).clip(CircleShape)
+                .pageBackground(rememberPageBackground()).padding(2.dp)) {
+                Surface(Modifier.fillMaxSize(), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Box(contentAlignment = Alignment.Center) {
+                        FaIcon(FaIcons.pen, null, Modifier.size(11.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }

@@ -99,7 +99,7 @@ import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
-import dev.valnook.designsystem.glassSource
+import dev.valnook.designsystem.GlassPage
 import dev.valnook.designsystem.rememberGlassBackdrop
 import dev.valnook.designsystem.rememberPageHeaderBackground
 import dev.valnook.domain.ai.AiFeatures
@@ -518,10 +518,12 @@ private fun SessionRoot(
                 val direction = LocalLayoutDirection.current
                 val viewportPadding = if (glassTop) PaddingValues(
                     start = padding.calculateLeftPadding(direction), end = padding.calculateRightPadding(direction)) else padding
+                // The page's background fills the whole window behind the bars, the insets and the keyboard, once, and
+                // is what the glass shows.
+                GlassPage(if (glassTop) backdrop else null, Modifier.fillMaxSize()) {
                 // Edge-to-edge windows are not resized for the keyboard; keep every page viewport above it.
                 Box(Modifier.fillMaxSize().padding(viewportPadding).consumeWindowInsets(padding).imePadding()
-                    .then(if (glassTop) Modifier.glassSource(backdrop) else Modifier)
-                    .background(MaterialTheme.colorScheme.background).testTag("page-viewport")) {
+                    .testTag("page-viewport")) {
                     NavDisplay(backStack = stack, onBack = back, sizeTransform = null,
                         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(),
                             rememberViewModelStoreNavEntryDecorator()),
@@ -630,6 +632,7 @@ private fun SessionRoot(
                                 { stack.last() }, updateNavigationToolbar, updateFxToolbar, { currentAppearance },
                                 onAppearanceChange)
                         })
+                }
                 }
             }
         }

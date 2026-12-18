@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.PageLoading
+import dev.valnook.designsystem.pageBackground
+import dev.valnook.designsystem.rememberPageBackground
 import dev.valnook.designsystem.headerDrag
 import dev.valnook.designsystem.rememberHeaderCollapse
 import dev.valnook.designsystem.PageFailure
@@ -64,7 +66,6 @@ fun AccountDetailContent(accountId: Long, name: String, note: String, total: Con
     depositContent: @Composable () -> Unit, investmentContent: @Composable () -> Unit, onTitleReserve: (Int) -> Unit = {}) {
     val collapse = rememberHeaderCollapse(accountId)
     var selected by rememberSaveable(accountId) { mutableStateOf(initialSection) }
-    val background = MaterialTheme.colorScheme.background
     val names = mapOf(
         AccountDetailSection.ACCOUNTS to stringResource(R.string.accounts_accounts),
         AccountDetailSection.DEPOSITS to stringResource(R.string.account_tab_deposits),
@@ -80,10 +81,12 @@ fun AccountDetailContent(accountId: Long, name: String, note: String, total: Con
         // the finger sideways, each keeping its own scroll position.
         SwipeTabs(AccountDetailSection.entries, selected, { selected = it },
             label = { "${names.getValue(it)} ${sections.getValue(it).count}" },
-            modifier = Modifier.fillMaxWidth().weight(1f).background(background).testTag("account-detail-pages"),
-            tabRowModifier = Modifier.background(background).headerDrag(collapse).testTag("account-detail-tabs"),
+            modifier = Modifier.fillMaxWidth().weight(1f).pageBackground(rememberPageBackground())
+                .testTag("account-detail-pages"),
+            tabRowModifier = Modifier.pageBackground(rememberPageBackground()).headerDrag(collapse)
+                .testTag("account-detail-tabs"),
             optionModifier = { Modifier.testTag("account-section-${it.name}") }, key = { it.name },
-            above = { SectionTotal(sections, selected, background, collapse) }) { section ->
+            above = { SectionTotal(sections, selected, collapse) }) { section ->
             when (section) {
                 AccountDetailSection.ACCOUNTS -> cashContent(cashSlot)
                 AccountDetailSection.DEPOSITS -> depositContent()
@@ -95,10 +98,10 @@ fun AccountDetailContent(accountId: Long, name: String, note: String, total: Con
 
 /** With assets in more than one section, the selected one's total; with one only, it would repeat the balance above. */
 @Composable private fun SectionTotal(sections: Map<AccountDetailSection, AccountSectionSummary>, selected: AccountDetailSection,
-    background: androidx.compose.ui.graphics.Color, collapse: dev.valnook.designsystem.HeaderCollapse) {
+    collapse: dev.valnook.designsystem.HeaderCollapse) {
     if (sections.values.count { it.total.amount.signum() != 0 } > 1) {
         val sectionTotal = sections.getValue(selected).total
-        Row(Modifier.fillMaxWidth().background(background).headerDrag(collapse)
+        Row(Modifier.fillMaxWidth().pageBackground(rememberPageBackground()).headerDrag(collapse)
             .padding(horizontal = 16.dp, vertical = 6.dp).testTag("account-section-total"),
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.account_section_total), Modifier.weight(1f),

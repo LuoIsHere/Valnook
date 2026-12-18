@@ -10,16 +10,12 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -95,11 +91,8 @@ internal class LiquidGlass(
     // Null on a device whose graphics driver rejects the shader: the surface then keeps the classic drawing.
     private val shader = runCatching {
         RuntimeShader(LIQUID_GLASS_SHADER).apply {
-            setFloatUniform("saturation", spec.saturation)
-            setFloatUniform("tint", tint.red, tint.green, tint.blue, tint.alpha)
-            setFloatUniform("lumaFloor", if (dark) 0f else spec.lightFloor)
-            setFloatUniform("lumaCeiling", if (dark) spec.darkCeiling else 1f)
-            setFloatUniform("glow", spec.rimGlow)
+            setTone(spec.saturation, tint, if (dark) 0f else spec.lightFloor, if (dark) spec.darkCeiling else 1f)
+            setFloatUniform("rimGlow", spec.rimGlow)
         }
     }.getOrNull()
     val available get() = shader != null
@@ -136,18 +129,9 @@ internal class LiquidGlass(
             scale(scale, scale, Offset.Zero) { translate(delta.x + left, delta.y + top) { drawLayer(backdrop.layer) } }
         }
         translate(-left, -top) { scale(1f / scale, 1f / scale, Offset.Zero) { drawLayer(sample) } }
-        if (bend) rim(shape)
+        // At full sharpness: the sample under it is half size.
+        if (bend) glassHighlight(shape, if (dark) GlassHighlight.FloatingDark else GlassHighlight.FloatingLight)
         return true
-    }
-
-    /** A hairline of light along the edge, at full sharpness: the sample under it is half size. */
-    private fun DrawScope.rim(shape: Shape) {
-        val stroke = 1.dp.toPx()
-        val inner = shape.createOutline(Size(size.width - stroke, size.height - stroke), layoutDirection, this)
-        val brush = Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.26f else 0.75f),
-            0.5f to Color.White.copy(alpha = 0.04f), 1f to Color.White.copy(alpha = if (dark) 0.10f else 0.35f),
-            endY = size.height - stroke)
-        translate(stroke / 2, stroke / 2) { drawOutline(inner, brush, style = Stroke(stroke)) }
     }
 
     private fun effect(shader: RuntimeShader, blur: Float, x: Float, y: Float, width: Float, height: Float, corner: Float,
@@ -174,20 +158,14 @@ internal class LiquidGlass(
  * layer's pixels. A circle and a capsule are rounded rectangles whose radius is half their height; with [band] 0
  * nothing is bent, as for a bar.
  */
-private const val LIQUID_GLASS_SHADER = """
+private const val LIQUID_GLASS_SHADER = ROUNDED_EDGE_SKSL + GLASS_TONE_SKSL + """
 uniform shader content;
 uniform float2 origin;
 uniform float2 size;
 uniform float radius;
 uniform float band;
 uniform float shift;
-uniform float saturation;
-uniform float4 tint;
-uniform float lumaFloor;
-uniform float lumaCeiling;
-uniform float glow;
-
-const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
+uniform float rimGlow;
 
 half4 main(float2 xy) {
     float2 uv = xy;
@@ -195,8 +173,8 @@ half4 main(float2 xy) {
     if (band > 0.0) {
         float2 extent = size * 0.5;
         float2 p = xy - origin - extent;
-        float2 corner = abs(p) - extent + float2(radius);
-        float edge = length(max(corner, float2(0.0))) + min(max(corner.x, corner.y), 0.0) - radius;
+        float2 corner;
+        float edge = roundedEdge(p, extent, radius, corner);
         rim = clamp(1.0 + edge / band, 0.0, 1.0);
         if (rim > 0.0) {
             float2 normal = (corner.x > 0.0 && corner.y > 0.0) ? corner / max(length(corner), 0.0001)
@@ -206,17 +184,7 @@ half4 main(float2 xy) {
             uv = xy - normal * ((1.0 - sqrt(1.0 - rim * rim)) * shift);
         }
     }
-    float3 rgb = content.eval(uv).rgb;
-    rgb = clamp(mix(float3(dot(rgb, LUMA)), rgb, saturation), 0.0, 1.0);
-    float3 light = pow(mix(rgb, tint.rgb, tint.a), float3(2.2));
-    float luminance = dot(light, LUMA);
-    if (lumaFloor > 0.0) {
-        light += float3(1.0 - (1.0 - lumaFloor) * (1.0 - pow(luminance, 1.0 / (1.0 - lumaFloor))) - luminance);
-    }
-    if (lumaCeiling < 1.0) {
-        light *= lumaCeiling * (1.0 - pow(1.0 - luminance, 1.0 / lumaCeiling)) / max(luminance, 0.0001);
-    }
-    light += float3(glow * rim * rim * rim);
-    return half4(pow(clamp(light, 0.0, 1.0), float3(1.0 / 2.2)), 1.0);
+    float3 light = glassTone(content.eval(uv).rgb) + float3(rimGlow * rim * rim * rim);
+    return half4(encode(light), 1.0);
 }
 """

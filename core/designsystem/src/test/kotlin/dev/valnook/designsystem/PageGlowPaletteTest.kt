@@ -43,6 +43,42 @@ class PageGlowPaletteTest {
         check("dark", PageGlowPalette.dark, darkPage, darkText, darkCard)
     }
 
+    @Test fun negative_amounts_on_the_page_keep_their_contrast_on_every_light() {
+        // ValnookTheme's red, for losses and debts, written on the page itself in the accounts list.
+        listOf(Triple(PageGlowPalette.light, lightPage, 0xFFC62828), Triple(PageGlowPalette.dark, darkPage, 0xFFFF737D))
+            .forEach { (lights, page, red) ->
+                lights.forEach { light ->
+                    val glow = mix(channels(page), channels(light.color), PageGlowPalette.STRENGTH.toDouble())
+                    val onPage = contrast(glow, channels(red))
+                    assertTrue("red on the light ${light.color.toString(16)}: $onPage", onPage >= 4.5)
+                }
+            }
+    }
+
+    @Test fun the_weakest_text_keeps_its_contrast_on_a_liquid_card_over_every_light() {
+        val spec = LiquidGlassSpec()
+        fun checkCard(name: String, lights: List<PageGlowPalette.Light>, page: Long, text: Long, tint: Long,
+            tintAlpha: Float, sheen: Float, floor: Float, ceiling: Float) {
+            // The centre of each light, and the plain page, where the card is nearly solid.
+            val unders = lights.map {
+                mix(channels(page), channels(it.color), PageGlowPalette.STRENGTH.toDouble()) to tintAlpha
+            } + listOf(channels(page) to LiquidCardSpec.PLAIN_TINT)
+            unders.forEach { (under, alpha) ->
+                val toned = LiquidGlassTone.apply(FloatArray(3) { under[it].toFloat() }, LiquidCardSpec.SATURATION,
+                    FloatArray(3) { channels(tint)[it].toFloat() }, alpha, floor, ceiling)
+                // The sheen at its strongest, at the top of the card.
+                val card = mix(DoubleArray(3) { toned[it].toDouble() }, doubleArrayOf(1.0, 1.0, 1.0), sheen.toDouble())
+                val onCard = contrast(card, channels(text))
+                assertTrue("$name text on a liquid card: $onCard", onCard >= 4.5)
+            }
+        }
+        checkCard("light", PageGlowPalette.light, lightPage, lightText, 0xFFFFFFFF, LiquidCardSpec.LIGHT_TINT,
+            LiquidCardSpec.LIGHT_SHEEN, spec.lightFloor, 1f)
+        // The dark card's tint is the theme's low container colour, the ordinary card's own.
+        checkCard("dark", PageGlowPalette.dark, darkPage, darkText, darkCard, LiquidCardSpec.DARK_TINT,
+            LiquidCardSpec.DARK_SHEEN, 0f, spec.darkCeiling)
+    }
+
     @Test fun both_themes_place_their_lights_alike() {
         // One picture in two palettes: changing the theme must not move the lights.
         PageGlowPalette.light.zip(PageGlowPalette.dark).forEach { (light, dark) ->

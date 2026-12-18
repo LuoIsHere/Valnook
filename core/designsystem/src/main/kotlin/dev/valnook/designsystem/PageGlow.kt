@@ -52,11 +52,20 @@ internal object PageGlowPalette {
     val dark = listOf(Light(0.02f, 0.06f, 0.95f, 0xFF22306A), Light(1.05f, 0.44f, 0.80f, 0xFF3C2460),
         Light(0.12f, 0.98f, 0.95f, 0xFF0E3B44))
 
-    /** How far a light replaces the page colour at its centre. */
-    const val STRENGTH = 0.9f
+    /**
+     * How far a light replaces the page colour at its centre. No more: the red of a negative amount, written straight
+     * on the page, keeps 4.5:1 on the light theme's lights up to here (see the test).
+     */
+    const val STRENGTH = 0.75f
 
     /** A card on a glowing page lets this much of the page through; on a plain page it is [GlassMaterial.cardAlpha]. */
     const val CARD_ALPHA = 0.74f
+
+    /** A card inside a liquid card on a glowing page: it lets the card's light through, a little deeper than the card. */
+    const val INSET_CARD_ALPHA = 0.60f
+
+    /** The lights for a theme whose page is [base]. */
+    fun lightsFor(base: Color): List<Light> = if (base.luminance() < 0.5f) dark else light
 }
 
 /**
@@ -69,16 +78,7 @@ class PageBackground internal constructor(internal val color: Color, lights: Lis
     // Null without lights, and on a device whose graphics driver rejects the shader: the page is then plain.
     private val shader = lights?.takeIf { window.width > 0 && window.height > 0 }?.let {
         runCatching {
-            RuntimeShader(PAGE_GLOW_SHADER).apply {
-                setFloatUniform("size", window.width.toFloat(), window.height.toFloat())
-                setFloatUniform("base", color.red, color.green, color.blue)
-                setFloatUniform("strength", PageGlowPalette.STRENGTH)
-                it.forEachIndexed { index, light ->
-                    val tone = Color(light.color)
-                    setFloatUniform("place$index", light.x, light.y, light.radius)
-                    setFloatUniform("color$index", tone.red, tone.green, tone.blue)
-                }
-            }
+            RuntimeShader(PAGE_GLOW_SHADER).apply { setPageGlow(color, it, PageGlowPalette.STRENGTH, window) }
         }.getOrNull()
     }
     private val brush = shader?.let(::ShaderBrush)
@@ -99,8 +99,7 @@ fun rememberPageBackground(): PageBackground {
     val glow = pageGlows()
     val window = LocalWindowInfo.current.containerSize
     return remember(color, glow, window) {
-        val lights = if (color.luminance() < 0.5f) PageGlowPalette.dark else PageGlowPalette.light
-        PageBackground(color, lights.takeIf { glow }, window)
+        PageBackground(color, PageGlowPalette.lightsFor(color).takeIf { glow }, window)
     }
 }
 
@@ -117,39 +116,23 @@ fun Modifier.pageBackground(background: PageBackground): Modifier =
 
 /**
  * The alpha of a surface that lies on the page, which [GlassSurface] uses unless it is given one. A surface inside an
- * opaque panel, or in a window over the page, has no lights under it and keeps the plain alpha.
+ * opaque panel, or in a window over the page, has no lights under it and keeps the plain alpha; inside a liquid card
+ * it lets that card's light through.
  */
 @Composable
-internal fun pageCardAlpha(): Float =
-    if (pageGlows() && !LocalGlassInset.current) PageGlowPalette.CARD_ALPHA else GlassMaterial.cardAlpha
-
-/**
- * Three lights with a bell-shaped falloff, mixed into the base colour one after the other. The last line spreads each
- * pixel by less than one step of the screen's colour depth, which keeps so slow a gradient from showing as bands.
- */
-private const val PAGE_GLOW_SHADER = """
-uniform float2 size;
-uniform float2 origin;
-uniform float3 base;
-uniform float strength;
-uniform float3 place0;
-uniform float3 place1;
-uniform float3 place2;
-uniform float3 color0;
-uniform float3 color1;
-uniform float3 color2;
-
-float glow(float2 at, float3 place) {
-    float2 offset = at - float2(place.x, place.y * size.y / size.x);
-    return strength * exp(-2.4 * dot(offset, offset) / (place.z * place.z));
+internal fun pageCardAlpha(): Float = when {
+    !pageGlows() -> GlassMaterial.cardAlpha
+    !LocalGlassInset.current -> PageGlowPalette.CARD_ALPHA
+    LocalOnLiquidCard.current -> PageGlowPalette.INSET_CARD_ALPHA
+    else -> GlassMaterial.cardAlpha
 }
 
+/** Three lights with a bell-shaped falloff, mixed into the base colour one after the other. */
+private const val PAGE_GLOW_SHADER = PAGE_GLOW_SKSL + """
+uniform float2 origin;
+
 half4 main(float2 xy) {
-    float2 at = (xy + origin) / size.x;
-    float3 rgb = mix(base, color0, glow(at, place0));
-    rgb = mix(rgb, color1, glow(at, place1));
-    rgb = mix(rgb, color2, glow(at, place2));
-    float grain = fract(52.9829189 * fract(dot(xy + origin, float2(0.06711056, 0.00583715))));
-    return half4(rgb + (grain - 0.5) / 255.0, 1.0);
+    float2 inWindow = xy + origin;
+    return half4(pageColor(inWindow) + grain(inWindow), 1.0);
 }
 """

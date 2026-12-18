@@ -174,6 +174,80 @@ class GlassUiTest {
     }
 
     /**
+     * The glowing page shows its three lights where the page itself shows (left, right and bottom edges, outside the
+     * cards, and behind the clear title bar), and turns back to the plain colour when the glow is off.
+     */
+    @Test fun a_glowing_page_shows_its_lights_and_turns_plain_without_them() {
+        val appearance = mutableStateOf(AppearanceSettings(pageGlow = true))
+        scene { ValnookRoot(sessions, webAdmin, appearance.value) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("root-capsule").fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(500)
+        val plain = rule.activity.window.decorView.let { view ->
+            val night = view.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            if (night == android.content.res.Configuration.UI_MODE_NIGHT_YES) 0xFF111113.toInt() else 0xFFF2F2F4.toInt()
+        }
+        fun spots(): List<Int> {
+            val image = rule.onRoot().captureToImage().asAndroidBitmap()
+            val w = image.width
+            val h = image.height
+            return listOf(image.getPixel(2, (h * .06f).toInt()), image.getPixel(w - 3, (h * .44f).toInt()),
+                image.getPixel(2, (h * .97f).toInt())).also {
+                save("glow-${if (appearance.value.pageGlow) "on" else "off"}", image)
+                image.recycle()
+            }
+        }
+        fun distance(a: Int, b: Int) = listOf(16, 8, 0).maxOf { kotlin.math.abs((a shr it and 0xFF) - (b shr it and 0xFF)) }
+        spots().forEachIndexed { index, pixel ->
+            assertTrue("Light $index must show: ${Integer.toHexString(pixel)}", distance(pixel, plain) >= 10)
+        }
+        rule.runOnIdle { appearance.value = AppearanceSettings(pageGlow = false) }
+        rule.mainClock.advanceTimeBy(500)
+        spots().forEachIndexed { index, pixel ->
+            assertTrue("Spot $index must be plain: ${Integer.toHexString(pixel)}", distance(pixel, plain) <= 2)
+        }
+    }
+
+    /**
+     * A page's prominent card is a liquid card under the liquid glass: in the same place on a glowing page it shows the
+     * light under it more clearly than an ordinary card does, and casts a shadow just under its edge (checked on the
+     * light page: on the dark one so faint a shadow is within a step or two).
+     */
+    @Test fun a_prominent_card_shows_the_page_light_more_clearly_than_an_ordinary_one() {
+        for (dark in listOf(false, true)) {
+            fun card(prominent: Boolean): Pair<Int, Int> {
+                scene {
+                    ValnookTheme(dark_theme = dark, glassStyle = GlassStyle.Liquid, pageGlow = true) {
+                        GlassPage(null, Modifier.fillMaxSize().testTag("page")) {
+                            GlassCard(Modifier.padding(start = 16.dp, top = 48.dp, end = 120.dp).height(140.dp)
+                                .testTag("card"), prominent = prominent) {}
+                        }
+                    }
+                }
+                rule.mainClock.advanceTimeByFrame()
+                rule.waitForIdle()
+                val bounds = rule.onNodeWithTag("card").fetchSemanticsNode().boundsInRoot
+                val image = rule.onNodeWithTag("page").captureToImage().asAndroidBitmap()
+                save("card-${if (dark) "dark" else "light"}-${if (prominent) "liquid" else "ordinary"}", image)
+                val inside = image.getPixel(bounds.center.x.toInt(), (bounds.top + bounds.height * .7f).toInt())
+                val below = image.getPixel(bounds.center.x.toInt(), (bounds.bottom + with(rule.density) { 2.dp.toPx() }).toInt())
+                val far = image.getPixel(bounds.center.x.toInt(), (bounds.bottom + with(rule.density) { 40.dp.toPx() }).toInt())
+                image.recycle()
+                fun luma(pixel: Int) = 0.2126 * android.graphics.Color.red(pixel) + 0.7152 * android.graphics.Color.green(pixel) +
+                    0.0722 * android.graphics.Color.blue(pixel)
+                return inside to (luma(far) - luma(below)).toInt()
+            }
+            // The light at the top left is blue in both themes: how far blue leads red tells how much of it shows.
+            fun hue(pixel: Int) = android.graphics.Color.blue(pixel) - android.graphics.Color.red(pixel)
+            val (liquid, shadow) = card(prominent = true)
+            val (ordinary, noShadow) = card(prominent = false)
+            val theme = if (dark) "dark" else "light"
+            assertTrue("$theme: liquid ${Integer.toHexString(liquid)} vs ordinary ${Integer.toHexString(ordinary)}",
+                hue(liquid) > hue(ordinary))
+            if (!dark) assertTrue("$theme: the liquid card casts a shadow ($shadow vs $noShadow)", shadow > noShadow)
+        }
+    }
+
+    /**
      * The liquid glass shows the page under it, colours included, and still keeps the theme's text readable however
      * dark, bright or vivid that page is: the shader's limits hold on the device, not only in the unit test's copy.
      */

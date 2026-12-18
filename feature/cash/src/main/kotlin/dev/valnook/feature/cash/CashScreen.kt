@@ -105,10 +105,10 @@ import java.time.*
         if (reveal) revealPeriod = null
     }
     val collapse=rememberHeaderCollapse("cash-$cashAccountId")
-    val background=MaterialTheme.colorScheme.background
     Column(Modifier.fillMaxSize().nestedScroll(collapse)) {
         CashDetailHeader(collapse,balance,trends[cashAccountId].orEmpty(),on_form,onTitleReserve)
-        LazyColumn(Modifier.fillMaxWidth().weight(1f).background(background).testTag("cash-detail-list"),state=listState,
+        // Opaque, to pass over the chart as the header closes; drawn as the page itself, so it meets it without a seam.
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).pageBackground(rememberPageBackground()).testTag("cash-detail-list"),state=listState,
             contentPadding=pageContentPadding(),verticalArrangement=Arrangement.spacedBy(0.dp)) {
             item(key="info") { CashDetailInfo(balance,ledger.allAccounts,ledger.creditSourceLabels,Modifier.padding(bottom=Space.md)) }
             if(summary!=null)item(key="cycle"){

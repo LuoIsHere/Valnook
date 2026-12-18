@@ -103,7 +103,8 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
     val accountNames = remember(ready.holdings) { ready.holdings.associate { it.position.id to it.account } }
     Column(Modifier.fillMaxSize().nestedScroll(collapse)) {
         InstrumentHeader(collapse, ready, onTitleReserve, vm::openPriceEditor)
-        LazyColumn(Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.background)
+        // Opaque, to pass over the chart as the header closes; drawn as the page itself, so it meets it without a seam.
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).pageBackground(rememberPageBackground())
             .testTag("instrument-detail-list"), state = listState, contentPadding = pageContentPadding()) {
             // Right under the chart while the header is open; scrolls away with the list once it closes.
             if (ready.trend.choosable) item("trend-range") {
