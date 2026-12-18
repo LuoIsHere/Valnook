@@ -22,7 +22,13 @@ import dev.valnook.data.repository.RoomOverview
 import dev.valnook.data.repository.RoomSettings
 import dev.valnook.data.transaction.RoomFinancialCommands
 import dev.valnook.data.transaction.TransactionPoint
+import dev.valnook.data.appearance.SessionAppearanceStore
 import dev.valnook.domain.model.AppLanguage
+import dev.valnook.domain.model.AppThemeMode
+import dev.valnook.domain.model.AppearanceSettings
+import dev.valnook.domain.model.GlassParameter
+import dev.valnook.domain.model.GlassStrength
+import dev.valnook.domain.model.GlassTuning
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.Direction
 import dev.valnook.domain.model.BalanceAccountType
@@ -925,6 +931,59 @@ class BackupPortabilityTest {
         assertNull(target.ai().settings())
     }
 
+    @Test fun the_device_appearance_round_trips_and_an_older_backup_leaves_it() = runBlocking {
+        val custom = GlassTuning.STRONG.with(GlassParameter.BLUR_RADIUS, 2.5f)
+        val carried = AppearanceSettings(theme = AppThemeMode.DARK, pageGlow = true, classicOnPowerSave = false,
+            glassStrength = GlassStrength.LIGHT, customGlass = custom)
+        suspend fun backup(settings: AppearanceSettings): ByteArray {
+            val output = ByteArrayOutputStream()
+            RoomPortabilityEngine(context, database("appearance-source-${UUID.randomUUID()}"), clock, buildInfo(),
+                appearance = SessionAppearanceStore(settings)).createBackup(testOperationId(), output) {}
+            return output.toByteArray()
+        }
+        val tuned = backup(carried)
+        val json = JSONObject(zipText(tuned, "preferences/appearance.json"))
+        assertEquals("DARK", json.getString("theme"))
+        assertEquals("LIGHT", json.getString("glassStrength"))
+        assertEquals("2.5", json.getJSONObject("customGlass").getString(GlassParameter.BLUR_RADIUS.key))
+
+        val device = SessionAppearanceStore(AppearanceSettings.Classic)
+        val target = database("appearance-target")
+        suspend fun restoreOnDevice(bytes: ByteArray) {
+            val targetEngine = RoomPortabilityEngine(context, target, clock, buildInfo(), appearance = device)
+            val staged = targetEngine.prepareRestore(ByteArrayInputStream(bytes), "appearance.val_backup") {}
+            try { targetEngine.commitRestore(staged) {} } finally { targetEngine.close(staged) }
+        }
+        restoreOnDevice(tuned)
+        assertEquals(carried, device.settings.value)
+
+        // Never tuned: no custom values travel, and none come back.
+        val plain = backup(AppearanceSettings())
+        assertTrue(JSONObject(zipText(plain, "preferences/appearance.json")).isNull("customGlass"))
+        restoreOnDevice(plain)
+        assertEquals(AppearanceSettings(), device.settings.value)
+
+        // A backup from before it carried the appearance leaves the device's own.
+        device.save(carried)
+        restoreOnDevice(downgradeToLegacySchema(tuned, 20))
+        assertEquals(carried, device.settings.value)
+
+        // A value outside its range is brought within it; a missing value or an unknown theme is refused.
+        fun edited(edit: JSONObject.() -> Unit) = rewriteArchive(tuned) { files, _ ->
+            files["preferences/appearance.json"] = JSONObject(files.getValue("preferences/appearance.json")
+                .toString(Charsets.UTF_8)).apply(edit).toString().toByteArray()
+        }
+        restoreOnDevice(edited { getJSONObject("customGlass").put(GlassParameter.HOLD_SCALE.key, "9") })
+        assertEquals(GlassParameter.HOLD_SCALE.max, device.settings.value.customGlass!![GlassParameter.HOLD_SCALE])
+        listOf<JSONObject.() -> Unit>({ getJSONObject("customGlass").remove(GlassParameter.TINT.key) },
+            { put("theme", "FUTURE_THEME") }, { remove("pageGlow") }).forEach { edit ->
+            val error = assertThrows(PortabilityException::class.java) {
+                runBlocking { restoreOnDevice(edited(edit)) }
+            }
+            assertEquals(PortabilityErrorCode.INVALID_DATA, error.errorCode)
+        }
+    }
+
     @Test fun the_default_time_choice_and_a_limit_ratio_round_trip_and_a_v16_backup_restores_the_defaults() = runBlocking {
         val source = database("v17-source")
         val commands = RoomFinancialCommands(source, clock)
@@ -1205,6 +1264,9 @@ class BackupPortabilityTest {
                 .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
                     JSONObject(line).apply { remove("price_source") }.toString() + "\n" }.toByteArray()
         }
+        if (version < 21) files["preferences/appearance.json"] = JSONObject(files.getValue("preferences/appearance.json")
+            .toString(Charsets.UTF_8)).apply { listOf("theme", "liquidGlass", "pageGlow", "classicOnPowerSave",
+                "glassStrength", "customGlass").forEach { remove(it) } }.toString().toByteArray()
         if (version < 20) listOf("data/price_history.jsonl" to "close_date",
             "data/instrument_quote_links.jsonl" to "eodhd_currency").forEach { (path, column) ->
             files[path]?.let { bytes -> files[path] = bytes.toString(Charsets.UTF_8).lineSequence().filter { it.isNotBlank() }

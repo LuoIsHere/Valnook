@@ -131,7 +131,7 @@ class GlassTuning private constructor(private val values: FloatArray) {
 
 /**
  * How this device draws the app. Kept on the device, outside the ledgers and the demo, so switching to the demo never
- * changes it.
+ * changes it; a backup carries it, and restoring one brings it back.
  */
 data class AppearanceSettings(
     val theme: AppThemeMode = AppThemeMode.SYSTEM,

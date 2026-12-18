@@ -18,6 +18,7 @@
     <string name="settings_glass_paused_power">Battery Saver is on. The classic look is in use.</string>
     <string name="settings_glass_paused_contrast">High contrast is on in the system settings. The classic look is in use.</string>
     <string name="settings_glass_contrast_note">When high contrast or high-contrast text is on in the system settings, the classic look is always used so that text stays clear.</string>
+    <string name="settings_appearance_local_note">Appearance settings are saved on this device, included in backups and restored with them.</string>
     <string name="settings_glass_strength">Strength</string>
     <string name="settings_glass_strength_light">Light</string>
     <string name="settings_glass_strength_standard">Standard</string>
@@ -71,7 +72,6 @@
     <string name="settings_glass_param_deform_damping_summary">The lower the value, the more the indicator wobbles as it returns to its shape.</string>
     <string name="settings_glass_param_press_scale">Press scale</string>
     <string name="settings_glass_param_press_scale_summary">How much a glass button grows when pressed.</string>
-    <string name="settings_appearance_local_note">Appearance settings are kept on this device only and are not included in backups.</string>
     <string name="settings_appearance_save_failed">Could not save the appearance settings. Try again.</string>
     <string name="settings_load_failed">Could not load settings</string>
     <string name="settings_base_currency">Base currency</string>

@@ -139,8 +139,13 @@ class BackupContractTest {
         listOf("quote_local_state", "instrument_quote_state", "quote_gaps").forEach { assertFalse(it in tables(19)) }
     }
 
+    @Test fun the_device_appearance_needs_no_new_file_from_version_twenty_one() {
+        assertEquals(21, BackupContract.DATA_SCHEMA_VERSION)
+        assertEquals(BackupContract.payloadPathsFor(20), BackupContract.payloadPathsFor(21))
+        assertEquals(BackupContract.tablesFor(20).map { it.path to it.columns }, BackupContract.tablesFor(21).map { it.path to it.columns })
+    }
+
     @Test fun closes_carry_their_day_and_codes_their_currency_from_version_twenty() {
-        assertEquals(20, BackupContract.DATA_SCHEMA_VERSION)
         // No new files, so archives need no new feature either.
         assertEquals(BackupContract.payloadPathsFor(19), BackupContract.payloadPathsFor(20))
         assertFalse("close_date" in columns(19, "instrument_price_history"))

@@ -69,7 +69,9 @@ data class StagedRestore(
      * The price data services' keys [secure] carried, opened like [aiKey], as [dev.valnook.data.quote.QuoteKeysText]
      * writes them. They replace this device's keys when the restore commits; [RoomPortabilityEngine.close] clears them.
      */
-    val quoteKeys: ByteArray? = null
+    val quoteKeys: ByteArray? = null,
+    /** The device appearance the backup carried, put back once the restore commits; null for a backup before it did. */
+    val appearance: dev.valnook.domain.model.AppearanceSettings? = null
 )
 
 internal class ArchiveReader(
@@ -119,6 +121,8 @@ internal class ArchiveReader(
             // Force schema creation before loading the isolated candidate.
             staging.openHelper.writableDatabase
             val counts = loadCandidate(staging, extracted, manifest.dataSchemaVersion)
+            val appearance = if (manifest.dataSchemaVersion < BackupAppearance.SINCE) null
+                else BackupAppearance.read(readAppearance(extracted))
             manifest.files.forEach { declared ->
                 if (counts[declared.path] != declared.recordCount) {
                     throw PortabilityException(PortabilityErrorCode.RECORD_COUNT_MISMATCH)
@@ -141,7 +145,8 @@ internal class ArchiveReader(
                 auditCoverageComplete = metadata.complete_since_start && !metadata.legacy_history_before_start,
                 generationAtPreview = generationAtPreview,
                 workDirectory = work,
-                secure = secure
+                secure = secure,
+                appearance = appearance
             )
         } catch (error: Exception) {
             staging?.close()
@@ -230,7 +235,7 @@ internal class ArchiveReader(
             }
             counts["data/valuation_baselines.jsonl"] = loadValuationBaselines(db, root)
             counts["data/audit_metadata.json"] = loadAuditMetadata(db, root)
-            counts.putAll(loadPreferences(db, root))
+            counts.putAll(loadPreferences(db, root, dataSchemaVersion))
             counts["verification/snapshot_totals.json"] = 1L
             val now = System.currentTimeMillis()
             val local = ContentValues().apply {
@@ -346,15 +351,19 @@ internal class ArchiveReader(
         return 1
     }
 
-    private fun loadPreferences(db: ValnookDatabase, root: File): Map<String, Long> {
+    private fun readAppearance(root: File): Map<*, *> = PortableJson.parse(readTextBounded(
+        BackupSnapshotWriter.safeFile(root, "preferences/appearance.json"), limits.maxPayloadBytes),
+        limits.maxJsonDepth) as? Map<*, *> ?: invalid()
+
+    private fun loadPreferences(db: ValnookDatabase, root: File, dataSchemaVersion: Int): Map<String, Long> {
         val financial = PortableJson.parse(readTextBounded(
             BackupSnapshotWriter.safeFile(root, "preferences/financial.json"), limits.maxPayloadBytes),
             limits.maxJsonDepth) as? Map<*, *> ?: invalid()
-        val appearance = PortableJson.parse(readTextBounded(
-            BackupSnapshotWriter.safeFile(root, "preferences/appearance.json"), limits.maxPayloadBytes),
-            limits.maxJsonDepth) as? Map<*, *> ?: invalid()
+        val appearance = readAppearance(root)
         requireKeys(financial, setOf("settingsPresent", "id", "baseCurrency", "revision", "rates"))
-        requireKeys(appearance, setOf("settingsPresent", "language", "gainLossScheme", "navigationOrder", "navigationVisible"))
+        val dataAppearance = setOf("settingsPresent", "language", "gainLossScheme", "navigationOrder", "navigationVisible")
+        requireKeys(appearance, if (dataSchemaVersion < BackupAppearance.SINCE) dataAppearance
+            else dataAppearance + BackupAppearance.keys)
         val present = financial["settingsPresent"] as? Boolean ?: invalid()
         if (present != (appearance["settingsPresent"] as? Boolean ?: invalid())) invalid()
         if (present) {

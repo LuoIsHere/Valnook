@@ -3,6 +3,7 @@ package dev.valnook.data.portability
 import androidx.room.withTransaction
 import dev.valnook.data.audit.AuditRecorder
 import dev.valnook.data.database.ValnookDatabase
+import dev.valnook.domain.model.AppearanceSettings
 import dev.valnook.domain.portability.PortabilityErrorCode
 import dev.valnook.domain.portability.PortabilityException
 import org.json.JSONArray
@@ -35,7 +36,9 @@ internal class BackupSnapshotWriter(
     private val clock: Clock,
     private val buildInfo: AppBuildInfo,
     private val workRoot: File,
-    private val limits: BackupReadLimits
+    private val limits: BackupReadLimits,
+    /** This device's appearance, which the backup carries beside the data's own appearance keys. */
+    private val appearance: AppearanceSettings
 ) {
     /** Writes the archive; [secure] goes in beside the payload, for an archive that will be encrypted only. */
     suspend fun create(backupId: String, secure: SecureEntries? = null): SnapshotPackage {
@@ -207,6 +210,7 @@ internal class BackupSnapshotWriter(
             put("gainLossScheme", settings?.opt("gain_loss_scheme") ?: "GREEN_GAIN")
             put("navigationOrder", settings?.opt("navigation_order") ?: "ACCOUNTS,WALLET,INVESTMENTS,STATISTICS,SETTINGS")
             put("navigationVisible", settings?.opt("navigation_visible") ?: "ACCOUNTS,WALLET,INVESTMENTS,STATISTICS,SETTINGS")
+            BackupAppearance.write(this, appearance)
         }.toString())
         return mapOf("preferences/financial.json" to 1L, "preferences/appearance.json" to 1L)
     }

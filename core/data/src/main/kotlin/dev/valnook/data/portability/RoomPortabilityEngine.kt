@@ -21,6 +21,8 @@ import dev.valnook.data.encryption.RestoredKey
 import dev.valnook.data.encryption.RestoredKeys
 import dev.valnook.domain.encryption.BackupUnlock
 import dev.valnook.domain.model.AppLanguage
+import dev.valnook.domain.model.AppearanceSettings
+import dev.valnook.domain.model.AppearanceStore
 import dev.valnook.domain.portability.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +50,12 @@ class RoomPortabilityEngine(
     /** Backup encryption of the real data; null for demo and test databases, whose backups stay plain. */
     private val keys: BackupKeyStore? = null,
     /** What encrypted backups carry besides the data; asked only for an encrypted backup. */
-    private val secureSource: SecureBackupSource? = null
+    private val secureSource: SecureBackupSource? = null,
+    /**
+     * The appearance backups carry and a restore puts back; null for tests that leave it out, whose backups carry the
+     * defaults and whose restores leave it alone.
+     */
+    private val appearance: AppearanceStore? = null
 ) {
     private val appContext = context.applicationContext
     private val workRoot = File(appContext.cacheDir, "valnook-portability").also(BackupSnapshotWriter::secureDirectory)
@@ -154,7 +161,8 @@ class RoomPortabilityEngine(
         progress(PortabilityProgress(PortabilityStage.PREPARING_SNAPSHOT))
         val secure = key?.let { secureEntries(it) }
         val value = readSnapshot {
-            BackupSnapshotWriter(it, clock, buildInfo, workRoot, limits).create(backupId, secure)
+            BackupSnapshotWriter(it, clock, buildInfo, workRoot, limits,
+                appearance?.settings?.value ?: AppearanceSettings()).create(backupId, secure)
         }
         try {
             progress(PortabilityProgress(PortabilityStage.VALIDATING_PACKAGE, value.recordCount))
@@ -373,6 +381,11 @@ class RoomPortabilityEngine(
         val restored = staged.restoredKey
         val commit = if (keys == null || restored == null) importer.commit(staged, staged.generationAtPreview)
             else keys.changes.withLock { commitTakingKey(keys, staged, restored) }
+        // The restore stands if the appearance cannot be saved; the device then keeps its own.
+        val restoredAppearance = staged.appearance
+        if (appearance != null && restoredAppearance != null) withContext(NonCancellable) {
+            runCatching { appearance.save(restoredAppearance) }
+        }
         progress(PortabilityProgress(PortabilityStage.COMPLETE, staged.totalRecordCount))
         return RestoreResult(commit.attemptId, commit.datasetGeneration, commit.committedAtUtc)
     }

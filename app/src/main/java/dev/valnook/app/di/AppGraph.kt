@@ -35,6 +35,8 @@ import dev.valnook.data.ai.RoomAiHistory
 import dev.valnook.data.ai.RoomAiService
 import dev.valnook.data.ai.StoreAiPictures
 import dev.valnook.data.ai.UrlConnectionAiTransport
+import dev.valnook.data.appearance.DeviceAppearanceStore
+import dev.valnook.data.appearance.SessionAppearanceStore
 import dev.valnook.data.cloud.CloudBackupCoordinator
 import dev.valnook.data.cloud.createCloudBackupCoordinator
 import dev.valnook.data.database.DATABASE_SCHEMA_VERSION
@@ -188,6 +190,10 @@ internal fun createDatabaseGraph(
     val aiChecks = if (persistentPrivateCards) PreferencesAiCheckStore(context) else MemoryAiCheckStore()
     val aiBalances = if (persistentPrivateCards) PreferencesAiBalanceConsentStore(context) else MemoryAiBalanceConsentStore()
     val quoteKeys = if (persistentPrivateCards) EncryptedQuoteKeyStore(context) else MemoryQuoteKeyStore()
+    // Backups carry this device's appearance; a demo or test database works on a copy a restore there cannot change.
+    val appearance = DeviceAppearanceStore.of(context).let { device ->
+        if (persistentPrivateCards) device else SessionAppearanceStore(device.settings.value)
+    }
     val english = { !appLanguageIsChinese(context) }
     val aiClient = AiClient(aiTransport)
     val ai = RoomAiService(database, aiKeys, aiChecks, clock, english, aiClient, consents = aiBalances)
@@ -226,7 +232,8 @@ internal fun createDatabaseGraph(
         depositPages = deposits,
         maintenance = RoomDataMaintenance(database, clock),
         portability = RoomPortabilityEngine(context, database, clock, buildInfo, keys = backupKeys,
-            secureSource = backupKeys?.let { SensitiveBackupSource(it, walletPrivate, aiKeys, quoteKeys) }),
+            secureSource = backupKeys?.let { SensitiveBackupSource(it, walletPrivate, aiKeys, quoteKeys) },
+            appearance = appearance),
         backupKeys = backupKeys,
         webAdminReads = RoomWebAdminReadRepository(
             database, RoomOverview(database), RoomStatistics(database, clock),

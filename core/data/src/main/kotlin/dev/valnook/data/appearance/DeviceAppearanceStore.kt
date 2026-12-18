@@ -92,3 +92,16 @@ class DeviceAppearanceStore private constructor(context: Context) : AppearanceSt
             enumValues<T>().firstOrNull { it.name == name } ?: default
     }
 }
+
+/**
+ * The appearance a demo or test session works with: a copy of this device's, which backups made there carry, and
+ * which a restore there changes without touching the device's own.
+ */
+class SessionAppearanceStore(initial: AppearanceSettings) : AppearanceStore {
+    private val state = MutableStateFlow(initial)
+    override val settings: StateFlow<AppearanceSettings> = state.asStateFlow()
+    override suspend fun save(next: AppearanceSettings): Boolean {
+        state.value = next
+        return true
+    }
+}
