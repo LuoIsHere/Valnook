@@ -61,7 +61,7 @@ internal fun errorRowKey(field: String): String? = field.substringBefore(':', ""
         { vm.reorderRows(sortKeys); sorting = false }, { sorting = false })
     LaunchedEffect(submission.phase) { if (vm.consumeSuccess()) onBack() }
     if (!state.loaded) {
-        if (state.loadError) TextButton(onClick = vm::reload) { Text(stringResource(R.string.account_edit_load_failed)) } else CircularProgressIndicator()
+        if (state.loadError) PageFailure(stringResource(R.string.account_edit_load_failed), vm::reload) else PageLoading()
         return
     }
     val editable = submission.editable

@@ -1,6 +1,5 @@
 <resources>
     <string name="investment_load_failed">Could not load investments. Try again.</string>
-    <string name="investment_loading">Loading</string>
     <string name="investment_read_failed">Could not load</string>
     <string name="investment_set_base">Set a base currency</string>
     <string name="investment_incomplete">Incomplete · %1$s</string>
@@ -50,7 +49,6 @@
     <string name="investment_history_conflict">The history does not add up after this change: the holding would be negative, or a dividend has no purchase before it. Check the date and quantity.</string>
     <string name="investment_unknown_result">The save hasn\'t been confirmed. Try again; it won\'t be recorded twice.</string>
     <string name="instrument_load_failed">Could not load the instrument</string>
-    <string name="instrument_loading">Loading instrument</string>
     <string name="instrument_name">Name</string>
     <string name="instrument_types_loading">Loading asset classes</string>
     <string name="instrument_types_failed">Could not load asset classes. Go back and try again.</string>
@@ -72,7 +70,6 @@
     <string name="instrument_symbol_locked_error">The symbol was fixed by the first trade and cannot be changed.</string>
     <string name="instrument_price_confirmation_error">After changing currency, check the current price and tick the confirmation box.</string>
     <string name="instrument_library_failed">Could not load the instrument library. Go back and try again.</string>
-    <string name="instrument_library_loading">Loading instrument library</string>
     <string name="instrument_add">Add instrument</string>
     <string name="instrument_manage_types">Manage asset classes</string>
     <string name="instrument_search">Search name or symbol</string>
@@ -140,7 +137,6 @@
     <string name="instrument_not_found">Instrument not found</string>
     <string name="instrument_price_shared_hint">All accounts holding this instrument use this price.</string>
     <string name="instrument_types_failed_short">Could not load asset classes. Go back and try again.</string>
-    <string name="instrument_types_loading_short">Loading asset classes</string>
     <string name="instrument_add_type">Add asset class</string>
     <string name="investment_search">Search name, symbol or currency</string>
     <string name="investment_catalogue">Manage instruments</string>

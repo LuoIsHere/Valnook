@@ -39,8 +39,11 @@ import dev.valnook.domain.money.DecimalRules
     val state by vm.state.collectAsStateWithLifecycle()
     val quoteKeys by vm.quoteKeys.collectAsStateWithLifecycle()
     val current = state as? PortfolioState.Ready
-    if (current == null) { Text(stringResource(if (state == PortfolioState.Failed) R.string.investment_read_failed else R.string.investment_loading))
-        return }
+    if (current == null) {
+        if (state == PortfolioState.Failed) PageFailure(stringResource(R.string.investment_read_failed), vm::reload)
+        else PageLoading()
+        return
+    }
     val positions = current.snapshot.positions.filter { it.account_id == accountId && (if (all) it.isClosed else it.holding_quantity_e8 > 0) }
     val account = current.overview.accounts.firstOrNull { it.account.id == accountId }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant

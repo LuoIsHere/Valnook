@@ -208,6 +208,36 @@ class GlassUiTest {
     }
 
     /**
+     * Every page but the three whose balance moves into it runs under the glass title bar: at rest its first content
+     * starts below the bar, with the bar clear. Content scrolled under it bringing the bar's background in is checked
+     * on the account form below.
+     */
+    @Test fun sub_pages_start_below_the_glass_title_bar() {
+        scene { ValnookRoot(sessions, webAdmin, AppearanceSettings()) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("nav-settings").performClick()
+        val back = rule.activity.getString(R.string.nav_back)
+        for (entry in listOf("settings-appearance", "settings-quick-entry", "settings-fx", "settings-about")) {
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("settings-list").performScrollToNode(hasTestTag(entry))
+            rule.onNodeWithTag(entry).performClick()
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isEmpty() }
+            rule.mainClock.advanceTimeBy(600)
+            rule.waitForIdle()
+            val bar = rule.onNodeWithTag("root-toolbar").fetchSemanticsNode().boundsInWindow
+            val page = rule.onNodeWithTag("page-viewport").fetchSemanticsNode().boundsInWindow
+            assertTrue("$entry: the page runs under the bar", page.top < bar.bottom)
+            val scroller = rule.onAllNodes(hasScrollAction()).onFirst()
+            val first = scroller.onChildren().onFirst().fetchSemanticsNode().boundsInWindow
+            assertTrue("$entry: the first content $first starts below the bar $bar", first.top >= bar.bottom - 1)
+            rule.onNodeWithTag("root-toolbar-background").assertDoesNotExist()
+            save("subpage-$entry", rule.onRoot().captureToImage().asAndroidBitmap())
+            rule.onNodeWithContentDescription(back).performClick()
+            rule.mainClock.advanceTimeBy(600)
+        }
+    }
+
+    /**
      * A page's prominent card is a liquid card under the liquid glass: in the same place on a glowing page it shows the
      * light under it more clearly than an ordinary card does, and casts a shadow just under its edge (checked on the
      * light page: on the dark one so faint a shadow is within a step or two).
@@ -306,14 +336,18 @@ class GlassUiTest {
             rule.onNodeWithTag("subaccount-sheet-done").performClick()
             rule.waitUntil(5_000) { rule.onAllNodesWithTag("subaccount-sheet").fetchSemanticsNodes().isEmpty() }
         }
-        repeat(4) { rule.onNode(hasScrollAction()).performTouchInput { swipeDown(durationMillis = 150) } }
+        // The form runs under the title bar: a pull starts below the bar's hit area.
+        fun pullDown(node: SemanticsNodeInteraction) = node.performTouchInput {
+            swipe(Offset(center.x, height * .35f), Offset(center.x, height * .85f), 150)
+        }
+        repeat(4) { pullDown(rule.onNode(hasScrollAction())) }
         rule.mainClock.advanceTimeBy(500)
         val scroll = rule.onNode(hasScrollAction())
         scroll.performTouchInput { swipeUp(durationMillis = 400) }
         rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("root-toolbar-background").assertExists()
         save("toolbar-form-scrolled", rule.onRoot().captureToImage().asAndroidBitmap())
-        repeat(4) { scroll.performTouchInput { swipeDown(durationMillis = 150) } }
+        repeat(4) { pullDown(scroll) }
         rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("root-toolbar-background").assertDoesNotExist()
         scroll.performTouchInput { swipeUp(durationMillis = 400) }

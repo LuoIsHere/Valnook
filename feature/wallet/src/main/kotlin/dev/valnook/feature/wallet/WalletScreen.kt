@@ -126,7 +126,7 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
     }
     BackHandler(selected!=null && draft==null&&!privateState.editing){returnToOverview()}
     LaunchedEffect(vm){while(true){vm.refreshTime();delay(30_000)}}
-    if(cards==null) { if(failed) HintMessage(stringResource(R.string.wallet_unable_load_cards_reopen_wallet),isError=true) else PageLoading();return }
+    if(cards==null) { if(failed) PageMessage(stringResource(R.string.wallet_unable_load_cards_reopen_wallet),isError=true) else PageLoading();return }
     val holder=rememberSaveableStateHolder()
     SharedTransitionLayout(Modifier.testTag("wallet-scene")) {
         val frame={if(selected==null)WalletSceneFrame.Rest else motion.frame}

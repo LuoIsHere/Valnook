@@ -60,8 +60,8 @@ internal fun positionIn(ready: InstrumentDetailState.Ready, accountId: Long): Lo
     val state by vm.state.collectAsStateWithLifecycle()
     when (val current = state) {
         InstrumentDetailState.Loading -> PageLoading()
-        InstrumentDetailState.Failed -> Text(stringResource(R.string.instrument_load_failed))
-        InstrumentDetailState.Missing -> EmptyState(stringResource(R.string.instrument_not_found))
+        InstrumentDetailState.Failed -> PageMessage(stringResource(R.string.instrument_load_failed), isError = true)
+        InstrumentDetailState.Missing -> PageMessage(stringResource(R.string.instrument_not_found))
         is InstrumentDetailState.Ready -> {
             val choices = accountChoices(current, direction)
             LazyColumn(Modifier.fillMaxSize().testTag("instrument-account-picker"), contentPadding = pageContentPadding()) {

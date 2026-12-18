@@ -1,8 +1,8 @@
 package dev.valnook.app.navigation
 
 import android.content.Context
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import dev.valnook.designsystem.PageLoading
+import dev.valnook.designsystem.PageMessage
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -151,7 +151,7 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
             ClearDataScreen(value, { input -> sessions.clearRealData(value, input) },
                 { scope.launch { sessions.cancelClearChallenge(value) } }, back)
         }
-        if (unavailable) Text(stringResource(dev.valnook.feature.settings.R.string.settings_clear_failed),
-            color = MaterialTheme.colorScheme.error)
+        if (unavailable) PageMessage(stringResource(dev.valnook.feature.settings.R.string.settings_clear_failed), isError = true)
+        else if (challenge == null) PageLoading()
     }
 }

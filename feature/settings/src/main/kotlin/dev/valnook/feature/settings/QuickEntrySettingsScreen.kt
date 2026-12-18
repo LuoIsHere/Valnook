@@ -1,5 +1,6 @@
 package dev.valnook.feature.settings
 
+import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.designsystem.RadioRow
 import dev.valnook.designsystem.SwitchRow
 import androidx.compose.foundation.layout.*
@@ -15,7 +16,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.GlassCard
-import dev.valnook.designsystem.LocalPageBottomSpace
 import dev.valnook.designsystem.SecondaryButton
 import dev.valnook.designsystem.Space
 
@@ -54,7 +54,7 @@ fun QuickEntrySettingsScreen(settings: QuickEntrySettings, aiChat: Boolean, onLa
     onTarget: (QuickLaunchTarget) -> Unit, onShare: (Boolean) -> Unit, onTrashOriginals: (Boolean) -> Unit,
     onAddTile: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().testTag("quick-entry"),
-        contentPadding = PaddingValues(start = Space.md, end = Space.md, top = Space.sm, bottom = Space.md + LocalPageBottomSpace.current),
+        contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item {
             GlassCard {

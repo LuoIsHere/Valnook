@@ -90,7 +90,9 @@ fun AiChatScreen(vm: AiChatViewModel, onEdit: (prefill: String, operation: Strin
         val openedAt = remember { System.currentTimeMillis() }
         val arrived = remember { mutableSetOf<Long>() }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("ai-chat-messages"), list,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            // Starts under the title bar's glass; the bottom is the input bar's.
+            contentPadding = PaddingValues(start = 16.dp, top = Space.md + LocalPageTopSpace.current, end = 16.dp,
+                bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             if (ui.messages.isEmpty() && !ui.sending && pendingElsewhere > 0) item {
                 Box(Modifier.fillMaxWidth().padding(top = Space.lg), contentAlignment = Alignment.Center) {
                     TextButton({ history = true }, Modifier.testTag("ai-chat-pending-elsewhere")) {

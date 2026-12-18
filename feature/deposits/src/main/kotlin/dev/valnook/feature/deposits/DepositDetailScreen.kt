@@ -39,11 +39,8 @@ import java.time.LocalDate
         DepositDetailState.Loading->PageLoading()
         // Gone because it was just deleted here: the page is on its way out, so nothing to explain.
         DepositDetailState.Missing->if(!deletion.deleting&&!deletion.deleted)
-            Box(Modifier.padding(Space.lg)){EmptyState(stringResource(R.string.deposit_unavailable))}
-        DepositDetailState.Failed->Column(Modifier.padding(Space.lg),verticalArrangement=Arrangement.spacedBy(Space.md)) {
-            Text(stringResource(R.string.record_load_error))
-            SecondaryButton(onClick=vm::retry){Text(stringResource(R.string.retry_load))}
-        }
+            PageMessage(stringResource(R.string.deposit_unavailable))
+        DepositDetailState.Failed->PageFailure(stringResource(R.string.record_load_error),vm::retry)
         is DepositDetailState.Ready->DepositDetailContent(current.deposit,today,account_name,
             {on_edit(current.deposit)},{on_close(current.deposit)},on_delete={vm.delete(current.deposit)},
             deleting=deletion.deleting||deletion.deleted,error=deletion.error?.name)

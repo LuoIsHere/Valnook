@@ -264,21 +264,35 @@ fun HintMessage(message: String, modifier: Modifier = Modifier, isError: Boolean
 }
 
 @Composable
-fun PageLoading() {
-    Box(Modifier.fillMaxSize().padding(pageContentPadding()), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-    }
+fun PageLoading() = PageCentre { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }
+
+/** The page could not read what it shows, and [onRetry] reads it again. */
+@Composable
+fun PageFailure(message: String, onRetry: () -> Unit) = PageCentre {
+    HintMessage(message, isError = true)
+    SecondaryButton(onClick = onRetry) { Text(stringResource(R.string.retry_loading)) }
 }
 
 @Composable
-fun PageFailure(message: String, onRetry: () -> Unit) {
+private fun PageCentre(content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().padding(pageContentPadding()), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            HintMessage(message, isError = true)
-            SecondaryButton(onClick = onRetry) { Text(stringResource(R.string.retry_loading)) }
-        }
+/*
+ * A page with nothing to show yet, or nothing to show at all, fills its place with one of these. Each sits in the
+ * middle of the page clear of the bars over it, whichever page it is in, instead of in the top corner under the bar.
+ */
+
+/** The page is still reading what it shows. */
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content)
     }
 }
+
+/**
+ * The page has only a sentence to show: what it was opened for no longer exists, or it failed in a way that trying
+ * again would not change ([isError]).
+ */
+@Composable
+fun PageMessage(message: String, isError: Boolean = false) = PageCentre { HintMessage(message, isError = isError) }
 
 /** Set only when the root toolbar already presents this exact form title. */
 val LocalPageTitle = compositionLocalOf { "" }

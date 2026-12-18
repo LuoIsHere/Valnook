@@ -1,6 +1,8 @@
 package dev.valnook.feature.settings
 
 import androidx.compose.foundation.layout.PaddingValues
+import dev.valnook.designsystem.PageFailure
+import dev.valnook.designsystem.PageLoading
 import dev.valnook.designsystem.SwitchRow
 import dev.valnook.designsystem.DangerButton
 import androidx.compose.foundation.clickable
@@ -128,7 +130,7 @@ fun SettingsHome(
     val state by vm.state.collectAsStateWithLifecycle()
     var appearancePicker by rememberSaveable { mutableStateOf<String?>(null) }
     if (!state.loaded) {
-        if (state.loadFailed) Text(stringResource(R.string.settings_load_failed)) else CircularProgressIndicator()
+        if (state.loadFailed) PageFailure(stringResource(R.string.settings_load_failed), vm::reload) else PageLoading()
         return
     }
     AppearanceSettingsDialog(vm, language = true, visible = appearancePicker == "language", onClose = { appearancePicker = null })
@@ -311,7 +313,7 @@ fun FxSettingsScreen(vm: SettingsViewModel, onToolbarChange: (FxToolbarState?) -
     DisposableEffect(onToolbarChange) { onDispose { onToolbarChange(null) } }
     if (!state.loaded) {
         SideEffect { onToolbarChange(null) }
-        if (state.loadFailed) Text(stringResource(R.string.settings_load_failed)) else CircularProgressIndicator()
+        if (state.loadFailed) PageFailure(stringResource(R.string.settings_load_failed), vm::reload) else PageLoading()
         return
     }
     val base = state.shownBase

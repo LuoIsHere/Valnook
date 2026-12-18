@@ -150,7 +150,8 @@ data class DividendToolbarState(val busy: Boolean, val enabled: Boolean, val sav
     val candidates = cashAccounts.filter { it.currency == state.currency }
     LaunchedEffect(state.loaded, state.cashLinked, candidates) { vm.ensureCashAccount(candidates) }
     if (!state.loaded || state.failed) {
-        Text(stringResource(if (state.failed) R.string.investment_trade_load_failed else R.string.investment_loading))
+        if (state.failed) PageMessage(stringResource(R.string.investment_trade_load_failed), isError = true)
+        else PageLoading()
         return
     }
     val editable = submission.editable

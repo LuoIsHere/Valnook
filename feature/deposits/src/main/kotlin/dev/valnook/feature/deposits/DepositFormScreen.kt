@@ -58,7 +58,8 @@ data class DepositToolbarState(val busy: Boolean, val enabled: Boolean, val labe
         saveLabel) { focus.clearFocus(); keyboard?.hide(); vm.submit() }) }
     DisposableEffect(onToolbar) { onDispose { onToolbar(null) } }
     LaunchedEffect(submission.phase) { if (vm.consumeSuccess()) onBack() }
-    if (!state.loaded) { Text(stringResource(if (state.failed) R.string.deposit_load_failed else R.string.deposit_loading))
+    if (!state.loaded) { if (state.failed) PageMessage(stringResource(R.string.deposit_load_failed), isError = true)
+        else PageLoading()
         return }
     val editable = submission.editable
     val stacked = LocalDensity.current.fontScale > 1.3f

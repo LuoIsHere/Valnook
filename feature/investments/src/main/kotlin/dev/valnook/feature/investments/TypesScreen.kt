@@ -48,7 +48,9 @@ class AssetTypesViewModel(repository: InvestmentRepository, instrumentTypes: Flo
     val state by vm.types.collectAsStateWithLifecycle()
     val current = state as? AssetTypesState.Ready
     if (current == null) {
-        Text(stringResource(if (state == AssetTypesState.Failed) R.string.instrument_types_failed_short else R.string.instrument_types_loading_short))
+        if (state == AssetTypesState.Failed)
+            PageMessage(stringResource(R.string.instrument_types_failed_short), isError = true)
+        else PageLoading()
         return
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = pageContentPadding(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

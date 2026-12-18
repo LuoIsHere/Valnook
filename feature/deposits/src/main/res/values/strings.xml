@@ -1,7 +1,6 @@
 <resources>
     <string name="deposit_load_failed">Could not load the deposit</string>
     <string name="deposits_load_failed">Could not load deposits. Go back and try again.</string>
-    <string name="deposit_loading">Loading</string>
     <string name="deposit_open">Open deposit</string>
     <string name="deposit_edit">Edit deposit</string>
     <string name="deposit_settle">Settle deposit</string>

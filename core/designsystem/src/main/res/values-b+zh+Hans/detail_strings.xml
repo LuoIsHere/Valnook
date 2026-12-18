@@ -21,6 +21,5 @@
     <string name="trade_fee">交易手续费</string>
     <string name="record_cash_link">现金联动</string>
     <string name="deposit_not_settled">尚未结算</string>
-    <string name="retry_load">重新加载记录</string>
     <string name="error_not_found">记录不存在或已被删除，请返回刷新。</string>
 </resources>

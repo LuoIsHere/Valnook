@@ -26,11 +26,8 @@ import dev.valnook.feature.cash.R as CashR
         CashEntryState.Loading->PageLoading()
         // Gone because it was just deleted here: the page is on its way out, so nothing to explain.
         CashEntryState.Missing->if(!deletion.deleting&&!deletion.deleted)
-            Box(Modifier.padding(Space.lg)){EmptyState(stringResource(R.string.cash_entry_unavailable))}
-        CashEntryState.Failed->Column(Modifier.padding(Space.lg),verticalArrangement=Arrangement.spacedBy(Space.md)) {
-            Text(stringResource(R.string.cash_entry_load_error))
-            SecondaryButton(onClick=vm::retry){Text(stringResource(R.string.retry_load))}
-        }
+            PageMessage(stringResource(R.string.cash_entry_unavailable))
+        CashEntryState.Failed->PageFailure(stringResource(R.string.cash_entry_load_error),vm::retry)
         is CashEntryState.Ready->CashEntryDetailContent(current.entry,account_name,on_delete=vm::delete,
             deleting=deletion.deleting||deletion.deleted,error=deletion.error?.name,on_edit=on_edit)
     }

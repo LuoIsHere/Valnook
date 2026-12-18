@@ -50,6 +50,8 @@ fun SortIcon(modifier: Modifier = Modifier) {
 /**
  * Stable keys and a fixed screen-space drag position prevent animated neighbours from pulling the row.
  * Header rows span the full width; the drag strip is cut away over them, so their trailing actions stay tappable.
+ * [listHeader] comes before the rows and scrolls with them, such as a note about the list under a glass title bar.
+ * A row dragged near the edge of what [contentPadding] leaves clear scrolls the list, before it goes under a bar.
  */
 @Composable
 fun ReorderList(items: List<ReorderItem>, onReorder: (List<String>) -> Unit,
@@ -62,8 +64,11 @@ fun ReorderList(items: List<ReorderItem>, onReorder: (List<String>) -> Unit,
     rowColor: Color = Color.Transparent,
     /** The row being dragged: lighter, rounded and raised, so it reads over its neighbours anywhere. */
     draggedColor: Color = Color.Unspecified,
-    dividerInset: Dp = 0.dp) {
+    dividerInset: Dp = 0.dp,
+    listHeader: (@Composable () -> Unit)? = null) {
     val listState = rememberLazyListState()
+    // The rows' places in the list come after the header's.
+    val firstRow = if (listHeader != null) 1 else 0
     val latestItems by rememberUpdatedState(items)
     val latestReorder by rememberUpdatedState(onReorder)
     var order by remember { mutableStateOf(items.map { it.key }) }
@@ -91,7 +96,7 @@ fun ReorderList(items: List<ReorderItem>, onReorder: (List<String>) -> Unit,
         val key = dragged ?: return
         val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return
         val from = order.indexOf(key)
-        if (from < 0 || info.index != from) return // Wait for the preceding swap to be measured.
+        if (from < 0 || info.index != from + firstRow) return // Wait for the preceding swap to be measured.
         val center = startOffset + distance + info.size / 2f
         val previous = order.getOrNull(from - 1)?.takeIf { swappable(key, it) }
             ?.let { id -> listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id } }
@@ -125,9 +130,10 @@ fun ReorderList(items: List<ReorderItem>, onReorder: (List<String>) -> Unit,
             val layout = listState.layoutInfo
             val center = startOffset + distance + info.size / 2f
             val margin = edgeMargin.coerceAtMost(info.size.toFloat())
+            // Offsets start where the top padding ends; what lies in the padding is under a bar.
             val delta = when {
-                center < layout.viewportStartOffset + margin -> -scrollSpeed * seconds
-                center > layout.viewportEndOffset - margin -> scrollSpeed * seconds
+                center < margin -> -scrollSpeed * seconds
+                center > layout.viewportEndOffset - layout.afterContentPadding - margin -> scrollSpeed * seconds
                 else -> 0f
             }
             if (abs(delta) > 0 && listState.scrollBy(delta) != 0f) reorderAtPointer()
@@ -135,6 +141,7 @@ fun ReorderList(items: List<ReorderItem>, onReorder: (List<String>) -> Unit,
     }
     Box(modifier) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
+            if (listHeader != null) item(key = LIST_HEADER_KEY) { listHeader() }
             items(order, key = { it }) { key ->
                 val item = byKey[key] ?: return@items
                 if (item.header) {
@@ -188,12 +195,16 @@ fun ReorderList(items: List<ReorderItem>, onReorder: (List<String>) -> Unit,
                 }
             }
         }
-        // Keep the gesture owner outside lazy items: scrolling can dispose a moving row's pointer node.
+        // Keep the gesture owner outside lazy items: scrolling can dispose a moving row's pointer node. The strip
+        // starts where the list does, the rows' offsets where its top padding ends: a row lies in the strip at its
+        // offset less the viewport's start, which is minus that padding.
         Box(Modifier.align(Alignment.CenterEnd).width(48.dp).fillMaxHeight().graphicsLayer {
-            // A clipped layer is not hit outside its shape, so touches on header rows reach their buttons.
-            val headers = latestItems.filter { it.header }.map { it.key }.toSet()
+            // A clipped layer is not hit outside its shape, so touches on header rows, and on the list's header,
+            // reach what is there.
+            val headers = latestItems.filter { it.header }.map { it.key }.toSet() + LIST_HEADER_KEY
+            val start = listState.layoutInfo.viewportStartOffset
             val gaps = listState.layoutInfo.visibleItemsInfo.filter { it.key in headers }
-                .map { it.offset.toFloat()..(it.offset + it.size).toFloat() }
+                .map { (it.offset - start).toFloat()..(it.offset + it.size - start).toFloat() }
             clip = gaps.isNotEmpty()
             shape = StripWithout(gaps)
         }.pointerInput(enabled) {
@@ -201,14 +212,15 @@ fun ReorderList(items: List<ReorderItem>, onReorder: (List<String>) -> Unit,
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 pressedY = down.position.y
-                pressedKey = listState.layoutInfo.visibleItemsInfo.firstOrNull {
-                    down.position.y >= it.offset && down.position.y < it.offset + it.size
-                }?.key as? String
+                val y = down.position.y + listState.layoutInfo.viewportStartOffset
+                pressedKey = listState.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
+                    ?.key as? String
             }
         }.pointerInput(enabled) {
             if (!enabled) return@pointerInput
             detectVerticalDragGestures(onDragStart = {
-                if (latestItems.any { it.key == pressedKey && it.header }) return@detectVerticalDragGestures
+                // Only a row moves: not a section's header, nor the list's.
+                if (latestItems.none { it.key == pressedKey && !it.header }) return@detectVerticalDragGestures
                 listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == pressedKey }?.let { info ->
                     dragged = pressedKey
                     startOffset = info.offset.toFloat()
@@ -234,3 +246,6 @@ private class StripWithout(private val gaps: List<ClosedFloatingPointRange<Float
         return Outline.Generic(path)
     }
 }
+
+/** The header's key, kept apart from the rows' keys, which are the callers' ids. */
+private const val LIST_HEADER_KEY = "reorder-list-header"

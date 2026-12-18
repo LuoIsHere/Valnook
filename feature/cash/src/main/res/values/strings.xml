@@ -8,7 +8,6 @@
     <string name="cash_save">Save</string>
     <string name="cash_balance_change">Balance change %1$s</string>
     <string name="cash_record_unavailable">This entry no longer exists.</string>
-    <string name="cash_loading">Loading</string>
     <string name="cash_edit_change">Edit balance change</string>
     <string name="cash_change_direction">Direction</string>
     <string name="cash_increase">Increase</string>

@@ -8,7 +8,6 @@
     <string name="cash_save">保存</string>
     <string name="cash_balance_change">本次余额变化 %1$s</string>
     <string name="cash_record_unavailable">这条流水不存在或已删除。</string>
-    <string name="cash_loading">正在加载</string>
     <string name="cash_edit_change">编辑余额变化</string>
     <string name="cash_change_direction">增减方向</string>
     <string name="cash_increase">增加</string>

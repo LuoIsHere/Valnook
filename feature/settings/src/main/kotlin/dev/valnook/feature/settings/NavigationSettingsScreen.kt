@@ -49,7 +49,7 @@ fun NavigationSettingsScreen(vm: NavigationSettingsViewModel,
     val leave by rememberUpdatedState(onSaved)
     LaunchedEffect(vm) { vm.saved.collect { leave() } }
     if (!state.loaded) {
-        CircularProgressIndicator()
+        PageLoading()
         return
     }
     val listState = rememberLazyListState()

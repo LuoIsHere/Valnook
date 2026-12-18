@@ -20,11 +20,8 @@ import java.time.ZoneId
     val state by vm.state.collectAsStateWithLifecycle()
     when(val current=state) {
         TradeDetailState.Loading->PageLoading()
-        TradeDetailState.Missing->Box(Modifier.padding(Space.lg)){EmptyState(stringResource(R.string.trade_unavailable))}
-        TradeDetailState.Failed->Column(Modifier.padding(Space.lg),verticalArrangement=Arrangement.spacedBy(Space.md)) {
-            Text(stringResource(R.string.record_load_error))
-            SecondaryButton(onClick=vm::retry){Text(stringResource(R.string.retry_load))}
-        }
+        TradeDetailState.Missing->PageMessage(stringResource(R.string.trade_unavailable))
+        TradeDetailState.Failed->PageFailure(stringResource(R.string.record_load_error),vm::retry)
         is TradeDetailState.Ready->TradeDetailContent(current.asset,current.trade,account_name,
             {on_edit(current.asset,current.trade)},{on_delete(current.asset,current.trade)})
     }

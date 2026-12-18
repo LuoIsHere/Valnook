@@ -57,36 +57,41 @@ fun AccountGroupsScreen(vm: AccountGroupsViewModel, onToolbarChange: (AccountGro
     SideEffect { onToolbarChange(toolbar) }
     DisposableEffect(Unit) { onDispose { onToolbarChange(null) } }
 
-    // The list's bottom space goes inside it, so its rows scroll on behind the navigation bar.
-    val page = pageContentPadding()
-    val direction = LocalLayoutDirection.current
-    Column(Modifier.fillMaxSize().padding(start = page.calculateStartPadding(direction), top = page.calculateTopPadding(),
-        end = page.calculateEndPadding(direction)), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        if (!state.loaded) {
-            if (state.loadFailed) TextButton(vm::reload) { Text(stringResource(R.string.account_edit_load_failed)) }
-            else CircularProgressIndicator()
-            return@Column
-        }
-        Text(stringResource(R.string.account_groups_hint), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (state.saveFailed) Text(stringResource(R.string.account_group_save_failed), color = MaterialTheme.colorScheme.error)
+    if (!state.loaded) {
+        if (state.loadFailed) PageFailure(stringResource(R.string.account_edit_load_failed), vm::reload) else PageLoading()
+    } else {
+        // The list's top and bottom space go inside it, so its rows scroll on behind the title and navigation bars,
+        // and the note above them with them. A failed save stays in sight under the title bar however far the list
+        // has scrolled, and the list then starts under it.
+        val page = pageContentPadding()
+        val direction = LocalLayoutDirection.current
         val sectionsByHeader = state.sections.associateBy { groupKey(it.group.id) }
-        ReorderList(groupedRows(state.sections, stringResource(R.string.account_group_default)), vm::reorderAccounts,
-            stringResource(R.string.account_order_drag), stringResource(R.string.account_order_up),
-            stringResource(R.string.account_order_down), Modifier.fillMaxWidth().weight(1f), !state.busy,
-            contentPadding = PaddingValues(bottom = page.calculateBottomPadding()),
-            leadingContent = { item ->
-                val icon = state.sections.firstNotNullOf { section -> section.items.firstOrNull { accountKey(it.id) == item.key } }.icon
-                AccountAvatar(icon.symbol, icon.imageKey)
-            },
-            headerContent = { item ->
-                val section = sectionsByHeader[item.key]
-                if (section == null) EmptyGroupRow()
-                else GroupHeader(section, !state.busy,
-                    onAdd = { dialog = GroupDialog.AddAccounts(section.group) },
-                    onRename = { dialog = GroupDialog.Rename(section.group) },
-                    onDelete = { dialog = GroupDialog.Delete(section) })
-            })
+        Column(Modifier.fillMaxSize().padding(start = page.calculateStartPadding(direction),
+            end = page.calculateEndPadding(direction))) {
+            if (state.saveFailed) Text(stringResource(R.string.account_group_save_failed),
+                Modifier.padding(top = page.calculateTopPadding(), bottom = Space.sm), color = MaterialTheme.colorScheme.error)
+            ReorderList(groupedRows(state.sections, stringResource(R.string.account_group_default)), vm::reorderAccounts,
+                stringResource(R.string.account_order_drag), stringResource(R.string.account_order_up),
+                stringResource(R.string.account_order_down), Modifier.fillMaxWidth().weight(1f), !state.busy,
+                contentPadding = PaddingValues(top = if (state.saveFailed) 0.dp else page.calculateTopPadding(),
+                    bottom = page.calculateBottomPadding()),
+                listHeader = {
+                    Text(stringResource(R.string.account_groups_hint), Modifier.padding(bottom = Space.sm),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                leadingContent = { item ->
+                    val icon = state.sections.firstNotNullOf { section -> section.items.firstOrNull { accountKey(it.id) == item.key } }.icon
+                    AccountAvatar(icon.symbol, icon.imageKey)
+                },
+                headerContent = { item ->
+                    val section = sectionsByHeader[item.key]
+                    if (section == null) EmptyGroupRow()
+                    else GroupHeader(section, !state.busy,
+                        onAdd = { dialog = GroupDialog.AddAccounts(section.group) },
+                        onRename = { dialog = GroupDialog.Rename(section.group) },
+                        onDelete = { dialog = GroupDialog.Delete(section) })
+                })
+        }
     }
 
     when (val current = dialog) {

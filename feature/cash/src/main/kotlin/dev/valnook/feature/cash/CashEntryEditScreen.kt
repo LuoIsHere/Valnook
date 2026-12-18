@@ -12,7 +12,7 @@ import java.time.*
     val state by vm.state.collectAsStateWithLifecycle()
     val submission by vm.submission.collectAsStateWithLifecycle()
     LaunchedEffect(submission.phase) { if (vm.consumeSuccess()) onBack() }
-    if (!state.loaded) { Text(stringResource(if (state.failed) R.string.cash_record_unavailable else R.string.cash_loading))
+    if (!state.loaded) { if (state.failed) PageMessage(stringResource(R.string.cash_record_unavailable)) else PageLoading()
         return }
     FormLayout(stringResource(R.string.cash_edit_change), submission.phase == SubmissionPhase.WORKING, submission.phase != SubmissionPhase.SUCCEEDED, vm::submit) {
         Text(state.currency?.code.orEmpty())

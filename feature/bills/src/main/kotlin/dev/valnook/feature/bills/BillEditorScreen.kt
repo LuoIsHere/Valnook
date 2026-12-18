@@ -69,7 +69,7 @@ import java.time.format.DateTimeFormatter
     balances: Boolean = true) {
     val state by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.phase) { if (vm.consumeSaved()) onDone() }
-    if (state.failed) { EmptyState(stringResource(R.string.bill_unavailable)); return }
+    if (state.failed) { PageMessage(stringResource(R.string.bill_unavailable)); return }
     if (!state.loaded) { PageLoading(); return }
     val f = state.form
     val p = state.preview

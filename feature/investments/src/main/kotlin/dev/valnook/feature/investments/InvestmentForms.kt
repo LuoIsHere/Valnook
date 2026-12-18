@@ -58,7 +58,8 @@ import java.time.*
     val cashAccounts by vm.cashAccounts.collectAsStateWithLifecycle()
     LaunchedEffect(submission.phase) { if (vm.consumeSuccess()) onBack() }
     if (!state.loaded || state.failed) {
-        Text(stringResource(if (state.failed) R.string.investment_trade_load_failed else R.string.investment_loading))
+        if (state.failed) PageMessage(stringResource(R.string.investment_trade_load_failed), isError = true)
+        else PageLoading()
         return
     }
     val title = tradeFormTitle(state.mode, state.direction)
@@ -172,7 +173,8 @@ data class InstrumentEditToolbarState(val busy: Boolean, val enabled: Boolean, v
     LaunchedEffect(state.loaded, types) {
         if (state.loaded && state.typeId == null) types.firstOrNull { it.isDefault }?.let { type -> vm.update { it.copy(typeId = type.id) } }
     }
-    if (!state.loaded) { Text(stringResource(if (state.loadFailed) R.string.instrument_load_failed else R.string.instrument_loading))
+    if (!state.loaded) { if (state.loadFailed) PageMessage(stringResource(R.string.instrument_load_failed), isError = true)
+        else PageLoading()
         return }
     val editable = submission.editable
     FormLayout(instrumentEditTitle(vm.instrumentId), busy, canSave, vm::submit, showSaveButton = false) {

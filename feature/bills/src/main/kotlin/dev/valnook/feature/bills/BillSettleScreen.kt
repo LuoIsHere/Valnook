@@ -233,7 +233,7 @@ class BillSettleViewModel(
     val state by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.done) { if (state.done) onDone() }
     if (!state.loaded) { PageLoading(); return }
-    val parent = state.parent ?: run { EmptyState(stringResource(R.string.bill_unavailable)); return }
+    val parent = state.parent ?: run { PageMessage(stringResource(R.string.bill_unavailable)); return }
     val f = state.form
     var picking by remember { mutableStateOf(false) }
     var timeOpen by remember { mutableStateOf(false) }

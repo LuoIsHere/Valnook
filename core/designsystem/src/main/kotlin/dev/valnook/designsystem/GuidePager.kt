@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -35,9 +36,14 @@ import kotlinx.coroutines.launch
 fun GuidePager(pageCount: Int, tag: String, modifier: Modifier = Modifier, page: @Composable ColumnScope.(Int) -> Unit) {
     val pager = rememberPagerState { pageCount }
     val scope = rememberCoroutineScope()
-    Column(modifier.fillMaxSize().padding(pageContentPadding()).testTag(tag)) {
+    val padding = pageContentPadding()
+    val direction = LocalLayoutDirection.current
+    // The pages scroll under the title bar; Previous and Next stay below them.
+    Column(modifier.fillMaxSize().padding(start = padding.calculateStartPadding(direction),
+        end = padding.calculateEndPadding(direction), bottom = padding.calculateBottomPadding()).testTag(tag)) {
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = Space.md) { index ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("$tag-page-$index")) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = padding.calculateTopPadding())
+                .testTag("$tag-page-$index")) {
                 GlassCard {
                     Column(Modifier.fillMaxWidth().padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                         page(index)

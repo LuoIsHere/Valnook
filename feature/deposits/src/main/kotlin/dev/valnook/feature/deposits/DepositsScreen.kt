@@ -33,8 +33,8 @@ import kotlinx.coroutines.delay
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME){vm.refresh_today()}
     LaunchedEffect(Unit){while(true){delay(30000);vm.refresh_today()}}
     when (val current = state) {
-        DepositsState.Loading -> CircularProgressIndicator()
-        DepositsState.Failed -> Text(stringResource(DepositsR.string.deposits_load_failed))
+        DepositsState.Loading -> PageLoading()
+        DepositsState.Failed -> PageMessage(stringResource(DepositsR.string.deposits_load_failed), isError = true)
         is DepositsState.Ready -> DepositsContent(current.rows,today,on_form,vm::load_more,on_open,on_archive,closed,current.hasMore,current.month,vm::selectMonth)
     }
 }

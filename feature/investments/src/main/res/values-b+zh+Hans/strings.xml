@@ -1,6 +1,5 @@
 <resources>
     <string name="investment_load_failed">投资加载失败，请重试。</string>
-    <string name="investment_loading">正在加载</string>
     <string name="investment_read_failed">加载失败</string>
     <string name="investment_set_base">请设置主币种</string>
     <string name="investment_incomplete">不完整 · %1$s</string>
@@ -50,7 +49,6 @@
     <string name="investment_history_conflict">更改后历史记录不成立：持仓为负，或派息之前没有买入。请核对日期和份额。</string>
     <string name="investment_unknown_result">保存结果待确认，请重试；不会重复记账。</string>
     <string name="instrument_load_failed">标的加载失败</string>
-    <string name="instrument_loading">正在加载标的</string>
     <string name="instrument_name">名称</string>
     <string name="instrument_types_loading">正在加载资产类型</string>
     <string name="instrument_types_failed">资产类型加载失败，请返回后重试。</string>
@@ -70,7 +68,6 @@
     <string name="instrument_symbol_locked_error">代码已由首笔交易固定，无法更改。</string>
     <string name="instrument_price_confirmation_error">更换币种后，请核对当前价格并勾选确认项。</string>
     <string name="instrument_library_failed">标的库加载失败，请返回后重试。</string>
-    <string name="instrument_library_loading">正在加载标的库</string>
     <string name="instrument_add">添加标的</string>
     <string name="instrument_manage_types">资产类型管理</string>
     <string name="instrument_search">搜索名称或代码</string>
@@ -134,7 +131,6 @@
     <string name="instrument_not_found">标的不存在</string>
     <string name="instrument_price_shared_hint">持有此标的的所有账户共用这个价格。</string>
     <string name="instrument_types_failed_short">资产类型加载失败，请返回后重试。</string>
-    <string name="instrument_types_loading_short">正在加载资产类型</string>
     <string name="instrument_add_type">添加资产类型</string>
     <string name="investment_search">搜索名称、代码或币种</string>
     <string name="investment_catalogue">管理标的</string>

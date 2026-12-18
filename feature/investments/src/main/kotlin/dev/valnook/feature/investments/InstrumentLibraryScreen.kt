@@ -57,8 +57,9 @@ fun InstrumentLibrary(vm: InstrumentLibraryViewModel, onOpen: (Long) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val current = state as? InstrumentLibraryState.Ready
     if (current == null) {
-        Text(stringResource(if (state == InstrumentLibraryState.Failed) R.string.instrument_library_failed
-            else R.string.instrument_library_loading))
+        if (state == InstrumentLibraryState.Failed)
+            PageMessage(stringResource(R.string.instrument_library_failed), isError = true)
+        else PageLoading()
         return
     }
     InstrumentLibraryContent(current, onOpen)

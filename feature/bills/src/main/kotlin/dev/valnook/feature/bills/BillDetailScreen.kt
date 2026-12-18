@@ -111,7 +111,7 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
     if (!state.loaded) { PageLoading(); return }
     val bill = state.bill
-    if (bill == null) { if (!state.deleted) EmptyState(stringResource(R.string.bill_unavailable)); return }
+    if (bill == null) { if (!state.deleted) PageMessage(stringResource(R.string.bill_unavailable)); return }
     var confirming by remember { mutableStateOf(false) }
     var undoing by remember { mutableStateOf<Bill?>(null) }
     val rows = detailRows(bill, state)

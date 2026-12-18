@@ -46,7 +46,7 @@ data class CashBalanceToolbarState(val busy:Boolean,val enabled:Boolean,val labe
     DisposableEffect(onToolbar){onDispose{onToolbar(null)}}
     LaunchedEffect(submission.phase){if(vm.consumeSuccess())onBack()}
     if(!state.loaded) {
-        if(state.failed)Text(stringResource(R.string.cash_account_load_failed))else CircularProgressIndicator()
+        if(state.failed)PageMessage(stringResource(R.string.cash_account_load_failed),isError=true)else PageLoading()
         return
     }
     val account=requireNotNull(state.account)

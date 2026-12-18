@@ -379,15 +379,16 @@ private fun SessionRoot(
     val barHeight = (56f + 32f * (LocalDensity.current.fontScale.coerceAtLeast(1f) - 1f)).dp
     val backdrop = rememberGlassBackdrop()
     val accountImages = remember(graph.sessionId) { AccountImageLoader(graph.overview::accountIconImage) }
-    val glassTop = current.isRoot() || current == HiddenWalletKey
+    // The account, sub-account and instrument pages' balance moves up into the bar, so the bar stays clear there:
+    // nothing scrolls under it. Every other page runs under the bar, which shows it through glass.
+    val balanceInBar = current is AccountKey || current is CashKey || current is InstrumentKey
+    val glassTop = !balanceInBar
     val toolbarScrollState = rememberToolbarScrollState(stack)
     val toolbarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(toolbarScrollState)
     // Only whether content is under the bar reaches composition, not every pixel of a scroll.
     val scrolledUnder by remember(toolbarScrollState) { derivedStateOf { toolbarScrollState.contentOffset < -0.5f } }
     val toolbarBackground = animateFloatAsState(
-        // The account and sub-account pages' balance moves up into the bar, so the bar stays clear there; nothing
-        // scrolls under it.
-        if (current !is AccountKey && current !is CashKey && current !is InstrumentKey && (if(walletCurrent)walletToolbar?.scrolled==true else scrolledUnder)) 1f else 0f,
+        if (!balanceInBar && (if(walletCurrent)walletToolbar?.scrolled==true else scrolledUnder)) 1f else 0f,
         animationSpec = tween(120), label = "toolbar-background")
     val toolbarBackgroundAlpha by toolbarBackground
     // A page's fixed header right under the bar fades in with it, so the two never show as separate bands.
