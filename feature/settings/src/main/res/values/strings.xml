@@ -226,4 +226,10 @@
     <string name="quick_capture_add">Add to Quick Settings</string>
     <string name="quick_capture_note">With AI features on and a model that passed the picture check, the picture is sent to the AI chat and becomes drafts to confirm; otherwise the bill page opens with it attached. You can also add \"Bill from screen\" on the edit page of Quick Settings. Pages that don\'t allow screenshots can\'t be captured.</string>
     <string name="quick_share_note">When text or pictures are shared: with AI features off, the text goes into the note of a new bill and the pictures are attached to it; with it on, the share is sent to the AI chat as a message and becomes drafts to confirm. If the model has not passed the picture check, pictures are attached instead.</string>
+    <string name="settings_bill_tags">Bill tags</string>
+    <plurals name="settings_bill_tags_count">
+        <item quantity="one">%1$d tag</item>
+        <item quantity="other">%1$d tags</item>
+    </plurals>
+    <string name="settings_bill_tags_none">No tags yet</string>
 </resources>

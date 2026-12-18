@@ -19,6 +19,9 @@ import dev.valnook.feature.bills.BillStatsCategoryScreen
 import dev.valnook.feature.bills.BillStatsCategoryViewModel
 import dev.valnook.feature.bills.BillStatsPage
 import dev.valnook.feature.bills.BillStatsViewModel
+import dev.valnook.feature.bills.BillTagsScreen
+import dev.valnook.feature.bills.BillTagsToolbarState
+import dev.valnook.feature.bills.BillTagsViewModel
 import dev.valnook.feature.bills.BillTab
 import dev.valnook.feature.bills.BillsScreen
 import dev.valnook.feature.bills.BillsToolbarState
@@ -28,9 +31,10 @@ import dev.valnook.feature.bills.ReimbursementsViewModel
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** The bill pages: the list, its statistics, the editor, a bill's detail, reimbursements and categories. */
+/** The bill pages: the list, its statistics, the editor, a bill's detail, reimbursements, categories and tags. */
 internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavKey) -> Unit, pop: () -> Unit,
-    onBillsToolbar: (BillsToolbarState?) -> Unit, onCategoriesToolbar: (BillCategoriesToolbarState?) -> Unit) {
+    onBillsToolbar: (BillsToolbarState?) -> Unit, onCategoriesToolbar: (BillCategoriesToolbarState?) -> Unit,
+    onTagsToolbar: (BillTagsToolbarState?) -> Unit) {
     // Opened at [day] from the statistics page, on that day's month.
     val billsPage = @androidx.compose.runtime.Composable { day: LocalDate? ->
         BillsScreen(pageViewModel {
@@ -61,7 +65,7 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
             BillEditorViewModel(route.billId, route.copyFromId, BillTab.valueOf(route.tab), requireNotNull(graph.bills),
                 graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(),
                 graph.clock, createSavedStateHandle(), graph.billImages, route.prefill, route.operation)
-        }, onDone = pop, onManageCategories = { open(BillCategoriesKey) })
+        }, onDone = pop, onManageCategories = { open(BillCategoriesKey) }, onManageTags = { open(BillTagsKey) })
     }
     entry<BillDetailKey> { route ->
         BillDetailScreen(pageViewModel {
@@ -88,5 +92,8 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
         BillCategoriesScreen(pageViewModel {
             BillCategoriesViewModel(requireNotNull(graph.bills), graph.commands, createSavedStateHandle())
         }, onCategoriesToolbar)
+    }
+    entry<BillTagsKey> {
+        BillTagsScreen(pageViewModel { BillTagsViewModel(requireNotNull(graph.bills), graph.commands) }, onTagsToolbar)
     }
 }

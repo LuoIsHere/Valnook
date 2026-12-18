@@ -60,6 +60,7 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
     is BillDetailKey -> stringResource(R.string.title_bill_detail)
     is BillSettleKey -> stringResource(if (current.type == "REFUND") R.string.title_bill_refund else R.string.title_bill_reimbursement)
     BillCategoriesKey -> stringResource(R.string.title_bill_categories)
+    BillTagsKey -> stringResource(dev.valnook.feature.settings.R.string.settings_bill_tags)
     ReimbursementsKey -> stringResource(R.string.title_reimbursements)
     BillImagesKey -> stringResource(R.string.title_bill_images)
     AiSettingsKey -> stringResource(dev.valnook.feature.ai.R.string.ai_title)
@@ -169,6 +170,11 @@ internal fun RootTopBarActions(current: NavKey, walletDetail: Boolean, wallet: W
         BillCategoriesKey -> {
             val addLabel = stringResource(R.string.nav_add_bill_category)
             IconButton({ toolbars.billCategories?.add?.invoke() }, Modifier.testTag("bill-add-category")
+                .semantics { contentDescription = addLabel }) { AddIcon() }
+        }
+        BillTagsKey -> {
+            val addLabel = stringResource(R.string.nav_add_bill_tag)
+            IconButton({ toolbars.billTags?.add?.invoke() }, Modifier.testTag("bill-add-tag")
                 .semantics { contentDescription = addLabel }) { AddIcon() }
         }
         WalletKey, HiddenWalletKey -> if (!walletDetail) {

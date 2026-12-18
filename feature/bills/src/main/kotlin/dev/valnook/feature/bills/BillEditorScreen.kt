@@ -61,10 +61,11 @@ import java.time.format.DateTimeFormatter
  * time, whether it counts), a low note box with notes used before, and the keypad; in a short landscape window the
  * keypad sits beside them instead ([BillPageLayout]). The keypad gives way to the system keyboard while the note is
  * typed; the pills and the note stay above it. Without [balances] the accounts show their currency only, in the picker
- * and on a transfer's two sides.
+ * and on a transfer's two sides. [onManageCategories] and [onManageTags] open those pages; null leaves their links out,
+ * for entries that cannot open other pages.
  */
-@Composable fun BillEditorScreen(vm: BillEditorViewModel, onDone: () -> Unit, onManageCategories: () -> Unit,
-    balances: Boolean = true) {
+@Composable fun BillEditorScreen(vm: BillEditorViewModel, onDone: () -> Unit, onManageCategories: (() -> Unit)?,
+    onManageTags: (() -> Unit)? = null, balances: Boolean = true) {
     val state by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.phase) { if (vm.consumeSaved()) onDone() }
     if (state.failed) { PageMessage(stringResource(R.string.bill_unavailable)); return }
@@ -73,6 +74,9 @@ import java.time.format.DateTimeFormatter
     val p = state.preview
     var picking by remember { mutableStateOf<AccountPickTarget?>(null) }
     var timeOpen by remember { mutableStateOf(false) }
+    var tagsOpen by rememberSaveable { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val accounts = remember(state.accounts) { state.accounts.associateBy { it.cashAccountId } }
     val pictures = rememberPicturePicker(state, vm)
     BillPageLayout("bill-editor", form = {
@@ -85,7 +89,9 @@ import java.time.format.DateTimeFormatter
         if (pictures.available && (f.images.isNotEmpty() || state.imagesWorking > 0 || state.imageFailed))
             EditorImages(state, vm, onAdd = { pictures.menu = true })
     }, bottom = {
-        BottomBlock(state, accounts, vm, onAccount = { picking = AccountPickTarget.OWN }, onTime = { timeOpen = true }, pictures = pictures)
+        BottomBlock(state, accounts, vm, onAccount = { picking = AccountPickTarget.OWN }, onTime = { timeOpen = true },
+            // The note's keyboard goes first, so it does not cover the sheet.
+            onTags = { focusManager.clearFocus(); keyboard?.hide(); tagsOpen = true }, pictures = pictures)
     }) { bottomSpace, rowHeight ->
         BillKeypad(
             confirmLabel = if (currentField(f).hasOperator) "=" else stringResource(if (state.editing) R.string.bill_save else R.string.bill_confirm),
@@ -113,6 +119,8 @@ import java.time.format.DateTimeFormatter
             }, onFavorites = vm::saveFavorites, onDismiss = { picking = null }, balances = balances)
     }
     if (timeOpen) TimeDialog(f.occurredAt, onDaysAgo = vm::setDaysAgo, onChange = vm::setTime, onDismiss = { timeOpen = false })
+    if (tagsOpen) BillTagSheet(state, vm, onManageTags?.let { open -> { tagsOpen = false; open() } },
+        onDismiss = { tagsOpen = false; vm.clearTagError() })
 }
 
 enum class AccountPickTarget { OWN, FROM, TO }
@@ -162,7 +170,7 @@ internal fun amountText(e: BillExpression, digits: Int): String =
     e.value(digits)?.let { if (it.signum() < 0) "−" + DecimalRules.format_display(it.negate(), digits)
         else DecimalRules.format_display(it, digits) } ?: if (e.isEmpty) "" else e.text
 
-@Composable private fun SpendingFields(state: BillEditorState, vm: BillEditorViewModel, onManageCategories: () -> Unit) {
+@Composable private fun SpendingFields(state: BillEditorState, vm: BillEditorViewModel, onManageCategories: (() -> Unit)?) {
     val f = state.form
     val p = state.preview
     val digits = p.currency?.fraction_digits ?: 2
@@ -227,17 +235,19 @@ internal fun amountText(e: BillExpression, digits: Int): String =
  * own row, between that row and the next.
  */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun CategoryGrid(state: BillEditorState, vm: BillEditorViewModel, onManageCategories: () -> Unit) {
+@Composable private fun CategoryGrid(state: BillEditorState, vm: BillEditorViewModel, onManageCategories: (() -> Unit)?) {
     val f = state.form
     val kind = if (f.tab == BillTab.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
     // A hidden category is offered only while the bill already uses it.
     val tops = state.categories.filter { it.kind == kind && it.parentId == null && (!it.hidden || it.id == f.categoryId) }
     val subs = state.categories.filter { it.parentId == f.categoryId && f.categoryId != null && (!it.hidden || it.id == f.subCategoryId) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        (tops.map<BillCategory, BillCategory?> { it } + null).chunked(CATEGORY_COLUMNS).forEach { row ->
+        // A last tile (null) opens the categories page, where there is one to open.
+        val tiles = tops.map<BillCategory, BillCategory?> { it } + if (onManageCategories != null) listOf(null) else emptyList()
+        tiles.chunked(CATEGORY_COLUMNS).forEach { row ->
             TileRow(row) { category ->
                 if (category == null) CategoryTile(stringResource(R.string.bill_manage_categories), "ellipsis", "grey",
-                    false, onManageCategories, "bill-manage-categories")
+                    false, onManageCategories ?: {}, "bill-manage-categories")
                 else CategoryTile(categoryName(category), category.iconKey, category.colorKey, category.id == f.categoryId,
                     { vm.chooseCategory(category.id, null) }, "bill-category-${category.builtinKey ?: category.id}")
             }
@@ -343,7 +353,7 @@ private const val CATEGORY_COLUMNS = 5
  * before with this category.
  */
 @Composable private fun BottomBlock(state: BillEditorState, accounts: Map<Long, BillAccountChoice>, vm: BillEditorViewModel,
-    onAccount: () -> Unit, onTime: () -> Unit, pictures: PicturePicker) {
+    onAccount: () -> Unit, onTime: () -> Unit, onTags: () -> Unit, pictures: PicturePicker) {
     val f = state.form
     // The side padding of the scrolling rows sits inside the scroll, so they scroll out to the screen edges.
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -368,19 +378,13 @@ private const val CATEGORY_COLUMNS = 5
         }
         // Who pays an expense back sits beside the note, so the block keeps its height.
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            NoteBox(f.note, vm::setNote, stringResource(R.string.bill_note), "bill-note", Modifier.weight(1f))
+            NoteBox(f.note, vm::setNote, stringResource(R.string.bill_note), "bill-note", Modifier.weight(1f),
+                trailing = { TagNoteButton(state.selectedTags.size, onTags) })
             if (f.tab == BillTab.EXPENSE && f.reimbursable)
                 NoteBox(f.payer, vm::setPayer, stringResource(R.string.bill_payer), "bill-payer", Modifier.width(120.dp))
         }
-        // Room for the notes used before, so the box does not jump when they appear.
-        Row(Modifier.fillMaxWidth().height(22.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(Space.md), verticalAlignment = Alignment.CenterVertically) {
-            state.recentNotes.filter { it != f.note }.forEach { note ->
-                Text(note, Modifier.widthIn(max = 160.dp).clip(RoundedCornerShape(6.dp)).clickable { vm.setNote(note) }
-                    .padding(horizontal = 4.dp).testTag("bill-recent-note"), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        // Room for the tags and notes used before, so the box does not jump when they appear.
+        NoteSuggestionRow(state, vm, onOpenTags = onTags)
     }
 }
 
@@ -396,17 +400,22 @@ private const val CATEGORY_COLUMNS = 5
     return "$day ${time.toLocalTime().format(rememberClockFormatter())}$future"
 }
 
-/** A low, single-line text box: the note, or who pays an expense back. */
-@Composable internal fun NoteBox(value: String, onChange: (String) -> Unit, hint: String, tag: String, modifier: Modifier) {
+/** A low, single-line text box: the note, or who pays an expense back; [trailing] sits inside it at its end. */
+@Composable internal fun NoteBox(value: String, onChange: (String) -> Unit, hint: String, tag: String, modifier: Modifier,
+    trailing: (@Composable () -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp)
     BasicTextField(value, onChange, modifier.height(36.dp).testTag(tag)
         .semantics { contentDescription = hint }, singleLine = true,
         textStyle = style.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
         decorationBox = { field ->
-            Box(Modifier.fillMaxSize().inputFill().padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(hint, style = style, color = colors.onSurfaceVariant)
-                field()
+            Row(Modifier.fillMaxSize().inputFill().padding(start = 12.dp, end = if (trailing != null) 4.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(hint, style = style, color = colors.onSurfaceVariant)
+                    field()
+                }
+                trailing?.invoke()
             }
         })
 }

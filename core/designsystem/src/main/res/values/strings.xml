@@ -185,4 +185,6 @@
         <item quantity="one">Saved %1$d close, %2$s to %3$s.</item>
         <item quantity="other">Saved %1$d closes, %2$s to %3$s.</item>
     </plurals>
+    <string name="error_tag_duplicate">There is already a tag with this name.</string>
+    <string name="error_tag_limit">You can have up to 200 tags. Delete or merge tags you no longer use first.</string>
 </resources>

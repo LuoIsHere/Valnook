@@ -293,10 +293,12 @@ class AiShareUiTest {
     }
 
     @Test fun a_new_bill_asked_for_while_locked_shows_names_and_used_notes_but_no_balance() {
-        runBlocking {
+        val tag = runBlocking {
             val at = java.time.LocalDate.now().atTime(9, 0).atZone(graph.clock.zone).toInstant().toEpochMilli()
             graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE, at, 1_200,
                 "CNY", 0, cashId, 1_200, categoryId = category("transport"), note = "合成停车费")))
+            graph.commands.execute(dev.valnook.domain.repository.SaveBillTag(UUID.randomUUID().toString(), null, null,
+                "合成出行", "blue")).id
         }
         pageWhileLocked(QuickLaunchTarget.MANUAL)
         waitTag("bill-editor")
@@ -309,10 +311,19 @@ class AiShareUiTest {
         // The notes used before in that category are still offered.
         waitTag("bill-recent-note")
         rule.onNode(hasTestTag("bill-recent-note") and hasText("合成停车费")).performClick()
+        // Tags can be chosen here too, but neither the categories nor the tags page can be opened from this entry.
+        rule.onNodeWithTag("bill-manage-categories").assertDoesNotExist()
+        rule.onNodeWithTag("bill-tags-open").performClick()
+        waitTag("bill-tag-sheet")
+        rule.onNodeWithTag("bill-tags-manage").assertDoesNotExist()
+        rule.onNodeWithTag("bill-tag-chip-$tag").performClick()
+        rule.onNodeWithTag("bill-tag-sheet-done").performClick()
+        waitTag("bill-selected-tag-$tag")
         rule.onNodeWithTag("bill-confirm").performClick()
         rule.waitUntil(8_000) { pageClosed == true }
         val saved = runBlocking { graph.bills!!.observeSearch("合成停车费").first() }
         assertEquals(listOf(1_200L, 1_500L), saved.map { it.amountMinor }.sorted())
+        assertEquals(listOf(emptyList(), listOf(tag)), saved.sortedBy { it.amountMinor }.map { it.tagIds })
         assertTrue(ScriptedAiTransport.requests.isEmpty())
     }
 

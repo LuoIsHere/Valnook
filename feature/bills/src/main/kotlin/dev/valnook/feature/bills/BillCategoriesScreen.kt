@@ -1,12 +1,10 @@
 package dev.valnook.feature.bills
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -232,15 +230,7 @@ data class BillCategoriesToolbarState(val add: () -> Unit)
                     Modifier.testTag("bill-category-default-name")) { Text(stringResource(R.string.bill_category_default_name, presetName)) }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     Text(stringResource(R.string.bill_category_color), style = MaterialTheme.typography.bodySmall)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        BillColors.keys.forEach { key ->
-                            val selected = key == draft.colorKey
-                            Box(Modifier.size(26.dp).clip(CircleShape).background(billColor(key))
-                                .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                                .clickable(role = Role.RadioButton) { draft = draft.copy(colorKey = key) }
-                                .semantics { this.selected = selected; contentDescription = key }.testTag("bill-color-$key"))
-                        }
-                    }
+                    BillColorRow(draft.colorKey) { draft = draft.copy(colorKey = it) }
                     BillIcons.groups.forEach { (group, keys) ->
                         Text(stringResource(BillIcons.groupLabel(group)), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)

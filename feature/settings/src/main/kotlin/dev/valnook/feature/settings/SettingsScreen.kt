@@ -125,6 +125,9 @@ fun SettingsHome(
     /** Settings → Quick bookkeeping; null hides the entry (no bills in this data). */
     onQuickEntry: (() -> Unit)? = null,
     quickEntrySummary: String = "",
+    /** Settings > Bill tags; null hides the entry (no bills in this data). */
+    onBillTags: (() -> Unit)? = null,
+    billTagsSummary: String = "",
     /** Settings → Encryption; null hides the entry (demo mode). */
     onEncryption: (() -> Unit)? = null,
     encryptionSummary: String = "",
@@ -166,6 +169,11 @@ fun SettingsHome(
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
                 SettingEntry(stringResource(R.string.settings_quick_entry), quickEntrySummary,
                     onQuickEntry, Modifier.testTag("settings-quick-entry"))
+            }
+            if (onBillTags != null) {
+                HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
+                SettingEntry(stringResource(R.string.settings_bill_tags), billTagsSummary, onBillTags,
+                    Modifier.testTag("settings-bill-tags"))
             }
             if (onAi != null) {
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
@@ -507,3 +515,11 @@ fun settingsErrorMessage(error: ErrorCode): String = stringResource(when (error)
     ErrorCode.SESSION_EXPIRED -> R.string.settings_error_session_expired
     else -> R.string.settings_error_generic
 })
+
+/** The line under "Bill tags" in Settings: how many there are; nothing while they are read. */
+@Composable
+fun billTagsSummary(count: Int?): String = when (count) {
+    null -> ""
+    0 -> stringResource(R.string.settings_bill_tags_none)
+    else -> androidx.compose.ui.res.pluralStringResource(R.plurals.settings_bill_tags_count, count, count)
+}

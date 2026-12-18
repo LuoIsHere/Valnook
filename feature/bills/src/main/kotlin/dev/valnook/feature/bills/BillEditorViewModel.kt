@@ -76,6 +76,8 @@ data class BillForm(
     val countedBeforeReimbursable: Boolean? = null,
     /** The note this form wrote for a transfer to a credit card; see [withRepaymentNote]. Null when it wrote none. */
     val autoNote: String? = null,
+    /** The bill's tags; ones deleted since are left out when it is shown or saved ([BillEditorState.selectedTags]). */
+    val tagIds: List<Long> = emptyList(),
 ) {
     /** Pictures added in this form, not yet on the bill. */
     val addedImages: List<String> get() = images.map { it.key }.filter { it !in savedImages }
@@ -126,7 +128,15 @@ data class BillEditorState(
     val imagesWorking: Int = 0,
     /** A picked picture could not be read or brought within the limits. */
     val imageFailed: Boolean = false,
-)
+    /** Every tag, hidden ones included, in the user's order. */
+    val tags: List<BillTag> = emptyList(),
+    /** Why the last tag could not be made; cleared by the next try. */
+    val tagError: ErrorCode? = null,
+    val tagBusy: Boolean = false,
+) {
+    /** The form's tags that still exist, in the tags' own order. */
+    val selectedTags: List<BillTag> get() = tags.filter { it.id in form.tagIds }
+}
 
 /**
  * The bill form. A new bill when [billId] and [copyFromId] are null; [billId] edits one; [copyFromId] starts a new one
@@ -165,17 +175,20 @@ class BillEditorViewModel(
 
     private data class Meta(val loaded: Boolean, val revision: Long?, val failed: Boolean = false,
         val phase: BillSavePhase = BillSavePhase.IDLE, val error: ErrorCode? = null, val savedCount: Int = 0,
-        val attempted: Boolean = false, val imagesWorking: Int = 0, val imageFailed: Boolean = false)
+        val attempted: Boolean = false, val imagesWorking: Int = 0, val imageFailed: Boolean = false,
+        val tagError: ErrorCode? = null, val tagBusy: Boolean = false)
 
     private val categories = bills.observeCategories().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val accounts = bills.observeAccountChoices().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** Null until read, so a save never drops tags only because they were not read yet. */
+    private val tags = bills.observeTags().stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val notes = form.map { it.categoryId to it.subCategoryId }.distinctUntilChanged()
         .flatMapLatest { (category, sub) -> if (category == null) flowOf(emptyList()) else bills.observeRecentNotes(category, sub) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val state: StateFlow<BillEditorState> = combine(
         combine(form, meta, categories, accounts, notes) { f, m, c, a, n -> listOf(f, m, c, a, n) },
-        settingsState, fxState, dayRates) { parts, settingsValue, fxValue, day ->
+        settingsState, fxState, dayRates, tags) { parts, settingsValue, fxValue, day, tagList ->
         @Suppress("UNCHECKED_CAST") val f = parts[0] as BillForm
         val m = parts[1] as Meta
         @Suppress("UNCHECKED_CAST") val c = parts[2] as List<BillCategory>
@@ -183,7 +196,7 @@ class BillEditorViewModel(
         @Suppress("UNCHECKED_CAST") val n = parts[4] as List<String>
         BillEditorState(m.loaded, m.failed, billId != null, f, preview(f, a, settingsValue, fxValue, day), c, a, n,
             settingsValue?.baseCurrency, fxValue.autoEnabled, m.phase, m.error, m.savedCount, m.attempted,
-            m.imagesWorking, m.imageFailed)
+            m.imagesWorking, m.imageFailed, tagList.orEmpty(), m.tagError, m.tagBusy)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, BillEditorState(form = form.value,
         preview = preview(form.value, emptyList(), null, FxContext(), emptyMap())))
 
@@ -252,6 +265,8 @@ class BillEditorViewModel(
             note = bill.note,
             reimbursable = bill.reimbursable,
             payer = if (bill.reimbursable) bill.counterparty else "",
+            // A copy keeps the tags as it keeps the category: a trip's next bill belongs to the same trip.
+            tagIds = bill.tagIds,
         )
     }
 
@@ -440,6 +455,55 @@ class BillEditorViewModel(
 
     fun setPayer(value: String) = update { it.copy(payer = value.take(BillRules.MAX_COUNTERPARTY_LENGTH)) }
 
+    // Tags
+
+    /**
+     * Puts tag [id] on the bill, or takes it off. A hidden tag can only come off, and no more than
+     * [BillTagRules.MAX_PER_BILL] go on.
+     */
+    fun toggleTag(id: Long) = update { f ->
+        val current = liveTagIds(f)
+        when {
+            id in current -> f.copy(tagIds = current - id)
+            current.size >= BillTagRules.MAX_PER_BILL || state.value.tags.none { it.id == id && !it.hidden } -> f.copy(tagIds = current)
+            else -> f.copy(tagIds = current + id)
+        }
+    }
+
+    /** Picks [tag] for the "#..." typed at the end of the note, which then leaves the note. */
+    fun pickTagFromNote(tag: BillTag) {
+        update { f -> f.copy(note = noteWithoutTagQuery(f.note)) }
+        if (tag.id !in form.value.tagIds) toggleTag(tag.id)
+    }
+
+    /**
+     * Makes the tag [name] and puts it on the bill; from the note ([fromNote]) the "#..." typed there goes too. The tag
+     * stays even if the bill is never saved.
+     */
+    fun createTag(name: String, fromNote: Boolean = false) {
+        if (meta.value.tagBusy || !editable) return
+        if (!BillTagRules.validName(name)) { setMeta(meta.value.copy(tagError = ErrorCode.NAME)); return }
+        setMeta(meta.value.copy(tagBusy = true, tagError = null))
+        viewModelScope.launch {
+            try {
+                val id = commands.execute(SaveBillTag(UUID.randomUUID().toString(), null, null, name,
+                    BillTagRules.nextColor(state.value.tags.size))).id
+                // The new tag reaches the list a moment later; the form takes it now.
+                madeTags += id
+                update { f ->
+                    val current = liveTagIds(f)
+                    f.copy(note = if (fromNote) noteWithoutTagQuery(f.note) else f.note,
+                        tagIds = if (current.size < BillTagRules.MAX_PER_BILL) current + id else current)
+                }
+                setMeta(meta.value.copy(tagBusy = false))
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: DomainException) { setMeta(meta.value.copy(tagBusy = false, tagError = error.code)) }
+            catch (_: Exception) { setMeta(meta.value.copy(tagBusy = false, tagError = ErrorCode.FORMAT)) }
+        }
+    }
+
+    fun clearTagError() { if (meta.value.tagError != null) setMeta(meta.value.copy(tagError = null)) }
+
     fun setDiscountMode(mode: DiscountMode) = update { f ->
         if (f.discountMode == mode) f else {
             // The same number stays meaningful: a discount of 15.70 on 68 becomes paid 52.30, and back.
@@ -548,7 +612,16 @@ class BillEditorViewModel(
         return true
     }
 
-    private fun draft(f: BillForm, p: BillPreview): BillDraft = draftOf(f, p, clock.zone)
+    /** Tags deleted while the form was open are left out; until the tags are read, the form's go as they are. */
+    private fun draft(f: BillForm, p: BillPreview): BillDraft = draftOf(f.copy(tagIds = liveTagIds(f)), p, clock.zone)
+
+    /** Tags made here count as known before the list catches up with them. */
+    private val madeTags = mutableSetOf<Long>()
+
+    private fun liveTagIds(f: BillForm): List<Long> {
+        val known = tags.value?.mapTo(mutableSetOf()) { it.id } ?: return f.tagIds
+        return f.tagIds.filter { it in known || it in madeTags }
+    }
 
     companion object {
         /**
@@ -573,13 +646,14 @@ class BillEditorViewModel(
                     p.rateSource ?: BillRateSource.SAME, kind, if (kind == TransferKind.TO_EXTERNAL) null else f.toCashAccountId,
                     when (kind) { TransferKind.TO_EXTERNAL -> null; TransferKind.FROM_EXTERNAL -> amount; else -> p.convertedMinor },
                     fee, if (kind == TransferKind.INTERNAL) "" else f.counterparty, countInStats = false, note = f.note,
-                    images = f.images)
+                    images = f.images, tagIds = f.tagIds)
             }
             return BillDraft(if (f.tab == BillTab.INCOME) BillType.INCOME else BillType.EXPENSE, time, amount, p.currency!!.code,
                 p.discountMinor, f.cashAccountId, p.convertedMinor!!, p.rate ?: BigDecimal.ONE, p.rateSource ?: BillRateSource.SAME,
                 categoryId = f.categoryId, subCategoryId = f.subCategoryId, countInStats = f.countInStats, note = f.note,
                 reimbursable = f.tab == BillTab.EXPENSE && f.reimbursable,
-                counterparty = if (f.tab == BillTab.EXPENSE && f.reimbursable) f.payer else "", images = f.images)
+                counterparty = if (f.tab == BillTab.EXPENSE && f.reimbursable) f.payer else "", images = f.images,
+                tagIds = f.tagIds)
         }
 
         /** Works out every figure the form shows and whether it can be saved. */
@@ -698,6 +772,7 @@ class BillEditorViewModel(
             put("images", JSONArray(f.images.map { JSONObject().put("k", it.key).put("s", it.byteSize).put("w", it.width).put("h", it.height) }))
             put("savedImages", JSONArray(f.savedImages))
             putOpt("countedBefore", f.countedBeforeReimbursable); putOpt("autoNote", f.autoNote)
+            put("tags", JSONArray(f.tagIds))
         }.toString()
 
         internal fun decode(text: String): BillForm? = runCatching {
@@ -716,7 +791,8 @@ class BillEditorViewModel(
                 o.optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }
                     .map { BillImage(it.getString("k"), it.getLong("s"), it.getInt("w"), it.getInt("h")) } }.orEmpty(),
                 o.optJSONArray("savedImages")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
-                if (o.has("countedBefore")) o.getBoolean("countedBefore") else null, string("autoNote"))
+                if (o.has("countedBefore")) o.getBoolean("countedBefore") else null, string("autoNote"),
+                o.optJSONArray("tags")?.let { a -> (0 until a.length()).map { a.getLong(it) } }.orEmpty())
         }.getOrNull()
     }
 }

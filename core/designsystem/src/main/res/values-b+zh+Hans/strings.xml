@@ -176,4 +176,6 @@
     <plurals name="quote_eodhd_saved">
         <item quantity="other">已保存 %1$d 个收盘价，%2$s 至 %3$s。</item>
     </plurals>
+    <string name="error_tag_duplicate">已有同名标签。</string>
+    <string name="error_tag_limit">最多可创建 200 个标签。请先删除或合并不再使用的标签。</string>
 </resources>

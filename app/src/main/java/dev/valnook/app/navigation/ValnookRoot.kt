@@ -542,7 +542,7 @@ private fun SessionRoot(
                                         ({ open(EncryptionKey) }) else null)
                             }
                             entry<WalletKey> { walletPage() }
-                            billEntries(graph, open, pop, toolbars.onBills, toolbars.onBillCategories)
+                            billEntries(graph, open, pop, toolbars.onBills, toolbars.onBillCategories, toolbars.onBillTags)
                             entry<HiddenWalletKey> { walletPage() }
                             val statisticsPage = @Composable {
                                 StatisticsScreen(pageViewModel {
@@ -575,6 +575,8 @@ private fun SessionRoot(
                                         ?: flowOf(null)
                                 }.collectAsStateWithLifecycle(null)
                                 val reimbursementText = reimbursementSummaryText(reimbursements)
+                                val tagCount by remember(bills) { bills?.observeTags()?.map { it.size } ?: flowOf(null) }
+                                    .collectAsStateWithLifecycle(null)
                                 val ai = graph.ai
                                 val aiSummary by remember(ai) {
                                     ai?.let { dev.valnook.feature.ai.aiSummary(it) } ?: flowOf(null)
@@ -615,6 +617,8 @@ private fun SessionRoot(
                                         .orEmpty(),
                                     onQuickEntry = if (bills != null) ({ open(QuickEntryKey) }) else null,
                                     quickEntrySummary = dev.valnook.feature.settings.quickEntrySummary(quickSettings),
+                                    onBillTags = if (bills != null) ({ open(BillTagsKey) }) else null,
+                                    billTagsSummary = dev.valnook.feature.settings.billTagsSummary(tagCount),
                                     onEncryption = if (encryption.available) ({ open(EncryptionKey) }) else null,
                                     encryptionSummary = encryptionState?.let { encryptionSummaryText(it) }.orEmpty())
                             }

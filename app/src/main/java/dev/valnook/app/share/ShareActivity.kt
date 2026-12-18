@@ -344,7 +344,7 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
                                 if (request.byHand) chat?.savedByHand()
                                 chat?.refresh()
                             }
-                        }, onManageCategories = {}, balances = !restricted)
+                        }, onManageCategories = null, balances = !restricted)
                     } else if (chat != null) AiChatScreen(chat,
                         onEdit = { prefill, operation -> editor = EditorRequest(++nextKey, prefill, operation, closesShare = false) },
                         // The bill details live in the app itself; here a saved draft only says so.

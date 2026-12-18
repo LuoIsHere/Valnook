@@ -31,6 +31,8 @@ object FaIcons {
     val eye = R.drawable.fa_eye
     val eyeSlash = R.drawable.fa_eye_slash
     val gripLines = R.drawable.fa_grip_lines
+    /** Bill tags; [tags] is the categories page. */
+    val hashtag = R.drawable.fa_hashtag
     val palette = R.drawable.fa_palette
     val pen = R.drawable.fa_pen
     val plusMinus = R.drawable.fa_plus_minus

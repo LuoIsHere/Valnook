@@ -39,6 +39,8 @@ internal class RootToolbars {
     var bills by mutableStateOf<dev.valnook.feature.bills.BillsToolbarState?>(null); private set
     var billCategories by mutableStateOf<dev.valnook.feature.bills.BillCategoriesToolbarState?>(null); private set
     val onBillCategories: (dev.valnook.feature.bills.BillCategoriesToolbarState?) -> Unit = { billCategories = it }
+    var billTags by mutableStateOf<dev.valnook.feature.bills.BillTagsToolbarState?>(null); private set
+    val onBillTags: (dev.valnook.feature.bills.BillTagsToolbarState?) -> Unit = { billTags = it }
     val onBills: (dev.valnook.feature.bills.BillsToolbarState?) -> Unit = { bills = it }
     var aiChat by mutableStateOf<dev.valnook.feature.ai.AiChatToolbarState?>(null); private set
     val onAiChat: (dev.valnook.feature.ai.AiChatToolbarState?) -> Unit = { aiChat = it }

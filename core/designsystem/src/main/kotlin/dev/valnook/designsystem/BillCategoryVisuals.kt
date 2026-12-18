@@ -20,7 +20,7 @@ import dev.valnook.core.designsystem.R
 import dev.valnook.domain.model.BillCategory
 
 /** Each category colour as (light, dark) so icons keep their contrast in both themes. */
-private val palette = mapOf(
+internal val billPalette = mapOf(
     "red" to (Color(0xFFD64545) to Color(0xFFFF8A80)),
     "orange" to (Color(0xFFE07B28) to Color(0xFFFFB067)),
     "amber" to (Color(0xFFC79200) to Color(0xFFFFD54F)),
@@ -38,7 +38,7 @@ private val palette = mapOf(
 @Composable internal fun isDarkTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
 @Composable fun billColor(key: String): Color {
-    val pair = palette[key] ?: palette.getValue("grey")
+    val pair = billColorShades(key)
     return if (isDarkTheme()) pair.second else pair.first
 }
 

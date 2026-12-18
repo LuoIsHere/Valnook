@@ -234,4 +234,34 @@
     <string name="stats_no_subcategory">No subcategory</string>
     <string name="stats_category_empty">No bills in this category this month.</string>
     <string name="bill_net_tag">Net %1$s</string>
+    <!-- Bill tags -->
+    <string name="bill_tags">Tags</string>
+    <string name="bill_tags_selected">Tags, %1$d selected</string>
+    <string name="bill_tags_search">Find or create a tag</string>
+    <string name="bill_tag_create">Create \"%1$s\"</string>
+    <string name="bill_tags_intro">Tags group bills across categories, such as a trip or a renovation. Enter a name to create one.</string>
+    <string name="bill_tags_full">A bill can have up to 10 tags.</string>
+    <string name="bill_tags_manage">Manage tags</string>
+    <string name="bill_tag_name_invalid">Use 1–20 characters, without #, commas or line breaks.</string>
+    <string name="bill_tags_hint">Hidden tags no longer appear when recording a bill; past bills keep them.</string>
+    <string name="bill_tags_empty">Tags group bills across categories, such as a trip or a renovation. A bill can have several tags.</string>
+    <string name="bill_tag_new">New tag</string>
+    <string name="bill_tag_edit">Edit tag</string>
+    <plurals name="bill_tag_usage">
+        <item quantity="one">%1$d bill</item>
+        <item quantity="other">%1$d bills</item>
+    </plurals>
+    <string name="bill_tag_view_bills">View bills</string>
+    <string name="bill_tag_merge">Merge into another tag</string>
+    <plurals name="bill_tag_merge_confirm">
+        <item quantity="one">The %2$d bill tagged \"%1$s\" will be tagged \"%3$s\" instead, and \"%1$s\" will be deleted. This cannot be undone.</item>
+        <item quantity="other">The %2$d bills tagged \"%1$s\" will be tagged \"%3$s\" instead, and \"%1$s\" will be deleted. This cannot be undone.</item>
+    </plurals>
+    <string name="bill_tag_delete_title">Delete tag</string>
+    <plurals name="bill_tag_delete_confirm">
+        <item quantity="one">%1$d bill uses \"%2$s\". The bill will be kept without this tag. This cannot be undone.</item>
+        <item quantity="other">%1$d bills use \"%2$s\". The bills will be kept without this tag. This cannot be undone.</item>
+    </plurals>
+    <string name="bill_tag_delete_unused">No bill uses this tag.</string>
+    <string name="bill_tag_merge_action">Merge</string>
 </resources>

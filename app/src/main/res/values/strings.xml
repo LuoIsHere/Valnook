@@ -80,4 +80,5 @@
     <string name="app_lock_failed">Verification did not complete.</string>
     <string name="app_lock_unlock">Unlock</string>
     <string name="app_lock_prompt_title">Unlock Valnook</string>
+    <string name="nav_add_bill_tag">New tag</string>
 </resources>

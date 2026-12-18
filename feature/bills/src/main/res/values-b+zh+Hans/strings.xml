@@ -228,4 +228,31 @@
     <string name="stats_no_subcategory">未细分</string>
     <string name="stats_category_empty">这个月该分类下没有账单。</string>
     <string name="bill_net_tag">净额 %1$s</string>
+    <!-- 账单标签 -->
+    <string name="bill_tags">标签</string>
+    <string name="bill_tags_selected">标签，已选 %1$d 个</string>
+    <string name="bill_tags_search">搜索或新建标签</string>
+    <string name="bill_tag_create">新建“%1$s”</string>
+    <string name="bill_tags_intro">标签用于把不同分类的账单归到一起，例如一次旅行或一次装修。输入名称即可新建。</string>
+    <string name="bill_tags_full">每笔账单最多 10 个标签。</string>
+    <string name="bill_tags_manage">管理标签</string>
+    <string name="bill_tag_name_invalid">名称为 1–20 个字，不能包含 #、逗号、顿号或换行。</string>
+    <string name="bill_tags_hint">隐藏的标签不再出现在记账页，历史账单不受影响。</string>
+    <string name="bill_tags_empty">标签用于把不同分类的账单归到一起，例如一次旅行或一次装修。一笔账单可以有多个标签。</string>
+    <string name="bill_tag_new">新建标签</string>
+    <string name="bill_tag_edit">编辑标签</string>
+    <plurals name="bill_tag_usage">
+        <item quantity="other">%1$d 笔账单</item>
+    </plurals>
+    <string name="bill_tag_view_bills">查看账单</string>
+    <string name="bill_tag_merge">合并到其他标签</string>
+    <plurals name="bill_tag_merge_confirm">
+        <item quantity="other">“%1$s”的 %2$d 笔账单将改为使用“%3$s”，“%1$s”随后删除。此操作无法撤销。</item>
+    </plurals>
+    <string name="bill_tag_delete_title">删除标签</string>
+    <plurals name="bill_tag_delete_confirm">
+        <item quantity="other">有 %1$d 笔账单使用“%2$s”。删除后，这些账单会保留，但不再带有此标签。此操作无法撤销。</item>
+    </plurals>
+    <string name="bill_tag_delete_unused">没有账单使用此标签。</string>
+    <string name="bill_tag_merge_action">合并</string>
 </resources>
