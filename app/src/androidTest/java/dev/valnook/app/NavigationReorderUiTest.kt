@@ -1,6 +1,8 @@
 package dev.valnook.app
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -34,7 +36,13 @@ class NavigationReorderUiTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("nav-settings").performClick()
         val navigationSettings = rule.activity.getString(dev.valnook.feature.settings.R.string.settings_navigation)
-        rule.onNodeWithText(navigationSettings).performScrollTo().performClick()
+        val entry = rule.onNodeWithText(navigationSettings).performScrollTo()
+        // The list runs on under the floating navigation bar, and a page hidden from the bar adds a group above the
+        // entry: lift it clear of the bar before tapping it.
+        val under = entry.fetchSemanticsNode().boundsInRoot.bottom -
+            rule.onNodeWithTag("navigation-capsule").fetchSemanticsNode().boundsInRoot.top
+        if (under > 0f) rule.onNodeWithTag("settings-list").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, under + 16f) }
+        entry.performClick()
         rule.onNodeWithTag("navigation-row-statistics").assertExists()
     }
 
