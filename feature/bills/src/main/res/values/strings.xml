@@ -14,7 +14,7 @@
     <string name="bill_arrange_favorites">Reorder pinned</string>
     <string name="bill_available_credit">%1$s available</string>
     <string name="bill_cancel">Cancel</string>
-    <string name="bill_categories_hint">Hidden categories no longer appear when recording a bill; past bills keep them.</string>
+    <string name="bill_categories_hint">Hidden categories are not offered when recording a bill; existing bills are not affected.</string>
     <string name="bill_category">Category</string>
     <string name="bill_category_color">Color</string>
     <string name="bill_category_default_name">Use the default name: %1$s</string>
@@ -242,8 +242,8 @@
     <string name="bill_tags_intro">Tags group bills across categories, such as a trip or a renovation. Enter a name to create one.</string>
     <string name="bill_tags_full">A bill can have up to 10 tags.</string>
     <string name="bill_tags_manage">Manage tags</string>
-    <string name="bill_tag_name_invalid">Use 1–20 characters, without #, commas or line breaks.</string>
-    <string name="bill_tags_hint">Hidden tags no longer appear when recording a bill; past bills keep them.</string>
+    <string name="bill_tag_name_invalid">A name must have 1–20 characters and cannot contain #, commas or line breaks.</string>
+    <string name="bill_tags_hint">Hidden tags are not offered when recording a bill; existing bills are not affected.</string>
     <string name="bill_tags_empty">Tags group bills across categories, such as a trip or a renovation. A bill can have several tags.</string>
     <string name="bill_tag_new">New tag</string>
     <string name="bill_tag_edit">Edit tag</string>
@@ -272,8 +272,8 @@
     <string name="bills_filter_no_tags">No tags yet.</string>
     <string name="stats_by_tag">By tag</string>
     <string name="stats_tags_show_all">Show all %1$d</string>
-    <string name="stats_tags_overlap">A bill can have several tags, so the tags can add up to more than the total.</string>
-    <string name="tag_stats_empty">No bills with this tag in this period.</string>
+    <string name="stats_tags_overlap">A bill can have several tags, so the tag amounts can add up to more than the total.</string>
+    <string name="tag_stats_empty">No bills with this tag in the selected period.</string>
     <string name="tag_stats_expense">Expense</string>
     <string name="tag_stats_missing">This tag has been deleted.</string>
 </resources>

@@ -14,7 +14,7 @@
     <string name="bill_arrange_favorites">排序收藏</string>
     <string name="bill_available_credit">可用 %1$s</string>
     <string name="bill_cancel">取消</string>
-    <string name="bill_categories_hint">隐藏的分类不再出现在记账页，历史账单不受影响。</string>
+    <string name="bill_categories_hint">已隐藏的分类不在记账页显示，已有账单不受影响。</string>
     <string name="bill_category">分类</string>
     <string name="bill_category_color">颜色</string>
     <string name="bill_category_default_name">恢复默认名称：%1$s</string>
@@ -233,12 +233,12 @@
     <string name="bill_tags_selected">标签，已选 %1$d 个</string>
     <string name="bill_tags_search">搜索或新建标签</string>
     <string name="bill_tag_create">新建“%1$s”</string>
-    <string name="bill_tags_intro">标签用于把不同分类的账单归到一起，例如一次旅行或一次装修。输入名称即可新建。</string>
+    <string name="bill_tags_intro">标签用于归集不同分类的账单，例如一次旅行或一次装修。输入名称即可新建。</string>
     <string name="bill_tags_full">每笔账单最多 10 个标签。</string>
     <string name="bill_tags_manage">管理标签</string>
-    <string name="bill_tag_name_invalid">名称为 1–20 个字，不能包含 #、逗号、顿号或换行。</string>
-    <string name="bill_tags_hint">隐藏的标签不再出现在记账页，历史账单不受影响。</string>
-    <string name="bill_tags_empty">标签用于把不同分类的账单归到一起，例如一次旅行或一次装修。一笔账单可以有多个标签。</string>
+    <string name="bill_tag_name_invalid">名称须为 1–20 个字符，不能包含 #、逗号、顿号或换行。</string>
+    <string name="bill_tags_hint">已隐藏的标签不在记账页显示，已有账单不受影响。</string>
+    <string name="bill_tags_empty">标签用于归集不同分类的账单，例如一次旅行或一次装修。一笔账单可带多个标签。</string>
     <string name="bill_tag_new">新建标签</string>
     <string name="bill_tag_edit">编辑标签</string>
     <plurals name="bill_tag_usage">
@@ -247,11 +247,11 @@
     <string name="bill_tag_view_bills">查看账单</string>
     <string name="bill_tag_merge">合并到其他标签</string>
     <plurals name="bill_tag_merge_confirm">
-        <item quantity="other">“%1$s”的 %2$d 笔账单将改为使用“%3$s”，“%1$s”随后删除。此操作无法撤销。</item>
+        <item quantity="other">“%1$s”的 %2$d 笔账单将改用“%3$s”，随后删除“%1$s”。此操作无法撤销。</item>
     </plurals>
     <string name="bill_tag_delete_title">删除标签</string>
     <plurals name="bill_tag_delete_confirm">
-        <item quantity="other">有 %1$d 笔账单使用“%2$s”。删除后，这些账单会保留，但不再带有此标签。此操作无法撤销。</item>
+        <item quantity="other">%1$d 笔账单使用“%2$s”。删除后，这些账单保留，但不再带有此标签。此操作无法撤销。</item>
     </plurals>
     <string name="bill_tag_delete_unused">没有账单使用此标签。</string>
     <string name="bill_tag_merge_action">合并</string>
@@ -263,8 +263,8 @@
     <string name="bills_filter_no_tags">尚未创建标签。</string>
     <string name="stats_by_tag">按标签</string>
     <string name="stats_tags_show_all">显示全部 %1$d 个</string>
-    <string name="stats_tags_overlap">一笔账单可以有多个标签，各标签合计可能超过总额。</string>
-    <string name="tag_stats_empty">这段时间没有带此标签的账单。</string>
+    <string name="stats_tags_overlap">一笔账单可带多个标签，各标签金额之和可能大于总额。</string>
+    <string name="tag_stats_empty">所选期间没有带此标签的账单。</string>
     <string name="tag_stats_expense">支出</string>
     <string name="tag_stats_missing">此标签已删除。</string>
 </resources>
