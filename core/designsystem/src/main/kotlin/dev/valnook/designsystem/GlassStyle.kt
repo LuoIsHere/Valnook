@@ -40,4 +40,8 @@ internal object GlassContent {
         @Composable get() = MaterialTheme.colorScheme.secondaryContainer.let {
             if (LocalOnLiquidGlass.current) it.copy(alpha = 0.6f) else it
         }
+
+    /** A destructive action, such as delete. On liquid glass the red would sink into a dark page under light glass. */
+    val danger: Color
+        @Composable get() = MaterialTheme.colorScheme.run { if (LocalOnLiquidGlass.current) onSurface else error }
 }

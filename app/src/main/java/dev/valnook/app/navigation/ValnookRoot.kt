@@ -57,9 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -87,6 +85,7 @@ import dev.valnook.app.quick.QuickEntryPreferences
 import dev.valnook.designsystem.AccountAvatar
 import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
+import dev.valnook.designsystem.GlassBarContent
 import dev.valnook.designsystem.rememberGlassLimits
 import dev.valnook.designsystem.GlassSurface
 import dev.valnook.designsystem.LocalAccountImageLoader
@@ -392,7 +391,7 @@ private fun SessionRoot(
         animationSpec = tween(120), label = "toolbar-background")
     val toolbarBackgroundAlpha by toolbarBackground
     // A page's fixed header right under the bar fades in with it, so the two never show as separate bands.
-    val pageHeaderBackground = rememberPageHeaderBackground(toolbarBackground)
+    val pageHeaderBackground = rememberPageHeaderBackground(toolbarBackground, if (glassTop) backdrop else null)
     val density = LocalDensity.current
     // Whether the keyboard is open, not its height on each frame of its animation.
     val ime = WindowInsets.ime
@@ -468,10 +467,10 @@ private fun SessionRoot(
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal), topBar = {
             Box(Modifier.testTag("root-toolbar")) {
             if (toolbarBackgroundAlpha > 0f) GlassSurface(
-                Modifier.matchParentSize().graphicsLayer { alpha = toolbarBackgroundAlpha }
-                    .testTag("root-toolbar-background"),
-                shape = RectangleShape, backdrop = if (glassTop) backdrop else null
+                Modifier.matchParentSize().testTag("root-toolbar-background"),
+                shape = RectangleShape, backdrop = if (glassTop) backdrop else null, shown = { toolbarBackground.value }
             ) {}
+            GlassBarContent(if (glassTop) backdrop else null) { barColors ->
             TopAppBar(title = {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically,
@@ -494,11 +493,9 @@ private fun SessionRoot(
                     }
                     if (active.mode == DataMode.DEMO) Text(
                         stringResource(dev.valnook.feature.settings.R.string.settings_demo_banner),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary)
+                        style = MaterialTheme.typography.bodySmall)
                 }
-            }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent,
-                scrolledContainerColor = Color.Transparent), expandedHeight = barHeight, navigationIcon = {
+            }, colors = barColors, expandedHeight = barHeight, navigationIcon = {
                 if (walletDetail) BackButton(stringResource(R.string.nav_back), { walletToolbar?.back?.invoke() })
                 else if (!current.isRoot()) BackButton(stringResource(R.string.nav_back), toolbarBack)
             }, actions = {
@@ -506,6 +503,7 @@ private fun SessionRoot(
                     onDeleteAccount = { account, cash -> deleteTarget = account to cash },
                     onDeleteInstrument = { instrumentDeleteTarget = it })
             }, scrollBehavior = toolbarScrollBehavior)
+            }
             }
         }) { padding ->
             CompositionLocalProvider(LocalAccountImageLoader provides accountImages,

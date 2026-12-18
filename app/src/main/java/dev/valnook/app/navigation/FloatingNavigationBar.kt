@@ -4,12 +4,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import dev.valnook.designsystem.FaIcon
@@ -52,10 +50,10 @@ internal fun FloatingNavigationBar(current: NavKey, items: List<NavigationItemId
 
 @Composable private fun AddBillButton(onClick: () -> Unit, backdrop: GlassBackdrop?) {
     val label = stringResource(R.string.nav_add_bill)
-    GlassSurface(Modifier.size(56.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = label }.testTag("add-bill"), shape = CircleShape, backdrop = backdrop) {
+    GlassSurface(Modifier.size(56.dp).semantics { contentDescription = label }.testTag("add-bill"), shape = CircleShape,
+        backdrop = backdrop, onClick = onClick) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            FaIcon(FaIcons.plus, null, Modifier.size(24.dp), MaterialTheme.colorScheme.onSurface)
+            FaIcon(FaIcons.plus, null, Modifier.size(24.dp))
         }
     }
 }
@@ -64,10 +62,10 @@ internal fun FloatingNavigationBar(current: NavKey, items: List<NavigationItemId
 @Composable private fun AiChatButton(onClick: () -> Unit, pending: Boolean, backdrop: GlassBackdrop?) {
     val label = stringResource(if (pending) dev.valnook.feature.ai.R.string.ai_chat_entry_pending else dev.valnook.feature.ai.R.string.ai_chat_entry)
     Box(Modifier.padding(end = 4.dp)) {
-        GlassSurface(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label }.testTag("ai-chat-entry"), shape = CircleShape, backdrop = backdrop) {
+        GlassSurface(Modifier.size(48.dp).semantics { contentDescription = label }.testTag("ai-chat-entry"),
+            shape = CircleShape, backdrop = backdrop, onClick = onClick) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                FaIcon(FaIcons.sparkles, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurface)
+                FaIcon(FaIcons.sparkles, null, Modifier.size(20.dp))
             }
         }
         if (pending) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape)

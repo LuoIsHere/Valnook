@@ -92,23 +92,30 @@ fun GlassPage(backdrop: GlassBackdrop?, modifier: Modifier = Modifier, content: 
  * A bar across the screen is not [floating]; by default a rectangle is taken for one. The surface clips itself and
  * casts its own shadow: pass [onClick] instead of a clipped, clickable modifier, which would cut the shadow off. What
  * lies on the surface takes the colours that read on it from [GlassContent], with nothing passed in.
+ *
+ * [shown], from 0 to 1, fades the whole surface in, such as a title bar's background as the page scrolls under it.
+ * It is read only while drawing, and fades each part as it is drawn rather than the surface as one picture, which
+ * would take one more offscreen pass on every frame of the fade.
  */
 @Composable
 fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(20.dp),
     backdrop: GlassBackdrop? = null, tintAlpha: Float = pageCardAlpha(), floating: Boolean = shape != RectangleShape,
-    onClick: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
+    onClick: (() -> Unit)? = null, shown: (() -> Float)? = null, content: @Composable BoxScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dialogBlur = LocalGlassDialogBlur.current
     val alpha = when (dialogBlur) { true -> GlassMaterial.panelAlpha; false -> 1f; null -> tintAlpha }
     val tint = glassTint(colors, LocalGlassInset.current, alpha)
     val sample = if (backdrop != null) rememberGraphicsLayer() else null
     // Without the shader the surface is classic in every respect, shadow and content colours included.
-    val liquid = if (backdrop != null && LocalGlassStyle.current == GlassStyle.Liquid)
-        rememberLiquidGlass(floating).takeIf { it.available } else null
+    val liquid = if (drawsLiquid(backdrop)) rememberLiquidGlass(floating).takeIf { it.available } else null
     var origin by remember { mutableStateOf(Offset.Zero) }
     val radius = with(LocalDensity.current) { GlassMaterial.blurRadius.toPx() }
     val blur = remember(radius, backdrop) { if (backdrop != null) BlurEffect(radius, radius, TileMode.Clamp) else null }
     val surface = modifier
+        .then(if (shown != null) Modifier.graphicsLayer {
+            this.alpha = shown()
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        } else Modifier)
         .then(if (liquid != null && floating)
             Modifier.shadow(GlassMaterial.shadow, shape, clip = false, ambientColor = GlassShadow, spotColor = GlassShadow)
             else Modifier)
@@ -156,10 +163,16 @@ class PageHeaderBackground internal constructor(internal val tint: Color, intern
 /** Provided by the app's root for its title bar; elsewhere a header draws nothing. */
 val LocalPageHeaderBackground = compositionLocalOf { PageHeaderBackground(Color.Transparent) { 0f } }
 
-/** The [PageHeaderBackground] for a title bar [GlassSurface] whose background shows as far as [shown], 0 to 1. */
+/**
+ * The [PageHeaderBackground] for a title bar [GlassSurface] given [backdrop], whose background shows as far as
+ * [shown], 0 to 1. Under liquid glass the header lays the bar's own light tint over the page, so the page shows
+ * through the header as it does through the bar, instead of stopping at a near-opaque band.
+ */
 @Composable
-fun rememberPageHeaderBackground(shown: State<Float>): PageHeaderBackground {
-    val tint = glassTint(MaterialTheme.colorScheme, inset = false, alpha = GlassMaterial.cardAlpha)
+fun rememberPageHeaderBackground(shown: State<Float>, backdrop: GlassBackdrop?): PageHeaderBackground {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (drawsLiquid(backdrop)) liquidTint(colors, LocalLiquidGlassSpec.current)
+        else glassTint(colors, inset = false, alpha = GlassMaterial.cardAlpha)
     return remember(tint, shown) { PageHeaderBackground(tint) { shown.value } }
 }
 

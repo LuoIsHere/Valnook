@@ -2,6 +2,7 @@ package dev.valnook.designsystem
 
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -58,14 +59,27 @@ internal data class LiquidGlassSpec(
 
 internal val LocalLiquidGlassSpec = staticCompositionLocalOf { LiquidGlassSpec() }
 
+/** Whether this device's graphics driver takes the liquid glass shader. Checked once, on first use. */
+internal val liquidGlassSupported: Boolean by lazy { runCatching { RuntimeShader(LIQUID_GLASS_SHADER) }.isSuccess }
+
+/** Whether a surface over [backdrop] is drawn as liquid glass: the style asks for it and the device can draw it. */
+@Composable
+internal fun drawsLiquid(backdrop: GlassBackdrop?): Boolean =
+    backdrop != null && LocalGlassStyle.current == GlassStyle.Liquid && liquidGlassSupported
+
+/** The colour the liquid glass lays over the page, with its strength as alpha: white in light themes. */
+internal fun liquidTint(colors: ColorScheme, spec: LiquidGlassSpec): Color {
+    val dark = colors.background.luminance() < 0.5f
+    return (if (dark) colors.surfaceContainerLow else Color.White).copy(alpha = if (dark) spec.darkTint else spec.lightTint)
+}
+
 /** [lens] bends the page at the rim; a surface as wide as the screen leaves it out. */
 @Composable
 internal fun rememberLiquidGlass(lens: Boolean): LiquidGlass {
     val colors = MaterialTheme.colorScheme
     val spec = LocalLiquidGlassSpec.current
     return remember(colors, spec, lens) {
-        val dark = colors.background.luminance() < 0.5f
-        LiquidGlass(spec, colors.background, if (dark) colors.surfaceContainerLow else Color.White, dark, lens)
+        LiquidGlass(spec, colors.background, liquidTint(colors, spec), colors.background.luminance() < 0.5f, lens)
     }
 }
 
@@ -82,7 +96,7 @@ internal class LiquidGlass(
     private val shader = runCatching {
         RuntimeShader(LIQUID_GLASS_SHADER).apply {
             setFloatUniform("saturation", spec.saturation)
-            setFloatUniform("tint", tint.red, tint.green, tint.blue, if (dark) spec.darkTint else spec.lightTint)
+            setFloatUniform("tint", tint.red, tint.green, tint.blue, tint.alpha)
             setFloatUniform("lumaFloor", if (dark) 0f else spec.lightFloor)
             setFloatUniform("lumaCeiling", if (dark) spec.darkCeiling else 1f)
             setFloatUniform("glow", spec.rimGlow)

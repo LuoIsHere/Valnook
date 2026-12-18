@@ -33,6 +33,7 @@ import dev.valnook.domain.model.*
 import dev.valnook.feature.accounts.AccountsContent
 import dev.valnook.app.di.DemoDataSeeder
 import dev.valnook.app.navigation.ValnookRoot
+import dev.valnook.feature.settings.AppearanceSettings
 import javax.inject.Inject
 import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveAccount
@@ -120,7 +121,17 @@ class GlassUiTest {
         }
     }
 
-    @Test fun the_bills_filter_bar_takes_the_title_bar_background_while_the_list_scrolls() {
+    @Test fun the_bills_filter_bar_takes_the_title_bar_background_while_the_list_scrolls() =
+        filterBarMatchesTitleBar(AppearanceSettings.Classic, tolerance = 2)
+
+    /**
+     * Under liquid glass the header lays the bar's own tint over the page, and the bar tints what it shows once more:
+     * the two differ by a step or two, never by a band.
+     */
+    @Test fun under_liquid_glass_the_bills_filter_bar_stays_close_to_the_title_bar() =
+        filterBarMatchesTitleBar(AppearanceSettings(), tolerance = 3)
+
+    private fun filterBarMatchesTitleBar(appearance: AppearanceSettings, tolerance: Int) {
         val graph = sessions.session.value.graph
         runBlocking {
             // Enough bills today for the list to scroll.
@@ -137,7 +148,7 @@ class GlassUiTest {
                 NavigationConfiguration(NavigationItemId.entries, setOf(NavigationItemId.BILLS, NavigationItemId.ACCOUNTS,
                     NavigationItemId.SETTINGS))))
         }
-        scene { ValnookRoot(sessions, webAdmin) }
+        scene { ValnookRoot(sessions, webAdmin, appearance) }
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("nav-bills").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("nav-bills").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("bills-filter-bar").fetchSemanticsNodes().isNotEmpty() }
@@ -150,7 +161,8 @@ class GlassUiTest {
             val x = image.width / 2
             return image.getPixel(x, bar.bottom.toInt() - 2) to image.getPixel(x, ((bar.bottom + filters.top) / 2).toInt())
         }
-        fun near(a: Int, b: Int) = listOf(16, 8, 0).all { shift -> kotlin.math.abs((a shr shift and 0xFF) - (b shr shift and 0xFF)) <= 2 }
+        fun near(a: Int, b: Int, within: Int = 2) =
+            listOf(16, 8, 0).all { shift -> kotlin.math.abs((a shr shift and 0xFF) - (b shr shift and 0xFF)) <= within }
         val before = pixels().second
         rule.onNodeWithTag("bills-list").performTouchInput { swipeUp(durationMillis = 450) }
         rule.mainClock.advanceTimeBy(500)
@@ -158,7 +170,51 @@ class GlassUiTest {
         val (bar, header) = pixels()
         val hex = { color: Int -> Integer.toHexString(color) }
         assertFalse("The header must take the bar's background: ${hex(before)} -> ${hex(header)}", near(before, header))
-        assertTrue("Bar ${hex(bar)} and header ${hex(header)} must read as one", near(bar, header))
+        assertTrue("Bar ${hex(bar)} and header ${hex(header)} must read as one", near(bar, header, tolerance))
+    }
+
+    /**
+     * The liquid glass shows the page under it, colours included, and still keeps the theme's text readable however
+     * dark, bright or vivid that page is: the shader's limits hold on the device, not only in the unit test's copy.
+     */
+    @Test fun liquid_glass_shows_the_page_and_keeps_text_readable_over_any_page() {
+        val pages = listOf(Color.Black, Color.White, Color(0xFFD02020), Color(0xFF3070E0))
+        fun luminance(color: Int): Double {
+            fun channel(value: Int) = (value / 255.0).let { if (it <= 0.04045) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+            return 0.2126 * channel(android.graphics.Color.red(color)) + 0.7152 * channel(android.graphics.Color.green(color)) +
+                0.0722 * channel(android.graphics.Color.blue(color))
+        }
+        for (dark in listOf(false, true)) for (page in pages) {
+            var text = Color.Unspecified
+            scene {
+                ValnookTheme(dark_theme = dark, glassStyle = GlassStyle.Liquid) {
+                    text = MaterialTheme.colorScheme.onSurface
+                    val backdrop = rememberGlassBackdrop()
+                    Box(Modifier.fillMaxSize()) {
+                        Canvas(Modifier.fillMaxSize().glassSource(backdrop)) { drawRect(page) }
+                        GlassSurface(Modifier.align(Alignment.Center).size(220.dp, 120.dp).testTag("liquid-sample"),
+                            androidx.compose.foundation.shape.RoundedCornerShape(60.dp), backdrop) {}
+                    }
+                }
+            }
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            val image = rule.onNodeWithTag("liquid-sample").captureToImage().asAndroidBitmap()
+            val glass = image.getPixel(image.width / 2, image.height / 2)
+            val name = "${if (dark) "dark" else "light"} over ${Integer.toHexString(page.hashCode())}"
+            save("liquid-${if (dark) "dark" else "light"}-${pages.indexOf(page)}", image)
+            image.recycle()
+            val onGlass = luminance(glass)
+            val onText = luminance(android.graphics.Color.argb(255, (text.red * 255).toInt(), (text.green * 255).toInt(),
+                (text.blue * 255).toInt()))
+            val contrast = (maxOf(onGlass, onText) + 0.05) / (minOf(onGlass, onText) + 0.05)
+            assertTrue("Text on $name must keep 4.5:1, got $contrast (${Integer.toHexString(glass)})", contrast >= 4.4)
+            if (page == pages[2]) {
+                val red = android.graphics.Color.red(glass)
+                val green = android.graphics.Color.green(glass)
+                assertTrue("Glass on $name must show the page's colour: ${Integer.toHexString(glass)}", red - green > 30)
+            }
+        }
     }
 
     @Test fun form_toolbar_background_follows_scroll_and_resets_when_reopened() {
