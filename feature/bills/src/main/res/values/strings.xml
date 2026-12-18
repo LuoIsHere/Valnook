@@ -236,7 +236,7 @@
     <string name="bill_net_tag">Net %1$s</string>
     <!-- Bill tags -->
     <string name="bill_tags">Tags</string>
-    <string name="bill_tags_selected">Tags, %1$d selected</string>
+    <string name="bill_tags_selected" tools:ignore="PluralsCandidate">Tags, %1$d selected</string>
     <string name="bill_tags_search">Find or create a tag</string>
     <string name="bill_tag_create">Create \"%1$s\"</string>
     <string name="bill_tags_intro">Tags group bills across categories, such as a trip or a renovation. Enter a name to create one.</string>

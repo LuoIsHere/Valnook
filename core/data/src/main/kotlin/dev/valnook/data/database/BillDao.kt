@@ -37,6 +37,9 @@ data class AccountUseRow(val id: Long, val last_ms: Long)
 /** When a tag was last put on a bill. */
 data class TagUseRow(val id: Long, val last_ms: Long)
 
+/** One tag's name on one bill. */
+data class BillTagNameRow(val bill_id: Long, val name: String)
+
 /** Pictures bills hold that are only on this device, and those only in OneDrive. */
 data class BillImageCounts(val not_uploaded: Int, val only_in_cloud: Int, val on_device: Int, val missing: Int)
 
@@ -305,6 +308,11 @@ interface BillDao {
     /** The tags of [billIds], expenses, income and transfers (a refund has none of its own). */
     @Query("SELECT bill_id, tag_id FROM bill_tag_links WHERE bill_id IN (:billIds) ORDER BY bill_id, tag_id")
     suspend fun tagLinksOf(billIds: List<Long>): List<BillTagLinkEntity>
+
+    /** Every bill's tag names, in the tags' own order: for the workbook, which reads off the main thread. */
+    @Query("""SELECT l.bill_id AS bill_id, t.name AS name FROM bill_tag_links l JOIN bill_tags t ON t.id=l.tag_id
+        ORDER BY l.bill_id, t.sort_order, t.id""")
+    fun tagNamesByBill(): List<BillTagNameRow>
 
     /** When each tag was last put on a bill still there, by when the bill was recorded. */
     @Query("""SELECT l.tag_id AS id, MAX(b.created_at_ms) AS last_ms FROM bill_tag_links l

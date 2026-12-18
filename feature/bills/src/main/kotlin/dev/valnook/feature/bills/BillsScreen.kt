@@ -320,7 +320,8 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
                     images = if (bill.imageCount == 0) null else ({
                         Row(Modifier.testTag("bill-row-images-${bill.id}"),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            FaIcon(dev.valnook.designsystem.BillIcons.resource("paperclip"), null, Modifier.size(11.dp), tint = colors.onSurfaceVariant)
+                            FaIcon(dev.valnook.designsystem.BillIcons.resource("paperclip"), null, Modifier.size(11.dp),
+                                tint = colors.onSurfaceVariant)
                             Text("${bill.imageCount}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                         }
                     }))

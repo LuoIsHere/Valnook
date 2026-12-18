@@ -333,11 +333,7 @@ internal class SpreadsheetWriter(
         val noAccount = label(english, "不计入账户", "No account")
         fun category(key: String?, custom: String?): String =
             custom ?: dev.valnook.domain.model.BillCategoryPresets.name(key, english).orEmpty()
-        val tags = mutableMapOf<Long, MutableList<String>>()
-        db.openHelper.readableDatabase.query("""SELECT l.bill_id,t.name FROM bill_tag_links l JOIN bill_tags t ON t.id=l.tag_id
-            ORDER BY l.bill_id,t.sort_order,t.id""").use { cursor ->
-            while (cursor.moveToNext()) tags.getOrPut(cursor.getLong(0)) { mutableListOf() } += cursor.getString(1)
-        }
+        val tags = db.bills().tagNamesByBill().groupBy({ it.bill_id }, { it.name })
         val separator = label(english, "、", ", ")
         SheetXml(file, freezeRows = 1, autoFilter = true).use { sheet ->
             sheet.row(*listOf(

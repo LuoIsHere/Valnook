@@ -96,7 +96,7 @@ class BillCounting(val bills: List<Bill>, val rates: BillDayRates, val zone: Zon
         bills.asSequence().filter { it.type == type && counts(it) }
             .mapNotNull { bill -> valueOf(bill)?.takeIf { it.signum() > 0 }?.let { key(bill) to it } }
             .groupBy({ it.first }, { it.second })
-            .map { (id, values) -> BillShare(id, values.fold(BigDecimal.ZERO, BigDecimal::add), values.size) }
+            .map { (id, values) -> BillShare(id, values.sum(), values.size) }
             .sortedWith(compareByDescending<BillShare> { it.value }.thenBy { it.categoryId ?: Long.MAX_VALUE })
 
     /**
@@ -109,7 +109,7 @@ class BillCounting(val bills: List<Bill>, val rates: BillDayRates, val zone: Zon
             .mapNotNull { bill -> valueOf(bill)?.takeIf { it.signum() > 0 }?.let { bill to it } }
             .flatMap { (bill, value) -> bill.tagIds.ifEmpty { listOf(null) }.asSequence().map { it to value } }
             .groupBy({ it.first }, { it.second })
-            .map { (id, values) -> BillTagShare(id, values.fold(BigDecimal.ZERO, BigDecimal::add), values.size) }
+            .map { (id, values) -> BillTagShare(id, values.sum(), values.size) }
         return parts.filter { it.tagId != null }.sortedWith(compareByDescending<BillTagShare> { it.value }.thenBy { it.tagId }) +
             parts.filter { it.tagId == null }
     }
@@ -117,12 +117,14 @@ class BillCounting(val bills: List<Bill>, val rates: BillDayRates, val zone: Zon
     /** Whether a counted bill of [type] has more than one tag, so that [tagShares] can add up to more than the total. */
     fun tagsOverlap(type: BillType): Boolean = bills.any { it.type == type && counts(it) && it.tagIds.size > 1 }
 
+    private fun List<BigDecimal>.sum() = fold(BigDecimal.ZERO, BigDecimal::add)
+
     /** The counted bills of [type] summed by date; days without any are absent. */
     fun byDay(type: BillType): Map<LocalDate, BigDecimal> =
         bills.asSequence().filter { it.type == type && counts(it) }
             .mapNotNull { bill -> valueOf(bill)?.let { dateOf(bill) to it } }
             .groupBy({ it.first }, { it.second })
-            .mapValues { (_, values) -> values.fold(BigDecimal.ZERO, BigDecimal::add) }
+            .mapValues { (_, values) -> values.sum() }
 
     /**
      * What the counted expenses saved through discounts, in the base currency. A discount is in the bill's own
