@@ -1222,7 +1222,7 @@ class UiFlowTest {
         rule.onNodeWithContentDescription(localized(dev.valnook.app.R.string.nav_edit)).performClick()
         wait_instrument_editor()
         rule.onNodeWithTag("instrument-delete-open").performClick()
-        wait_text("确定删除“合成无交易标的”吗？它没有交易记录。")
+        wait_text(localized(InvestmentsR.string.instrument_delete_simple, "合成无交易标的"))
         rule.onNodeWithTag("instrument-delete-code").assertDoesNotExist()
         rule.onNodeWithTag("instrument-delete-confirm").assertIsEnabled().performClick()
         wait_text("尚无标的")
