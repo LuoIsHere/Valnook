@@ -54,7 +54,8 @@ internal object BackupContract {
     const val DATA_SCHEMA_VERSION = dev.valnook.domain.portability.BACKUP_DATA_SCHEMA_VERSION
     // 3: rate rows carry their source (automatic or manual) and data date.
     // 4: a sheet of bills.
-    const val REPORT_FORMAT_VERSION = 4
+    // 5: the bills sheet ends with each bill's tags.
+    const val REPORT_FORMAT_VERSION = 5
     const val POSITION_COST_RULE = InvestmentProfitCalculator.ALGORITHM_VERSION
     /** Rule 4 booked purchases at the rounded cash amount; restore re-derives such positions under the current rule. */
     val RESTORABLE_POSITION_COST_RULES = 4..POSITION_COST_RULE
@@ -66,7 +67,7 @@ internal object BackupContract {
     val requiredFeatures = listOf("audit-v1", "overwrite-restore-v1", "portable-model-v1", "credit-accounts-v1",
         "account-order-v1", "account-icons-v1", "account-presentation-v1", "wallet-cards-v1", "wallet-face-style-v1",
         "account-groups-v1", "wallet-face-library-v1", "fx-rate-history-v1", "bills-v1", "bill-images-v1",
-        "ai-settings-v1", "price-sources-v1")
+        "ai-settings-v1", "price-sources-v1", "bill-tags-v1")
 
     private fun long(name: String, nullable: Boolean = false) = PortableColumn(name, PortableKind.LONG, nullable)
     private fun text(name: String, nullable: Boolean = false) = PortableColumn(name, PortableKind.TEXT, nullable)
@@ -120,6 +121,10 @@ internal object BackupContract {
             text("icon_key"), text("color_key"), long("sort_order"), bool("hidden"), long("last_cash_account_id", true),
             long("revision"), long("created_at_ms"), long("updated_at_ms")
         ), "parent_id IS NOT NULL,id"),
+        PortableTable("data/bill_tags.jsonl", "bill_tags", listOf(
+            long("id"), text("name"), text("normalized_name"), text("color_key"), long("sort_order"), bool("hidden"),
+            long("revision"), long("created_at_ms"), long("updated_at_ms")
+        ), "id"),
         // A refund or reimbursement always comes after the bill it belongs to.
         PortableTable("data/bill_entries.jsonl", "bill_entries", listOf(
             long("id"), text("operation_id"), text("type"), long("occurred_at_ms"), long("amount_minor"),
@@ -136,6 +141,10 @@ internal object BackupContract {
             long("id"), long("bill_id"), text("image_key"), long("byte_size"), long("width"), long("height"),
             long("sort_order"), long("created_at_ms")
         ), "bill_id,sort_order"),
+        // Which bill has which tag; refunds and reimbursements have none of their own.
+        PortableTable("data/bill_tag_links.jsonl", "bill_tag_links", listOf(
+            long("bill_id"), long("tag_id")
+        ), "bill_id,tag_id"),
         // The AI settings; the key, check results and conversations stay on the device and are never here.
         PortableTable("data/ai_settings.jsonl", "ai_settings", listOf(
             long("id"), text("preset_id", true), text("base_url"), text("model"), text("extra_params"),
@@ -143,7 +152,7 @@ internal object BackupContract {
             bool("share_image"), bool("query_enabled"), bool("thinking"), bool("chat"), bool("send_habits"),
             long("default_time_minutes"), long("default_cash_account_id", true), long("default_expense_category_id", true),
             long("default_income_category_id", true), text("my_rules"), text("user_nickname"), text("ai_nickname"),
-            long("revision"), long("updated_at_ms"), bool("default_keep_images"), bool("default_time_now")
+            long("revision"), long("updated_at_ms"), bool("default_keep_images"), bool("default_time_now"), bool("auto_tag")
         ), "id"),
         PortableTable("data/term_deposits.jsonl", "term_deposits", listOf(
             long("id"), long("savings_account_id"), text("currency_code"), long("principal_minor"),
@@ -226,7 +235,8 @@ internal object BackupContract {
         "bill_categories" to 11, "bill_entries" to 11,
         "bill_attachments" to 13,
         "ai_settings" to 14,
-        "instrument_quote_links" to 19
+        "instrument_quote_links" to 19,
+        "bill_tags" to 22, "bill_tag_links" to 22
     )
 
     /** Data schema version that introduced each column name; columns not listed exist since version 1. */
@@ -247,7 +257,9 @@ internal object BackupContract {
         // Older archives restore every price as typed by hand, the column's default.
         "price_source" to 19,
         // Older archives restore closes with the day worked out from their time, and codes without a currency.
-        "close_date" to 20, "eodhd_currency" to 20
+        "close_date" to 20, "eodhd_currency" to 20,
+        // Older archives restore with the AI tagging bills switched off, the column's default.
+        "auto_tag" to 22
     )
 
     /**
@@ -303,7 +315,7 @@ internal object BackupContract {
 
     val importOrder = listOf(
         "account_icon_images", "account_groups", "savings_accounts", "operations", "asset_types", "instruments", "instrument_quote_links", "cash_accounts", "credit_account_profiles", "wallet_card_images", "wallet_cards", "investments",
-        "term_deposits", "investment_trades", "cash_entries", "cash_movements", "bill_categories", "bill_entries", "bill_attachments", "instrument_price_history",
+        "term_deposits", "investment_trades", "cash_entries", "cash_movements", "bill_categories", "bill_tags", "bill_entries", "bill_attachments", "bill_tag_links", "instrument_price_history",
         "statistics_state", "statistics_baseline_items", "app_settings", "ai_settings", "fx_rates", "fx_rate_history", "audit_metadata",
         "audit_events", "audit_event_accounts"
     )

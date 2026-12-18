@@ -323,7 +323,8 @@ internal class SpreadsheetWriter(
     /**
      * Every bill, newest first: what was paid, what each account moved, and how it was converted. A refund or
      * reimbursement names its original bill; an expense says whether it is to be paid back and what came back for it.
-     * The columns added for these follow the bill ID, so the earlier ones keep their places.
+     * The columns added for these follow the bill ID, so the earlier ones keep their places. Tags come last, in the
+     * tags' own order; a refund or reimbursement shows its bill's.
      */
     private fun writeBills(file: File, english: Boolean): Long {
         var count = 0L
@@ -332,6 +333,12 @@ internal class SpreadsheetWriter(
         val noAccount = label(english, "不计入账户", "No account")
         fun category(key: String?, custom: String?): String =
             custom ?: dev.valnook.domain.model.BillCategoryPresets.name(key, english).orEmpty()
+        val tags = mutableMapOf<Long, MutableList<String>>()
+        db.openHelper.readableDatabase.query("""SELECT l.bill_id,t.name FROM bill_tag_links l JOIN bill_tags t ON t.id=l.tag_id
+            ORDER BY l.bill_id,t.sort_order,t.id""").use { cursor ->
+            while (cursor.moveToNext()) tags.getOrPut(cursor.getLong(0)) { mutableListOf() } += cursor.getString(1)
+        }
+        val separator = label(english, "、", ", ")
         SheetXml(file, freezeRows = 1, autoFilter = true).use { sheet ->
             sheet.row(*listOf(
                 "时间" to "Time", "类型" to "Type", "分类" to "Category", "子分类" to "Subcategory", "金额" to "Amount",
@@ -340,7 +347,7 @@ internal class SpreadsheetWriter(
                 "转入币种" to "To currency", "转入金额" to "Amount received", "手续费" to "Fee", "对方" to "Counterparty",
                 "计入收支" to "Counted", "备注" to "Note", "账单 ID" to "Bill ID", "原账单 ID" to "Original bill ID",
                 "需要报销" to "To be paid back", "报销状态" to "Reimbursement state", "已退款" to "Refunded", "已报销" to "Paid back",
-                "图片数" to "Pictures"
+                "图片数" to "Pictures", "标签" to "Tags"
             ).map { (zh, en) -> header(label(english, zh, en)) }.toTypedArray())
             db.openHelper.readableDatabase.query("""
                 SELECT b.occurred_at_ms,b.type,b.transfer_kind,c.builtin_key,c.custom_name,s.builtin_key,s.custom_name,
@@ -414,7 +421,8 @@ internal class SpreadsheetWriter(
                         text(state),
                         if (!expense || cursor.getLong(29) == 0L) text("") else minor(cursor.getLong(29), currency),
                         if (!expense || cursor.getLong(30) == 0L) text("") else minor(cursor.getLong(30), currency),
-                        if (cursor.getLong(31) == 0L) text("") else number(cursor.getLong(31).toString()))
+                        if (cursor.getLong(31) == 0L) text("") else number(cursor.getLong(31).toString()),
+                        text(tags[if (cursor.isNull(26)) cursor.getLong(24) else cursor.getLong(26)]?.joinToString(separator).orEmpty()))
                     count++
                 }
             }

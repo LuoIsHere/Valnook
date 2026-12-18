@@ -184,4 +184,15 @@ class BillTagDataTest {
         assertEquals(emptyMap<Long, Int>(), bills.observeTagUsage().first())
         db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
     }
+
+    @Test fun clearing_the_data_removes_tags_and_switches_ai_tagging_off() = runBlocking {
+        val a = cash()
+        val trip = newTag("Trip")
+        save(expense(a, 100, listOf(trip)))
+        db.openHelper.writableDatabase.execSQL("INSERT OR REPLACE INTO ai_settings(id,auto_tag) VALUES (1,1)")
+        RoomDataMaintenance(db, clock).clearBusinessData()
+        assertTrue(tags().isEmpty())
+        assertEquals(0, links())
+        assertNull(db.ai().settings()?.takeIf { it.auto_tag })
+    }
 }

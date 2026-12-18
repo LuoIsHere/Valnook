@@ -12,22 +12,26 @@ class BackupContractTest {
         BackupContract.tablesFor(version).single { it.table == table }.columns.map { it.name }.toSet()
 
     @Test fun each_version_reads_only_what_it_wrote() {
+        // Bill tags came last; versions before 22 have everything else.
+        val everyTable = BackupContract.tables.map { it.table }.toSet() - "bill_tags" - "bill_tag_links"
         val versionOneExtras = setOf("credit_account_profiles", "account_icon_images", "wallet_cards", "wallet_card_images", "account_groups", "fx_rate_history", "bill_categories", "bill_entries", "bill_attachments", "ai_settings", "instrument_quote_links")
-        assertEquals(BackupContract.tables.map { it.table }.toSet() - versionOneExtras, tables(1))
+        assertEquals(everyTable - versionOneExtras, tables(1))
         assertTrue("credit_account_profiles" in tables(2) && "account_icon_images" !in tables(3))
         assertTrue("account_icon_images" in tables(4) && "wallet_cards" !in tables(5))
         assertEquals(tables(6), tables(7))
         assertTrue("wallet_cards" in tables(7) && "account_groups" !in tables(7))
         assertEquals(tables(8), tables(9))
         val bills = setOf("bill_categories", "bill_entries", "bill_attachments", "ai_settings", "instrument_quote_links")
-        assertEquals(BackupContract.tables.map { it.table }.toSet() - "fx_rate_history" - bills, tables(9))
-        assertEquals(BackupContract.tables.map { it.table }.toSet() - bills, tables(10))
+        assertEquals(everyTable - "fx_rate_history" - bills, tables(9))
+        assertEquals(everyTable - bills, tables(10))
         val links = "instrument_quote_links"
-        assertEquals(BackupContract.tables.map { it.table }.toSet() - "bill_attachments" - "ai_settings" - links, tables(11))
+        assertEquals(everyTable - "bill_attachments" - "ai_settings" - links, tables(11))
         assertEquals(tables(11), tables(12))
-        assertEquals(BackupContract.tables.map { it.table }.toSet() - "ai_settings" - links, tables(13))
-        assertEquals(BackupContract.tables.map { it.table }.toSet() - links, tables(14))
-        assertEquals(BackupContract.tables.map { it.table }.toSet(), tables(19))
+        assertEquals(everyTable - "ai_settings" - links, tables(13))
+        assertEquals(everyTable - links, tables(14))
+        assertEquals(everyTable, tables(19))
+        assertEquals(everyTable, tables(21))
+        assertEquals(everyTable + "bill_tags" + "bill_tag_links", tables(22))
     }
 
     @Test fun bill_pictures_back_up_as_references_from_version_thirteen() {
@@ -120,7 +124,7 @@ class BackupContractTest {
 
     @Test fun price_sources_and_instrument_codes_back_up_from_version_nineteen() {
         assertTrue("price-sources-v1" in BackupContract.requiredFeatures)
-        assertEquals(BackupContract.payloadPaths, BackupContract.payloadPathsFor(19))
+        assertEquals(BackupContract.payloadPathsFor(21), BackupContract.payloadPathsFor(19))
         assertEquals(BackupContract.payloadPathsFor(18) + "data/instrument_quote_links.jsonl",
             BackupContract.payloadPathsFor(19))
         // Older archives have no source column; their prices restore as typed by hand, the column's default.
@@ -140,9 +144,25 @@ class BackupContractTest {
     }
 
     @Test fun the_device_appearance_needs_no_new_file_from_version_twenty_one() {
-        assertEquals(21, BackupContract.DATA_SCHEMA_VERSION)
         assertEquals(BackupContract.payloadPathsFor(20), BackupContract.payloadPathsFor(21))
         assertEquals(BackupContract.tablesFor(20).map { it.path to it.columns }, BackupContract.tablesFor(21).map { it.path to it.columns })
+    }
+
+    @Test fun bill_tags_back_up_from_version_twenty_two_around_the_bills() {
+        assertEquals(22, BackupContract.DATA_SCHEMA_VERSION)
+        assertTrue("bill-tags-v1" in BackupContract.requiredFeatures)
+        assertEquals(BackupContract.payloadPathsFor(21) + setOf("data/bill_tags.jsonl", "data/bill_tag_links.jsonl"),
+            BackupContract.payloadPathsFor(22))
+        assertEquals(setOf("id", "name", "normalized_name", "color_key", "sort_order", "hidden", "revision", "created_at_ms",
+            "updated_at_ms"), columns(22, "bill_tags"))
+        assertEquals(setOf("bill_id", "tag_id"), columns(22, "bill_tag_links"))
+        // Older archives restore with the AI tagging bills switched off; every other AI column stays.
+        assertEquals(columns(21, "ai_settings") + "auto_tag", columns(22, "ai_settings"))
+        // Tags restore before the bills and links after both.
+        val order = BackupContract.importOrder
+        assertTrue(order.indexOf("bill_tags") < order.indexOf("bill_entries"))
+        assertTrue(order.indexOf("bill_entries") < order.indexOf("bill_tag_links"))
+        assertEquals(5, BackupContract.REPORT_FORMAT_VERSION)
     }
 
     @Test fun closes_carry_their_day_and_codes_their_currency_from_version_twenty() {

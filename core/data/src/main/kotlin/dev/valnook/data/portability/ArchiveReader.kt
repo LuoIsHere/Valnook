@@ -8,6 +8,7 @@ import dev.valnook.data.ai.AiJson
 import dev.valnook.data.database.AccountGroupEntity
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.data.database.insertDefaultAccountGroup
+import dev.valnook.data.transaction.labelKey
 import dev.valnook.domain.ai.AiConnection
 import dev.valnook.domain.ai.AiRules
 import dev.valnook.domain.model.AccountGroupRules
@@ -18,6 +19,7 @@ import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillImageRules
 import dev.valnook.domain.model.BillRateSource
 import dev.valnook.domain.model.BillRules
+import dev.valnook.domain.model.BillTagRules
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.ReimburseState
 import dev.valnook.domain.model.TransferKind
@@ -617,6 +619,22 @@ internal class ArchiveReader(
         }
         db.query("""SELECT 1 FROM bill_attachments a LEFT JOIN bill_entries b ON b.id=a.bill_id
             WHERE b.id IS NULL OR b.type IN ('REFUND','REIMBURSEMENT') LIMIT 1""").use { if (it.moveToFirst()) relationship() }
+        // Tags: names a tag can have, keyed as the app keys them (the unique index then refuses names that clash), a
+        // known colour, and no more than the app allows.
+        var tags = 0
+        db.query("SELECT name,normalized_name,color_key,sort_order,revision FROM bill_tags").use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(0)
+                if (++tags > BillTagRules.MAX_TAGS || runCatching { BillTagRules.name(name) }.getOrNull() != name ||
+                    cursor.getString(1) != labelKey(name) || cursor.getString(2) !in BillColors.keys ||
+                    cursor.getLong(3) < 0 || cursor.getLong(4) < 1) invalid()
+            }
+        }
+        // A tag sits on an expense, income or transfer that exists, at most ten to a bill.
+        db.query("""SELECT 1 FROM bill_tag_links l LEFT JOIN bill_entries b ON b.id=l.bill_id LEFT JOIN bill_tags t ON t.id=l.tag_id
+            WHERE b.id IS NULL OR t.id IS NULL OR b.type IN ('REFUND','REIMBURSEMENT') LIMIT 1""").use { if (it.moveToFirst()) relationship() }
+        db.query("SELECT 1 FROM bill_tag_links GROUP BY bill_id HAVING COUNT(*)>? LIMIT 1",
+            arrayOf(BillTagRules.MAX_PER_BILL)).use { if (it.moveToFirst()) invalid() }
         // AI settings: only row 1, with text a saved form could hold. Default ids may point at nothing; they fall back.
         db.query("""SELECT id,base_url,model,extra_params,thinking_off_params,thinking_on_params,default_time_minutes,
             my_rules,user_nickname,ai_nickname FROM ai_settings""").use { cursor ->

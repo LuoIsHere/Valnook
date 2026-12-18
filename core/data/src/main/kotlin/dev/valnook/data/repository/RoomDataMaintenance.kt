@@ -30,9 +30,11 @@ class RoomDataMaintenance(private val db: ValnookDatabase, private val clock: ja
             // The AI settings go back to the defaults; the key and checks on the device are cleared by the caller.
             db.ai().clear()
             maintenance.clearBillAttachments()
+            maintenance.clearBillTagLinks()
             maintenance.clearBillImageFiles()
             maintenance.clearChildBills()
             maintenance.clearBills()
+            maintenance.clearBillTags()
             maintenance.clearSubcategories()
             maintenance.clearBillCategories()
             maintenance.clearCashEntries()

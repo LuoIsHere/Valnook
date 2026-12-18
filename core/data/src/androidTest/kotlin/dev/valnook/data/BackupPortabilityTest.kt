@@ -227,6 +227,9 @@ class BackupPortabilityTest {
         val summary = zipText(bytes, "xl/worksheets/sheet1.xml")
         assertTrue(summary.contains("For analysis only"))
         assertFalse(summary.contains("<f>"))
+        // The bills sheet keeps its earlier columns and ends with the tags.
+        val bills = zipText(bytes, "xl/worksheets/sheet2.xml")
+        assertTrue(bills.indexOf("Pictures") in 0 until bills.indexOf("Tags"))
     }
 
     /** A dividend survives a round trip, and the restore's cost check counts it in realized profit. */
@@ -1170,6 +1173,66 @@ class BackupPortabilityTest {
         assertTrue(target.quotes().links().isEmpty())
     }
 
+    @Test fun bill_tags_round_trip_and_an_older_backup_restores_without_them() = runBlocking {
+        val source = database("tags-source")
+        val commands = RoomFinancialCommands(source, clock)
+        val account = commands.execute(SaveAccount(testOperationId(), null, null, "Synthetic Bank", "",
+            listOf(CashBalanceChange("CNY", 100_000, null, name = "Synthetic cash")))).id
+        val cash = RoomOverview(source).snapshot().cash.single { it.account_id == account }.id
+        val trip = commands.execute(SaveBillTag(testOperationId(), null, null, "Trip", "red")).id
+        val work = commands.execute(SaveBillTag(testOperationId(), null, null, "Work", "blue")).id
+        commands.execute(SetBillTagHidden(testOperationId(), work, 1, true))
+        commands.execute(ReorderBillTags(testOperationId(), listOf(work, trip)))
+        val bill = commands.execute(SaveBill(testOperationId(), null, null, dev.valnook.domain.model.BillDraft(
+            dev.valnook.domain.model.BillType.EXPENSE, clock.millis(), 2_000, "CNY", 0, cash, 2_000,
+            categoryId = source.openHelper.readableDatabase.query("SELECT id FROM bill_categories WHERE builtin_key='food'")
+                .use { it.moveToFirst(); it.getLong(0) }, note = "Synthetic dinner", tagIds = listOf(trip, work)))).id
+        dev.valnook.data.ai.RoomAiService(source, dev.valnook.data.ai.MemoryAiKeyStore(), dev.valnook.data.ai.MemoryAiCheckStore(),
+            clock, { true }).savePersonal("rule", "", "")
+        source.openHelper.writableDatabase.execSQL("UPDATE ai_settings SET auto_tag=1")
+        val output = ByteArrayOutputStream()
+        engine(source).createBackup(testOperationId(), output) {}
+        val bytes = output.toByteArray()
+        assertTrue("bill-tags-v1" in JSONObject(zipText(bytes, "manifest.json")).getJSONArray("requiredFeatures").toString())
+
+        // The target's own tags go; the source's come back with their colours, order, hidden state and bills.
+        val target = database("tags-target")
+        RoomFinancialCommands(target, clock).execute(SaveBillTag(testOperationId(), null, null, "Synthetic old", "green"))
+        restore(target, bytes)
+        val bills = dev.valnook.data.repository.RoomBills(target)
+        assertEquals(listOf(Triple("Work", "blue", true), Triple("Trip", "red", false)),
+            bills.observeTags().first().map { Triple(it.name, it.colorKey, it.hidden) })
+        assertEquals(listOf(trip, work).sorted(), bills.observeBill(bill).first()!!.tagIds)
+        fun autoTag(db: ValnookDatabase) = db.openHelper.readableDatabase.query("SELECT auto_tag FROM ai_settings").use {
+            assertTrue(it.moveToFirst()); it.getInt(0) }
+        assertEquals(1, autoTag(target))
+
+        // A backup from before tags restores with none, and the AI does not tag bills.
+        restore(target, downgradeToLegacySchema(bytes, 21))
+        assertTrue(bills.observeTags().first().isEmpty())
+        assertEquals(emptyList<Long>(), bills.observeBill(bill).first()!!.tagIds)
+        assertEquals(0, autoTag(target))
+
+        // Tags a device could not have made are refused before anything changes.
+        val other = database("tags-bad-target")
+        listOf<(JSONObject) -> Unit>({ it.put("name", "#Trip") }, { it.put("normalized_name", "TRIP") },
+            { it.put("color_key", "gold") }, { it.put("name", "a,b"); it.put("normalized_name", "a,b") })
+            .forEach { change ->
+                val tampered = rewriteRows(bytes, "data/bill_tags.jsonl") { lines ->
+                    lines.map { line -> JSONObject(line).also { if (it.getString("name") == "Trip") change(it) }.toString() } }
+                expect(PortabilityErrorCode.INVALID_DATA) { runBlocking { engine(other).prepareRestore(ByteArrayInputStream(tampered), "bad.val_backup") {} } }
+            }
+        val clash = rewriteRows(bytes, "data/bill_tags.jsonl") { lines ->
+            lines.map { line -> JSONObject(line).also { if (it.getString("name") == "Work") { it.put("name", "TRIP"); it.put("normalized_name", "trip") } }.toString() } }
+        expectOneOf(setOf(PortabilityErrorCode.INVALID_DATA, PortabilityErrorCode.RELATIONSHIP_ERROR)) {
+            runBlocking { engine(other).prepareRestore(ByteArrayInputStream(clash), "clash.val_backup") {} } }
+        val missing = rewriteRows(bytes, "data/bill_tag_links.jsonl") { lines ->
+            lines.map { line -> JSONObject(line).apply { if (getString("tag_id") == work.toString()) put("tag_id", "999") }.toString() } }
+        expectOneOf(setOf(PortabilityErrorCode.INVALID_DATA, PortabilityErrorCode.RELATIONSHIP_ERROR)) {
+            runBlocking { engine(other).prepareRestore(ByteArrayInputStream(missing), "missing.val_backup") {} } }
+        assertTrue(dev.valnook.data.repository.RoomBills(other).observeTags().first().isEmpty())
+    }
+
     @Test fun ai_settings_a_form_could_not_hold_are_rejected() = runBlocking {
         val source = database("ai-bad-source")
         dev.valnook.data.ai.RoomAiService(source, dev.valnook.data.ai.MemoryAiKeyStore(), dev.valnook.data.ai.MemoryAiCheckStore(),
@@ -1264,6 +1327,12 @@ class BackupPortabilityTest {
                 .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
                     JSONObject(line).apply { remove("price_source") }.toString() + "\n" }.toByteArray()
         }
+        if (version < 22) {
+            files.remove("data/bill_tags.jsonl"); files.remove("data/bill_tag_links.jsonl")
+            if (version >= 14) files["data/ai_settings.jsonl"] = files.getValue("data/ai_settings.jsonl").toString(Charsets.UTF_8)
+                .lineSequence().filter { it.isNotBlank() }.joinToString("") { line ->
+                    JSONObject(line).apply { remove("auto_tag") }.toString() + "\n" }.toByteArray()
+        }
         if (version < 21) files["preferences/appearance.json"] = JSONObject(files.getValue("preferences/appearance.json")
             .toString(Charsets.UTF_8)).apply { listOf("theme", "liquidGlass", "pageGlow", "classicOnPowerSave",
                 "glassStrength", "customGlass").forEach { remove(it) } }.toString().toByteArray()
@@ -1301,6 +1370,7 @@ class BackupPortabilityTest {
         if (version < 13) totals.getJSONObject("recordCounts").remove("data/bill_attachments.jsonl")
         if (version < 14) totals.getJSONObject("recordCounts").remove("data/ai_settings.jsonl")
         if (version < 19) totals.getJSONObject("recordCounts").remove("data/instrument_quote_links.jsonl")
+        if (version < 22) listOf("data/bill_tags.jsonl", "data/bill_tag_links.jsonl").forEach { totals.getJSONObject("recordCounts").remove(it) }
         if(version < 4) totals.getJSONObject("recordCounts").remove("data/account_icon_images.jsonl")
         if (version == 1) totals.getJSONObject("recordCounts").remove("data/credit_account_profiles.jsonl")
         files["verification/snapshot_totals.json"] = totals.toString().toByteArray()
@@ -1318,7 +1388,8 @@ class BackupPortabilityTest {
             (if (version >= 11) listOf("bills-v1") else emptyList()) +
             (if (version >= 13) listOf("bill-images-v1") else emptyList()) +
             (if (version >= 14) listOf("ai-settings-v1") else emptyList()) +
-            (if (version >= 19) listOf("price-sources-v1") else emptyList())))
+            (if (version >= 19) listOf("price-sources-v1") else emptyList()) +
+            (if (version >= 22) listOf("bill-tags-v1") else emptyList())))
         // Files the older version did not have leave the manifest too.
         val fileRows = manifest.getJSONArray("files")
         val kept = JSONArray()
