@@ -1,5 +1,10 @@
 package dev.valnook.domain.model
 
+import kotlinx.coroutines.flow.StateFlow
+
+/** Device appearance preference, independent of the active ledger or demo session. */
+enum class AppThemeMode { SYSTEM, DARK, LIGHT }
+
 /** How strongly the liquid glass is drawn: one of three presets, or the user's own values. */
 enum class GlassStrength { LIGHT, STANDARD, STRONG, CUSTOM }
 
@@ -122,4 +127,45 @@ class GlassTuning private constructor(private val values: FloatArray) {
             GlassStrength.CUSTOM -> null
         }
     }
+}
+
+/**
+ * How this device draws the app. Kept on the device, outside the ledgers and the demo, so switching to the demo never
+ * changes it.
+ */
+data class AppearanceSettings(
+    val theme: AppThemeMode = AppThemeMode.SYSTEM,
+    /** Liquid glass for the bars and buttons over the page; off is the classic look. */
+    val liquidGlass: Boolean = true,
+    /** Soft lights in the page background. Shown and used only with [liquidGlass]. */
+    val pageGlow: Boolean = false,
+    /** Draw the classic look while battery saver is on. */
+    val classicOnPowerSave: Boolean = true,
+    /** How strongly the liquid glass is drawn. */
+    val glassStrength: GlassStrength = GlassStrength.STANDARD,
+    /**
+     * The values of [GlassStrength.CUSTOM], kept while another strength is chosen. Null until first tuned: tuning
+     * then starts from the strength chosen at the time.
+     */
+    val customGlass: GlassTuning? = null,
+) {
+    /** The values the liquid glass is drawn with. */
+    val glassTuning: GlassTuning get() = GlassTuning.preset(glassStrength) ?: customGlass ?: GlassTuning.STANDARD
+
+    /** Where tuning by hand starts: the values tuned before, else those in use now. */
+    val customStart: GlassTuning get() = customGlass ?: glassTuning
+
+    companion object {
+        /** The look before liquid glass existed, for screens and tests that do not follow the user's choice. */
+        val Classic = AppearanceSettings(liquidGlass = false)
+    }
+}
+
+/** Where this device keeps its [AppearanceSettings]. */
+interface AppearanceStore {
+    /** The saved settings, updated on every save, including one made by restoring a backup. */
+    val settings: StateFlow<AppearanceSettings>
+
+    /** Saves [next]; true once it is saved and [settings] holds it. */
+    suspend fun save(next: AppearanceSettings): Boolean
 }

@@ -1,8 +1,11 @@
 package dev.valnook.domain
 
+import dev.valnook.domain.model.AppearanceSettings
 import dev.valnook.domain.model.GlassParameter
+import dev.valnook.domain.model.GlassStrength
 import dev.valnook.domain.model.GlassTuning
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -60,5 +63,18 @@ class GlassTuningTest {
         assertTrue(overshoot(indicatorDamping) <= 0.26)
         assertTrue(settle(indicatorDamping, GlassParameter.INDICATOR_STIFFNESS.min) <= 1.0)
         assertTrue(settle(GlassParameter.DEFORM_DAMPING.min, 300f) <= 1.0)
+    }
+
+    @Test fun custom_values_are_used_only_for_custom_and_kept_across_switches() {
+        val custom = GlassTuning.STANDARD.with(GlassParameter.REFRACTION, 3f)
+        assertEquals(GlassTuning.STANDARD, AppearanceSettings().glassTuning)
+        assertNull(AppearanceSettings().customGlass)
+        // Never tuned: tuning starts from the strength in use, and Custom shows the standard values.
+        assertEquals(GlassTuning.STRONG, AppearanceSettings(glassStrength = GlassStrength.STRONG).customStart)
+        assertEquals(GlassTuning.STANDARD, AppearanceSettings(glassStrength = GlassStrength.CUSTOM).glassTuning)
+        val strong = AppearanceSettings(glassStrength = GlassStrength.STRONG, customGlass = custom)
+        assertEquals(GlassTuning.STRONG, strong.glassTuning)
+        assertEquals(custom, strong.customStart)
+        assertEquals(custom, strong.copy(glassStrength = GlassStrength.CUSTOM).glassTuning)
     }
 }

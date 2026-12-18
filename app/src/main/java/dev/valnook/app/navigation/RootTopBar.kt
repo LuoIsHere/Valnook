@@ -79,6 +79,7 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
     ThirdPartyKey -> stringResource(dev.valnook.feature.settings.R.string.settings_third_party)
     NavigationSettingsKey -> stringResource(R.string.title_navigation_settings)
     AppearanceKey -> stringResource(dev.valnook.feature.settings.R.string.settings_appearance)
+    GlassTuningKey -> stringResource(dev.valnook.feature.settings.R.string.settings_glass_advanced)
     FxSettingsKey -> stringResource(R.string.title_exchange_rates)
     LanguageSettingsKey -> stringResource(R.string.title_language)
     GainLossColorsKey -> stringResource(R.string.title_gain_loss_colors)

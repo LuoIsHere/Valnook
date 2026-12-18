@@ -124,7 +124,8 @@ import dev.valnook.feature.bills.reimbursementSummaryText
 import dev.valnook.feature.cash.LocalCreditCycles
 import dev.valnook.feature.encryption.encryptionSummaryText
 import dev.valnook.feature.investments.InstrumentDeletionDialog
-import dev.valnook.feature.settings.AppearanceSettings
+import dev.valnook.domain.model.AppearanceSettings
+import dev.valnook.feature.settings.glassStyle
 import dev.valnook.feature.settings.FxToolbarState
 import dev.valnook.feature.settings.NavigationToolbarState
 import dev.valnook.feature.settings.SettingsHome
@@ -172,7 +173,8 @@ fun ValnookRoot(
     key(active.id) {
         val glassLimits = rememberGlassLimits()
         ValnookTheme(redGain = loadedSettings.gainLossColors == GainLossColorScheme.RED_GAIN,
-            glassStyle = appearance.glassStyle(glassLimits), pageGlow = appearance.pageGlow) {
+            glassStyle = appearance.glassStyle(glassLimits), pageGlow = appearance.pageGlow,
+            glassTuning = appearance.glassTuning) {
             if (webState.phase == WebAdminPhase.ACTIVE) {
                 WebAdminLockScreen(webState.client) {
                     webScope.launch { webAdmin.stop() }

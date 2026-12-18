@@ -16,7 +16,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.ValnookRoot
-import dev.valnook.feature.settings.AppearanceSettings
+import dev.valnook.domain.model.AppearanceSettings
 import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.domain.model.AppLanguage
 import dev.valnook.domain.repository.SaveLanguage

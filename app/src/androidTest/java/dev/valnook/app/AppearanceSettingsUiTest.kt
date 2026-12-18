@@ -14,11 +14,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.io.PlatformTestStorageRegistry
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
-import dev.valnook.app.appearance.AppearancePreferences
+import androidx.compose.ui.semantics.SemanticsActions
+import dev.valnook.data.appearance.DeviceAppearanceStore
 import dev.valnook.designsystem.GlassLimit
 import dev.valnook.designsystem.GlassLimits
-import dev.valnook.feature.settings.AppThemeMode
-import dev.valnook.feature.settings.AppearanceSettings
+import dev.valnook.domain.model.AppThemeMode
+import dev.valnook.domain.model.AppearanceSettings
+import dev.valnook.domain.model.GlassParameter
+import dev.valnook.domain.model.GlassStrength
+import dev.valnook.domain.model.GlassTuning
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -34,13 +38,14 @@ class AppearanceSettingsUiTest {
     private var originalSystemMode = UiModeManager.MODE_NIGHT_NO
 
     private val preferences get() = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+    private val store get() = DeviceAppearanceStore.of(context)
 
     @Before fun prepare() {
         hilt.inject()
         context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
         original = preferences.all.toMap()
         originalSystemMode = context.getSystemService(UiModeManager::class.java).nightMode
-        assertTrue(runBlocking { AppearancePreferences(context).save(AppearanceSettings()) })
+        assertTrue(runBlocking { store.save(AppearanceSettings()) })
         rule.activityRule.scenario.recreate()
         waitForPage()
     }
@@ -53,9 +58,11 @@ class AppearanceSettingsUiTest {
             when (value) {
                 is String -> editor.putString(key, value)
                 is Boolean -> editor.putBoolean(key, value)
+                is Float -> editor.putFloat(key, value)
             }
         }
         assertTrue(editor.commit())
+        runBlocking { store.reload() }
         systemMode(when (originalSystemMode) {
             UiModeManager.MODE_NIGHT_YES -> "yes"
             UiModeManager.MODE_NIGHT_AUTO -> "auto"
@@ -72,14 +79,19 @@ class AppearanceSettingsUiTest {
         ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
     }
 
-    private fun saved() = AppearancePreferences(context).read()
+    private fun saved() = store.settings.value
+
+    /** Writes the preferences file as [edit] says and has the store read it, as at the next start. */
+    private fun writeFile(edit: android.content.SharedPreferences.Editor.() -> Unit) {
+        assertTrue(preferences.edit().apply(edit).commit())
+        runBlocking { store.reload() }
+    }
 
     private fun string(id: Int) = rule.activity.getString(id)
 
-    /** A root page with the navigation bar, or the appearance page that a recreated screen comes back to. */
+    /** A root page with the navigation bar, or the appearance or tuning page that a recreated screen comes back to. */
     private fun waitForPage() = rule.waitUntil(10_000) {
-        rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() ||
-            rule.onAllNodesWithTag("appearance").fetchSemanticsNodes().isNotEmpty()
+        listOf("nav-settings", "appearance", "glass-tuning").any { rule.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun openPage() {
@@ -184,7 +196,7 @@ class AppearanceSettingsUiTest {
     }
 
     @Test fun unknown_saved_theme_falls_back_to_system() {
-        assertTrue(preferences.edit().putString("theme", "FUTURE_THEME").commit())
+        writeFile { putString("theme", "FUTURE_THEME") }
         assertEquals(AppThemeMode.SYSTEM, saved().theme)
         rule.activityRule.scenario.recreate()
         val systemNight = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
@@ -194,8 +206,9 @@ class AppearanceSettingsUiTest {
     }
 
     @Test fun nothing_saved_is_liquid_glass_without_glow() {
-        assertTrue(preferences.edit().clear().commit())
+        writeFile { clear() }
         assertEquals(AppearanceSettings(), saved())
+        assertEquals(GlassTuning.STANDARD, saved().glassTuning)
         assertTrue(saved().liquidGlass)
         assertFalse(saved().pageGlow)
         assertTrue(saved().classicOnPowerSave)
@@ -226,7 +239,9 @@ class AppearanceSettingsUiTest {
         // Kept in place, turned off, and the glow keeps its own choice for when liquid glass returns.
         rule.onNodeWithTag("appearance-glow").assertIsNotEnabled().assertIsOn()
         rule.onNodeWithTag("appearance-power-save").assertIsNotEnabled()
-        rule.onNodeWithText(string(SettingsR.string.settings_page_glow_needs_liquid)).assertExists()
+        rule.onNodeWithTag("strength-STRONG").assertIsNotEnabled()
+        rule.onNodeWithTag("appearance-advanced").assertIsNotEnabled()
+        rule.onAllNodesWithText(string(SettingsR.string.settings_page_glow_needs_liquid)).assertCountEquals(3)
         assertTrue(saved().pageGlow)
         // A glass choice is applied in place: the screen is not restarted.
         assertSame(activity, rule.activity)
@@ -252,5 +267,89 @@ class AppearanceSettingsUiTest {
         openPage()
         rule.onNodeWithTag("appearance-paused", useUnmergedTree = true).assertTextEquals(string(SettingsR.string.settings_glass_paused_contrast))
         screenshot("appearance-paused")
+    }
+
+    private fun openAdvanced() {
+        openPage()
+        rule.onNodeWithTag("appearance-advanced").performScrollTo().performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("glass-tuning").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun backToAppearance() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("appearance-strength").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** Sets [parameter]'s slider to [value] as a finger letting go there would. */
+    private fun slide(parameter: GlassParameter, value: Float) {
+        rule.onNodeWithTag("glass-tuning-list").performScrollToNode(hasTestTag("glass-param-${parameter.key}"))
+        rule.onNodeWithTag("glass-param-${parameter.key}").performSemanticsAction(SemanticsActions.SetProgress) {
+            it(value)
+        }
+    }
+
+    @Test fun strength_switches_keep_custom_values_and_tuning_turns_custom_on() {
+        openPage()
+        rule.onNodeWithTag("strength-STANDARD").assertIsSelected()
+        rule.onNodeWithTag("strength-STRONG").performClick()
+        rule.waitUntil(5_000) { saved().glassStrength == GlassStrength.STRONG }
+        assertEquals(GlassTuning.STRONG, saved().glassTuning)
+        assertNull(saved().customGlass)
+
+        // Tuning starts from the strength in use and says that any change turns Custom on.
+        openAdvanced()
+        rule.onNodeWithTag("glass-preview").assertExists()
+        rule.onNodeWithTag("glass-preset-note", useUnmergedTree = true).assertExists()
+        slide(GlassParameter.BLUR_RADIUS, 11f)
+        rule.waitUntil(5_000) { saved().glassStrength == GlassStrength.CUSTOM }
+        val custom = GlassTuning.STRONG.with(GlassParameter.BLUR_RADIUS, 11f)
+        assertEquals(custom, saved().customGlass)
+        assertEquals(custom, saved().glassTuning)
+        rule.onAllNodesWithTag("glass-preset-note", useUnmergedTree = true).assertCountEquals(0)
+        screenshot("appearance-advanced")
+
+        // Another strength leaves the custom values as they are, and Custom brings them back.
+        backToAppearance()
+        rule.onNodeWithTag("strength-CUSTOM").assertIsSelected()
+        rule.onNodeWithTag("strength-LIGHT").performClick()
+        rule.waitUntil(5_000) { saved().glassStrength == GlassStrength.LIGHT }
+        assertEquals(GlassTuning.LIGHT, saved().glassTuning)
+        assertEquals(custom, saved().customGlass)
+        rule.onNodeWithTag("strength-CUSTOM").performClick()
+        rule.waitUntil(5_000) { saved().glassStrength == GlassStrength.CUSTOM }
+        assertEquals(custom, saved().glassTuning)
+
+        // Kept across a restart, read back from the file.
+        runBlocking { store.reload() }
+        assertEquals(custom, saved().customGlass)
+        assertEquals(GlassStrength.CUSTOM, saved().glassStrength)
+    }
+
+    @Test fun restore_defaults_sets_custom_to_the_chosen_preset() {
+        openAdvanced()
+        slide(GlassParameter.REFRACTION, 3f)
+        rule.waitUntil(5_000) { saved().customGlass?.get(GlassParameter.REFRACTION) == 3f }
+
+        rule.onNodeWithTag("glass-tuning-list").performScrollToNode(hasTestTag("glass-restore"))
+        rule.onNodeWithTag("glass-restore").performClick()
+        rule.onNodeWithTag("glass-restore-dialog").assertExists()
+        rule.onNodeWithTag("glass-restore-STANDARD").assertIsSelected()
+        rule.onNodeWithTag("glass-restore-LIGHT").performClick()
+        rule.onNodeWithTag("glass-restore-confirm").performClick()
+        rule.waitUntil(5_000) { saved().customGlass == GlassTuning.LIGHT }
+        assertEquals(GlassStrength.CUSTOM, saved().glassStrength)
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("glass-restore-dialog").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun custom_values_outside_their_range_are_brought_within_it() {
+        writeFile {
+            putString("glass_strength", "CUSTOM")
+            putFloat("custom_glass_${GlassParameter.HOLD_SCALE.key}", 9f)
+            putFloat("custom_glass_${GlassParameter.BLUR_RADIUS.key}", -4f)
+        }
+        // Values never saved take the standard ones.
+        val expected = GlassTuning.STANDARD.with(GlassParameter.HOLD_SCALE, GlassParameter.HOLD_SCALE.max)
+            .with(GlassParameter.BLUR_RADIUS, GlassParameter.BLUR_RADIUS.min)
+        assertEquals(expected, saved().glassTuning)
     }
 }

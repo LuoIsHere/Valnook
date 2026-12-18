@@ -29,7 +29,8 @@ import dev.valnook.feature.encryption.EncryptionScreen
 import dev.valnook.feature.encryption.EncryptionViewModel
 import dev.valnook.feature.settings.AboutScreen
 import dev.valnook.feature.settings.AppearanceScreen
-import dev.valnook.feature.settings.AppearanceSettings
+import dev.valnook.feature.settings.GlassTuningScreen
+import dev.valnook.domain.model.AppearanceSettings
 import dev.valnook.feature.settings.ClearDataScreen
 import dev.valnook.feature.settings.FxSettingsScreen
 import dev.valnook.feature.settings.FxToolbarState
@@ -116,7 +117,8 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
     entry<WebAdminKey> {
         WebAdminScreen(pageViewModel { WebAdminViewModel(webAdmin) }, demo)
     }
-    entry<AppearanceKey> { AppearanceScreen(appearance(), onAppearanceChange) }
+    entry<AppearanceKey> { AppearanceScreen(appearance(), onAppearanceChange) { open(GlassTuningKey) } }
+    entry<GlassTuningKey> { GlassTuningScreen(appearance(), onAppearanceChange) }
     entry<NavigationSettingsKey> {
         NavigationSettingsScreen(pageViewModel {
             NavigationSettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle())

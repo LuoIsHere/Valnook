@@ -47,6 +47,7 @@ import dev.valnook.feature.deposits.DepositFormMode
 @Serializable data object ThirdPartyKey : NavKey
 @Serializable data object NavigationSettingsKey : NavKey
 @Serializable data object AppearanceKey : NavKey
+@Serializable data object GlassTuningKey : NavKey
 @Serializable data object HiddenAccountsKey : NavKey
 @Serializable data object HiddenInvestmentsKey : NavKey
 @Serializable data object HiddenStatisticsKey : NavKey

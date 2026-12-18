@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,6 +79,7 @@ import dev.valnook.designsystem.LocalGainLossPalette
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.domain.model.AppLanguage
+import dev.valnook.domain.model.AppearanceSettings
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.model.GainLossColorScheme
@@ -288,17 +290,22 @@ internal fun Note(text: String, tag: String, color: Color = MaterialTheme.colorS
         color = color)
 }
 
-/** A row that opens a page; a null [summary] leaves the title on its own line. */
+/**
+ * A row that opens a page; a null [summary] leaves the title on its own line. [titleStyle] matches it to the rows
+ * around it, such as switches in the same card.
+ */
 @Composable
 internal fun SettingEntry(title: String, summary: String?, onClick: () -> Unit, modifier: Modifier = Modifier,
-    leadingIcon: (@Composable () -> Unit)? = null, titleColor: Color = Color.Unspecified) {
+    leadingIcon: (@Composable () -> Unit)? = null, titleColor: Color = Color.Unspecified, enabled: Boolean = true,
+    titleStyle: TextStyle = MaterialTheme.typography.titleMedium) {
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-        .clickable(role = Role.Button, onClick = onClick)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = Space.cardInset, vertical = Space.md),
         verticalAlignment = Alignment.CenterVertically) {
         if (leadingIcon != null) Box(Modifier.padding(end = Space.md)) { leadingIcon() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor)
+            Text(title, style = titleStyle, color = if (enabled) titleColor
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f))
             if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

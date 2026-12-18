@@ -33,7 +33,7 @@ import dev.valnook.domain.model.*
 import dev.valnook.feature.accounts.AccountsContent
 import dev.valnook.app.di.DemoDataSeeder
 import dev.valnook.app.navigation.ValnookRoot
-import dev.valnook.feature.settings.AppearanceSettings
+import dev.valnook.domain.model.AppearanceSettings
 import javax.inject.Inject
 import dev.valnook.domain.repository.CashBalanceChange
 import dev.valnook.domain.repository.SaveAccount
