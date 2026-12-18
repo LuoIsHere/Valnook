@@ -127,15 +127,30 @@ private fun EnableCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {
 /** What turning AI on means, worded like the privacy policy (keep the two in step, both languages). */
 @Composable
 fun AiEnableNotice(onCancel: () -> Unit, onAccept: (dontShowAgain: Boolean) -> Unit) {
-    PolicyNoticeDialog(stringResource(R.string.ai_enable_notice_title),
-        listOf(R.string.ai_notice_provider, R.string.ai_notice_when, R.string.ai_notice_sent, R.string.ai_notice_not_sent,
-            R.string.ai_notice_storage, R.string.ai_notice_records, R.string.ai_notice_limit, R.string.ai_notice_cost,
-            R.string.ai_notice_local).map { stringResource(it) },
+    PolicyNoticeDialog(stringResource(R.string.ai_enable_notice_title), aiNoticeParagraphs(),
         stringResource(R.string.ai_notice_disclaimer), stringResource(R.string.ai_chat_cancel), stringResource(R.string.ai_notice_skip),
         stringResource(R.string.ai_notice_enable), onCancel, onAccept,
         PolicyNoticeTags("ai-enable-notice", "ai-enable-notice-text", "ai-enable-notice-cancel", "ai-enable-notice-skip",
             "ai-enable-notice-ok"))
 }
+
+/**
+ * The same notice to read again, as after an update for someone with AI already on: only "Got it", and closing it
+ * changes nothing, neither the settings nor whether the notice shows when AI is next turned on.
+ */
+@Composable
+fun AiNoticeView(onClose: () -> Unit) {
+    PolicyNoticeDialog(stringResource(R.string.ai_enable_notice_title), aiNoticeParagraphs(),
+        stringResource(R.string.ai_notice_disclaimer), cancelLabel = null, skipLabel = null,
+        confirmLabel = stringResource(R.string.ai_notice_ok), onCancel = onClose, onConfirm = { onClose() },
+        tags = PolicyNoticeTags("ai-notice-view", "ai-notice-view-text", confirm = "ai-notice-view-ok"))
+}
+
+@Composable
+private fun aiNoticeParagraphs(): List<String> =
+    listOf(R.string.ai_notice_provider, R.string.ai_notice_when, R.string.ai_notice_sent, R.string.ai_notice_not_sent,
+        R.string.ai_notice_storage, R.string.ai_notice_records, R.string.ai_notice_limit, R.string.ai_notice_cost,
+        R.string.ai_notice_local).map { stringResource(it) }
 
 @Composable
 private fun FeaturesCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {

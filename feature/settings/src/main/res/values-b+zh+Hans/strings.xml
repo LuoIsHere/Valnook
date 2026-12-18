@@ -224,4 +224,30 @@
         <item quantity="other">%1$d 个标签</item>
     </plurals>
     <string name="settings_bill_tags_none">尚未创建标签</string>
+    <string name="release_notes_title">Valnook %1$s 更新内容</string>
+    <string name="release_notes_new">新功能和变化</string>
+    <string-array name="release_notes_items">
+        <item>投资品价格可自动更新：Finnhub 提供美股和美国 ETF 的每日收盘价，EODHD 提供历史收盘价和其他市场的价格；需自行申请 API Key。</item>
+        <item>控制中心新增“截图记账”；分享截图记账后，可将原截图移到系统回收站。</item>
+        <item>账单可添加标签，并可按标签筛选、搜索和统计。</item>
+        <item>可选择向 AI 发送账户余额和信用额度，用于还款和资金安排；默认关闭。</item>
+        <item>新增“设置 › 外观”：液态玻璃、背景光晕，以及液态玻璃的强度和高级设置。</item>
+        <item>可在“设置 › 关于”中检查更新，或开启每日自动检查。</item>
+        <item>备份数据版本已更新，新备份无法在 0.0.20 及更早版本中恢复。</item>
+    </string-array>
+    <string name="release_notes_changelog">查看完整更新记录（英文）</string>
+    <string name="release_notes_policy">隐私政策的变化</string>
+    <string-array name="release_notes_policy_items">
+        <item>新增“价格数据源”一节：说明向 Finnhub、EODHD 发送的内容（代码、日期区间和 API Key）及联网时机；不发送数量、持仓、余额等财务记录。</item>
+        <item>AI 功能：新增可选的“发送余额和信用额度”和“自动添加标签”，补充费用、API Key 保管和免责内容。</item>
+        <item>完整备份新增价格历史、账单标签和外观设置；价格数据源的 API Key 仅在开启相应选项后纳入加密备份。</item>
+        <item>新增截图记账及移走原截图的处理说明。</item>
+        <item>检查更新：在您点按时，或开启自动检查后每天一次，连接 GitHub 获取最新版本号。</item>
+    </string-array>
+    <string name="release_notes_ai">您已开启 AI 功能。AI 功能说明新增了费用、API Key 保管、免责声明、“发送余额和信用额度”及“自动添加标签”的内容，请查阅。</string>
+    <string name="release_notes_ai_view">查看 AI 功能说明</string>
+    <string name="release_notes_privacy">查看隐私政策</string>
+    <string name="release_notes_ok">知道了</string>
+    <string name="settings_whats_new">更新内容</string>
+    <string name="settings_whats_new_summary">%1$s 版的新功能和隐私政策的变化</string>
 </resources>

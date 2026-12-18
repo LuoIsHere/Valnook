@@ -78,6 +78,8 @@ import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.di.DataMode
 import dev.valnook.app.lock.LocalContentCovered
 import dev.valnook.app.onboarding.OnboardingGate
+import dev.valnook.app.update.AppUpdatePreferences
+import dev.valnook.app.update.ReleaseNotesPrompt
 import dev.valnook.app.quick.LaunchRequests
 import dev.valnook.app.quick.QuickEntryPreferences
 import dev.valnook.designsystem.AccountAvatar
@@ -153,6 +155,8 @@ fun ValnookRoot(
     onAppearanceChange: suspend (AppearanceSettings) -> Boolean = { false },
     /** Bill pages asked for by a fresh start or a shortcut, each opened once. */
     launchRequests: LaunchRequests = remember { LaunchRequests() },
+    /** The device's record of versions, for the release notes after an update; none shows them (tests of other parts). */
+    updates: AppUpdatePreferences? = null,
     onExit: () -> Unit = {}
 ) {
     val active by sessions.session.collectAsState()
@@ -180,8 +184,9 @@ fun ValnookRoot(
                     webScope.launch { webAdmin.stop() }
                 }
             } else Box(Modifier.fillMaxSize()) {
+                // A new install records its version on finishing onboarding, so it is not taken for an update.
                 OnboardingGate(active.graph.settings, active.graph.settingsWriter, sessions.onboarding,
-                    active.graph.fxSync) {
+                    active.graph.fxSync, onComplete = { updates?.markSeen(BuildConfig.VERSION_NAME) }) {
                     // The gate's AnimatedContent passes full-screen min constraints; this Box loosens them for the banner.
                     Box(Modifier.fillMaxSize()) {
                         // Pages asked for from outside the session's navigation, such as by a notice below.
@@ -201,6 +206,12 @@ fun ValnookRoot(
                             FxNoticeBanner(fxNotice, { id -> noticeScope.launch { active.graph.fxSync.consumeNotice(id) } })
                             QuoteNoticeBanner(quoteNotice, { id -> noticeScope.launch { active.graph.quoteSync.consumeNotice(id) } },
                                 { pageRequests.value = PriceSettingsKey })
+                        }
+                        if (updates != null) {
+                            val aiOn by remember(active.id) {
+                                active.graph.ai?.observeSettings()?.map { it.enabled } ?: flowOf(false)
+                            }.collectAsStateWithLifecycle(null)
+                            ReleaseNotesPrompt(updates, aiOn) { pageRequests.value = PrivacyPolicyKey }
                         }
                     }
                 }

@@ -33,6 +33,14 @@ object TestModule {
             save(dev.valnook.app.onboarding.OnboardingDraft(step = dev.valnook.app.onboarding.OnboardingStep.LEGACY))
         }
 
+    /** This version's release notes count as seen, so they cover no other test's screen; their own tests clear it. */
+    @Provides
+    @Singleton
+    fun appUpdates(@ApplicationContext context: Context): dev.valnook.app.update.AppUpdatePreferences =
+        dev.valnook.app.update.AppUpdatePreferences(context.getSharedPreferences("app-updates-fixture", 0)).apply {
+            markSeen(BuildConfig.VERSION_NAME)
+        }
+
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): ValnookDatabase =

@@ -31,7 +31,9 @@ class OnboardingViewModel(
     private val store: OnboardingStorage,
     private val settings: SettingsRepository,
     private val writer: SettingsWriter,
-    private val fxSync: dev.valnook.domain.fx.FxRateSync = dev.valnook.domain.fx.UnavailableFxRateSync
+    private val fxSync: dev.valnook.domain.fx.FxRateSync = dev.valnook.domain.fx.UnavailableFxRateSync,
+    /** Called once, off the main thread, just before onboarding is saved as complete. */
+    private val onComplete: () -> Unit = {}
 ) : ViewModel() {
     private val mutable = MutableStateFlow(OnboardingState())
     val state = mutable.asStateFlow()
@@ -132,6 +134,7 @@ class OnboardingViewModel(
     fun complete() = action {
         if (state.value.draft.step != OnboardingStep.READY) return@action
         mutable.value = state.value.copy(busy = true)
+        withContext(Dispatchers.IO) { onComplete() }
         save(state.value.draft.copy(step = OnboardingStep.COMPLETE))
     }
 }

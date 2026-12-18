@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 class MainActivity:ComponentActivity() {
     @Inject lateinit var sessions:AppSessionManager
     @Inject lateinit var webAdmin:AppWebAdminCoordinator
+    @Inject lateinit var updates:dev.valnook.app.update.AppUpdatePreferences
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
         applySavedTheme(newBase)
@@ -106,7 +107,7 @@ class MainActivity:ComponentActivity() {
                 CompositionLocalProvider(LocalWalletAuthenticator provides walletAuthenticator) {
                     val settings by appearance.settings.collectAsState()
                     ValnookRoot(sessions, webAdmin, settings, onAppearanceChange = appearance::save,
-                        launchRequests = launchRequests) {
+                        launchRequests = launchRequests, updates = updates) {
                         lifecycleScope.launch {
                             webAdmin.stop()
                             sessions.exitDemo()

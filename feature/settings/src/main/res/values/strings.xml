@@ -232,4 +232,33 @@
         <item quantity="other">%1$d tags</item>
     </plurals>
     <string name="settings_bill_tags_none">No tags yet</string>
+    <!-- Release notes, written with the root CHANGELOG.md for each version and replacing the last version's. They show
+         only while release_notes_version is the running version name. -->
+    <string name="release_notes_version" translatable="false">0.0.21</string>
+    <string name="release_notes_title">What\'s new in Valnook %1$s</string>
+    <string name="release_notes_new">New and changed</string>
+    <string-array name="release_notes_items">
+        <item>Investment prices can update automatically: daily closes for US stocks and ETFs from Finnhub, and price history and other markets from EODHD, with your own API keys.</item>
+        <item>Record a bill from a screenshot with the new \"Bill from screen\" Quick Settings tile; after recording from a shared screenshot, the original can be moved to the system trash.</item>
+        <item>Bills can have tags, and you can filter, search and see totals by tag.</item>
+        <item>You can choose to send account balances and credit limits to the AI for repayment and cash planning. Off by default.</item>
+        <item>New Settings › Appearance: liquid glass, background glow, and the strength and advanced settings of liquid glass.</item>
+        <item>Check for updates in Settings › About, or let the app check once a day.</item>
+        <item>Backups made now cannot be restored on 0.0.20 or earlier.</item>
+    </string-array>
+    <string name="release_notes_changelog">View the full changelog</string>
+    <string name="release_notes_policy">Privacy policy changes</string>
+    <string-array name="release_notes_policy_items">
+        <item>New section on price sources: what is sent to Finnhub and EODHD (symbols, date ranges and your API keys) and when; no quantities, holdings, balances or other financial records are sent.</item>
+        <item>AI: the optional sending of balances and credit limits, and automatic tags; more on costs, keeping your API key safe, and disclaimers.</item>
+        <item>Full backups now include price history, bill tags and appearance settings; price source API keys go into encrypted backups only when you turn that on.</item>
+        <item>How screenshot bookkeeping and moving the original screenshot work.</item>
+        <item>Checking for updates connects to GitHub, when you tap it or once a day with automatic checks on, to get the latest version number.</item>
+    </string-array>
+    <string name="release_notes_ai">You have AI turned on. The AI notice now also covers costs, keeping your API key safe, disclaimers, sending balances and credit limits, and automatic tags. Please read it.</string>
+    <string name="release_notes_ai_view">View AI notice</string>
+    <string name="release_notes_privacy">View privacy policy</string>
+    <string name="release_notes_ok">Got it</string>
+    <string name="settings_whats_new">What\'s new</string>
+    <string name="settings_whats_new_summary">What\'s new in %1$s, and privacy policy changes</string>
 </resources>

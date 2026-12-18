@@ -43,11 +43,11 @@ import dev.valnook.feature.settings.*
 @Composable
 fun OnboardingGate(settings: SettingsRepository, writer: SettingsWriter, storage: OnboardingStorage,
     fxSync: dev.valnook.domain.fx.FxRateSync = dev.valnook.domain.fx.UnavailableFxRateSync,
-    content: @Composable () -> Unit) {
+    onComplete: () -> Unit = {}, content: @Composable () -> Unit) {
     // The caller keys this composition by session, so data deletion cannot retain a completed gate.
     val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
     DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
-    val vm = viewModel(viewModelStoreOwner = owner) { OnboardingViewModel(storage, settings, writer, fxSync) }
+    val vm = viewModel(viewModelStoreOwner = owner) { OnboardingViewModel(storage, settings, writer, fxSync, onComplete) }
     OnboardingFlow(vm, content)
 }
 

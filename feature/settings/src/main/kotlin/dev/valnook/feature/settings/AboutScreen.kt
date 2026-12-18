@@ -11,6 +11,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalUriHandler
@@ -28,6 +32,8 @@ fun AboutScreen(versionName: String, versionCode: Int, onPrivacyPolicy: () -> Un
     onThirdParty: () -> Unit = {}) {
     val uriHandler = LocalUriHandler.current
     val repositoryUrl = stringResource(R.string.settings_repository_url)
+    val notesWritten = hasReleaseNotes(versionName)
+    var notes by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().testTag("about-page"), contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item {
@@ -42,6 +48,13 @@ fun AboutScreen(versionName: String, versionCode: Int, onPrivacyPolicy: () -> Un
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.settings_footer_license), Modifier.testTag("about-license-name"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (notesWritten) item {
+            GlassCard {
+                SettingEntry(stringResource(R.string.settings_whats_new),
+                    stringResource(R.string.settings_whats_new_summary, versionName), { notes = true },
+                    Modifier.testTag("about-whats-new"))
             }
         }
         item {
@@ -74,4 +87,6 @@ fun AboutScreen(versionName: String, versionCode: Int, onPrivacyPolicy: () -> Un
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    // Read again here, so without the AI paragraph: that is for the first time after an update.
+    if (notes) ReleaseNotesDialog({ notes = false }, { notes = false; onPrivacyPolicy() })
 }

@@ -312,6 +312,11 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun appUpdates(@ApplicationContext context: Context): dev.valnook.app.update.AppUpdatePreferences =
+        dev.valnook.app.update.AppUpdatePreferences(context)
+
+    @Provides
+    @Singleton
     fun database(@ApplicationContext context: Context): ValnookDatabase = ValnookDatabase.open(context)
 
     @Provides

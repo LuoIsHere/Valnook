@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.valnook.core.designsystem.R
@@ -88,15 +89,15 @@ fun GuideBody(text: String) = Text(text, style = MaterialTheme.typography.bodyLa
 fun GuideSmall(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium,
     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-/** Lines that read as a list: numbered steps, or points. */
+/** Lines that read as a list: numbered steps, or points, in [style] (a guide page's body text unless given). */
 @Composable
-fun GuidePoints(items: List<String>, numbered: Boolean = false) {
+fun GuidePoints(items: List<String>, numbered: Boolean = false, style: TextStyle = MaterialTheme.typography.bodyLarge) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         items.forEachIndexed { index, item ->
             Row {
-                Text(if (numbered) "${index + 1}." else "•", Modifier.width(20.dp), style = MaterialTheme.typography.bodyLarge,
+                Text(if (numbered) "${index + 1}." else "•", Modifier.width(20.dp), style = style,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(item, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(item, Modifier.weight(1f), style = style)
             }
         }
     }

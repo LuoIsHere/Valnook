@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -91,3 +95,19 @@ fun SheetHeader(title: String, modifier: Modifier = Modifier, leading: (@Composa
 fun DialogCard(title: String?, modifier: Modifier = Modifier, buttons: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit) =
     DialogCard(modifier, title?.let { { androidx.compose.material3.Text(it) } }, buttons, content)
+
+/**
+ * A [DialogCard] of reading matter: [title], [content] that scrolls, then [buttons] in a row, laid out by the caller.
+ * The card is at most 80% of the window's height and only [content] scrolls, so on a short screen or with large fonts
+ * the title and the buttons stay in view. [contentModifier] goes on the scrolling column, such as a test tag.
+ */
+@Composable
+fun ScrollingDialogCard(title: String, modifier: Modifier = Modifier, contentModifier: Modifier = Modifier,
+    buttons: @Composable RowScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val maximumHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * .8f
+    DialogCard(title, modifier.heightIn(max = maximumHeight)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).then(contentModifier),
+            verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = buttons)
+    }
+}

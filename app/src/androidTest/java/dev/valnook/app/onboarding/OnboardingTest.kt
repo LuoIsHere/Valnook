@@ -67,6 +67,9 @@ class OnboardingTest {
         context.deleteSharedPreferences(preferenceName)
     }
 
+    /** The saved step each time onboarding said it was completing. */
+    private val completedFrom = mutableListOf<OnboardingStep>()
+
     private fun model(): OnboardingViewModel {
         val storage = object : OnboardingStorage {
             override fun read() = store.read()
@@ -81,7 +84,8 @@ class OnboardingTest {
                 return settings.applyChange(change)
             }
         }
-        return OnboardingViewModel(storage, settings, writer).also { models += it }
+        return OnboardingViewModel(storage, settings, writer, onComplete = { completedFrom += store.read().step })
+            .also { models += it }
     }
 
     private fun show(dark: Boolean = false, compact: Boolean = false) {
@@ -153,6 +157,8 @@ class OnboardingTest {
         rule.onNodeWithTag("onboarding-enter").performClick()
         waitFor { vm.state.value.draft.step == OnboardingStep.COMPLETE }
         rule.onNodeWithTag("onboarding-home").assertExists()
+        // Told once, before completion is saved, so the version is recorded before the main screen can show.
+        assertEquals(listOf(OnboardingStep.READY), completedFrom)
         // Recreating the reader and initialization with an existing DB must preserve completion.
         OnboardingPreferences(preferences).initialize(true)
         assertEquals(OnboardingStep.COMPLETE, OnboardingPreferences(preferences).read().step)
