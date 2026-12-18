@@ -317,6 +317,10 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun updateSource(): dev.valnook.domain.update.UpdateSource = dev.valnook.update.GitHubUpdateSource()
+
+    @Provides
+    @Singleton
     fun database(@ApplicationContext context: Context): ValnookDatabase = ValnookDatabase.open(context)
 
     @Provides

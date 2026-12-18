@@ -250,4 +250,15 @@
     <string name="release_notes_ok">知道了</string>
     <string name="settings_whats_new">更新内容</string>
     <string name="settings_whats_new_summary">%1$s 版的新功能和隐私政策的变化</string>
+    <string name="settings_check_updates">检查更新</string>
+    <string name="settings_check_updates_summary">点按后连接 GitHub，获取最新发布的版本号</string>
+    <string name="settings_check_updates_checking">正在检查…</string>
+    <string name="settings_check_updates_latest">已是最新版本（%1$s）</string>
+    <string name="settings_check_updates_failed">无法检查更新。请检查网络后重试，或直接打开发布页面。</string>
+    <string name="settings_check_updates_retry">重试</string>
+    <string name="settings_check_updates_releases">打开发布页面</string>
+    <string name="update_new_title">发现新版本 %1$s</string>
+    <string name="update_new_body">当前版本为 %1$s。请前往发布页面下载安装包。</string>
+    <string name="update_new_download">前往下载页面</string>
+    <string name="update_new_later">以后再说</string>
 </resources>

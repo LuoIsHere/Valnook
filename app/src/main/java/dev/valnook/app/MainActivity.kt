@@ -38,7 +38,7 @@ import kotlinx.coroutines.delay
 class MainActivity:ComponentActivity() {
     @Inject lateinit var sessions:AppSessionManager
     @Inject lateinit var webAdmin:AppWebAdminCoordinator
-    @Inject lateinit var updates:dev.valnook.app.update.AppUpdatePreferences
+    @Inject lateinit var updates:dev.valnook.app.update.AppUpdates
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
         applySavedTheme(newBase)

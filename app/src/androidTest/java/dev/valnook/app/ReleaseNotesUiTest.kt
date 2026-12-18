@@ -13,7 +13,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.lock.LocalContentCovered
 import dev.valnook.app.navigation.ValnookRoot
-import dev.valnook.app.update.AppUpdatePreferences
+import dev.valnook.app.update.AppUpdates
 import dev.valnook.app.webadmin.AppWebAdminCoordinator
 import dev.valnook.data.database.ValnookDatabase
 import javax.inject.Inject
@@ -33,7 +33,8 @@ class ReleaseNotesUiTest {
     @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
     @Inject lateinit var sessions: AppSessionManager
     @Inject lateinit var webAdmin: AppWebAdminCoordinator
-    @Inject lateinit var updates: AppUpdatePreferences
+    @Inject lateinit var appUpdates: AppUpdates
+    private val updates get() = appUpdates.preferences
     @Inject lateinit var db: ValnookDatabase
     /** Stands for the start-up lock covering the main screen. */
     private val covered = mutableStateOf(false)
@@ -58,7 +59,7 @@ class ReleaseNotesUiTest {
             rule.activity.setContent {
                 key(start) {
                     CompositionLocalProvider(LocalContentCovered provides covered.value) {
-                        ValnookRoot(sessions, webAdmin, updates = updates)
+                        ValnookRoot(sessions, webAdmin, updates = appUpdates)
                     }
                 }
             }

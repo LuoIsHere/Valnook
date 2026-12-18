@@ -78,7 +78,7 @@ import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.di.DataMode
 import dev.valnook.app.lock.LocalContentCovered
 import dev.valnook.app.onboarding.OnboardingGate
-import dev.valnook.app.update.AppUpdatePreferences
+import dev.valnook.app.update.AppUpdates
 import dev.valnook.app.update.ReleaseNotesPrompt
 import dev.valnook.app.quick.LaunchRequests
 import dev.valnook.app.quick.QuickEntryPreferences
@@ -155,8 +155,8 @@ fun ValnookRoot(
     onAppearanceChange: suspend (AppearanceSettings) -> Boolean = { false },
     /** Bill pages asked for by a fresh start or a shortcut, each opened once. */
     launchRequests: LaunchRequests = remember { LaunchRequests() },
-    /** The device's record of versions, for the release notes after an update; none shows them (tests of other parts). */
-    updates: AppUpdatePreferences? = null,
+    /** The release notes after an update and checking for updates; without it neither is offered (tests of other parts). */
+    updates: AppUpdates? = null,
     onExit: () -> Unit = {}
 ) {
     val active by sessions.session.collectAsState()
@@ -186,13 +186,13 @@ fun ValnookRoot(
             } else Box(Modifier.fillMaxSize()) {
                 // A new install records its version on finishing onboarding, so it is not taken for an update.
                 OnboardingGate(active.graph.settings, active.graph.settingsWriter, sessions.onboarding,
-                    active.graph.fxSync, onComplete = { updates?.markSeen(BuildConfig.VERSION_NAME) }) {
+                    active.graph.fxSync, onComplete = { updates?.preferences?.markSeen(BuildConfig.VERSION_NAME) }) {
                     // The gate's AnimatedContent passes full-screen min constraints; this Box loosens them for the banner.
                     Box(Modifier.fillMaxSize()) {
                         // Pages asked for from outside the session's navigation, such as by a notice below.
                         val pageRequests = remember(active.id) { MutableStateFlow<NavKey?>(null) }
                         SessionRoot(active, loadedSettings, sessions, webAdmin, appearance, onAppearanceChange, launchRequests,
-                            pageRequests, onExit)
+                            pageRequests, updates, onExit)
                         val fxNotice by remember(active.id) { active.graph.fxSync.observeNotice() }
                             .collectAsStateWithLifecycle(null)
                         val quoteNotice by remember(active.id) { active.graph.quoteSync.observeNotice() }
@@ -211,7 +211,7 @@ fun ValnookRoot(
                             val aiOn by remember(active.id) {
                                 active.graph.ai?.observeSettings()?.map { it.enabled } ?: flowOf(false)
                             }.collectAsStateWithLifecycle(null)
-                            ReleaseNotesPrompt(updates, aiOn) { pageRequests.value = PrivacyPolicyKey }
+                            ReleaseNotesPrompt(updates.preferences, aiOn) { pageRequests.value = PrivacyPolicyKey }
                         }
                     }
                 }
@@ -260,6 +260,7 @@ private fun SessionRoot(
     onAppearanceChange: suspend (AppearanceSettings) -> Boolean,
     launchRequests: LaunchRequests,
     pageRequests: MutableStateFlow<NavKey?>,
+    updates: AppUpdates?,
     onExit: () -> Unit
 ) {
     val graph = active.graph
@@ -641,7 +642,7 @@ private fun SessionRoot(
                             settingsEntries(active, sessions, webAdmin, open, back, pop, appContext, scope, toolbars,
                                 walletOverview.cache, quickEntry, { quickSettings }, { aiFeatures.chatEntry },
                                 { stack.last() }, updateNavigationToolbar, updateFxToolbar, { currentAppearance },
-                                onAppearanceChange)
+                                onAppearanceChange, updates)
                         })
                 }
                 }

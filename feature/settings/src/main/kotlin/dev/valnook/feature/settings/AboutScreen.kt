@@ -26,10 +26,11 @@ import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.pageContentPadding
+import dev.valnook.domain.update.UpdateCheckResult
 
 @Composable
 fun AboutScreen(versionName: String, versionCode: Int, onPrivacyPolicy: () -> Unit, onLicense: () -> Unit = {}, internalBuildId: String = "",
-    onThirdParty: () -> Unit = {}) {
+    onThirdParty: () -> Unit = {}, checkForUpdates: (suspend () -> UpdateCheckResult)? = null) {
     val uriHandler = LocalUriHandler.current
     val repositoryUrl = stringResource(R.string.settings_repository_url)
     val notesWritten = hasReleaseNotes(versionName)
@@ -50,11 +51,13 @@ fun AboutScreen(versionName: String, versionCode: Int, onPrivacyPolicy: () -> Un
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (notesWritten) item {
+        if (notesWritten || checkForUpdates != null) item {
             GlassCard {
-                SettingEntry(stringResource(R.string.settings_whats_new),
+                if (notesWritten) SettingEntry(stringResource(R.string.settings_whats_new),
                     stringResource(R.string.settings_whats_new_summary, versionName), { notes = true },
                     Modifier.testTag("about-whats-new"))
+                if (notesWritten && checkForUpdates != null) HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
+                if (checkForUpdates != null) UpdateCheckEntry(versionName, checkForUpdates)
             }
         }
         item {

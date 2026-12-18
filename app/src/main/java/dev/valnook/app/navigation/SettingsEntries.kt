@@ -77,6 +77,7 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
     onFxToolbar: (FxToolbarState?) -> Unit,
     appearance: () -> AppearanceSettings,
     onAppearanceChange: suspend (AppearanceSettings) -> Boolean,
+    updates: dev.valnook.app.update.AppUpdates?,
 ) {
     val graph = active.graph
     val demo = active.mode == DataMode.DEMO
@@ -85,8 +86,9 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
             toolbars.onWalletFaces)
     }
     entry<AboutKey> {
+        // Checking sends nothing of the data, so it works in demo mode too.
         AboutScreen(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, { open(PrivacyPolicyKey) },
-            { open(LicenseKey) }, BuildConfig.INTERNAL_BUILD_ID, { open(ThirdPartyKey) })
+            { open(LicenseKey) }, BuildConfig.INTERNAL_BUILD_ID, { open(ThirdPartyKey) }, updates?.let { it::check })
     }
     entry<LicenseKey> { LicenseScreen() }
     entry<ThirdPartyKey> { ThirdPartyNoticesScreen() }

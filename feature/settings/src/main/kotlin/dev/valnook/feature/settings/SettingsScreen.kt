@@ -305,9 +305,10 @@ internal fun Note(text: String, tag: String, color: Color = MaterialTheme.colorS
 @Composable
 internal fun SettingEntry(title: String, summary: String?, onClick: () -> Unit, modifier: Modifier = Modifier,
     leadingIcon: (@Composable () -> Unit)? = null, titleColor: Color = Color.Unspecified, enabled: Boolean = true,
-    titleStyle: TextStyle = MaterialTheme.typography.titleMedium) {
+    titleStyle: TextStyle = MaterialTheme.typography.titleMedium, busy: Boolean = false) {
+    // Busy, it shows progress in place of the chevron and takes no taps, without greying out as a disabled entry does.
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick)
         .padding(horizontal = Space.cardInset, vertical = Space.md),
         verticalAlignment = Alignment.CenterVertically) {
         if (leadingIcon != null) Box(Modifier.padding(end = Space.md)) { leadingIcon() }
@@ -317,7 +318,7 @@ internal fun SettingEntry(title: String, summary: String?, onClick: () -> Unit, 
             if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        RowChevron()
+        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else RowChevron()
     }
 }
 

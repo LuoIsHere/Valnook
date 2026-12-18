@@ -41,6 +41,14 @@ object TestModule {
             markSeen(BuildConfig.VERSION_NAME)
         }
 
+    /** Never GitHub: each test scripts the answer. */
+    @Provides
+    @Singleton
+    fun scriptedUpdates(): ScriptedUpdateSource = ScriptedUpdateSource()
+
+    @Provides
+    fun updateSource(scripted: ScriptedUpdateSource): dev.valnook.domain.update.UpdateSource = scripted
+
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): ValnookDatabase =

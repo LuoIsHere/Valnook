@@ -1,8 +1,15 @@
 package dev.valnook.domain
 
+import dev.valnook.domain.update.LatestRelease
 import dev.valnook.domain.update.ReleaseNotesRule
 import dev.valnook.domain.update.ReleaseNotesStep
 import dev.valnook.domain.update.ReleaseVersion
+import dev.valnook.domain.update.UpdateCheckException
+import dev.valnook.domain.update.UpdateCheckFailure
+import dev.valnook.domain.update.UpdateCheckResult
+import dev.valnook.domain.update.UpdateSource
+import dev.valnook.domain.update.checkForUpdate
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -44,5 +51,24 @@ class ReleaseNotesRuleTest {
         assertEquals(ReleaseNotesStep.NONE, ReleaseNotesRule.step("0.0.22", "0.0.22", "0.0.22"))
         // A running version name that cannot be read never shows anything.
         assertEquals(ReleaseNotesStep.NONE, ReleaseNotesRule.step(null, "dev", "0.0.21"))
+    }
+
+    @Test fun only_a_newer_release_is_offered() = runBlocking {
+        fun source(tag: String) = object : UpdateSource {
+            override suspend fun latest() = LatestRelease(ReleaseVersion.parse(tag)!!, PAGE + tag)
+        }
+        val newer = checkForUpdate(source("v0.0.22"), "0.0.21")
+        assertEquals(UpdateCheckResult.NewVersion(LatestRelease(ReleaseVersion(0, 0, 22), PAGE + "v0.0.22")), newer)
+        assertEquals(UpdateCheckResult.UpToDate, checkForUpdate(source("v0.0.21"), "0.0.21"))
+        assertEquals(UpdateCheckResult.UpToDate, checkForUpdate(source("v0.0.20"), "0.0.21"))
+        assertEquals(UpdateCheckResult.UpToDate, checkForUpdate(source("v0.0.22"), "dev"))
+        val failing = object : UpdateSource {
+            override suspend fun latest(): LatestRelease = throw UpdateCheckException(UpdateCheckFailure.RATE_LIMITED)
+        }
+        assertEquals(UpdateCheckResult.Failed(UpdateCheckFailure.RATE_LIMITED), checkForUpdate(failing, "0.0.21"))
+    }
+
+    private companion object {
+        const val PAGE = "https://github.com/LuoIsHere/Valnook/releases/tag/"
     }
 }
