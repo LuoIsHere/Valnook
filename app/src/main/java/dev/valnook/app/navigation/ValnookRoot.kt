@@ -3,7 +3,6 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -100,6 +99,7 @@ import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.designsystem.GlassPage
+import dev.valnook.designsystem.MotionSprings
 import dev.valnook.designsystem.rememberGlassBackdrop
 import dev.valnook.designsystem.rememberPageHeaderBackground
 import dev.valnook.domain.ai.AiFeatures
@@ -423,7 +423,7 @@ private fun SessionRoot(
         }
     }
     val navigationFold by animateFloatAsState(if (navigationCollapse.folded) 1f else 0f,
-        tween(300, easing = FastOutSlowInEasing), label = "navigation-fold")
+        MotionSprings.fold(), label = "navigation-fold")
     var switching by remember { mutableStateOf(false) }
     var switchFailed by remember { mutableStateOf(false) }
 

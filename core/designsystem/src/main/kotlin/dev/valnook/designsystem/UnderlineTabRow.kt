@@ -2,7 +2,6 @@ package dev.valnook.designsystem
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
@@ -121,7 +120,7 @@ fun <T> UnderlineTabRow(
                     if (previousGeometry != geometry) {
                         previousGeometry = geometry
                         position.snapTo(target)
-                    } else position.animateTo(target, tween(220, easing = FastOutSlowInEasing))
+                    } else position.animateTo(target, MotionSprings.underline())
                 }
                 Box(Modifier.align(AbsoluteAlignment.BottomLeft)
                     .absoluteOffset { IntOffset(position.value.left.roundToInt(), 0) }

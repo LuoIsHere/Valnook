@@ -84,13 +84,45 @@ class NeutralMotionUiTest {
         rule.mainClock.advanceTimeBy(32)
         val redirected = bounds("capsule-indicator")
         assertTrue("Retarget from current position, not the old endpoint", redirected.left < last.left)
-        rule.mainClock.advanceTimeBy(300)
-        aligned(bounds("capsule-indicator"), bounds("nav-investments"))
+        // A spring has no set length: let it come to rest.
         rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        aligned(bounds("capsule-indicator"), bounds("nav-investments"))
         rule.runOnIdle { items.value = listOf(NavigationItemId.SETTINGS, NavigationItemId.INVESTMENTS) }
         aligned(bounds("capsule-indicator"), bounds("nav-investments"))
         rule.onNodeWithTag("nav-accounts").assertDoesNotExist()
         save("neutral-navigation-reordered")
+    }
+
+    /** The finger can take the indicator: it follows sideways, and the tab it is let go over is chosen. */
+    @Test fun the_navigation_indicator_can_be_dragged_to_another_tab() {
+        val selected = mutableStateOf<NavKey>(AccountsKey)
+        scene { ValnookTheme(dark_theme = false) {
+            FloatingNavigationBar(selected.value, NavigationItemId.entries.toList(), { selected.value = it }, Modifier.fillMaxWidth())
+        } }
+        val tabs = bounds("navigation-tabs")
+        val from = bounds("capsule-indicator").center - tabs.topLeft
+        val to = bounds("nav-statistics").center - tabs.topLeft
+        val steps = 10
+        fun point(step: Int) = from + (to - from) * (step / (2f * steps))
+        rule.onNodeWithTag("navigation-tabs").performTouchInput {
+            down(from)
+            for (step in 1..steps) moveTo(point(step), delayMillis = 16)
+        }
+        rule.waitForIdle()
+        // Held halfway, it is where the finger is, between the tabs, not on one.
+        assertEquals(point(steps).x, bounds("capsule-indicator").center.x - tabs.left, 4f)
+        rule.onNodeWithTag("navigation-tabs").performTouchInput {
+            for (step in steps + 1..2 * steps) moveTo(point(step), delayMillis = 16)
+            up()
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("nav-statistics").assertIsSelected()
+        aligned(bounds("capsule-indicator"), bounds("nav-statistics"))
+        // A tap still chooses, and a touch off the indicator does not take it.
+        rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("nav-wallet").assertIsSelected()
     }
 
     @Test fun unequal_segments_follow_rtl_large_text_and_resize() {

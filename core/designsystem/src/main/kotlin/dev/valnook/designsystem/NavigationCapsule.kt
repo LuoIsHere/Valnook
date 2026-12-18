@@ -92,7 +92,7 @@ fun <T> NavigationCapsule(items: List<T>, selected: T, onSelect: (T) -> Unit,
                 CapsuleChoiceRow(items, selected, onSelect,
                     modifier = Modifier.padding(CAPSULE_PADDING), optionModifier = optionModifier,
                     controlHeight = 56.dp, containerColor = Color.Transparent,
-                    indicatorInset = 0.dp, spacing = TAB_SPACING) { item ->
+                    indicatorInset = 0.dp, spacing = TAB_SPACING, draggable = !folded) { item ->
                     val style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp,
                         fontWeight = if (item == selected) FontWeight.SemiBold else FontWeight.Normal)
                     // The other tabs are gone a little before the capsule is down to one tab.
