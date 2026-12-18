@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -81,7 +80,7 @@ fun <T> NavigationCapsule(items: List<T>, selected: T, onSelect: (T) -> Unit,
                     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
                     layout(placeable.width, placeable.height) { placeable.placeRelative(start, 0) }
                 }
-                .clip(shape).testTag("navigation-capsule")) {
+                .testTag("navigation-capsule")) {
             Box(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).requiredWidth(bar)
                 .graphicsLayer {
                     val shift = (tab + TAB_SPACING).toPx() * chosen * progress()

@@ -40,7 +40,8 @@ fun ValnookBottomSheet(onDismissRequest: () -> Unit, modifier: Modifier = Modifi
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal).union(WindowInsets.ime)
         }) {
         popupBlurEffect()
-        CompositionLocalProvider(LocalPageBottomSpace provides 0.dp, LocalPageTopSpace provides 0.dp) { content() }
+        CompositionLocalProvider(LocalPageBottomSpace provides 0.dp, LocalPageTopSpace provides 0.dp,
+            LocalGlassOnPage provides false) { content() }
     }
 }
 

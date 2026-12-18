@@ -79,13 +79,13 @@ fun <T> CapsuleChoiceRow(
                         rect.width.roundToInt().coerceAtLeast(0), rect.height.roundToInt().coerceAtLeast(0)))
                     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                 }
-                .background(MaterialTheme.colorScheme.secondaryContainer, capsuleShape)
+                .background(GlassContent.pane, capsuleShape)
                 .testTag("capsule-indicator"))
         }
         Row(Modifier.fillMaxSize().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
             options.forEach { option -> key(option) {
                 val isSelected = option == selectedOption
-                val shownColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                val shownColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else GlassContent.quiet
                 val contentColor by animateColorAsState(if (enabled) shownColor else shownColor.copy(alpha = .45f),
                     tween(120), label = "capsule-content")
                 Box(Modifier.weight(optionWeight(option)).fillMaxHeight()

@@ -66,7 +66,7 @@ fun AnimatedGlassDialog(visible: Boolean, onDismissRequest: () -> Unit,
                             while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                         }
                     }) {
-                    CompositionLocalProvider(LocalGlassDialogBlur provides blurEnabled) { content() }
+                    CompositionLocalProvider(LocalGlassDialogBlur provides blurEnabled, LocalGlassOnPage provides false) { content() }
                 }
             }
         }
