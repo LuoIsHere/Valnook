@@ -45,18 +45,28 @@ float grain(float2 inWindow) {
 
 /**
  * The signed distance from a point to the edge of a rounded rectangle, negative inside. [p] is from the centre,
- * [extent] half the size; [corner] receives how far past the straight edges the point is, for the edge's direction.
+ * [extent] half the size; [corner] receives how far past the straight edges the point is, for [edgeNormal], the
+ * outward direction of the nearest edge.
  */
 internal const val ROUNDED_EDGE_SKSL = """
 float roundedEdge(float2 p, float2 extent, float radius, out float2 corner) {
     corner = abs(p) - extent + float2(radius);
     return length(max(corner, float2(0.0))) + min(max(corner.x, corner.y), 0.0) - radius;
 }
+
+float2 edgeNormal(float2 p, float2 corner) {
+    float2 normal = (corner.x > 0.0 && corner.y > 0.0) ? corner / max(length(corner), 0.0001)
+        : (corner.x > corner.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
+    return normal * float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+}
 """
 
 /**
  * The colour steps of the liquid materials, as LiquidGlassTone keeps them for its test: saturation, tint, then a
  * limit on luminance. [glassTone] returns linear light; [encode] turns it back for the screen. Set with [setTone].
+ *
+ * [cover] 1 takes every step in full, as wherever text may lie; below 1 the tint and the limits give way, for the rim
+ * of a surface, where nothing is written and the page may show through clearer.
  */
 internal const val GLASS_TONE_SKSL = """
 uniform float saturation;
@@ -66,21 +76,59 @@ uniform float lumaCeiling;
 
 const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
 
-float3 glassTone(float3 rgb) {
+float3 glassTone(float3 rgb, float cover) {
     rgb = clamp(mix(float3(dot(rgb, LUMA)), rgb, saturation), 0.0, 1.0);
-    float3 light = pow(mix(rgb, tint.rgb, tint.a), float3(2.2));
+    float3 light = pow(mix(rgb, tint.rgb, tint.a * cover), float3(2.2));
     float luminance = dot(light, LUMA);
-    if (lumaFloor > 0.0) {
-        light += float3(1.0 - (1.0 - lumaFloor) * (1.0 - pow(luminance, 1.0 / (1.0 - lumaFloor))) - luminance);
+    float lowest = lumaFloor * cover;
+    float highest = mix(1.0, lumaCeiling, cover);
+    if (lowest > 0.0) {
+        light += float3(1.0 - (1.0 - lowest) * (1.0 - pow(luminance, 1.0 / (1.0 - lowest))) - luminance);
     }
-    if (lumaCeiling < 1.0) {
-        light *= lumaCeiling * (1.0 - pow(1.0 - luminance, 1.0 / lumaCeiling)) / max(luminance, 0.0001);
+    if (highest < 1.0) {
+        light *= highest * (1.0 - pow(1.0 - luminance, 1.0 / highest)) / max(luminance, 0.0001);
     }
     return light;
 }
 
 float3 encode(float3 light) {
     return pow(clamp(light, 0.0, 1.0), float3(1.0 / 2.2));
+}
+"""
+
+/**
+ * The light on the rim of a liquid surface, as premultiplied white and black to lay over it: a fine line along the
+ * edge, brightest where the edge faces the light at the top left and fainter on the far side where it comes back, a
+ * broader sheen on the lit side, a glow just inside the rim, and a shade inside the lower rim that gives the glass its
+ * thickness. [p] is from the centre and [extent] half the size, in pixels. Set with [setEdgeLight].
+ *
+ * It lies along the rim only, where nothing is written, so it never takes text below its contrast.
+ */
+internal const val EDGE_LIGHT_SKSL = """
+uniform float highlight;
+uniform float lineWidth;
+uniform float sheenWidth;
+uniform float rimGlow;
+uniform float glowBand;
+uniform float innerShadow;
+uniform float shadowBand;
+
+half4 edgeLight(float2 p, float2 extent, float radius) {
+    float2 corner;
+    float edge = roundedEdge(p, extent, radius, corner);
+    float inside = max(-edge, 0.0);
+    float2 normal = edgeNormal(p, corner);
+    float facing = dot(normal, float2(-0.6, -0.8));
+    float lit = pow(max(facing, 0.0), 1.5);
+    float line = exp(-inside * inside / (lineWidth * lineWidth)) * (lit + 0.45 * pow(max(-facing, 0.0), 2.0) + 0.08);
+    float sheen = 0.35 * exp(-inside * inside / (sheenWidth * sheenWidth)) * lit * lit;
+    float glow = rimGlow * pow(clamp(1.0 - inside / glowBand, 0.0, 1.0), 3.0);
+    float white = clamp(highlight * (line + sheen) + glow, 0.0, 1.0);
+    float shade = innerShadow * pow(clamp(1.0 - inside / shadowBand, 0.0, 1.0), 2.0) * clamp(normal.y, 0.0, 1.0);
+    // Nothing outside the shape, with one pixel of antialiasing: a surface that is not clipped, such as a moving
+    // indicator, keeps its light on itself.
+    float cover = clamp(0.5 - edge, 0.0, 1.0);
+    return half4(half3(white), white + shade * (1.0 - white)) * cover;
 }
 """
 

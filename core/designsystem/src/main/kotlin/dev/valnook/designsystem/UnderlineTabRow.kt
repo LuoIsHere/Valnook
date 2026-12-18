@@ -116,11 +116,12 @@ fun <T> UnderlineTabRow(
             } else if (target != null && target.width > 0) {
                 val position = remember { Animatable(target, capsuleBoundsConverter) }
                 var previousGeometry by remember { mutableStateOf(geometry) }
+                val springs = MotionSprings.current
                 LaunchedEffect(target, geometry) {
                     if (previousGeometry != geometry) {
                         previousGeometry = geometry
                         position.snapTo(target)
-                    } else position.animateTo(target, MotionSprings.underline())
+                    } else position.animateTo(target, springs.underline())
                 }
                 Box(Modifier.align(AbsoluteAlignment.BottomLeft)
                     .absoluteOffset { IntOffset(position.value.left.roundToInt(), 0) }

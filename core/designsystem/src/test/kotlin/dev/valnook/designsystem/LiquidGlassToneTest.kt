@@ -1,12 +1,19 @@
 package dev.valnook.designsystem
 
+import dev.valnook.domain.model.GlassParameter
+import dev.valnook.domain.model.GlassTuning
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
 
 class LiquidGlassToneTest {
-    private val spec = LiquidGlassSpec()
+    private val spec = LiquidGlassSpec.of(GlassTuning.STANDARD)
+
+    /** The glass at the standard strength and at both ends of the tint a user can set. */
+    private val specs = listOf(GlassParameter.TINT.min, GlassParameter.TINT.max).map { tint ->
+        LiquidGlassSpec.of(GlassTuning.STANDARD.with(GlassParameter.TINT, tint))
+    } + spec
     // The themes' text colour on the glass, and the tint each theme gives it (ValnookTheme, LiquidGlass.kt).
     private val lightText = floatArrayOf(0x20 / 255f, 0x20 / 255f, 0x23 / 255f)
     private val darkText = floatArrayOf(0xF2 / 255f, 0xF2 / 255f, 0xF4 / 255f)
@@ -24,8 +31,10 @@ class LiquidGlassToneTest {
         return (maxOf(first, second) + 0.05) / (minOf(first, second) + 0.05)
     }
 
-    private fun light(page: FloatArray) = LiquidGlassTone.apply(page, spec.saturation, lightTint, spec.lightTint, spec.lightFloor, 1f)
-    private fun dark(page: FloatArray) = LiquidGlassTone.apply(page, spec.saturation, darkTint, spec.darkTint, 0f, spec.darkCeiling)
+    private fun light(page: FloatArray, glass: LiquidGlassSpec = spec) =
+        LiquidGlassTone.apply(page, glass.saturation, lightTint, glass.lightTint, glass.lightFloor, 1f)
+    private fun dark(page: FloatArray, glass: LiquidGlassSpec = spec) =
+        LiquidGlassTone.apply(page, glass.saturation, darkTint, glass.darkTint, 0f, glass.darkCeiling)
 
     /** Every page colour on a grid, the primaries and black and white among them. */
     private fun pages(): List<FloatArray> {
@@ -36,14 +45,16 @@ class LiquidGlassToneTest {
     @Test fun text_keeps_its_contrast_over_any_page() {
         var lowestLight = Double.MAX_VALUE
         var lowestDark = Double.MAX_VALUE
-        pages().forEach { page ->
-            val name = page.joinToString()
-            val onLight = contrast(light(page), lightText)
-            val onDark = contrast(dark(page), darkText)
-            assertTrue("light glass over $name: $onLight", onLight >= 4.5)
-            assertTrue("dark glass over $name: $onDark", onDark >= 4.5)
-            lowestLight = minOf(lowestLight, onLight)
-            lowestDark = minOf(lowestDark, onDark)
+        specs.forEach { glass ->
+            pages().forEach { page ->
+                val name = "${page.joinToString()} at tint ${glass.lightTint}"
+                val onLight = contrast(light(page, glass), lightText)
+                val onDark = contrast(dark(page, glass), darkText)
+                assertTrue("light glass over $name: $onLight", onLight >= 4.5)
+                assertTrue("dark glass over $name: $onDark", onDark >= 4.5)
+                lowestLight = minOf(lowestLight, onLight)
+                lowestDark = minOf(lowestDark, onDark)
+            }
         }
         println("lowest contrast: light $lowestLight, dark $lowestDark")
     }
@@ -65,9 +76,11 @@ class LiquidGlassToneTest {
 
     @Test fun brighter_pages_stay_brighter_under_the_glass() {
         val greys = (0..32).map { it / 32f }
-        listOf(::light, ::dark).forEach { glass ->
-            val seen = greys.map { luminance(glass(floatArrayOf(it, it, it))) }
-            seen.zipWithNext().forEach { (below, above) -> assertTrue("$below then $above", above >= below - 1e-6) }
+        specs.forEach { spec ->
+            listOf({ page: FloatArray -> light(page, spec) }, { page: FloatArray -> dark(page, spec) }).forEach { glass ->
+                val seen = greys.map { luminance(glass(floatArrayOf(it, it, it))) }
+                seen.zipWithNext().forEach { (below, above) -> assertTrue("$below then $above", above >= below - 1e-6) }
+            }
         }
     }
 }

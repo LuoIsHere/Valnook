@@ -1,5 +1,6 @@
 package dev.valnook.designsystem
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -105,6 +106,9 @@ fun GlassPage(backdrop: GlassBackdrop?, modifier: Modifier = Modifier, content: 
  *
  * [selected], when given, makes the surface one of a set the user picks from, such as the figure a keypad types
  * into: the chosen one is outlined in the accent colour, and accessibility services hear which it is.
+ *
+ * A floating liquid surface lights up under the finger; one with [onClick] also swells while pressed and springs back
+ * when let go, in place of a ripple, with the page under it magnified as it swells.
  */
 @Composable
 fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(20.dp),
@@ -118,6 +122,7 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
     val sample = if (backdrop != null) rememberGraphicsLayer() else null
     // Without the shader the surface is classic in every respect, shadow and content colours included.
     val liquid = if (drawsLiquid(backdrop)) rememberLiquidGlass(floating).takeIf { it.available } else null
+    val touch = if (liquid != null && floating) rememberGlassTouch(swells = onClick != null) else null
     val card = if (prominent && backdrop == null) rememberLiquidCard() else null
     // What a surface over the page stands on when it does not show the page itself (the classic glass, or the
     // liquid one before the page is recorded): the page's own background, so on a glowing page it is no flat patch.
@@ -126,9 +131,20 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
     val radius = with(LocalDensity.current) { GlassMaterial.blurRadius.toPx() }
     val blur = remember(radius, backdrop) { if (backdrop != null) BlurEffect(radius, radius, TileMode.Clamp) else null }
     val surface = modifier
-        .then(if (shown != null) Modifier.graphicsLayer {
-            this.alpha = shown()
-            compositingStrategy = CompositingStrategy.ModulateAlpha
+        // Measured before the surface swells, so the page it shows is magnified about its middle.
+        .then(if (backdrop != null) Modifier.onGloballyPositioned {
+            origin = it.positionInRoot()
+            foundation?.origin = it.positionInWindow()
+        } else Modifier)
+        .then(if (shown != null || touch?.swells == true) Modifier.graphicsLayer {
+            if (shown != null) {
+                this.alpha = shown()
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }
+            if (touch != null) {
+                scaleX = touch.scale.value
+                scaleY = touch.scale.value
+            }
         } else Modifier)
         .then(when {
             liquid != null && floating ->
@@ -138,13 +154,12 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
             else -> Modifier
         })
         .clip(shape)
-        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+        .then(if (touch != null) Modifier.glassTouch(touch) else Modifier)
+        .then(if (onClick != null) Modifier.clickable(interactionSource = null,
+            indication = if (touch != null) null else LocalIndication.current, role = Role.Button, onClick = onClick)
+            else Modifier)
         .then(if (selected != null) Modifier.semantics { this.selected = selected } else Modifier)
         .then(if (selected == true) Modifier.border(SELECTED_OUTLINE, colors.primary, shape) else Modifier)
-        .then(if (backdrop != null) Modifier.onGloballyPositioned {
-            origin = it.positionInRoot()
-            foundation?.origin = it.positionInWindow()
-        } else Modifier)
         .then(if (card != null) Modifier.onGloballyPositioned { card.origin = it.positionInWindow() } else Modifier)
         .drawWithContent {
             if (card != null) {
@@ -152,8 +167,9 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
                 drawContent()
                 return@drawWithContent
             }
-            if (liquid != null && backdrop != null && sample != null &&
-                with(liquid) { draw(backdrop, sample, origin, shape) }) {
+            if (liquid != null && backdrop != null && sample != null && with(liquid) {
+                    draw(backdrop, sample, origin, shape, touch?.at ?: Offset.Zero, touch?.strength() ?: 0f)
+                }) {
                 drawContent()
                 return@drawWithContent
             }

@@ -161,15 +161,18 @@ class GlassUiTest {
             val x = image.width / 2
             return image.getPixel(x, bar.bottom.toInt() - 2) to image.getPixel(x, ((bar.bottom + filters.top) / 2).toInt())
         }
-        fun near(a: Int, b: Int, within: Int = 2) =
-            listOf(16, 8, 0).all { shift -> kotlin.math.abs((a shr shift and 0xFF) - (b shr shift and 0xFF)) <= within }
+        fun distance(a: Int, b: Int) =
+            listOf(16, 8, 0).maxOf { shift -> kotlin.math.abs((a shr shift and 0xFF) - (b shr shift and 0xFF)) }
+        fun near(a: Int, b: Int, within: Int) = distance(a, b) <= within
         val before = pixels().second
         rule.onNodeWithTag("bills-list").performTouchInput { swipeUp(durationMillis = 450) }
         rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("root-toolbar-background").assertExists()
         val (bar, header) = pixels()
         val hex = { color: Int -> Integer.toHexString(color) }
-        assertFalse("The header must take the bar's background: ${hex(before)} -> ${hex(header)}", near(before, header))
+        // Clear glass tints the page only a little, so the header moves only a few steps: towards the bar.
+        assertTrue("The header must take the bar's background: ${hex(before)} -> ${hex(header)}, bar ${hex(bar)}",
+            distance(header, bar) < distance(before, bar))
         assertTrue("Bar ${hex(bar)} and header ${hex(header)} must read as one", near(bar, header, tolerance))
     }
 

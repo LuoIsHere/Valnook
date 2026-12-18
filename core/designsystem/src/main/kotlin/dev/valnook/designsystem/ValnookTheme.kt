@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import dev.valnook.domain.model.GlassTuning
 object Space { val xs=4.dp; val sm=6.dp; val md=12.dp; val cardInset=16.dp; val lg=20.dp; val xl=24.dp }
 internal val LightColors=lightColorScheme(
     primary=Color(0xFF303034),onPrimary=Color.White,
@@ -54,10 +55,12 @@ private val typography=Typography(
     labelLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=14.sp,lineHeight=20.sp))
 /**
  * The app's theme. [glassStyle] is the style in effect, after the user's choice and the system's limits; [pageGlow] lights
- * the page background and takes effect only with the liquid style. Both default to the classic look.
+ * the page background and takes effect only with the liquid style. Both default to the classic look. [glassTuning] is
+ * how the liquid glass is drawn and moves (see [ProvideGlassTuning]).
  */
 @Composable fun ValnookTheme(dark_theme:Boolean=isSystemInDarkTheme(),redGain:Boolean=false,
-    glassStyle:GlassStyle=GlassStyle.Classic,pageGlow:Boolean=false,content:@Composable ()->Unit) {
+    glassStyle:GlassStyle=GlassStyle.Classic,pageGlow:Boolean=false,glassTuning:GlassTuning=GlassTuning.STANDARD,
+    content:@Composable ()->Unit) {
     val green = if (dark_theme) Color(0xFF49C996) else Color(0xFF168457)
     val red = if (dark_theme) Color(0xFFFF737D) else Color(0xFFC62828)
     val palette = GainLossPalette(if(redGain) red else green,if(redGain) green else red,
@@ -71,8 +74,10 @@ private val typography=Typography(
             LocalNoticePalette provides if(dark_theme) DarkNotice else LightNotice,
             LocalTagPalette provides if(dark_theme) DarkTags else LightTags,
             LocalGlassStyle provides glassStyle, LocalPageGlow provides (pageGlow && glassStyle == GlassStyle.Liquid)) {
-            Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,
-                contentColor=MaterialTheme.colorScheme.onSurface) {content()}
+            ProvideGlassTuning(glassTuning) {
+                Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background,
+                    contentColor=MaterialTheme.colorScheme.onSurface) {content()}
+            }
         }
     }
 }

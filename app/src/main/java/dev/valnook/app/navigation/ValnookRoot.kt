@@ -414,7 +414,7 @@ private fun SessionRoot(
         }
     }
     val navigationFold by animateFloatAsState(if (navigationCollapse.folded) 1f else 0f,
-        MotionSprings.fold(), label = "navigation-fold")
+        MotionSprings.current.fold(), label = "navigation-fold")
     var switching by remember { mutableStateOf(false) }
     var switchFailed by remember { mutableStateOf(false) }
 

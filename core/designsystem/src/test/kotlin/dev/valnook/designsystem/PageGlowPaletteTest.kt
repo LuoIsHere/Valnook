@@ -1,5 +1,6 @@
 package dev.valnook.designsystem
 
+import dev.valnook.domain.model.GlassTuning
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
@@ -56,7 +57,7 @@ class PageGlowPaletteTest {
     }
 
     @Test fun the_weakest_text_keeps_its_contrast_on_a_liquid_card_over_every_light() {
-        val spec = LiquidGlassSpec()
+        val spec = LiquidGlassSpec.of(GlassTuning.STANDARD)
         fun checkCard(name: String, lights: List<PageGlowPalette.Light>, page: Long, text: Long, tint: Long,
             tintAlpha: Float, sheen: Float, floor: Float, ceiling: Float) {
             // The centre of each light, and the plain page, where the card is nearly solid.
