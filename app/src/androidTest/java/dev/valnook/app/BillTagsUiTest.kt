@@ -170,6 +170,15 @@ class BillTagsUiTest {
         gone("bill-tag-editor")
         rule.waitUntil(8_000) { rule.onAllNodesWithText("#合成会议").fetchSemanticsNodes().isNotEmpty() }
 
+        // A tag with bills opens its page from here.
+        rule.onNodeWithTag("bill-tag-line-$trip").performClick()
+        waitTag("bill-tag-editor")
+        rule.onNodeWithTag("bill-tag-view").performClick()
+        waitTag("bill-tag-stats")
+        rule.waitUntil(8_000) { shown("合成车票") }
+        androidx.test.espresso.Espresso.pressBack()
+        waitTag("bill-tags-list")
+
         rule.onNodeWithTag("bill-tag-line-$trip").performClick()
         waitTag("bill-tag-editor")
         rule.onNodeWithTag("bill-tag-merge").performClick()
@@ -253,5 +262,11 @@ class BillTagsUiTest {
         rule.onNodeWithTag("bill-detail-tag-$trip").assertExists()
         rule.onNodeWithTag("bill-detail-tag-$client").assertExists()
         TestShots.capture(rule.onRoot(), "bill-tags", "detail")
+        // A tag here opens its page, over everything.
+        rule.onNodeWithTag("bill-detail-tag-$trip").performClick()
+        waitTag("bill-tag-stats")
+        rule.onNodeWithTag("bill-tag-stats-name").assertTextEquals("#合成出差")
+        rule.onNodeWithTag("ledger-month").assertDoesNotExist()
+        TestShots.capture(rule.onRoot(), "bill-tags", "tag-page")
     }
 }

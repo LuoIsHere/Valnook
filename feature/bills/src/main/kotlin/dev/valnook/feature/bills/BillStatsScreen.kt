@@ -39,12 +39,13 @@ private const val RING_PARTS = 7
 
 /**
  * A month of expense ([expense] true) or income on the statistics page: the totals against the month before, the
- * parts by category, and the sums by day. [onCategory] opens a category's bills in a month when given; [onDay] the
- * bill list on a day.
+ * parts by category and by tag, and the sums by day. [onCategory] opens a category's bills in a month when given;
+ * [onTag] a tag's page on a month; [onUntagged] the month's bills without tags; [onDay] the bill list on a day.
  */
 @Composable
 fun BillStatsPage(vm: BillStatsViewModel, expense: Boolean, onCategory: ((Long?, java.time.YearMonth) -> Unit)? = null,
-    onDay: ((LocalDate) -> Unit)? = null) {
+    onDay: ((LocalDate) -> Unit)? = null, onTag: ((Long, java.time.YearMonth) -> Unit)? = null,
+    onUntagged: ((java.time.YearMonth) -> Unit)? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
     val side = if (expense) state.expense else state.income
     val kind = if (expense) "expense" else "income"
@@ -53,6 +54,8 @@ fun BillStatsPage(vm: BillStatsViewModel, expense: Boolean, onCategory: ((Long?,
         item("summary") { SummaryCard(state, expense, vm::setMonth) }
         if (state.loaded) {
             item("categories") { CategoryCard(state, side, expense, onCategory) }
+            // Only once a bill in the month has a tag.
+            if (side.tagShares.any { it.tagId != null }) item("tags") { TagCard(state, side, onTag, onUntagged) }
             item("days") { DailyCard(state, side, expense, onDay) }
         }
     }
@@ -189,6 +192,71 @@ fun BillStatsPage(vm: BillStatsViewModel, expense: Boolean, onCategory: ((Long?,
         }
     }
 }
+
+/** Tags shown before "show all". */
+private const val TAG_ROWS = 8
+
+/**
+ * The month by tag, as bars: a ring would mislead, as a bill with several tags is in each. Tags largest first and
+ * bills without tags last; bars against the largest tag, so "without tags" may fill its bar. Percentages of the
+ * month's total, as by category.
+ */
+@Composable private fun TagCard(state: BillStatsState, side: BillStatsSide, onTag: ((Long, java.time.YearMonth) -> Unit)?,
+    onUntagged: ((java.time.YearMonth) -> Unit)?) {
+    val totals = state.totals ?: return
+    val total = side.shares.fold(BigDecimal.ZERO) { sum, share -> sum + share.value }
+    val tagged = side.tagShares.filter { it.tagId != null }
+    val largest = tagged.first().value
+    var all by rememberSaveable(state.month) { mutableStateOf(false) }
+    val shown = (if (all) tagged else tagged.take(TAG_ROWS)) + side.tagShares.filter { it.tagId == null }
+    GlassCard {
+        Column(Modifier.fillMaxWidth().padding(vertical = Space.cardInset).testTag("bill-stats-tags"),
+            verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Text(stringResource(R.string.stats_by_tag), Modifier.padding(horizontal = Space.cardInset),
+                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            shown.forEach { share ->
+                val tagId = share.tagId
+                val tag = tagId?.let(state.tags::get)
+                val open = when {
+                    tagId == null -> onUntagged?.let { { it(state.month) } }
+                    else -> onTag?.let { { it(tagId, state.month) } }
+                }
+                val digits = state.base?.fraction_digits ?: 2
+                ShareLine(tag?.let { "#" + it.name } ?: stringResource(R.string.bills_filter_untagged),
+                    (if (totals.converted) "≈ " else "") + DecimalRules.format_display(share.value.setScale(digits,
+                        RoundingMode.HALF_UP), digits), shareFraction(share.value, largest),
+                    if (tag != null) billColor(tag.colorKey) else MaterialTheme.colorScheme.outline,
+                    Modifier.then(if (open != null) Modifier.clickable(onClick = open) else Modifier)
+                        .padding(horizontal = Space.cardInset, vertical = Space.xs).testTag("bill-stats-tag-${share.tagId ?: "none"}"),
+                    pluralStringResource(R.plurals.stats_bill_count, share.count, share.count) + " · " + percentText(share.value, total))
+            }
+            if (!all && tagged.size > TAG_ROWS) TextButton({ all = true }, Modifier.padding(horizontal = Space.sm)
+                .testTag("bill-stats-tags-all")) { Text(stringResource(R.string.stats_tags_show_all, tagged.size)) }
+            if (side.tagsOverlap) Text(stringResource(R.string.stats_tags_overlap), Modifier.padding(horizontal = Space.cardInset)
+                .testTag("bill-stats-tags-overlap"), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * One part of a total, read as one line: [name] and [amount], a bar [fraction] of the full length in [color], and
+ * [detail] under it.
+ */
+@Composable internal fun ShareLine(name: String, amount: String, fraction: Float, color: Color, modifier: Modifier,
+    detail: String) {
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(amount, style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"))
+        }
+        ShareBar(fraction, color)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** [part] against [largest] as a bar's length: full at most, a part larger than [largest] fills it. */
+internal fun shareFraction(part: BigDecimal, largest: BigDecimal): Float = fraction(part, largest).coerceAtMost(1f)
 
 @Composable internal fun ShareBar(fraction: Float, color: Color) {
     // Grows in with the ring the first time the page shows, then follows new values.

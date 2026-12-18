@@ -72,7 +72,10 @@ data class BillFilter(
  */
 val Bill.listedType: BillType get() = if (isSettlement) BillType.EXPENSE else type
 
-/** Where a note search looks besides the month on screen (the default, null): another month, a year, or everywhere. */
+/**
+ * A stretch of bills: one month, one year, or everything. A note search looks there besides the month on screen (the
+ * default, null); a tag's page counts its bills there.
+ */
 sealed interface BillSearchScope {
     data class Month(val month: YearMonth) : BillSearchScope
     data class Year(val year: Int) : BillSearchScope
@@ -139,10 +142,13 @@ class BillsViewModel(
     private val saved: SavedStateHandle,
     /** The month to open on when none was saved; this month when null. */
     initialMonth: YearMonth? = null,
+    /** The filter to open with when none was saved. */
+    initialFilter: BillFilter = BillFilter(),
 ) : ViewModel() {
     private val month = MutableStateFlow(saved.get<String>("month")?.let(YearMonth::parse) ?: initialMonth ?: YearMonth.now(clock))
     private val query = MutableStateFlow(saved.get<String>("query") ?: "")
-    private val filter = MutableStateFlow(BillFilter(
+    // A change saves every part, even an empty one, so with none of them saved the filter was never changed.
+    private val filter = MutableStateFlow(if (FILTER_KEYS.none(saved::contains)) initialFilter else BillFilter(
         saved.get<String>("type")?.let(BillType::valueOf), saved.get<Long>("category"), saved.get<Long>("account"),
         saved.get<Boolean>("counted"), saved.get<LongArray>("tags")?.toSet().orEmpty(), saved.get<Boolean>("untagged") ?: false))
 
@@ -302,6 +308,9 @@ class BillsViewModel(
     /** Clears every filter; with the account gone, a cycle goes back to the month. */
     fun clearFilter() = updateFilter { BillFilter() }
 }
+
+/** Where [BillsViewModel] saves the parts of its filter. */
+private val FILTER_KEYS = listOf("type", "category", "account", "counted", "tags", "untagged")
 
 /** How many of a card's cycles the cycle filter offers, newest first: two years. */
 private const val CYCLE_CHOICES = 24

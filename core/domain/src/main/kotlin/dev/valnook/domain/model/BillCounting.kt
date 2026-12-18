@@ -37,6 +37,9 @@ data class BillTotals(val expense: BigDecimal, val income: BigDecimal, val parti
 /** One group's part of a total, unrounded in the base currency; [count] bills make it up. */
 data class BillShare(val categoryId: Long?, val value: BigDecimal, val count: Int)
 
+/** One tag's part of a total, unrounded in the base currency; [tagId] null for bills without tags. */
+data class BillTagShare(val tagId: Long?, val value: BigDecimal, val count: Int)
+
 /** Discounts in the base currency; [partial] when some had no rate and were left out. */
 data class BillSavings(val value: BigDecimal, val partial: Boolean)
 
@@ -95,6 +98,24 @@ class BillCounting(val bills: List<Bill>, val rates: BillDayRates, val zone: Zon
             .groupBy({ it.first }, { it.second })
             .map { (id, values) -> BillShare(id, values.fold(BigDecimal.ZERO, BigDecimal::add), values.size) }
             .sortedWith(compareByDescending<BillShare> { it.value }.thenBy { it.categoryId ?: Long.MAX_VALUE })
+
+    /**
+     * The counted bills of [type] by tag, largest first, then those without tags (tagId null). A bill with several
+     * tags is in each of their parts, so the parts can add up to more than the total ([tagsOverlap]). Otherwise as
+     * [shares]: only bills that come to more than nothing are counted, and bills without a rate are left out.
+     */
+    fun tagShares(type: BillType): List<BillTagShare> {
+        val parts = bills.asSequence().filter { it.type == type && counts(it) }
+            .mapNotNull { bill -> valueOf(bill)?.takeIf { it.signum() > 0 }?.let { bill to it } }
+            .flatMap { (bill, value) -> bill.tagIds.ifEmpty { listOf(null) }.asSequence().map { it to value } }
+            .groupBy({ it.first }, { it.second })
+            .map { (id, values) -> BillTagShare(id, values.fold(BigDecimal.ZERO, BigDecimal::add), values.size) }
+        return parts.filter { it.tagId != null }.sortedWith(compareByDescending<BillTagShare> { it.value }.thenBy { it.tagId }) +
+            parts.filter { it.tagId == null }
+    }
+
+    /** Whether a counted bill of [type] has more than one tag, so that [tagShares] can add up to more than the total. */
+    fun tagsOverlap(type: BillType): Boolean = bills.any { it.type == type && counts(it) && it.tagIds.size > 1 }
 
     /** The counted bills of [type] summed by date; days without any are absent. */
     fun byDay(type: BillType): Map<LocalDate, BigDecimal> =

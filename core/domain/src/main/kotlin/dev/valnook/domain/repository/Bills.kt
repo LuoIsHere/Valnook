@@ -147,6 +147,11 @@ interface BillRepository {
      */
     fun observeStoredRates(currencies: Set<String>, first: java.time.LocalDate, last: java.time.LocalDate):
         Flow<Map<String, Map<java.time.LocalDate, java.math.BigDecimal>>> = kotlinx.coroutines.flow.flowOf(emptyMap())
+    /**
+     * Bills with tag [tagId] (a refund or reimbursement by its bill's) dated from [startMs] up to before [endMs], either
+     * open when null, newest first.
+     */
+    fun observeTagged(tagId: Long, startMs: Long?, endMs: Long?): Flow<List<Bill>> = kotlinx.coroutines.flow.flowOf(emptyList())
     /** Bills whose note or a tag's name contains [query], newest first. */
     fun observeSearch(query: String, limit: Int = 200): Flow<List<Bill>>
     /** Bills whose note or a tag's name contains [query] dated from [startMs] up to before [endMs] (either open when null), newest first. */

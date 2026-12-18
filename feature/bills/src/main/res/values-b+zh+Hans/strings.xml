@@ -261,4 +261,10 @@
     <string name="bills_filter_tags_more">#%1$s +%2$d</string>
     <string name="bills_filter_any_tag">全部标签</string>
     <string name="bills_filter_no_tags">尚未创建标签。</string>
+    <string name="stats_by_tag">按标签</string>
+    <string name="stats_tags_show_all">显示全部 %1$d 个</string>
+    <string name="stats_tags_overlap">一笔账单可以有多个标签，各标签合计可能超过总额。</string>
+    <string name="tag_stats_empty">这段时间没有带此标签的账单。</string>
+    <string name="tag_stats_expense">支出</string>
+    <string name="tag_stats_missing">此标签已删除。</string>
 </resources>

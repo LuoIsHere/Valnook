@@ -13,10 +13,13 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** One side of a month (expense or income): its parts by category and its sums by day. */
+/** One side of a month (expense or income): its parts by category and by tag, and its sums by day. */
 data class BillStatsSide(
     val shares: List<BillShare> = emptyList(),
     val days: Map<LocalDate, BigDecimal> = emptyMap(),
+    val tagShares: List<BillTagShare> = emptyList(),
+    /** A bill has more than one tag, so the tags can add up to more than the total. */
+    val tagsOverlap: Boolean = false,
 )
 
 data class BillStatsState(
@@ -31,6 +34,7 @@ data class BillStatsState(
     val income: BillStatsSide = BillStatsSide(),
     val savings: BillSavings? = null,
     val categories: Map<Long, BillCategory> = emptyMap(),
+    val tags: Map<Long, BillTag> = emptyMap(),
 )
 
 /**
@@ -55,12 +59,13 @@ class BillStatsViewModel(
 
     val state: StateFlow<BillStatsState> = combine(
         month.flatMapLatest { m -> combine(counted(m), counted(m.minusMonths(1))) { now, before -> Triple(m, now, before) } },
-        bills.observeCategories(),
-    ) { (m, now, before), categories ->
+        bills.observeCategories(), bills.observeTags(),
+    ) { (m, now, before), categories, tags ->
+        fun side(type: BillType) = BillStatsSide(now.shares(type) { it.categoryId }, now.byDay(type), now.tagShares(type),
+            now.tagsOverlap(type))
         BillStatsState(m, LocalDate.now(clock), true, now.base, now.totals(), before.totals(),
-            BillStatsSide(now.shares(BillType.EXPENSE) { it.categoryId }, now.byDay(BillType.EXPENSE)),
-            BillStatsSide(now.shares(BillType.INCOME) { it.categoryId }, now.byDay(BillType.INCOME)),
-            now.savings(), categories.associateBy { it.id })
+            side(BillType.EXPENSE), side(BillType.INCOME), now.savings(), categories.associateBy { it.id },
+            tags.associateBy { it.id })
     }.stateIn(viewModelScope, SharingStarted.Eagerly, BillStatsState(month.value, LocalDate.now(clock)))
 
     fun setMonth(value: YearMonth) { month.value = value; saved["stats-month"] = value.toString() }

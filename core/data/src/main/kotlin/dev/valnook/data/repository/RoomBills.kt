@@ -78,6 +78,9 @@ class RoomBills(private val db: ValnookDatabase) : BillRepository {
         return dao.observeSearch(escaped, startMs, endMs, limit).map { rows -> rows.map { it.toModel() } }.distinctUntilChanged()
     }
 
+    override fun observeTagged(tagId: Long, startMs: Long?, endMs: Long?): Flow<List<Bill>> =
+        dao.observeTagged(tagId, startMs, endMs).map { rows -> rows.map { it.toModel() } }.distinctUntilChanged()
+
     override fun observeFirstBillAt(): Flow<Long?> = dao.observeFirstBillAt().distinctUntilChanged()
 
     override fun observeAccountChoices(): Flow<List<BillAccountChoice>> =

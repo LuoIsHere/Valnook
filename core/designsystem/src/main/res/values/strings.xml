@@ -187,4 +187,6 @@
     </plurals>
     <string name="error_tag_duplicate">There is already a tag with this name.</string>
     <string name="error_tag_limit">You can have up to 200 tags. Delete or merge tags you no longer use first.</string>
+    <string name="ledger_previous_year">Previous year</string>
+    <string name="ledger_next_year">Next year</string>
 </resources>

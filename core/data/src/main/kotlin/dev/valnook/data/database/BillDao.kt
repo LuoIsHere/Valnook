@@ -193,6 +193,17 @@ interface BillDao {
         ORDER BY b.occurred_at_ms DESC,b.id DESC""")
     fun observeRange(startMs: Long, endMs: Long): Flow<List<BillRow>>
 
+    /**
+     * Bills with tag [tagId], a refund or reimbursement by its bill's, dated from [startMs] up to before [endMs] (either
+     * open when null), newest first. Starts from the tag's links, so a tag on few bills reads few rows.
+     */
+    @Query(BILL_ROWS + """ WHERE b.is_deleted=0
+        AND (b.id IN (SELECT bill_id FROM bill_tag_links WHERE tag_id=:tagId)
+            OR b.parent_id IN (SELECT bill_id FROM bill_tag_links WHERE tag_id=:tagId))
+        AND (:startMs IS NULL OR b.occurred_at_ms>=:startMs) AND (:endMs IS NULL OR b.occurred_at_ms<:endMs)
+        ORDER BY b.occurred_at_ms DESC,b.id DESC""")
+    fun observeTagged(tagId: Long, startMs: Long?, endMs: Long?): Flow<List<BillRow>>
+
     /** Bills whose note holds [escaped], or one of whose tags' names does; a refund or reimbursement goes by its bill's. */
     @Query(BILL_ROWS + """ WHERE b.is_deleted=0 AND (b.note LIKE '%' || :escaped || '%' ESCAPE '\'
             OR EXISTS (SELECT 1 FROM bill_tag_links l JOIN bill_tags t ON t.id=l.tag_id

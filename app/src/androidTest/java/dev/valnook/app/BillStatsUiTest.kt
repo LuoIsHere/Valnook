@@ -276,4 +276,57 @@ class BillStatsUiTest {
         rule.onNodeWithTag("statistics-tab-expense").assertIsSelected()
         rule.onNodeWithTag("bill-stats-expense").assertExists()
     }
+
+    /**
+     * The month by tag: a bill with two tags is in both, bills without tags come last, and the card says the tags can
+     * add up to more. A tag opens its own page; "without tags" opens the bill list filtered to them.
+     */
+    @Test fun the_month_is_counted_by_tag_and_each_tag_opens_its_page() {
+        fun tag(name: String, color: String) = runBlocking {
+            graph.commands.execute(dev.valnook.domain.repository.SaveBillTag(UUID.randomUUID().toString(), null, null,
+                name, color)).id
+        }
+        val trip = tag("合成出差", "blue")
+        val client = tag("合成客户", "green")
+        val now = graph.clock.millis() - 60_000
+        fun tagged(amount: Long, note: String, tags: List<Long>) = runBlocking {
+            graph.commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE, now,
+                amount, "CNY", 0, cashId, amount, categoryId = category("transport"), note = note, tagIds = tags)))
+        }
+        tagged(2_000, "合成高铁", listOf(trip, client))
+        tagged(1_000, "合成酒店", listOf(trip))
+        rule.onNodeWithTag("statistics-tab-expense").performClick()
+        page = "bill-stats-expense"
+        waitText("bill-stats-total", "90.00 CNY")
+        rule.onNode(hasTestTag(page)).performScrollToNode(hasTestTag("bill-stats-tags"))
+        rule.waitForIdle()
+        TestShots.capture(rule.onRoot(), "bill-tags", "stats-card")
+        onPage("bill-stats-tag-$trip").assert(hasText("30.00", substring = true)).assert(hasText("2 笔 · 33.3%"))
+        onPage("bill-stats-tag-$client").assert(hasText("20.00", substring = true)).assert(hasText("1 笔 · 22.2%"))
+        onPage("bill-stats-tag-none").assert(hasText("未加标签")).assert(hasText("3 笔 · 66.7%"))
+        onPage("bill-stats-tags-overlap").assertExists()
+
+        onPage("bill-stats-tag-$trip").performClick()
+        waitTag("bill-tag-stats")
+        rule.waitForIdle()
+        TestShots.capture(rule.onRoot(), "bill-tags", "stats-tag-page")
+        rule.onNodeWithTag("bill-tag-stats-name").assertTextEquals("#合成出差")
+        rule.onNodeWithTag("bill-tag-stats-expense").assertTextEquals("30.00 CNY")
+        rule.onNodeWithTag("bill-tag-stats-income").assertDoesNotExist()
+        rule.onNodeWithTag("bill-tag-stats-scope-ALL").performClick()
+        rule.onNodeWithTag("ledger-month").assertDoesNotExist()
+        rule.onNodeWithTag("bill-tag-stats-expense").assertTextEquals("30.00 CNY")
+        rule.onNodeWithTag("bill-tag-stats-scope-YEAR").performClick()
+        waitTag("ledger-year")
+        androidx.test.espresso.Espresso.pressBack()
+
+        waitTag(page)
+        rule.onNode(hasTestTag(page)).performScrollToNode(hasTestTag("bill-stats-tag-none"))
+        onPage("bill-stats-tag-none").performClick()
+        waitTag("bills-list")
+        rule.waitUntil(8_000) { rule.onAllNodesWithText("合成晚饭").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(rule.onAllNodesWithText("合成高铁").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("合成工资").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithTag("bills-filter-tags").assertTextContains("未加标签", substring = true)
+    }
 }

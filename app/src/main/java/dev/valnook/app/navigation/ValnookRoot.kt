@@ -557,7 +557,9 @@ private fun SessionRoot(
                                             graph.overview.observeFxContext(), graph.clock, createSavedStateHandle())
                                     }, expense,
                                         onCategory = { id, month -> open(BillStatsCategoryKey(id, expense, month.toString())) },
-                                        onDay = { open(BillsDayKey(it.toString())) })
+                                        onDay = { open(BillsDayKey(it.toString())) },
+                                        onTag = { id, month -> open(BillTagStatsKey(id, month.toString())) },
+                                        onUntagged = { open(BillsUntaggedKey(it.toString(), expense)) })
                                 } }, distribution = pageViewModel {
                                     DistributionViewModel(graph.overview)
                                 })

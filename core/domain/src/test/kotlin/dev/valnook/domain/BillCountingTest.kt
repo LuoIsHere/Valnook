@@ -134,6 +134,40 @@ class BillCountingTest {
         assertEquals(0, BigDecimal("500").compareTo(counting.byDay(BillType.INCOME).getValue(day3)))
     }
 
+    @Test fun a_bill_with_several_tags_counts_in_each_and_every_tag_matches_its_filtered_total() {
+        val trip = 1L
+        val work = 2L
+        // 100 USD at day 1's 7.2 with both tags; 50 CNY on the trip half refunded; a JPY bill without a rate; one
+        // refunded in full; one left out; a transfer; income on the trip; and an expense without tags.
+        val flight = bill(BillType.EXPENSE, 10_000, day1, usd).copy(tagIds = listOf(trip, work))
+        val hotel = bill(BillType.EXPENSE, 5_000, day2).copy(tagIds = listOf(trip), refundedMinor = 2_500)
+        val sushi = bill(BillType.EXPENSE, 900, day2, jpy).copy(tagIds = listOf(trip))
+        val cancelled = bill(BillType.EXPENSE, 3_000, day2).copy(tagIds = listOf(work), refundedMinor = 3_000)
+        val gift = bill(BillType.EXPENSE, 7_000, day3, counted = false).copy(tagIds = listOf(work))
+        val moved = bill(BillType.TRANSFER, 9_000, day3).copy(tagIds = listOf(trip))
+        val allowance = bill(BillType.INCOME, 20_000, day3).copy(tagIds = listOf(trip))
+        val bread = bill(BillType.EXPENSE, 1_200, day3)
+        val all = counting(flight, hotel, sushi, cancelled, gift, moved, allowance, bread)
+        val shares = all.tagShares(BillType.EXPENSE)
+        assertEquals(listOf(trip, work, null), shares.map { it.tagId })
+        decimal("745.000", shares[0].value.setScale(3))
+        assertEquals(2, shares[0].count)
+        decimal("720.000", shares[1].value.setScale(3))
+        // The bill refunded in full is not spending, as by category.
+        assertEquals(1, shares[1].count)
+        decimal("12.000", shares[2].value.setScale(3))
+        assertTrue(all.tagsOverlap(BillType.EXPENSE))
+        assertFalse(all.tagsOverlap(BillType.INCOME))
+        assertEquals(listOf(BillTagShare(trip, BigDecimal("200.00"), 1)), all.tagShares(BillType.INCOME))
+        // Each tag's part is what the list shows filtered by that tag.
+        listOf(trip, work).forEach { tag ->
+            val filtered = all.totals(all.bills.filter { tag in it.tagIds }).expense
+            assertEquals(0, filtered.compareTo(shares.single { it.tagId == tag }.value.setScale(2, java.math.RoundingMode.HALF_UP)))
+        }
+        // Together the tags come to more than the total, which is why the page says so.
+        assertTrue(shares.fold(BigDecimal.ZERO) { sum, share -> sum + share.value } > all.totals().expense)
+    }
+
     @Test fun savings_convert_each_discount_from_its_own_currency() {
         // 2.00 USD off on day 1 at 7.2, 3.50 CNY off; the bill left out and the JPY one without a rate do not add.
         val savings = counting(bill(BillType.EXPENSE, 1_000, day1, usd, discount = 200),

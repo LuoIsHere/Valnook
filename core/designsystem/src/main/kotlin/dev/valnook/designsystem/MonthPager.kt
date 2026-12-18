@@ -41,8 +41,19 @@ fun localMonthLabel(month: YearMonth, locale: java.util.Locale): String =
     }
 }
 
-@Composable private fun MonthArrow(label: String, right: Boolean, click: () -> Unit, enabled: Boolean) {
-    IconButton(click, Modifier.size(36.dp).testTag(if (right) "month-next" else "month-previous")
+/** The year between its two arrows, laid out as [MonthPager] lays out a month; [label] names it. */
+@Suppress("ModifierParameter")
+@Composable fun YearPager(year: Int, onChange: (Int) -> Unit, label: String, modifier: Modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Center) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = horizontalArrangement) {
+        MonthArrow(stringResource(R.string.ledger_previous_year), false, { onChange(year - 1) }, year > 1, "year")
+        Text(label, Modifier.padding(horizontal = 16.dp).testTag("ledger-year"), style = MaterialTheme.typography.titleSmall)
+        MonthArrow(stringResource(R.string.ledger_next_year), true, { onChange(year + 1) }, year < 9999, "year")
+    }
+}
+
+@Composable private fun MonthArrow(label: String, right: Boolean, click: () -> Unit, enabled: Boolean, unit: String = "month") {
+    IconButton(click, Modifier.size(36.dp).testTag(if (right) "$unit-next" else "$unit-previous")
         .semantics { contentDescription = label }, enabled = enabled) {
         ChevronIcon(right)
     }

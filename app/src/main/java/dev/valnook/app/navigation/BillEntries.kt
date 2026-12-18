@@ -19,6 +19,10 @@ import dev.valnook.feature.bills.BillStatsCategoryScreen
 import dev.valnook.feature.bills.BillStatsCategoryViewModel
 import dev.valnook.feature.bills.BillStatsPage
 import dev.valnook.feature.bills.BillStatsViewModel
+import dev.valnook.feature.bills.BillFilter
+import dev.valnook.feature.bills.BillSearchScope
+import dev.valnook.feature.bills.BillTagStatsScreen
+import dev.valnook.feature.bills.BillTagStatsViewModel
 import dev.valnook.feature.bills.BillTagsScreen
 import dev.valnook.feature.bills.BillTagsToolbarState
 import dev.valnook.feature.bills.BillTagsViewModel
@@ -35,16 +39,28 @@ import java.time.YearMonth
 internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavKey) -> Unit, pop: () -> Unit,
     onBillsToolbar: (BillsToolbarState?) -> Unit, onCategoriesToolbar: (BillCategoriesToolbarState?) -> Unit,
     onTagsToolbar: (BillTagsToolbarState?) -> Unit) {
-    // Opened at [day] from the statistics page, on that day's month.
-    val billsPage = @androidx.compose.runtime.Composable { day: LocalDate? ->
+    // Opened at [day] from the statistics page, on that day's month; or on [month] with [filter] set.
+    val billsPage = @androidx.compose.runtime.Composable { day: LocalDate?, month: YearMonth?, filter: BillFilter ->
         BillsScreen(pageViewModel {
             BillsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
-                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), day?.let(YearMonth::from))
+                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), month ?: day?.let(YearMonth::from),
+                filter)
         }, { open(BillDetailKey(it)) }, { open(BillEditorKey(copyFromId = it)) }, onBillsToolbar, day)
     }
-    entry<BillsKey> { billsPage(null) }
-    entry<HiddenBillsKey> { billsPage(null) }
-    entry<BillsDayKey> { route -> billsPage(LocalDate.parse(route.date)) }
+    entry<BillsKey> { billsPage(null, null, BillFilter()) }
+    entry<HiddenBillsKey> { billsPage(null, null, BillFilter()) }
+    entry<BillsDayKey> { route -> billsPage(LocalDate.parse(route.date), null, BillFilter()) }
+    entry<BillsUntaggedKey> { route ->
+        billsPage(null, YearMonth.parse(route.month),
+            BillFilter(type = if (route.expense) BillType.EXPENSE else BillType.INCOME, untagged = true))
+    }
+    entry<BillTagStatsKey> { route ->
+        BillTagStatsScreen(pageViewModel {
+            BillTagStatsViewModel(route.tagId, requireNotNull(graph.bills), graph.settings.observeSettings(),
+                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(),
+                route.month?.let { BillSearchScope.Month(YearMonth.parse(it)) } ?: BillSearchScope.All)
+        }, onOpen = { open(BillDetailKey(it)) })
+    }
     entry<BillStatsCategoryKey> { route ->
         BillStatsCategoryScreen(pageViewModel {
             BillStatsCategoryViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
@@ -58,7 +74,9 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
                 graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), YearMonth.parse(route.month))
         }, route.expense,
             onCategory = { id, month -> open(BillStatsCategoryKey(id, route.expense, month.toString())) },
-            onDay = { open(BillsDayKey(it.toString())) })
+            onDay = { open(BillsDayKey(it.toString())) },
+            onTag = { id, month -> open(BillTagStatsKey(id, month.toString())) },
+            onUntagged = { open(BillsUntaggedKey(it.toString(), route.expense)) })
     }
     entry<BillEditorKey> { route ->
         BillEditorScreen(pageViewModel {
@@ -73,7 +91,8 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
                 BillCounter(requireNotNull(graph.bills), graph.settings.observeSettings(),
                     graph.overview.observeFxContext(), graph.clock.zone))
         }, { open(BillEditorKey(billId = it)) }, { open(BillEditorKey(copyFromId = it)) }, onDeleted = pop,
-            onOpen = { open(BillDetailKey(it)) }, onSettle = { id, type -> open(BillSettleKey(id, type.name)) })
+            onOpen = { open(BillDetailKey(it)) }, onSettle = { id, type -> open(BillSettleKey(id, type.name)) },
+            onTag = { open(BillTagStatsKey(it)) })
     }
     entry<ReimbursementsKey> {
         ReimbursementsScreen(pageViewModel {
@@ -94,6 +113,7 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
         }, onCategoriesToolbar)
     }
     entry<BillTagsKey> {
-        BillTagsScreen(pageViewModel { BillTagsViewModel(requireNotNull(graph.bills), graph.commands) }, onTagsToolbar)
+        BillTagsScreen(pageViewModel { BillTagsViewModel(requireNotNull(graph.bills), graph.commands) }, onTagsToolbar,
+            onViewBills = { open(BillTagStatsKey(it)) })
     }
 }

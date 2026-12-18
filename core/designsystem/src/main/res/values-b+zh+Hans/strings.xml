@@ -178,4 +178,6 @@
     </plurals>
     <string name="error_tag_duplicate">已有同名标签。</string>
     <string name="error_tag_limit">最多可创建 200 个标签。请先删除或合并不再使用的标签。</string>
+    <string name="ledger_previous_year">上一年</string>
+    <string name="ledger_next_year">下一年</string>
 </resources>

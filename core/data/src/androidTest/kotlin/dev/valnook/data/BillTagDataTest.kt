@@ -2,6 +2,7 @@ package dev.valnook.data
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.valnook.data.database.*
@@ -143,6 +144,41 @@ class BillTagDataTest {
         assertEquals(emptyList<Bill>(), bills.observeSearch("p 5%0").first())
         commands.execute(DeleteBillTag(id(), trip, tag(trip).revision))
         assertEquals(emptyList<Bill>(), bills.observeSearch("p 50%").first())
+    }
+
+    /**
+     * A tag's page reads only that tag's bills, a refund with its bill, over a period or everything. With
+     * `-e queryTiming true` it reads them from a large ledger and logs how long that took.
+     */
+    @Test fun a_tags_bills_come_with_their_refunds_over_a_period() = runBlocking {
+        val a = cash()
+        val trip = newTag("Trip")
+        val lunch = save(expense(a, 2_000, listOf(trip)))
+        save(expense(a, 900))
+        val refund = commands.execute(SettleBill(id(), lunch, bill(lunch)!!.revision, BillType.REFUND,
+            SettlementDraft(now + 60_000, 500, a, 500, java.math.BigDecimal.ONE, BillRateSource.SAME))).id
+        assertEquals(listOf(refund, lunch), bills.observeTagged(trip, null, null).first().map { it.id })
+        assertEquals(listOf(lunch), bills.observeTagged(trip, now - 1_000, now + 1_000).first().map { it.id })
+        assertEquals(listOf(trip), bills.observeTagged(trip, null, null).first().first().tagIds)
+
+        val timing = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("queryTiming") == "true"
+        val ledger = if (timing) 30_000 else 300
+        val template = db.bills().bill(lunch)!!
+        db.withTransaction {
+            repeat(ledger) { index ->
+                val operation = "ledger-$index"
+                db.operations().insert_operation(OperationEntity(operation, "SAVE_BILL", "test", null, null, now))
+                val billId = db.bills().insertBill(template.copy(id = 0, operation_id = operation,
+                    occurred_at_ms = now - index * 3_600_000L))
+                // One bill in fifty is on the trip.
+                if (index % 50 == 0) db.bills().insertTagLinks(listOf(BillTagLinkEntity(billId, trip)))
+            }
+        }
+        val started = System.nanoTime()
+        val found = bills.observeTagged(trip, null, null).first()
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        assertEquals(2 + (ledger + 49) / 50, found.size)
+        if (timing) android.util.Log.i("BillTagTiming", "tagged bills of $ledger: ${found.size} in $elapsedMs ms")
     }
 
     @Test fun merging_leaves_one_tag_on_bills_that_had_both_and_deleting_keeps_the_bills() = runBlocking {

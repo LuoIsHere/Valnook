@@ -12,6 +12,10 @@ import dev.valnook.feature.deposits.DepositFormMode
 @Serializable data class BillsDayKey(val date: String) : NavKey
 /** One category's bills in [month] (yyyy-MM) among expenses or income; [categoryId] null for bills without one. */
 @Serializable data class BillStatsCategoryKey(val categoryId: Long?, val expense: Boolean, val month: String) : NavKey
+/** One tag's bills, from [month] (yyyy-MM), or over everything when null. */
+@Serializable data class BillTagStatsKey(val tagId: Long, val month: String? = null) : NavKey
+/** The bill list on [month] (yyyy-MM), filtered to [expense] (or income) bills without tags; from the statistics page. */
+@Serializable data class BillsUntaggedKey(val month: String, val expense: Boolean) : NavKey
 /** A month's expense or income statistics (yyyy-MM) on a page of its own, opened from an AI answer. */
 @Serializable data class BillStatsMonthKey(val expense: Boolean, val month: String) : NavKey
 /**
