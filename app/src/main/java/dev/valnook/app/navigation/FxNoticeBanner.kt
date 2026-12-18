@@ -1,11 +1,7 @@
 package dev.valnook.app.navigation
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,10 +14,10 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.valnook.app.R
 import dev.valnook.app.lock.LocalContentCovered
-import dev.valnook.designsystem.LocalNoticePalette
+import dev.valnook.designsystem.FloatingNotice
+import dev.valnook.designsystem.NoticeTone
 import dev.valnook.designsystem.Space
 import dev.valnook.domain.fx.FxSyncError
 import dev.valnook.domain.fx.FxSyncNotice
@@ -47,16 +43,11 @@ internal fun FxNoticeBanner(notice: FxSyncNotice?, onConsume: (String) -> Unit, 
         consume(current.id)
     }
     if (!visible) return
-    val palette = LocalNoticePalette.current
-    Surface(onClick = { visible = false; consume(current.id) },
-        modifier = modifier.fillMaxWidth().padding(horizontal = Space.md).testTag("fx-notice-banner"),
-        color = palette.container, contentColor = palette.onContainer, tonalElevation = 6.dp, shadowElevation = 2.dp,
-        shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm)) {
-            Text(stringResource(if (current.error == null) R.string.fx_notice_missing_title else R.string.fx_notice_failed_title),
-                style = MaterialTheme.typography.titleSmall)
-            Text(fxNoticeReason(current), style = MaterialTheme.typography.bodySmall, maxLines = 3)
-        }
+    FloatingNotice(stringResource(if (current.error == null) R.string.fx_notice_missing_title else R.string.fx_notice_failed_title),
+        fxNoticeReason(current), NoticeTone.Notice,
+        modifier.fillMaxWidth().padding(horizontal = Space.md).testTag("fx-notice-banner")) {
+        visible = false
+        consume(current.id)
     }
 }
 

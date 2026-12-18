@@ -101,7 +101,7 @@ import java.time.LocalDate
                 Column(Modifier.fillMaxWidth().padding(horizontal=Space.cardInset,vertical=Space.xs)) {
                     rows.forEachIndexed { index,(label,value)->
                         DetailRow(label,value)
-                        if(index<rows.lastIndex)HorizontalDivider(color=MaterialTheme.colorScheme.surfaceContainer)
+                        if(index<rows.lastIndex)FormDivider(inset=0.dp)
                     }
                 }
             }

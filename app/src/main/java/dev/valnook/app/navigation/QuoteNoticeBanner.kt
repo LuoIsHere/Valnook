@@ -1,11 +1,7 @@
 package dev.valnook.app.navigation
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,10 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.valnook.app.R
 import dev.valnook.app.lock.LocalContentCovered
-import dev.valnook.designsystem.LocalNoticePalette
+import dev.valnook.designsystem.FloatingNotice
+import dev.valnook.designsystem.NoticeTone
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.quoteErrorText
 import dev.valnook.domain.quote.QuoteSyncError
@@ -50,19 +46,12 @@ internal fun QuoteNoticeBanner(notice: QuoteSyncNotice?, onConsume: (String) -> 
         consume(current.id)
     }
     if (!visible) return
-    val palette = LocalNoticePalette.current
-    Surface(onClick = {
+    FloatingNotice(stringResource(if (current.error == null) R.string.quote_notice_refused_title else R.string.quote_notice_failed_title),
+        quoteNoticeReason(current), NoticeTone.Notice,
+        modifier.fillMaxWidth().padding(horizontal = Space.md).testTag("quote-notice-banner")) {
         visible = false
         consume(current.id)
         if (toSettings) onOpenSettings()
-    }, modifier = modifier.fillMaxWidth().padding(horizontal = Space.md).testTag("quote-notice-banner"),
-        color = palette.container, contentColor = palette.onContainer, tonalElevation = 6.dp, shadowElevation = 2.dp,
-        shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm)) {
-            Text(stringResource(if (current.error == null) R.string.quote_notice_refused_title else R.string.quote_notice_failed_title),
-                style = MaterialTheme.typography.titleSmall)
-            Text(quoteNoticeReason(current), style = MaterialTheme.typography.bodySmall, maxLines = 3)
-        }
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -28,14 +29,16 @@ import androidx.compose.ui.unit.dp
  * The app's modal bottom sheet. Its content runs down behind the navigation bar, so put [sheetBottomPadding] at the
  * end of what scrolls; the keyboard, which the page's own padding cannot reach in the sheet's window, lifts it.
  * A page's overlay spaces do not apply inside, and what is behind is blurred where the device allows.
+ *
+ * A sheet that [holdsCards] takes the page's colour, so its cards stand out from it as they do on a page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ValnookBottomSheet(onDismissRequest: () -> Unit, modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(),
-    containerColor: Color = BottomSheetDefaults.ContainerColor,
-    content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest, modifier, sheetState, containerColor = containerColor,
+    holdsCards: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismissRequest, modifier, sheetState,
+        containerColor = if (holdsCards) MaterialTheme.colorScheme.background else BottomSheetDefaults.ContainerColor,
         contentWindowInsets = {
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal).union(WindowInsets.ime)
         }) {

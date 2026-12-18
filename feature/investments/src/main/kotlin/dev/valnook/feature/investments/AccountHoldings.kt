@@ -62,14 +62,14 @@ import dev.valnook.domain.money.DecimalRules
         if (!all || positions.isNotEmpty()) item(key = "card") {
             GlassCard(Modifier.testTag("account-investments-card")) {
                 positions.forEachIndexed { index, position ->
-                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+                    if (index > 0) FormDivider(inset = 0.dp)
                     if (all) ClosedPositionRow(position) { onInstrument(position.instrumentId) }
                     else PositionRow(position) { onInstrument(position.instrumentId) }
                 }
                 if (!all) {
                     if (positions.isEmpty()) Text(stringResource(R.string.investment_no_holdings), Modifier.fillMaxWidth().padding(12.dp),
                         style = MaterialTheme.typography.bodyMedium, color = muted)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+                    FormDivider(inset = 0.dp)
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("account-investments-add")
                         .clickable(role = Role.Button, onClick = onAdd).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.investment_add_to_account), style = MaterialTheme.typography.bodyLarge, color = muted)

@@ -1,9 +1,7 @@
 package dev.valnook.feature.cash
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,15 +11,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.valnook.designsystem.ChoicePill
 import dev.valnook.designsystem.FormDivider
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.MonthPager
@@ -135,19 +132,10 @@ private fun amount(minor: Long, account: CashAccount) = DecimalRules.format_disp
 /** By cycle or by month, as two capsules; the chosen one is filled. */
 @Composable internal fun LedgerViewSwitch(view: CashLedgerView, onView: (CashLedgerView) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.testTag("cash-ledger-view"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ViewPill(stringResource(R.string.cash_view_cycle), view == CashLedgerView.CYCLE, "cash-view-cycle") { onView(CashLedgerView.CYCLE) }
-        ViewPill(stringResource(R.string.cash_view_month), view == CashLedgerView.MONTH, "cash-view-month") { onView(CashLedgerView.MONTH) }
-    }
-}
-
-@Composable private fun ViewPill(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(50))
-        .background(if (selected) colors.surfaceContainerHighest else colors.surfaceContainerHigh)
-        .clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected }
-        .padding(horizontal = 12.dp).testTag(tag), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-            color = if (selected) colors.onSurface else colors.onSurfaceVariant)
+        ChoicePill(stringResource(R.string.cash_view_cycle), view == CashLedgerView.CYCLE, { onView(CashLedgerView.CYCLE) },
+            Modifier.testTag("cash-view-cycle"), Role.Tab)
+        ChoicePill(stringResource(R.string.cash_view_month), view == CashLedgerView.MONTH, { onView(CashLedgerView.MONTH) },
+            Modifier.testTag("cash-view-month"), Role.Tab)
     }
 }
 

@@ -98,7 +98,7 @@ fun InstrumentLibraryContent(state: InstrumentLibraryState.Ready, onOpen: (Long)
         })) } }
         else {
             glassCardItems(matches, { it.instrument.id }, "instrument", gap, Modifier.testTag("instrument-library-card"),
-                divider = { HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer) }) { summary ->
+                divider = { FormDivider(inset = 0.dp) }) { summary ->
                 LibraryRow(summary, summary.instrument.id in state.soldOut) { onOpen(summary.instrument.id) }
             }
             item(key = "count") {
@@ -121,8 +121,8 @@ fun InstrumentLibraryContent(state: InstrumentLibraryState.Ready, onOpen: (Long)
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); keyboard?.hide() }),
         decorationBox = { inner ->
-            Row(Modifier.fillMaxWidth().heightIn(min = minimum).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainer)
-                .padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = minimum).inputFill().padding(start = 14.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
                     if (value.isEmpty()) Text(placeholder, style = style, color = colors.onSurfaceVariant, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)

@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -84,6 +83,7 @@ import dev.valnook.app.quick.QuickEntryPreferences
 import dev.valnook.designsystem.AccountAvatar
 import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
+import dev.valnook.designsystem.FloatingNotice
 import dev.valnook.designsystem.GlassBarContent
 import dev.valnook.designsystem.rememberGlassLimits
 import dev.valnook.designsystem.GlassSurface
@@ -100,6 +100,7 @@ import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.designsystem.GlassPage
 import dev.valnook.designsystem.MotionSprings
+import dev.valnook.designsystem.NoticeTone
 import dev.valnook.designsystem.rememberGlassBackdrop
 import dev.valnook.designsystem.rememberPageHeaderBackground
 import dev.valnook.domain.ai.AiFeatures
@@ -230,19 +231,9 @@ internal fun CloudFailureBanner(
         visible = false
         consume(eventId)
     }
-    if (visible) Surface(
-        modifier = modifier.fillMaxWidth().padding(start = Space.md, end = Space.md).testTag("cloud-failure-banner"),
-        color = MaterialTheme.colorScheme.error,
-        contentColor = MaterialTheme.colorScheme.onError,
-        tonalElevation = 6.dp,
-        shape = MaterialTheme.shapes.medium
-    ) {
-        Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm)) {
-            Text(stringResource(R.string.cloud_failure_title), style = MaterialTheme.typography.titleSmall)
-            Text(cloudFailureReason(state.pendingBannerError ?: CloudBackupError.INTERNAL), style = MaterialTheme.typography.bodySmall,
-                maxLines = 3)
-        }
-    }
+    if (visible) FloatingNotice(stringResource(R.string.cloud_failure_title),
+        cloudFailureReason(state.pendingBannerError ?: CloudBackupError.INTERNAL), NoticeTone.Failure,
+        modifier.fillMaxWidth().padding(horizontal = Space.md).testTag("cloud-failure-banner"))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.valnook.designsystem.GlassSurface
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.BillImageThumb
 import dev.valnook.designsystem.BillImageViewer
@@ -70,8 +71,8 @@ fun AiDraftCardView(card: AiDraftCard, categories: Map<Long, BillCategory>, acco
     val draft = card.draft
     val colors = MaterialTheme.colorScheme
     val faded = card.state == AiDraftState.DISCARDED || card.state == AiDraftState.REPLACED
-    Surface(modifier.fillMaxWidth().testTag("ai-draft-${card.label}-${card.state.name.lowercase()}"),
-        shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHigh) {
+    GlassSurface(modifier.fillMaxWidth().testTag("ai-draft-${card.label}-${card.state.name.lowercase()}"),
+        RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(Space.md).then(if (faded) Modifier.alpha(0.5f) else Modifier),
             verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             DraftHeadline(draft, categories, accounts, money)

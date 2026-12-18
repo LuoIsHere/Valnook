@@ -4,10 +4,8 @@ import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -142,10 +140,8 @@ private fun currentField(f: BillForm): BillExpression = when (f.target) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusFigure = { focusManager.clearFocus(); keyboard?.hide(); onFocus() }
-    GlassSurface(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-        .then(if (focused) Modifier.border(BorderStroke(1.5.dp, colors.primary), RoundedCornerShape(18.dp)) else Modifier)
-        .clickable(role = Role.Button, onClick = focusFigure).semantics { selected = focused }.testTag(tag),
-        shape = RoundedCornerShape(18.dp)) {
+    GlassSurface(modifier.fillMaxWidth().testTag(tag), RoundedCornerShape(18.dp), onClick = focusFigure,
+        selected = focused) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = if (large) 14.dp else 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             if (leading != null) leading() else Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
@@ -287,8 +283,7 @@ private const val CATEGORY_COLUMNS = 5
 
 /** A transfer side: [label], the account chosen and, under it, [balance]: its currency, and its balance when shown. */
 @Composable private fun AccountChip(label: String, value: String, balance: String?, onClick: () -> Unit, tag: String) {
-    GlassSurface(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).testTag(tag),
-        shape = RoundedCornerShape(18.dp)) {
+    GlassSurface(Modifier.fillMaxWidth().testTag(tag), RoundedCornerShape(18.dp), onClick = onClick) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(Space.md))
@@ -355,18 +350,19 @@ private const val CATEGORY_COLUMNS = 5
         Box(Modifier.padding(horizontal = 16.dp)) { ProblemLine(state) }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).testTag("bill-pills"),
             horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            if (f.tab != BillTab.TRANSFER) Pill(f.cashAccountId?.let { id -> accounts[id]?.label() }
-                ?: stringResource(R.string.bill_no_account), selected = f.cashAccountId != null, onClick = onAccount, tag = "bill-account")
-            Pill(timeText(f.occurredAt), selected = false, onClick = onTime, tag = "bill-time")
-            if (f.tab != BillTab.TRANSFER) Pill(stringResource(if (f.countInStats) R.string.bill_counted_pill else R.string.bill_not_counted_pill),
-                selected = f.countInStats, onClick = { vm.setCountInStats(!f.countInStats) }, tag = "bill-count-in-stats")
-            if (f.tab == BillTab.EXPENSE) Pill(stringResource(if (f.reimbursable) R.string.bill_reimbursable_pill else R.string.bill_not_reimbursable_pill),
-                selected = f.reimbursable, onClick = { vm.setReimbursable(!f.reimbursable) }, tag = "bill-reimbursable")
+            if (f.tab != BillTab.TRANSFER) ChoicePill(f.cashAccountId?.let { id -> accounts[id]?.label() }
+                ?: stringResource(R.string.bill_no_account), selected = f.cashAccountId != null, onClick = onAccount,
+                modifier = Modifier.testTag("bill-account"))
+            ChoicePill(timeText(f.occurredAt), selected = false, onClick = onTime, modifier = Modifier.testTag("bill-time"))
+            if (f.tab != BillTab.TRANSFER) ChoicePill(stringResource(if (f.countInStats) R.string.bill_counted_pill else R.string.bill_not_counted_pill),
+                selected = f.countInStats, onClick = { vm.setCountInStats(!f.countInStats) }, modifier = Modifier.testTag("bill-count-in-stats"))
+            if (f.tab == BillTab.EXPENSE) ChoicePill(stringResource(if (f.reimbursable) R.string.bill_reimbursable_pill else R.string.bill_not_reimbursable_pill),
+                selected = f.reimbursable, onClick = { vm.setReimbursable(!f.reimbursable) }, modifier = Modifier.testTag("bill-reimbursable"))
             // Pictures are used less often than the rest, so they come last.
             if (pictures.available) Box {
-                Pill(if (f.images.isEmpty()) stringResource(R.string.bill_images_pill)
+                ChoicePill(if (f.images.isEmpty()) stringResource(R.string.bill_images_pill)
                     else stringResource(R.string.bill_images_count, f.images.size, BillImageRules.MAX_PER_BILL),
-                    selected = f.images.isNotEmpty(), onClick = { pictures.menu = true }, tag = "bill-images-pill")
+                    selected = f.images.isNotEmpty(), onClick = { pictures.menu = true }, modifier = Modifier.testTag("bill-images-pill"))
                 PictureMenu(pictures)
             }
         }
@@ -400,17 +396,6 @@ private const val CATEGORY_COLUMNS = 5
     return "$day ${time.toLocalTime().format(rememberClockFormatter())}$future"
 }
 
-/** A capsule as wide as its text, one height whatever script the text is in (Latin and CJK lines differ). */
-@Composable internal fun Pill(text: String, selected: Boolean, onClick: () -> Unit, tag: String) {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.height(30.dp).clip(RoundedCornerShape(50)).background(if (selected) colors.surfaceContainerHighest else colors.surfaceContainerHigh)
-        .clickable(role = Role.Button, onClick = onClick).semantics { this.selected = selected }
-        .padding(horizontal = 12.dp).testTag(tag), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-            color = if (selected) colors.onSurface else colors.onSurfaceVariant)
-    }
-}
-
 /** A low, single-line text box: the note, or who pays an expense back. */
 @Composable internal fun NoteBox(value: String, onChange: (String) -> Unit, hint: String, tag: String, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
@@ -419,8 +404,7 @@ private const val CATEGORY_COLUMNS = 5
         .semantics { contentDescription = hint }, singleLine = true,
         textStyle = style.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.primary),
         decorationBox = { field ->
-            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainer)
-                .padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxSize().inputFill().padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) Text(hint, style = style, color = colors.onSurfaceVariant)
                 field()
             }

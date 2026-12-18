@@ -270,9 +270,9 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
                 exit=if(reduced)ExitTransition.None else WalletMotion.noticeOut()) {
                 // Generic feedback only: never interpolate the copied field or its value.
                 // 提示只包含通用状态，禁止拼接字段名称、卡号、有效期或 CVV。
-                Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha=.96f),
-                    contentColor=MaterialTheme.colorScheme.onSurfaceVariant,shadowElevation=2.dp,
-                    modifier=Modifier.testTag("wallet-copy-notice").semantics(mergeDescendants=true) { liveRegion=LiveRegionMode.Polite }) {
+                FloatingNotice(NoticeTone.Quiet,
+                    Modifier.testTag("wallet-copy-notice").semantics(mergeDescendants=true) { liveRegion=LiveRegionMode.Polite },
+                    RoundedCornerShape(24.dp)) {
                     Text(if(privateState.lastCopySucceeded)stringResource(R.string.wallet_copied)else stringResource(R.string.wallet_copy_failed_try_again),
                         Modifier.padding(horizontal=22.dp,vertical=12.dp),style=MaterialTheme.typography.bodyMedium)
                 }

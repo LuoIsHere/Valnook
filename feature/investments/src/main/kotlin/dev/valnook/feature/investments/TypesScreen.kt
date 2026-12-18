@@ -57,7 +57,7 @@ class AssetTypesViewModel(repository: InvestmentRepository, instrumentTypes: Flo
         item(key = "card") {
             GlassCard(Modifier.testTag("type-list")) {
                 current.rows.forEachIndexed { index, type ->
-                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+                    if (index > 0) FormDivider(inset = 0.dp)
                     TypeRow(type, current.counts[type.id] ?: 0, if (type.isDefault) null else ({ onEdit(type) }))
                 }
             }

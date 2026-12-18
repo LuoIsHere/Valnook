@@ -163,8 +163,7 @@ private fun Arrive(animate: Boolean, fromRight: Boolean, delayMs: Int = 0, conte
 private fun Typing() {
     val label = stringResource(R.string.ai_chat_working)
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "typing")
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.semantics { contentDescription = label }.testTag("ai-chat-working")) {
+    GlassSurface(Modifier.semantics { contentDescription = label }.testTag("ai-chat-working"), RoundedCornerShape(16.dp)) {
         Row(Modifier.padding(horizontal = Space.md, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically) {
             repeat(3) { index ->
@@ -233,10 +232,12 @@ private fun Speaker(name: String, image: ImageBitmap?, right: Boolean, content: 
 
 @Composable
 private fun Bubble(text: String, mine: Boolean, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(16.dp),
-        color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+    val words: @Composable () -> Unit = {
         Text(AiText.plain(text), Modifier.padding(horizontal = Space.md, vertical = Space.sm), style = MaterialTheme.typography.bodyLarge)
     }
+    // The user's own words stand out in the accent colour; the AI's lie on the page as a card does.
+    if (mine) Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) { words() }
+    else GlassSurface(modifier, RoundedCornerShape(16.dp)) { words() }
 }
 
 /** The message just sent, as it will look once stored; its pictures come from the library meanwhile. */

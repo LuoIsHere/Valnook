@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,7 +82,7 @@ internal fun realizedRows(snapshot: AssetSnapshot, summaries: List<InstrumentAss
         if (rows.isEmpty()) item(key = "empty") { Box(Modifier.padding(top = gap)) { EmptyState(stringResource(R.string.realized_empty)) } }
         else {
             glassCardItems(rows, { it.summary.instrument.id }, "realized", gap, Modifier.testTag("realized-card"),
-                divider = { HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer) }) { row ->
+                divider = { FormDivider(inset = 0.dp) }) { row ->
                 RealizedRowView(row, base) { onInstrument(row.summary.instrument.id) }
             }
             item(key = "footer") {

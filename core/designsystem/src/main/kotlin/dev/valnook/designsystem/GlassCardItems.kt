@@ -7,9 +7,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -46,6 +50,27 @@ fun <T> LazyListScope.glassCardItems(items: List<T>, key: (T) -> Any, name: Stri
         GlassCardPiece(items.isEmpty(), true, gap, modifier = cardModifier, content = footer)
     }
 }
+
+/**
+ * One row of a card that the finger can lift out to move, drawn by itself so that rows can move on their own: resting,
+ * it is its [shape] of the card; [lifted], it is lighter than any card and raised over its neighbours, as a row of
+ * [ReorderList] is. It stays the same surface either way, so a drag that lifts it goes on undisturbed.
+ */
+@Composable
+fun LiftableCardRow(lifted: Boolean, shape: Shape, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier.fillMaxWidth(), shape = shape,
+        color = if (lifted) liftedRowColor() else glassTint(colors, LocalGlassInset.current, pageCardAlpha()),
+        contentColor = colors.onSurface, shadowElevation = if (lifted) LIFTED_ROW_ELEVATION else 0.dp, content = content)
+}
+
+/** A lifted row's colour: [given], or a little lighter than any card. */
+@Composable
+internal fun liftedRowColor(given: Color = Color.Unspecified): Color =
+    given.takeOrElse { MaterialTheme.colorScheme.surfaceContainerHighest }
+
+/** How high a lifted row is raised over its neighbours. */
+internal val LIFTED_ROW_ELEVATION = 6.dp
 
 // [modifier] is the caller's card modifier; it applies to the first piece only.
 @Composable private fun GlassCardPiece(first: Boolean, last: Boolean, gap: Dp, modifier: Modifier,

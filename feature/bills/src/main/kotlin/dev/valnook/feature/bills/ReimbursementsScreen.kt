@@ -340,9 +340,13 @@ fun pendingText(summary: ReimbursementSummary): String {
         item { Text(stringResource(R.string.reimbursements_batch_title, state.lines.size), style = MaterialTheme.typography.titleMedium) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Pill(state.batchAccountId?.let { accounts[it]?.label() } ?: stringResource(R.string.bill_choose_account),
-                    selected = state.batchAccountId != null, onClick = { picking = true }, tag = "reimbursements-batch-account")
-                state.batchTime?.let { Pill(timeText(it), selected = false, onClick = { timeOpen = true }, tag = "reimbursements-batch-time") }
+                ChoicePill(state.batchAccountId?.let { accounts[it]?.label() } ?: stringResource(R.string.bill_choose_account),
+                    selected = state.batchAccountId != null, onClick = { picking = true },
+                    modifier = Modifier.testTag("reimbursements-batch-account"))
+                state.batchTime?.let {
+                    ChoicePill(timeText(it), selected = false, onClick = { timeOpen = true },
+                        modifier = Modifier.testTag("reimbursements-batch-time"))
+                }
             }
         }
         items(state.lines, key = { it.bill.id }) { line ->

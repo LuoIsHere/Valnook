@@ -34,7 +34,7 @@ internal fun SubaccountEditSheet(row: CashAccountRowDraft, state: AccountEditUiS
     fun error(field: String) = errors["${row.key}:$field"]?.name
     fun attention(field: String) = first == "${row.key}:$field"
     val stacked = LocalDensity.current.fontScale > 1.3f
-    ValnookBottomSheet(onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.background) {
+    ValnookBottomSheet(onDismiss, sheetState = sheetState, holdsCards = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("subaccount-sheet")
             .padding(horizontal = Space.md).padding(sheetBottomPadding(Space.lg)),
             verticalArrangement = Arrangement.spacedBy(Space.md)) {

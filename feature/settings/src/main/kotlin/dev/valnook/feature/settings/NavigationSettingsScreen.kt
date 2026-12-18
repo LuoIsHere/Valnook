@@ -245,11 +245,7 @@ private fun GroupRow(index: Int, count: Int, raised: Boolean, modifier: Modifier
     content: @Composable RowScope.() -> Unit) {
     val top = if (index == 0 || raised) GROUP_CORNER else 0.dp
     val bottom = if (index == count - 1 || raised) GROUP_CORNER else 0.dp
-    val shape = RoundedCornerShape(top, top, bottom, bottom)
-    Surface(modifier.fillMaxWidth(), shape = shape,
-        // Raised as a row of the shared sort list is.
-        color = if (raised) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = if (raised) 6.dp else 0.dp) {
+    LiftableCardRow(raised, RoundedCornerShape(top, top, bottom, bottom), modifier) {
         Column {
             if (index > 0 && !raised) HorizontalDivider(Modifier.padding(start = 56.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer)

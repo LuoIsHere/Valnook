@@ -160,15 +160,21 @@ private fun filledMinimumHeight(label: Boolean) =
     ((if (label) 56f else 48f) + 24f * (LocalDensity.current.fontScale.coerceAtLeast(1f) - 1f)).dp
 
 /**
- * The light fill every input shares: a small label over the content when there is one, no outline. An [active] field,
+ * The light fill every input shares, for an input laid out by hand around a [BasicTextField], such as a search box or
+ * a figure typed straight into a row. It is a control's fill, so it stays opaque on a glowing page.
+ */
+@Composable
+fun Modifier.inputFill(shape: Shape = FieldShape): Modifier = clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
+
+/**
+ * The frame of the app's inputs: [inputFill], a small label over the content when there is one, no outline. An [active] field,
  * one whose menu is open, gets a quiet outline; an error's outline wins over it.
  */
 @Composable
 private fun FilledFrame(label: String?, error: Boolean, enabled: Boolean, trailing: (@Composable () -> Unit)?,
     shape: Shape = FieldShape, active: Boolean = false, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = filledMinimumHeight(label != null)).clip(shape)
-        .background(colors.surfaceContainer)
+    Row(Modifier.fillMaxWidth().heightIn(min = filledMinimumHeight(label != null)).inputFill(shape)
         .then(when {
             error -> Modifier.border(1.dp, colors.error, shape)
             active -> Modifier.border(1.dp, colors.onSurfaceVariant, shape)

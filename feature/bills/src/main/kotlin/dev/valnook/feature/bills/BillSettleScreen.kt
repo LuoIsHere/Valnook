@@ -284,9 +284,9 @@ class BillSettleViewModel(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                Pill(f.cashAccountId?.let { accounts[it]?.label() } ?: stringResource(R.string.bill_choose_account),
-                    selected = f.cashAccountId != null, onClick = { picking = true }, tag = "bill-settle-account")
-                Pill(timeText(f.occurredAt), selected = false, onClick = { timeOpen = true }, tag = "bill-settle-time")
+                ChoicePill(f.cashAccountId?.let { accounts[it]?.label() } ?: stringResource(R.string.bill_choose_account),
+                    selected = f.cashAccountId != null, onClick = { picking = true }, modifier = Modifier.testTag("bill-settle-account"))
+                ChoicePill(timeText(f.occurredAt), selected = false, onClick = { timeOpen = true }, modifier = Modifier.testTag("bill-settle-time"))
             }
             Box(Modifier.padding(horizontal = 16.dp)) {
                 NoteBox(f.note, vm::setNote, stringResource(R.string.bill_note), "bill-settle-note", Modifier.fillMaxWidth())

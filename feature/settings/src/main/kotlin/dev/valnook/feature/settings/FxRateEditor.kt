@@ -1,6 +1,5 @@
 package dev.valnook.feature.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,7 +34,6 @@ import dev.valnook.designsystem.*
 import dev.valnook.domain.model.*
 import java.math.BigDecimal
 
-private val RateFieldShape = RoundedCornerShape(12.dp)
 
 /**
  * Shared financial form; navigation, draft storage and saving belong to the caller. The base currency and the rates
@@ -233,8 +231,8 @@ private fun RateField(value: String, onChange: (String) -> Unit, enabled: Boolea
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); keyboard?.hide() }),
         decorationBox = { inner ->
-            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RateFieldShape).background(colors.surfaceContainer)
-                .padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.CenterEnd) { inner() }
+            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).inputFill().padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.CenterEnd) { inner() }
         })
 }
 

@@ -160,10 +160,9 @@ fun ReorderList(items: List<ReorderItem>, onReorder: (List<String>) -> Unit,
                         val offset = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset ?: 0
                         translationY = if (dragging) startOffset + distance - offset else 0f
                     }.zIndex(if (dragging) 1f else 0f)) {
-                    Surface(color = if (dragging) draggedColor.takeOrElse { MaterialTheme.colorScheme.surfaceContainerHighest }
-                        else rowColor.takeOrElse { Color.Transparent },
+                    Surface(color = if (dragging) liftedRowColor(draggedColor) else rowColor.takeOrElse { Color.Transparent },
                         shape = if (dragging) RoundedCornerShape(12.dp) else RectangleShape,
-                        shadowElevation = if (dragging) 6.dp else 0.dp) {
+                        shadowElevation = if (dragging) LIFTED_ROW_ELEVATION else 0.dp) {
                         Row(Modifier.fillMaxWidth().testTag("sort-row-$key").padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             if (leadingContent != null) { leadingContent(item); Spacer(Modifier.width(8.dp)) }

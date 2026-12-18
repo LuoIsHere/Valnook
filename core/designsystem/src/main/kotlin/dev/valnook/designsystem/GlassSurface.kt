@@ -1,5 +1,6 @@
 package dev.valnook.designsystem
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -100,11 +102,14 @@ fun GlassPage(backdrop: GlassBackdrop?, modifier: Modifier = Modifier, content: 
  *
  * A [prominent] surface on the page, at most one a page such as its summary, is a liquid card in the liquid style
  * (see [LiquidCardSpec]); elsewhere it is an ordinary one.
+ *
+ * [selected], when given, makes the surface one of a set the user picks from, such as the figure a keypad types
+ * into: the chosen one is outlined in the accent colour, and accessibility services hear which it is.
  */
 @Composable
 fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(20.dp),
     backdrop: GlassBackdrop? = null, tintAlpha: Float = pageCardAlpha(), floating: Boolean = shape != RectangleShape,
-    onClick: (() -> Unit)? = null, shown: (() -> Float)? = null, prominent: Boolean = false,
+    onClick: (() -> Unit)? = null, shown: (() -> Float)? = null, prominent: Boolean = false, selected: Boolean? = null,
     content: @Composable BoxScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dialogBlur = LocalGlassDialogBlur.current
@@ -134,6 +139,8 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
         })
         .clip(shape)
         .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+        .then(if (selected != null) Modifier.semantics { this.selected = selected } else Modifier)
+        .then(if (selected == true) Modifier.border(SELECTED_OUTLINE, colors.primary, shape) else Modifier)
         .then(if (backdrop != null) Modifier.onGloballyPositioned {
             origin = it.positionInRoot()
             foundation?.origin = it.positionInWindow()
@@ -179,7 +186,10 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
 
 private val GlassShadow = Color.Black.copy(alpha = 0.5f)
 
-private fun glassTint(colors: ColorScheme, inset: Boolean, alpha: Float): Color =
+/** The outline of a selected surface. */
+private val SELECTED_OUTLINE = 1.5.dp
+
+internal fun glassTint(colors: ColorScheme, inset: Boolean, alpha: Float): Color =
     (if (inset) colors.background else lerp(colors.surfaceContainerLow, Color.White, 0.02f)).copy(alpha = alpha)
 
 /** The title bar's background as [pageHeaderBackground] draws it: the bar's glass tint, faded in as far as [shown]. */
@@ -263,6 +273,12 @@ fun HintMessage(message: String, modifier: Modifier = Modifier, isError: Boolean
     }
 }
 
+/*
+ * A page with nothing to show yet, or nothing to show at all, fills its place with one of these. Each sits in the
+ * middle of the page clear of the bars over it, whichever page it is in, instead of in the top corner under the bar.
+ */
+
+/** The page is still reading what it shows. */
 @Composable
 fun PageLoading() = PageCentre { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }
 
@@ -273,26 +289,20 @@ fun PageFailure(message: String, onRetry: () -> Unit) = PageCentre {
     SecondaryButton(onClick = onRetry) { Text(stringResource(R.string.retry_loading)) }
 }
 
-@Composable
-private fun PageCentre(content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().padding(pageContentPadding()), contentAlignment = Alignment.Center) {
-/*
- * A page with nothing to show yet, or nothing to show at all, fills its place with one of these. Each sits in the
- * middle of the page clear of the bars over it, whichever page it is in, instead of in the top corner under the bar.
- */
-
-/** The page is still reading what it shows. */
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content)
-    }
-}
-
 /**
  * The page has only a sentence to show: what it was opened for no longer exists, or it failed in a way that trying
  * again would not change ([isError]).
  */
 @Composable
 fun PageMessage(message: String, isError: Boolean = false) = PageCentre { HintMessage(message, isError = isError) }
+
+@Composable
+private fun PageCentre(content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize().padding(pageContentPadding()), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content)
+    }
+}
 
 /** Set only when the root toolbar already presents this exact form title. */
 val LocalPageTitle = compositionLocalOf { "" }
