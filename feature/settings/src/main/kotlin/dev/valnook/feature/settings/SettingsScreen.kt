@@ -102,8 +102,9 @@ fun SettingsHome(
     versionName: String,
     internalBuildId: String,
     versionCode: Int,
-    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    onThemeChange: suspend (AppThemeMode) -> Boolean = { false },
+    /** The device's appearance, summed up on its entry. */
+    appearance: AppearanceSettings = AppearanceSettings.Classic,
+    onAppearance: () -> Unit = {},
     onAbout: () -> Unit = {},
     onCardFaces: () -> Unit = {},
     /** Expenses to be paid back; null hides the entry (no bills in this data). */
@@ -181,7 +182,8 @@ fun SettingsHome(
         item { SettingsSectionTitle(stringResource(R.string.settings_section_interface)) }
         item {
             GlassCard {
-            ThemeSetting(themeMode, onThemeChange)
+            SettingEntry(stringResource(R.string.settings_appearance), appearanceSummary(appearance), onAppearance,
+                Modifier.testTag("settings-appearance"))
             HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
             if (!demoMode) {
             SettingEntry(stringResource(R.string.settings_language), languageLabel(state.savedSettings.language),
@@ -272,9 +274,16 @@ fun SettingsHome(
 
 /** A group's name above its card on the settings page. */
 @Composable
-private fun SettingsSectionTitle(text: String) {
+internal fun SettingsSectionTitle(text: String) {
     Text(text, Modifier.padding(start = Space.cardInset, top = Space.md).semantics { heading() },
         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Small print under a card. */
+@Composable
+internal fun Note(text: String, tag: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Text(text, Modifier.padding(horizontal = Space.xs).testTag(tag), style = MaterialTheme.typography.bodySmall,
+        color = color)
 }
 
 /** A row that opens a page; a null [summary] leaves the title on its own line. */

@@ -11,8 +11,9 @@ import javax.inject.Inject
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.navigation.ValnookRoot
 import dev.valnook.app.webadmin.AppWebAdminCoordinator
-import dev.valnook.app.appearance.ThemePreferences
-import dev.valnook.app.appearance.configurationOverride
+import dev.valnook.app.appearance.AppearancePreferences
+import dev.valnook.app.appearance.applySavedTheme
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,8 +41,7 @@ class MainActivity:ComponentActivity() {
     @Inject lateinit var webAdmin:AppWebAdminCoordinator
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
-        // Apply before resources or views are created, including native date/time dialogs.
-        ThemePreferences(newBase).read().configurationOverride()?.let(::applyOverrideConfiguration)
+        applySavedTheme(newBase)
     }
     /** Bill pages asked for by a fresh start or a shortcut, until the root opens them. */
     private val launchRequests = dev.valnook.app.quick.LaunchRequests()
@@ -65,7 +65,9 @@ class MainActivity:ComponentActivity() {
         }
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced=false
-        val appearance = ThemePreferences(this)
+        val appearance = AppearancePreferences(this)
+        // Read once: a new theme recreates the activity, and every other change is applied here as it is saved.
+        val appearanceState = mutableStateOf(appearance.read())
         lifecycleScope.launch {
             // The screen stays on while the web admin serves, and while a OneDrive backup or a picture transfer runs:
             // the app has no background service, so turning the screen off would stop them.
@@ -101,9 +103,11 @@ class MainActivity:ComponentActivity() {
         setContent {
             AppLockGate(lock.state.value, lockAuthenticator, lock::ask, lock::answered) {
                 CompositionLocalProvider(LocalWalletAuthenticator provides walletAuthenticator) {
-                    ValnookRoot(sessions, webAdmin, themeMode = appearance.read(), onThemeChange = { mode ->
-                        val saved = appearance.save(mode)
-                        if (saved) withContext(Dispatchers.Main.immediate) { recreate() }
+                    ValnookRoot(sessions, webAdmin, appearanceState.value, onAppearanceChange = { next ->
+                        val saved = appearance.save(next)
+                        if (saved) withContext(Dispatchers.Main.immediate) {
+                            if (next.theme != appearanceState.value.theme) recreate() else appearanceState.value = next
+                        }
                         saved
                     }, launchRequests = launchRequests) {
                         lifecycleScope.launch {

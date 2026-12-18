@@ -48,6 +48,9 @@ class HiltTestRunner:AndroidJUnitRunner() {
         // Compose tests drive animations on their own clock, but a device with animations turned off would still make
         // pages skip their motion and every motion check fail. Tests of that jump switch it on themselves.
         dev.valnook.designsystem.ReducedMotion.override = false
+        // Battery saver or raised contrast on the device would draw the classic glass in place of the chosen one.
+        // Tests of that switch set the limit themselves.
+        dev.valnook.designsystem.GlassLimits.override = emptySet()
         super.onStart()
     }
 

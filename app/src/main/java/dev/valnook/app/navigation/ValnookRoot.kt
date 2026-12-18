@@ -87,6 +87,7 @@ import dev.valnook.app.quick.QuickEntryPreferences
 import dev.valnook.designsystem.AccountAvatar
 import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
+import dev.valnook.designsystem.rememberGlassLimits
 import dev.valnook.designsystem.GlassSurface
 import dev.valnook.designsystem.LocalAccountImageLoader
 import dev.valnook.designsystem.LocalBillImages
@@ -123,7 +124,7 @@ import dev.valnook.feature.bills.reimbursementSummaryText
 import dev.valnook.feature.cash.LocalCreditCycles
 import dev.valnook.feature.encryption.encryptionSummaryText
 import dev.valnook.feature.investments.InstrumentDeletionDialog
-import dev.valnook.feature.settings.AppThemeMode
+import dev.valnook.feature.settings.AppearanceSettings
 import dev.valnook.feature.settings.FxToolbarState
 import dev.valnook.feature.settings.NavigationToolbarState
 import dev.valnook.feature.settings.SettingsHome
@@ -145,8 +146,10 @@ import kotlinx.coroutines.launch
 fun ValnookRoot(
     sessions: AppSessionManager,
     webAdmin: WebAdminService,
-    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    onThemeChange: suspend (AppThemeMode) -> Boolean = { false },
+    /** The device's appearance; the classic look unless the activity passes the saved one. */
+    appearance: AppearanceSettings = AppearanceSettings.Classic,
+    /** Saves a changed [appearance]; true once saved. */
+    onAppearanceChange: suspend (AppearanceSettings) -> Boolean = { false },
     /** Bill pages asked for by a fresh start or a shortcut, each opened once. */
     launchRequests: LaunchRequests = remember { LaunchRequests() },
     onExit: () -> Unit = {}
@@ -167,7 +170,9 @@ fun ValnookRoot(
         if (active.mode == DataMode.REAL) sessions.syncPlatformLanguage(active.id, loadedSettings.language)
     }
     key(active.id) {
-        ValnookTheme(redGain = loadedSettings.gainLossColors == GainLossColorScheme.RED_GAIN) {
+        val glassLimits = rememberGlassLimits()
+        ValnookTheme(redGain = loadedSettings.gainLossColors == GainLossColorScheme.RED_GAIN,
+            glassStyle = appearance.glassStyle(glassLimits), pageGlow = appearance.pageGlow) {
             if (webState.phase == WebAdminPhase.ACTIVE) {
                 WebAdminLockScreen(webState.client) {
                     webScope.launch { webAdmin.stop() }
@@ -179,7 +184,7 @@ fun ValnookRoot(
                     Box(Modifier.fillMaxSize()) {
                         // Pages asked for from outside the session's navigation, such as by a notice below.
                         val pageRequests = remember(active.id) { MutableStateFlow<NavKey?>(null) }
-                        SessionRoot(active, loadedSettings, sessions, webAdmin, themeMode, onThemeChange, launchRequests,
+                        SessionRoot(active, loadedSettings, sessions, webAdmin, appearance, onAppearanceChange, launchRequests,
                             pageRequests, onExit)
                         val fxNotice by remember(active.id) { active.graph.fxSync.observeNotice() }
                             .collectAsStateWithLifecycle(null)
@@ -248,13 +253,14 @@ private fun SessionRoot(
     settings: AppSettings,
     sessions: AppSessionManager,
     webAdmin: WebAdminService,
-    themeMode: AppThemeMode,
-    onThemeChange: suspend (AppThemeMode) -> Boolean,
+    appearance: AppearanceSettings,
+    onAppearanceChange: suspend (AppearanceSettings) -> Boolean,
     launchRequests: LaunchRequests,
     pageRequests: MutableStateFlow<NavKey?>,
     onExit: () -> Unit
 ) {
     val graph = active.graph
+    val currentAppearance by rememberUpdatedState(appearance)
     val visibleRoots = settings.navigation.visibleInOrder.map { it.rootKey() }
     val firstRoot = visibleRoots.firstOrNull() ?: SettingsKey
     val initialRoots = remember {
@@ -602,7 +608,7 @@ private fun SessionRoot(
                                     }, { open(ClearDataKey) }, { open(NavigationSettingsKey) }, { open(BackupKey) },
                                     { open(WebAdminKey) },
                                     { open(it.hiddenKey()) }, BuildConfig.VERSION_NAME, BuildConfig.INTERNAL_BUILD_ID,
-                                    BuildConfig.VERSION_CODE, themeMode, onThemeChange, onAbout = { open(AboutKey) },
+                                    BuildConfig.VERSION_CODE, appearance, onAppearance = { open(AppearanceKey) }, onAbout = { open(AboutKey) },
                                     onCardFaces = { open(WalletFaceLibraryKey) },
                                     onReimbursements = if (bills != null) ({ open(ReimbursementsKey) }) else null,
                                     reimbursementSummary = reimbursementText,
@@ -623,7 +629,8 @@ private fun SessionRoot(
                             priceEntries(graph, open, pop)
                             settingsEntries(active, sessions, webAdmin, open, back, pop, appContext, scope, toolbars,
                                 walletOverview.cache, quickEntry, { quickSettings }, { aiFeatures.chatEntry },
-                                { stack.last() }, updateNavigationToolbar, updateFxToolbar)
+                                { stack.last() }, updateNavigationToolbar, updateFxToolbar, { currentAppearance },
+                                onAppearanceChange)
                         })
                 }
             }

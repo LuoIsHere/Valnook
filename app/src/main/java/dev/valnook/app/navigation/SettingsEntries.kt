@@ -28,6 +28,8 @@ import dev.valnook.feature.backup.BillImagesViewModel
 import dev.valnook.feature.encryption.EncryptionScreen
 import dev.valnook.feature.encryption.EncryptionViewModel
 import dev.valnook.feature.settings.AboutScreen
+import dev.valnook.feature.settings.AppearanceScreen
+import dev.valnook.feature.settings.AppearanceSettings
 import dev.valnook.feature.settings.ClearDataScreen
 import dev.valnook.feature.settings.FxSettingsScreen
 import dev.valnook.feature.settings.FxToolbarState
@@ -52,8 +54,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * The pages opened from settings, other than the settings home itself. [quickSettings], [aiChatEntry] and [currentKey]
- * are read when a page draws or a callback runs, so pass getters backed by state.
+ * The pages opened from settings, other than the settings home itself. [quickSettings], [aiChatEntry], [currentKey] and
+ * [appearance] are read when a page draws or a callback runs, so pass getters backed by state.
  */
 internal fun EntryProviderScope<NavKey>.settingsEntries(
     active: ActiveSession,
@@ -72,6 +74,8 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
     currentKey: () -> NavKey,
     onNavigationToolbar: (NavigationToolbarState?) -> Unit,
     onFxToolbar: (FxToolbarState?) -> Unit,
+    appearance: () -> AppearanceSettings,
+    onAppearanceChange: suspend (AppearanceSettings) -> Boolean,
 ) {
     val graph = active.graph
     val demo = active.mode == DataMode.DEMO
@@ -112,6 +116,7 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
     entry<WebAdminKey> {
         WebAdminScreen(pageViewModel { WebAdminViewModel(webAdmin) }, demo)
     }
+    entry<AppearanceKey> { AppearanceScreen(appearance(), onAppearanceChange) }
     entry<NavigationSettingsKey> {
         NavigationSettingsScreen(pageViewModel {
             NavigationSettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle())

@@ -26,8 +26,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dagger.hilt.android.AndroidEntryPoint
-import dev.valnook.app.appearance.ThemePreferences
-import dev.valnook.app.appearance.configurationOverride
+import dev.valnook.app.appearance.applySavedTheme
 import dev.valnook.app.capture.CapturedPictures
 import dev.valnook.app.di.AppGraph
 import dev.valnook.app.di.AppSessionManager
@@ -90,7 +89,7 @@ class ShareActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
-        ThemePreferences(newBase).read().configurationOverride()?.let(::applyOverrideConfiguration)
+        applySavedTheme(newBase)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

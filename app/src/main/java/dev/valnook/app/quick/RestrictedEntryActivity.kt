@@ -7,8 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import dagger.hilt.android.AndroidEntryPoint
-import dev.valnook.app.appearance.ThemePreferences
-import dev.valnook.app.appearance.configurationOverride
+import dev.valnook.app.appearance.applySavedTheme
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.share.EntryRoot
 import dev.valnook.app.share.EntryStart
@@ -28,7 +27,7 @@ class RestrictedEntryActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
-        ThemePreferences(newBase).read().configurationOverride()?.let(::applyOverrideConfiguration)
+        applySavedTheme(newBase)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

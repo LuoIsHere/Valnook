@@ -101,10 +101,3 @@ private fun CaptureCard(onAddTile: () -> Unit) {
     }
 }
 
-/** Small print under a card. */
-@Composable
-private fun Note(text: String, tag: String) {
-    Text(text, Modifier.padding(horizontal = Space.xs).testTag(tag),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-

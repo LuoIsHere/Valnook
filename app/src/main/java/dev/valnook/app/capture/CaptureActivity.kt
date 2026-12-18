@@ -18,8 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.lifecycle.lifecycleScope
 import dev.valnook.app.R
-import dev.valnook.app.appearance.ThemePreferences
-import dev.valnook.app.appearance.configurationOverride
+import dev.valnook.app.appearance.applySavedTheme
 import dev.valnook.app.share.ShareActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,7 +49,7 @@ class CaptureActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
-        ThemePreferences(newBase).read().configurationOverride()?.let(::applyOverrideConfiguration)
+        applySavedTheme(newBase)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
