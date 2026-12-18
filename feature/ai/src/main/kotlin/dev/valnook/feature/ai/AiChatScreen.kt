@@ -78,21 +78,30 @@ fun AiChatScreen(vm: AiChatViewModel, onEdit: (prefill: String, operation: Strin
             onUndo = vm::undo, onOpenBill = onOpenBill, onKeepImages = vm::setKeepImages, onRates = onRates,
             onEditBill = onEditBill?.let { open -> { card: AiDraftCard -> vm.editBill(card, open) } })
     }
-    Column(Modifier.fillMaxSize().testTag("ai-chat")) {
-        val list = rememberLazyListState()
-        // New messages, and the working line, scroll into view.
-        LaunchedEffect(ui.messages.size, ui.typing, ui.pendingShown) {
-            val count = list.layoutInfo.totalItemsCount
-            if (count > 0) list.animateScrollToItem(count - 1)
-        }
-        // Messages that arrive while the page is open come in once; those already there when it opened (or in a
-        // conversation opened from the history) are simply shown, and nothing comes in again on scrolling back.
-        val openedAt = remember { System.currentTimeMillis() }
-        val arrived = remember { mutableSetOf<Long>() }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("ai-chat-messages"), list,
-            // Starts under the title bar's glass; the bottom is the input bar's.
+    val list = rememberLazyListState()
+    // New messages, and the working line, scroll into view.
+    LaunchedEffect(ui.messages.size, ui.typing, ui.pendingShown) {
+        val count = list.layoutInfo.totalItemsCount
+        if (count > 0) list.animateScrollToItem(count - 1)
+    }
+    // Messages that arrive while the page is open come in once; those already there when it opened (or in a
+    // conversation opened from the history) are simply shown, and nothing comes in again on scrolling back.
+    val openedAt = remember { System.currentTimeMillis() }
+    val arrived = remember { mutableSetOf<Long>() }
+    // The input bar floats over the end of the conversation; on an empty page the examples, and a failed save, sit at
+    // its top.
+    FloatingBarPage({ list.underBar() }, bar = {
+        if (ui.messages.isEmpty() && !ui.sending) Examples(vm, ui.features)
+        if (ui.cardFailed) Text(stringResource(R.string.ai_chat_save_failed), Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp).clickable { vm.dismissCardError() }.testTag("ai-chat-save-failed"),
+            color = GlassContent.danger, style = MaterialTheme.typography.bodySmall)
+        val readOnly = ui.readOnly
+        if (readOnly != null) ReadOnlyBar(readOnly, vm, onOpenSettings) else InputBar(ui, vm)
+    }, modifier = Modifier.testTag("ai-chat")) { barHeight ->
+        LazyColumn(Modifier.fillMaxSize().testTag("ai-chat-messages"), list,
+            // Starts under the title bar's glass and runs on under the input bar's.
             contentPadding = PaddingValues(start = 16.dp, top = Space.md + LocalPageTopSpace.current, end = 16.dp,
-                bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                bottom = Space.md + barHeight), verticalArrangement = Arrangement.spacedBy(Space.md)) {
             if (ui.messages.isEmpty() && !ui.sending && pendingElsewhere > 0) item {
                 Box(Modifier.fillMaxWidth().padding(top = Space.lg), contentAlignment = Alignment.Center) {
                     TextButton({ history = true }, Modifier.testTag("ai-chat-pending-elsewhere")) {
@@ -125,13 +134,6 @@ fun AiChatScreen(vm: AiChatViewModel, onEdit: (prefill: String, operation: Strin
                 }
             }
         }
-        // On an empty page, the examples sit just above the box, on the left.
-        if (ui.messages.isEmpty() && !ui.sending) Examples(vm, ui.features)
-        if (ui.cardFailed) Text(stringResource(R.string.ai_chat_save_failed), Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp).clickable { vm.dismissCardError() }.testTag("ai-chat-save-failed"),
-            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        val readOnly = ui.readOnly
-        if (readOnly != null) ReadOnlyBar(readOnly, vm, onOpenSettings) else InputBar(ui, vm)
     }
     if (history) HistorySheet(ui, vm) { history = false }
 }
@@ -199,7 +201,7 @@ private fun rememberAvatars(): Avatars {
 private fun Examples(vm: AiChatViewModel, features: AiFeatures) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("ai-chat-examples")) {
         Text(stringResource(R.string.ai_chat_examples), style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = GlassContent.quiet)
         val bookkeeping = listOf(R.string.ai_chat_example_1, R.string.ai_chat_example_2, R.string.ai_chat_example_3)
         buildList {
             if (features.billChat) addAll(if (features.balances) bookkeeping.take(2) else bookkeeping)
@@ -379,9 +381,9 @@ private fun InputBar(ui: AiChatUi, vm: AiChatViewModel) {
         vm.addPictures(uris.map { uri -> suspend { BillImageCodec.prepare(resolver, uri) } })
     }
     fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    // Clear of the system bar. The page already ends above the keyboard, which takes up the bar's share as it rises,
-    // so the bar stays put through the keyboard's animation. This is a sub-page: no floating navigation below it.
-    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+    // The floating bar keeps it clear of the system bar. The page already ends above the keyboard, which takes up the
+    // bar's share as it rises, so the bar stays put through the keyboard's animation.
+    Column(Modifier.fillMaxWidth()
         .testTag("ai-chat-input-bar").padding(start = 16.dp, end = 16.dp, top = Space.sm, bottom = Space.sm),
         verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         if (ui.pictures.isNotEmpty() || ui.picturesWorking > 0) LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -402,14 +404,14 @@ private fun InputBar(ui: AiChatUi, vm: AiChatViewModel) {
             if (ui.picturesWorking > 0) item { Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } }
         }
-        if (ui.pictureFailed) Text(stringResource(R.string.ai_chat_picture_failed), color = MaterialTheme.colorScheme.error,
+        if (ui.pictureFailed) Text(stringResource(R.string.ai_chat_picture_failed), color = GlassContent.danger,
             style = MaterialTheme.typography.bodySmall)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             if (ui.features.pictures) {
                 val label = stringResource(R.string.ai_chat_pictures)
                 IconButton({ if (AiNotices.picturesSeen(context)) pick() else notice = true }, enabled = room > 0 && !ui.sending,
                     modifier = Modifier.semantics { contentDescription = label }.testTag("ai-chat-add-pictures")) {
-                    FaIcon(FaIcons.image, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                    FaIcon(FaIcons.image, null, Modifier.size(20.dp), GlassContent.quiet)
                 }
             }
             ValnookTextField(ui.input, vm::setInput, Modifier.weight(1f), placeholder = stringResource(when {
@@ -428,7 +430,7 @@ private fun InputBar(ui: AiChatUi, vm: AiChatViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             ThinkingSwitch(ui, vm)
             Text(stringResource(R.string.ai_disclaimer), Modifier.weight(1f).testTag("ai-disclaimer"),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = MaterialTheme.typography.labelSmall, color = GlassContent.quiet)
         }
     }
     if (notice) PictureNotice({ notice = false }) { AiNotices.markPicturesSeen(context); notice = false; pick() }
@@ -440,21 +442,21 @@ private fun InputBar(ui: AiChatUi, vm: AiChatViewModel) {
  */
 @Composable
 private fun ReadOnlyBar(readOnly: AiReadOnly, vm: AiChatViewModel, onOpenSettings: (() -> Unit)?) {
-    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+    Column(Modifier.fillMaxWidth()
         .testTag("ai-chat-read-only").padding(start = 16.dp, end = 16.dp, top = Space.sm, bottom = Space.sm),
         verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Text(stringResource(when (readOnly) {
             AiReadOnly.BALANCES_OFF -> R.string.ai_chat_read_only
             AiReadOnly.OTHER_ADDRESS -> R.string.ai_chat_read_only_address
         }), Modifier.testTag("ai-chat-read-only-text"), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = GlassContent.quiet)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             PrimaryButton(stringResource(R.string.ai_chat_new), vm::newConversation, Modifier.testTag("ai-chat-read-only-new"))
             if (readOnly == AiReadOnly.BALANCES_OFF && onOpenSettings != null) SecondaryButton(
                 stringResource(R.string.ai_chat_turn_on_query), onOpenSettings, Modifier.testTag("ai-chat-read-only-turn-on"))
         }
         Text(stringResource(R.string.ai_disclaimer), Modifier.testTag("ai-disclaimer"),
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            style = MaterialTheme.typography.labelSmall, color = GlassContent.quiet)
     }
 }
 

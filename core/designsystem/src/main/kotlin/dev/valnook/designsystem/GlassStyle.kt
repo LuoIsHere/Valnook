@@ -23,8 +23,11 @@ val LocalGlassStyle = staticCompositionLocalOf { GlassStyle.Classic }
  */
 internal val LocalOnLiquidGlass = staticCompositionLocalOf { false }
 
-/** The colours of what lies on a glass surface, for both styles. */
-internal object GlassContent {
+/**
+ * The colours of what lies on a glass surface, for both styles. The glass controls use them for their own content; a
+ * page uses them for what it lays on a bar a control gives it, such as the bar of a [FloatingBarPage].
+ */
+object GlassContent {
     /**
      * The items that are not the chosen one. On liquid glass they are as strong as the chosen one: the glass keeps
      * the full text colour readable over any page, and no weaker one.
@@ -41,7 +44,10 @@ internal object GlassContent {
             if (LocalOnLiquidGlass.current) it.copy(alpha = 0.6f) else it
         }
 
-    /** A destructive action, such as delete. On liquid glass the red would sink into a dark page under light glass. */
+    /**
+     * A destructive action or a failure, such as delete or a save that failed. On liquid glass the red would sink into
+     * a dark page under light glass; the words say it there.
+     */
     val danger: Color
         @Composable get() = MaterialTheme.colorScheme.run { if (LocalOnLiquidGlass.current) onSurface else error }
 }

@@ -150,6 +150,34 @@ class AiChatUiTest {
         screen.assertAbove(rule, "chat-newest-message", newest)
     }
 
+    /**
+     * The conversation runs on under the input bar: at its end the newest message rests above the bar, which is
+     * clear; scrolled back, what goes under the bar shows through its glass.
+     */
+    @Test fun the_conversation_runs_on_under_the_input_bar() {
+        openChat()
+        repeat(3) { turn ->
+            drafts("合成回复 $turn", """{"type":"EXPENSE","amount":"1$turn","currency":"CNY","category_id":${category("food")},
+                "account_id":$cashId,"note":"合成午餐 $turn"}""")
+            send("合成午餐 1$turn 元")
+            await("message $turn") { rule.onAllNodes(hasText("合成午餐 $turn"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        }
+        // Down to the end by hand, as a reader would: a card that grows after it comes in is not followed. The
+        // swipes start above the bar, which takes the touches on it.
+        val messages = rule.onNodeWithTag("ai-chat-messages")
+        repeat(3) { messages.performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.1f) } }
+        rule.waitForIdle()
+        val bar = rule.onNodeWithTag("ai-chat-input-bar").fetchSemanticsNode().boundsInRoot
+        assertTrue("the list runs on under the bar", messages.fetchSemanticsNode().boundsInRoot.bottom >= bar.bottom - 1f)
+        val newest = rule.onNode(hasText("合成午餐 2"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("newest=$newest bar=$bar", newest.bottom <= bar.top + 1f)
+        rule.onNodeWithTag("floating-bar-background").assertDoesNotExist()
+        messages.performTouchInput { swipeDown(startY = height * 0.3f, endY = height * 0.55f) }
+        await("glass under the bar", 5_000) {
+            rule.onAllNodesWithTag("floating-bar-background").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun a_rate_the_user_gives_is_used_for_that_bill_and_checked_against_the_app_rate() {
         runBlocking {
             val settings = graph.settings.observeSettings().first()
