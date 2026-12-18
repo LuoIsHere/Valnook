@@ -5,6 +5,7 @@ import dev.valnook.domain.ai.AiDistributionBy
 import dev.valnook.domain.ai.AiQueryCall
 import dev.valnook.domain.ai.AiQueryGroup
 import dev.valnook.domain.ai.AiQuerySort
+import dev.valnook.domain.ai.AiQueryTag
 import dev.valnook.domain.calculation.AssetDistribution
 import dev.valnook.domain.calculation.DistributionPart
 import dev.valnook.domain.fx.FxContext
@@ -288,5 +289,42 @@ class AiQueriesTest {
         val none = AiQueryRunner(categories, accounts, english = true).cycles(all, emptyList())
         assertTrue(none.text.endsWith("No credit cards with a statement day match."))
         assertEquals(0, none.rows)
+    }
+
+    @Test fun tags_filter_and_group_by_name_and_a_bill_counts_in_each_of_its_tags() {
+        val tags = listOf(BillTag(5, "Trip", "blue", 5, false, 1), BillTag(3, "Client", "green", 3, false, 1),
+            BillTag(7, "Old", "grey", 7, true, 1))
+        val tagged = BillCounting(listOf(
+            bill(BillType.EXPENSE, 10_000, "2026-11-03", 2, note = "Synthetic flight").copy(tagIds = listOf(5, 3)),
+            bill(BillType.EXPENSE, 5_000, "2026-11-04", 2, refunded = 2_000, note = "Synthetic hotel").copy(tagIds = listOf(5)),
+            bill(BillType.EXPENSE, 2_000, "2026-11-05", 1, note = "Synthetic bread"),
+            bill(BillType.INCOME, 50_000, "2026-11-06", 3).copy(tagIds = listOf(5)),
+        ), rates, zone)
+        val withTags = AiQueryRunner(categories, accounts, english = true, tags = tags)
+        val byTag = withTags.run(AiQueryCall(true, BillType.EXPENSE, from, to, AiQueryGroup.TAG), tagged).text
+        // The total counts each bill once; the groups say they may add up to more, and bills without tags come last.
+        assertTrue(byTag, byTag.contains("Total: 150.00 (3 bills)\nA bill can have several tags, so the groups may add up to more than the total."))
+        assertTrue(byTag, byTag.contains("\"Trip\" | 130.00 | 2\n\"Client\" | 100.00 | 1\nno tag | 20.00 | 1"))
+        val trip = AiQueryTag(5, "Trip")
+        assertTrue(withTags.run(AiQueryCall(true, BillType.EXPENSE, from, to, tags = listOf(trip)), tagged).text
+            .contains(", tag \"Trip\", in CNY at each bill's own day's rate, net of refunds.\nTotal: 130.00 (2 bills)"))
+        val list = withTags.run(AiQueryCall(false, BillType.EXPENSE, from, to), tagged).text
+        assertTrue(list, list.contains("| in CNY, net of refunds | tags | note"))
+        assertTrue(list, list.contains("| 100.00 | Client, Trip | Synthetic flight"))
+        assertTrue(list, list.contains("| 20.00 | none | Synthetic bread"))
+
+        val names = AiQueryReader(categories, accounts, tags = tags)
+        fun read(arguments: String) = names.read(AiQueryTools.SUMMARY, """{"bill_type":"EXPENSE","from":"2026-11-01","to":"2026-11-30",$arguments}""")
+        // Case, full width and a leading "#" aside; a hidden tag can still be asked about.
+        assertEquals(listOf(trip), read(""""tags":["#trip","ＴＲＩＰ"]""").tags)
+        assertEquals(listOf(AiQueryTag(7, "Old")), read(""""tags":"old"""").tags)
+        assertEquals(AiQueryGroup.TAG, read(""""group_by":"tag"""").group)
+        fun error(reader: AiQueryReader, arguments: String) = try {
+            reader.read(AiQueryTools.SUMMARY, """{"bill_type":"EXPENSE","from":"2026-11-01","to":"2026-11-30",$arguments}"""); null
+        } catch (e: AiQueryError) { e.message }
+        assertEquals("No tag is named \"Holiday\". The user's tags: Client, Trip. Use one of them, or ask the user which they mean.",
+            error(names, """"tags":["Trip","Holiday"]"""))
+        assertEquals("The user has no tags; leave tags out.", error(reader, """"tags":["Trip"]"""))
+        assertEquals("group_by TAG: the user has no tags.", error(reader, """"group_by":"TAG""""))
     }
 }

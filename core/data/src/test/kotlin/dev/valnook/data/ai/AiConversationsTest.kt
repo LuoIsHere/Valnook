@@ -6,6 +6,7 @@ import dev.valnook.domain.ai.AiQueryCall
 import dev.valnook.domain.ai.AiQueryGroup
 import dev.valnook.domain.ai.AiQueryRecord
 import dev.valnook.domain.ai.AiQuerySort
+import dev.valnook.domain.ai.AiQueryTag
 import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillType
 import kotlinx.serialization.json.*
@@ -134,5 +135,24 @@ class AiConversationsTest {
         // A query stored with one account before account_ids reads as that account.
         val older = AiConversations.encodeQuery(call.copy(accountIds = emptyList())).let { JsonObject(it + ("account" to JsonPrimitive(4))) }
         assertEquals(call.copy(accountIds = listOf(4)), AiConversations.decodeQuery(older))
+    }
+
+    @Test fun tags_survive_storing_and_a_waiting_draft_tells_the_model_which_it_has_now() {
+        val draft = AiBillDraft(BillType.EXPENSE, 1200, "CNY", occurredAt = LocalDateTime.of(2026, 11, 1, 9, 0),
+            tagIds = listOf(5, 3))
+        assertEquals(draft, AiConversations.decodeDraft(AiConversations.encodeDraft(draft)))
+        // A draft stored before tags has none.
+        assertEquals(emptyList<Long>(), AiConversations.decodeDraft(AiConversations.encodeDraft(draft.copy(tagIds = emptyList())))!!.tagIds)
+        val waiting = draft(1, "d1", "PENDING").copy(payload = AiConversations.encodeDraft(draft))
+        val bare = draft(1, "d2", "PENDING").copy(payload = AiConversations.encodeDraft(draft.copy(tagIds = emptyList())))
+        assertEquals("Drafts d1 waiting for the user to confirm; tags now: 5, 3; pass its draft_id to change it; " +
+            "d2 waiting for the user to confirm; tags now: none; pass its draft_id to change it.",
+            AiConversations.status(listOf(waiting, bare), tags = true))
+        // Without tags offered, the state reads as before.
+        assertEquals("Drafts d1 waiting for the user to confirm; pass its draft_id to change it.",
+            AiConversations.status(listOf(waiting)))
+        val call = AiQueryCall(true, BillType.EXPENSE, LocalDate.parse("2026-11-01"), LocalDate.parse("2026-11-30"),
+            AiQueryGroup.TAG, tags = listOf(AiQueryTag(5, "Trip")))
+        assertEquals(call, AiConversations.decodeQuery(AiConversations.encodeQuery(call)))
     }
 }

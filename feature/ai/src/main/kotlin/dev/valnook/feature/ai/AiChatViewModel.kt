@@ -7,6 +7,7 @@ import dev.valnook.domain.ai.*
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillImageRules
+import dev.valnook.domain.model.BillTag
 import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.repository.BillAccountChoice
 import dev.valnook.domain.repository.BillImageLibrary
@@ -60,6 +61,8 @@ data class AiChatUi(
     val lostPictures: Set<String> = emptySet(),
     /** The bill query the reply on its way waits on. */
     val querying: AiQueryCall? = null,
+    /** Every bill tag, hidden ones too, for the cards' tags. */
+    val tags: Map<Long, BillTag> = emptyMap(),
 ) {
     /** The pending copy shows until the stored message with its key is in the list. */
     val pendingShown: Boolean get() = pending != null &&
@@ -112,9 +115,12 @@ class AiChatViewModel(
         val lostPictures: Set<String> = emptySet())
 
     private val messages = conversation.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else assistant.observeMessages(id) }
-    private val choices = combine(bills.observeCategories(), bills.observeAccountChoices()) { c, a ->
-        c.associateBy { it.id } to a.associateBy { it.cashAccountId }
+    private val choices = combine(bills.observeCategories(), bills.observeAccountChoices(), bills.observeTags()) { c, a, t ->
+        Choices(c.associateBy { it.id }, a.associateBy { it.cashAccountId }, t.associateBy { it.id })
     }
+
+    private data class Choices(val categories: Map<Long, BillCategory>, val accounts: Map<Long, BillAccountChoice>,
+        val tags: Map<Long, BillTag>)
 
     /** The cards that record what was shared here: those answering it, and later ones that still carry its pictures. */
     private val shareCards = mutableSetOf<Long>()
@@ -127,13 +133,13 @@ class AiChatViewModel(
     val state: StateFlow<AiChatUi> = combine(
         combine(conversation, local, messages, assistant.observeQuerying()) { id, l, m, q -> Page(id, l, m, q) },
         service.observeFeatures(), service.observeSettings(), choices, assistant.observeConversations(),
-    ) { (id, l, m, q), features, settings, (categories, accounts), all ->
+    ) { (id, l, m, q), features, settings, (categories, accounts, tags), all ->
         val conversations = if (restricted) all.filter { it.id == id } else all
         AiChatUi(l.loaded, id, conversations.firstOrNull { it.id == id }?.title, m, l.sending, l.input, l.pictures,
             l.picturesWorking, l.pictureFailed, features, settings.connection.host, categories, accounts, conversations,
             l.busyCards, l.cardError, l.cardFailed, settings.userNickname, settings.aiNickname, l.money, l.sending && l.stored,
             l.pending, l.keys, features.thinkingAvailable, features.thinkingAvailable && (l.thinking ?: features.thinking),
-            l.goneBills, l.lostPictures, q?.takeIf { l.sending && it.conversationId == id }?.call)
+            l.goneBills, l.lostPictures, q?.takeIf { l.sending && it.conversationId == id }?.call, tags)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AiChatUi())
 
     init {
@@ -432,6 +438,11 @@ class AiChatViewModel(
                 updateLocal { it.copy(cardFailed = true) }
             }
         }
+    }
+
+    /** Takes [tagId] off a waiting card; the model hears it with the drafts' state, so it does not put it back. */
+    fun removeTag(card: AiDraftCard, tagId: Long) {
+        viewModelScope.launch { runCatching { assistant.setDraftTags(card.id, card.draft.tagIds - tagId) } }
     }
 
     fun setKeepImages(card: AiDraftCard, keep: Boolean) {

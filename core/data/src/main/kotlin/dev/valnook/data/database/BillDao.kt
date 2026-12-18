@@ -4,7 +4,8 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 /** A sub-account with what the bill account picker shows; credit fields are null for savings sub-accounts. */
-data class BillHabitRow(val note: String, val category_id: Long, val at: Long)
+/** [bill_id]: the latest bill with the note, whose category (and tags) it gives. */
+data class BillHabitRow(val note: String, val category_id: Long, val at: Long, val bill_id: Long = 0)
 
 data class BillAccountRow(
     val id: Long,
@@ -32,6 +33,9 @@ data class BillAccountRow(
 
 /** A sub-account's latest bill, paying or receiving. */
 data class AccountUseRow(val id: Long, val last_ms: Long)
+
+/** When a tag was last put on a bill. */
+data class TagUseRow(val id: Long, val last_ms: Long)
 
 /** Pictures bills hold that are only on this device, and those only in OneDrive. */
 data class BillImageCounts(val not_uploaded: Int, val only_in_cloud: Int, val on_device: Int, val missing: Int)
@@ -293,10 +297,19 @@ interface BillDao {
     suspend fun lastUsedCashAccountId(): Long?
 
     /** The newest distinct notes of expenses and income with the category of their latest use, for AI hints. */
-    @Query("""SELECT note, COALESCE(sub_category_id, category_id) AS category_id, MAX(created_at_ms) AS at FROM bill_entries
-        WHERE is_deleted=0 AND note<>'' AND category_id IS NOT NULL AND type IN ('EXPENSE','INCOME')
+    @Query("""SELECT note, COALESCE(sub_category_id, category_id) AS category_id, MAX(created_at_ms) AS at, id AS bill_id
+        FROM bill_entries WHERE is_deleted=0 AND note<>'' AND category_id IS NOT NULL AND type IN ('EXPENSE','INCOME')
         GROUP BY note ORDER BY at DESC LIMIT :limit""")
     suspend fun recentHabits(limit: Int): List<BillHabitRow>
+
+    /** The tags of [billIds], expenses, income and transfers (a refund has none of its own). */
+    @Query("SELECT bill_id, tag_id FROM bill_tag_links WHERE bill_id IN (:billIds) ORDER BY bill_id, tag_id")
+    suspend fun tagLinksOf(billIds: List<Long>): List<BillTagLinkEntity>
+
+    /** When each tag was last put on a bill still there, by when the bill was recorded. */
+    @Query("""SELECT l.tag_id AS id, MAX(b.created_at_ms) AS last_ms FROM bill_tag_links l
+        JOIN bill_entries b ON b.id=l.bill_id WHERE b.is_deleted=0 GROUP BY l.tag_id""")
+    suspend fun tagLastUse(): List<TagUseRow>
 
     @Query("SELECT MIN(occurred_at_ms) FROM bill_entries WHERE is_deleted=0")
     fun observeFirstBillAt(): Flow<Long?>

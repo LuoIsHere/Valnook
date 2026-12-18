@@ -180,17 +180,19 @@ class RoomAiAssistant(
             (runCatching { AiJson.format.parseToJsonElement(row.image) }.getOrNull() as? JsonObject)?.let(AiConversations::decodeImage)
         }
         val jpegs = images.mapNotNull { pictures.forModel(it.key) }
-        val history = AiConversations.history(messages.filter { it.id < user.id }, drafts, counts, dao.querySteps(conversationId))
         // A share is always bookkeeping: thinking off and the draft tool required, as before it joined the chat.
         val shared = user.shared
         val thinking = !shared && context.features.thinkingAvailable && (asked ?: context.features.thinking)
-        val words = (if (shared) AiPrompt.SHARE_INTRO + "\n\n" else "") + AiConversations.userText(user.text, jpegs.size, earlier = false)
-        val sent = (history + AiConversations.userMessage(words, jpegs)).toMutableList()
         val bills = shared || context.features.billChat
         // One switch for both: the request offers no query tools, and a query asked for anyway is not run.
         val asks = !shared && allowQueries && context.features.query && queries != null
         val balances = asks && context.features.balances
-        val system = context.system(english(), bills, asks, balances)
+        val tags = context.tags(bills, asks)
+        val history = AiConversations.history(messages.filter { it.id < user.id }, drafts, counts, dao.querySteps(conversationId),
+            tags = tags.drafts)
+        val words = (if (shared) AiPrompt.SHARE_INTRO + "\n\n" else "") + AiConversations.userText(user.text, jpegs.size, earlier = false)
+        val sent = (history + AiConversations.userMessage(words, jpegs)).toMutableList()
+        val system = context.system(english(), bills, asks, balances, tags)
         val timeout = when { thinking -> AiRules.TIMEOUT_THINKING_MS; jpegs.isNotEmpty() -> AiRules.TIMEOUT_IMAGE_MS; else -> AiRules.TIMEOUT_TEXT_MS }
         val source = if (shared) "SHARE" else "CHAT"
         val round = Round()
@@ -207,9 +209,9 @@ class RoomAiAssistant(
                 // Queries used up: one more request without tools, to answer from what was found.
                 val toolsOff = asks && steps.size >= AiRules.QUERY_STEPS
                 fun body() = AiPrompt.chatRequest(system, sent, thinking, bills, asks, force, toolsOff,
-                    afterQuery = steps.isNotEmpty(), balances = balances)
+                    afterQuery = steps.isNotEmpty(), balances = balances, tags = tags)
                 // Pictures and shares are read for the currency they show.
-                val (next, calls) = askForDrafts(context, round, currencyExpected = shared || jpegs.isNotEmpty()) { key ->
+                val (next, calls) = askForDrafts(context, round, currencyExpected = shared || jpegs.isNotEmpty(), tags) { key ->
                     try { client.chat(context.settings.connection, key, body(), thinking, timeout) }
                     catch (error: AiException) {
                         // Some services refuse a required tool; asking without that is the next best thing.
@@ -243,7 +245,7 @@ class RoomAiAssistant(
             // An answer written after queries says what its earlier drafts were itself; their own words would repeat it.
             val words = (if (reply.content.isBlank()) made else lastCalls).map { it.message }
             store(conversationId, reply, made, round, images, drafts, source, context.settings.defaultKeepImages, steps, words,
-                balanceAddress = context.settings.connection.baseUrl.takeIf { touchedBalances })
+                balanceAddress = context.settings.connection.baseUrl.takeIf { touchedBalances }, tagsSet = tags.drafts)
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) { storeError(conversationId, null, round, source) }
             throw cancelled
@@ -297,10 +299,10 @@ class RoomAiAssistant(
      * Returns the reply and its readable draft calls. A reply the output limit cut short is not asked for again, as
      * the same limit would cut it again; one with neither words nor drafts is an error, not an answer.
      */
-    private suspend fun askForDrafts(context: Context, round: Round, currencyExpected: Boolean,
+    private suspend fun askForDrafts(context: Context, round: Round, currencyExpected: Boolean, tags: AiTagOffer,
         call: suspend (String?) -> AiReply): Pair<AiReply, List<AiDraftCall>> {
         val key = savedKey()
-        val reader = context.reader(currencyExpected)
+        val reader = context.reader(currencyExpected, tags)
         repeat(AiRules.FORMAT_RETRIES + 1) {
             val started = clock.millis()
             val reply = call(key)
@@ -319,11 +321,12 @@ class RoomAiAssistant(
     /**
      * [keepImages]: whether a new card starts with its pictures kept; one taking over a waiting card's keeps its choice.
      * [balanceAddress]: the base URL the answer looked up balances through, which marks the conversation.
+     * [tagsSet]: the model could set tags; when it could not, a draft taking over a waiting card keeps that card's.
      */
     private suspend fun store(conversationId: Long, reply: AiReply, calls: List<AiDraftCall>, round: Round,
         images: List<BillImage>, before: List<AiDraftEntity>, source: String, keepImages: Boolean,
         steps: List<AiQueryStepEntity> = emptyList(), words: List<String> = calls.map { it.message },
-        balanceAddress: String? = null) {
+        balanceAddress: String? = null, tagsSet: Boolean = false) {
         val now = clock.millis()
         val latest = before.groupBy { it.label }.mapValues { (_, rows) -> rows.maxBy { it.id } }
         val proposed = calls.flatMap { it.drafts }
@@ -347,13 +350,16 @@ class RoomAiAssistant(
                 val oldPictures = old?.takeIf { it.state == AiDraftState.PENDING.name }?.let { AiConversations.decodeImages(it.images) }.orEmpty()
                 val cardPictures = ownPictures.ifEmpty { oldPictures }
                 val keeps = if (ownPictures.isEmpty() && old?.state == AiDraftState.PENDING.name) old.keep_images else keepImages
+                val waiting = old?.takeIf { it.state == AiDraftState.PENDING.name }
+                val stored = if (tagsSet || waiting == null) draft
+                    else draft.copy(tagIds = AiConversations.decodeDraft(waiting.payload)?.tagIds.orEmpty())
                 val newLabel = if (old?.state == AiDraftState.PENDING.name) {
                     dao.setDraftState(old.id, AiDraftState.REPLACED.name, null, old.operation_id)
                     released += oldPictures.map { it.key }
                     old.label
                 } else AiConversations.nextLabel(before, fresh++)
                 dao.insertDraft(AiDraftEntity(conversation_id = conversationId, message_id = messageId, label = newLabel,
-                    payload = AiConversations.encodeDraft(draft), state = AiDraftState.PENDING.name, bill_id = null,
+                    payload = AiConversations.encodeDraft(stored), state = AiDraftState.PENDING.name, bill_id = null,
                     operation_id = UUID.randomUUID().toString(), images = AiConversations.encodeImages(cardPictures),
                     keep_images = keeps))
                 pinned += cardPictures.map { it.key }
@@ -405,6 +411,13 @@ class RoomAiAssistant(
     }
 
     override suspend fun setKeepImages(cardId: Long, keep: Boolean) = dao.setKeepImages(cardId, keep)
+
+    override suspend fun setDraftTags(cardId: Long, tagIds: List<Long>) {
+        val card = dao.draft(cardId) ?: return
+        if (card.state != AiDraftState.PENDING.name) return
+        val draft = AiConversations.decodeDraft(card.payload) ?: return
+        dao.setDraftContent(cardId, AiConversations.encodeDraft(draft.copy(tagIds = tagIds.distinct())), card.images)
+    }
 
     override suspend fun matchBill(cardId: Long, draft: AiBillDraft, images: List<BillImage>?) {
         val card = dao.draft(cardId) ?: return
@@ -463,23 +476,24 @@ class RoomAiAssistant(
     private suspend fun context(sentAtMs: Long): Context {
         val settings = service.observeSettings().first()
         val choices = db.withAccountUse(service.observeChoices().first())
-        val habits = if (settings.sendHabits) db.bills().recentHabits(AiRules.HABITS).map { AiHabit(it.note, it.category_id) }
-            else emptyList()
         return Context(settings, service.observeFeatures().first(), choices, db.overview().settings()?.base_currency,
-            habits, Instant.ofEpochMilli(sentAtMs).atZone(clock.zone).toLocalDateTime().withSecond(0).withNano(0))
+            db.aiHabits(settings), db.tagLastUse(settings, choices),
+            Instant.ofEpochMilli(sentAtMs).atZone(clock.zone).toLocalDateTime().withSecond(0).withNano(0))
     }
 
     /** Everything one request is built from, read once so the prompt and the checks of its reply agree. */
     private class Context(val settings: AiSettings, val features: AiFeatures, val choices: AiChoices, val base: String?,
-        val habits: List<AiHabit>, val now: LocalDateTime) {
-        fun system(english: Boolean, bills: Boolean, queries: Boolean, balances: Boolean) =
-            AiPrompt.system(settings, choices.categories, choices.accounts, now, base, english, habits, bills, queries, balances)
+        val habits: List<AiHabit>, val tagUse: Map<Long, Long>, val now: LocalDateTime) {
+        fun tags(bills: Boolean, queries: Boolean) = AiPrompt.tagOffer(settings, choices.tags, tagUse, bills, queries)
+        fun system(english: Boolean, bills: Boolean, queries: Boolean, balances: Boolean, tags: AiTagOffer) =
+            AiPrompt.system(settings, choices.categories, choices.accounts, now, base, english, habits, bills, queries, balances,
+                tags)
         fun queryReader() = AiQueryReader(choices.categories, AiPrompt.sentAccounts(choices.accounts), now.toLocalDate(),
-            features.balances, base)
+            features.balances, base, choices.tags)
         fun queryRunner(english: Boolean) =
-            AiQueryRunner(choices.categories, AiPrompt.sentAccounts(choices.accounts), english, features.balances)
-        fun reader(currencyExpected: Boolean) = AiDraftReader(settings, choices.categories,
-            AiPrompt.sentAccounts(choices.accounts), choices.accounts, now, base, currencyExpected)
+            AiQueryRunner(choices.categories, AiPrompt.sentAccounts(choices.accounts), english, features.balances, choices.tags)
+        fun reader(currencyExpected: Boolean, tags: AiTagOffer) = AiDraftReader(settings, choices.categories,
+            AiPrompt.sentAccounts(choices.accounts), choices.accounts, now, base, currencyExpected, tags.sent.map { it.id }.toSet())
     }
 
     /** Tokens and calls of one round so far. */

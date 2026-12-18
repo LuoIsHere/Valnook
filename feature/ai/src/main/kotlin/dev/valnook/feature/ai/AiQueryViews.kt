@@ -49,6 +49,8 @@ sealed interface AiStatsTarget {
     data class Category(val categoryId: Long, val expense: Boolean, val month: YearMonth) : AiStatsTarget
     data class Day(val date: LocalDate) : AiStatsTarget
     data class Month(val expense: Boolean, val month: YearMonth) : AiStatsTarget
+    /** One tag's page over [month]. */
+    data class Tag(val tagId: Long, val month: YearMonth) : AiStatsTarget
     /** The assets tab, where today's distribution shows. */
     data object Assets : AiStatsTarget
 }
@@ -65,8 +67,10 @@ private fun statsTarget(call: AiQueryCall, categories: Map<Long, BillCategory>):
     if (call.distribution != null) return AiStatsTarget.Assets
     // Billing cycles are on a card's own page, not in the statistics; balances and cash plans have no page there.
     if (call.cycles || call.balances || call.balanceChanges || call.cashPlanDays != null) return null
-    if (call.from == call.to) return AiStatsTarget.Day(call.from)
     val month = YearMonth.from(call.from)
+    // One tag's bills are on that tag's page, which goes by month too.
+    if (YearMonth.from(call.to) == month) call.tags.singleOrNull()?.let { return AiStatsTarget.Tag(it.id, month) }
+    if (call.from == call.to) return AiStatsTarget.Day(call.from)
     if (YearMonth.from(call.to) != month) return null
     val category = call.categoryId?.let(categories::get)
     val expense = when (call.type) {
@@ -152,11 +156,13 @@ fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts
         AiQueryGroup.DAY -> R.string.ai_query_by_day
         AiQueryGroup.ACCOUNT -> R.string.ai_query_by_sub_account
         AiQueryGroup.MAIN_ACCOUNT -> R.string.ai_query_by_main_account
+        AiQueryGroup.TAG -> R.string.ai_query_by_tag
     }?.let { parts += stringResource(it) }
     if (!call.summary && call.sort == AiQuerySort.AMOUNT_DESC) parts += stringResource(R.string.ai_query_by_amount)
     call.categoryId?.let { id -> categories[id]?.name(english)?.takeIf { it.isNotBlank() }?.let(parts::add) }
     aiQueryAccounts(call.accountIds, accounts, english)?.let(parts::add)
     if (call.keyword.isNotEmpty()) parts += stringResource(R.string.ai_query_keyword, call.keyword)
+    call.tags.forEach { parts += stringResource(R.string.ai_query_tag, it.name) }
     if (call.shortened) parts += stringResource(R.string.ai_query_shortened)
     return parts.joinToString(" · ")
 }

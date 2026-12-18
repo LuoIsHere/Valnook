@@ -51,6 +51,7 @@ internal fun EntryProviderScope<NavKey>.aiEntries(graph: AppGraph, open: (NavKey
                     is AiStatsTarget.Category -> BillStatsCategoryKey(target.categoryId, target.expense, target.month.toString())
                     is AiStatsTarget.Day -> BillsDayKey(target.date.toString())
                     is AiStatsTarget.Month -> BillStatsMonthKey(target.expense, target.month.toString())
+                    is AiStatsTarget.Tag -> BillTagStatsKey(target.tagId, target.month.toString())
                     // A page of its own, which opens on the assets tab.
                     AiStatsTarget.Assets -> HiddenStatisticsKey
                 })

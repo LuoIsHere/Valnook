@@ -4,6 +4,7 @@ import dev.valnook.domain.ai.AiAccountChoice
 import dev.valnook.domain.ai.AiSettings
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
+import dev.valnook.domain.model.BillTag
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -76,7 +77,7 @@ class AiPromptTest {
 
     @Test fun accounts_are_matched_by_both_parts_of_their_names() {
         val rules = AiPrompt.fixedRules(AiSettings(), english = true)
-        assertTrue(rules.contains("Rules v13:"))
+        assertTrue(rules.contains("Rules v14:"))
         assertTrue(rules.contains("compare their words with both parts of each name"))
         assertTrue(rules.contains("several sub-accounts of one account, pick the one in the currency paid, then one marked frequent"))
         assertTrue(rules.contains("tell them apart by the account part, then prefer frequent"))
@@ -178,5 +179,65 @@ class AiPromptTest {
         assertTrue(noQueries.contains("Never give investment or financial advice."))
         assertEquals(on.substringAfter("Rules v13:").lines().size,
             AiPrompt.system(AiSettings(query = true), categories, accounts, at, "CNY", english = true).substringAfter("Rules v13:").lines().size + 6)
+    }
+
+    private fun tag(id: Long, name: String, hidden: Boolean = false, order: Long = id) = BillTag(id, name, "blue", order, hidden, 1)
+    private val tags = listOf(tag(5, "Trip"), tag(3, "Client"), tag(7, "Old", hidden = true))
+    private val at = LocalDateTime.of(2026, 11, 14, 8, 30)
+    private fun request(settings: AiSettings, tags: List<BillTag>, habits: List<AiHabit> = emptyList(), queries: Boolean = false): String {
+        val offer = AiPrompt.tagOffer(settings, tags, emptyMap(), bills = true, queries = queries)
+        val system = AiPrompt.system(settings, categories, accounts, at, "CNY", english = true, habits, true, queries, false, offer)
+        return AiPrompt.chatRequest(system, emptyList(), false, bills = true, queries = queries, tags = offer).toString()
+    }
+
+    @Test fun without_tags_or_the_switch_a_request_is_as_before_and_never_names_a_tag() {
+        val habits = listOf(AiHabit("Synthetic coffee", 12, listOf(5)))
+        val before = request(AiSettings(sendHabits = true), emptyList(), habits)
+        // No tags at all: the switch adds nothing, not even a word on tags.
+        assertEquals(before, request(AiSettings(sendHabits = true, autoTag = true), emptyList(), habits))
+        assertFalse(Regex("\\btag", RegexOption.IGNORE_CASE).containsMatchIn(before))
+        // Tags but the switch off: no names and no tag_ids, only that drafts cannot take them.
+        val off = request(AiSettings(sendHabits = true), tags, habits)
+        assertFalse(off.contains("Trip"))
+        assertFalse(off.contains("tag_ids"))
+        assertTrue(off.contains("You cannot set tags on drafts"))
+        assertTrue(off.contains("Synthetic coffee -> 12\\n"))
+    }
+
+    @Test fun with_the_switch_on_the_shown_tags_are_listed_by_id_and_drafts_can_take_them() {
+        val on = AiPrompt.system(AiSettings(autoTag = true, sendHabits = true), categories, accounts, at, "CNY", english = true,
+            listOf(AiHabit("Synthetic coffee", 12, listOf(5, 7)), AiHabit("Synthetic bread", 12)), true, false, false,
+            AiPrompt.tagOffer(AiSettings(autoTag = true), tags, emptyMap(), bills = true, queries = false))
+        assertTrue(on.contains("Tags (id name), for tag_ids:\n3 Client\n5 Trip"))
+        assertFalse(on.contains("Old"))
+        // The list comes after the accounts and before the habits, which give the listed tags of each note.
+        assertTrue(on.indexOf("Accounts (") < on.indexOf("Tags (id name)"))
+        assertTrue(on.indexOf("Tags (id name)") < on.indexOf("Recent bills"))
+        assertTrue(on.contains("Recent bills (note -> category id; tag ids), as hints:\nSynthetic coffee -> 12; tags 5\nSynthetic bread -> 12"))
+        assertTrue(on.contains("- tag_ids: tags from the Tags list that clearly fit the bill"))
+        assertFalse(on.contains("You cannot set tags"))
+        val tool = AiPrompt.billTool(true).toString()
+        assertTrue(tool.contains("\"tag_ids\""))
+        assertEquals(AiPrompt.billTool.toString(), AiPrompt.billTool(false).toString())
+        assertFalse(AiPrompt.billTool.toString().contains("tag_ids"))
+    }
+
+    @Test fun a_long_tag_list_keeps_the_most_recently_used() {
+        val many = (1L..105L).map { tag(it, "Synthetic $it") } + tag(300, "Synthetic hidden", hidden = true)
+        // 1 to 5 were never used; the rest in id order.
+        val sent = AiPrompt.sentTags(many, (6L..105L).associateWith { it * 10 })
+        assertEquals((6L..105L).toList(), sent.map { it.id })
+        assertEquals((1L..100L).toList(), AiPrompt.sentTags(many.filter { it.id <= 100 }, emptyMap()).map { it.id })
+    }
+
+    @Test fun queries_name_tags_only_for_a_user_who_has_them() {
+        val asked = request(AiSettings(query = true), tags, queries = true)
+        assertTrue(asked.contains("When a question names one, pass its name in tags; to compare them, group by TAG."))
+        assertTrue(AiQueryTools.summaryTool(true).toString().contains("\"TAG\""))
+        assertTrue(AiQueryTools.billsTool(true).toString().contains("\"tags\""))
+        val none = request(AiSettings(query = true), emptyList(), queries = true)
+        assertFalse(none.contains("TAG"))
+        assertFalse(none.contains("\"tags\""))
+        assertEquals(AiPrompt.RULES_VERSION, 14)
     }
 }

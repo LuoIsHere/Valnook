@@ -373,4 +373,62 @@ class AiAssistantTest {
         replies += textReply("Hi"); assistant.retry(id, thinking = false)
         assertEquals("off" to AiRules.MAX_TOKENS, sent())
     }
+
+    /**
+     * Tags go to the model only with "Add tags automatically" on, and only those not hidden; drafts keep only listed
+     * ones. A tag taken off a waiting card is told to the model, and a draft the model could not tag keeps the card's.
+     */
+    @Test fun tags_go_with_drafts_only_when_switched_on_and_a_removed_one_is_told() = runBlocking {
+        fun system() = requests.last()["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
+        fun tools() = requests.last()["tools"].toString()
+        replies += toolReply("""{"bills":[{"type":"EXPENSE","amount":"8","tag_ids":[1]}]}""")
+        val id = assistant.send(null, "Synthetic coffee 8", emptyList())
+        assertFalse(Regex("\\btag", RegexOption.IGNORE_CASE).containsMatchIn(system()))
+        assertFalse(tools().contains("tag_ids"))
+        assertEquals(emptyList<Long>(), messages(id).last().drafts.single().draft.tagIds)
+
+        suspend fun tag(name: String, hidden: Boolean = false) = db.bills().insertTag(dev.valnook.data.database.BillTagEntity(
+            name = name, normalized_name = name.lowercase(), color_key = "blue", sort_order = 0, hidden = hidden, revision = 1,
+            created_at_ms = nowMs, updated_at_ms = nowMs))
+        val trip = tag("Synthetic trip")
+        val client = tag("Synthetic client")
+        val old = tag("Synthetic old", hidden = true)
+        // Tags but the switch off: no names go, and the model is told it cannot set them.
+        replies += toolReply("""{"bills":[{"type":"EXPENSE","amount":"9","tag_ids":[$trip]}]}""", id = "c2")
+        assistant.send(id, "Synthetic tea 9 for the trip", emptyList())
+        assertFalse(system().contains("Synthetic trip"))
+        assertTrue(system().contains("You cannot set tags on drafts"))
+        assertFalse(tools().contains("tag_ids"))
+        assertEquals(emptyList<Long>(), messages(id).last().drafts.single().draft.tagIds)
+
+        service.saveAutoTag(true)
+        replies += toolReply("""{"bills":[{"type":"EXPENSE","amount":"30","tag_ids":[$trip,$client,$old,99]}]}""", id = "c3")
+        assistant.send(id, "Synthetic taxi 30", emptyList())
+        assertTrue(system(), system().contains("Tags (id name), for tag_ids:\n$trip Synthetic trip\n$client Synthetic client\n\n"))
+        assertFalse(system().contains("Synthetic old"))
+        assertTrue(tools().contains("tag_ids"))
+        val card = messages(id).last().drafts.single()
+        assertEquals(listOf(trip, client), card.draft.tagIds)
+
+        // The user takes one off; the next request says what the waiting draft has now.
+        assistant.setDraftTags(card.id, listOf(client))
+        replies += toolReply("""{"bills":[{"draft_id":"${card.label}","type":"EXPENSE","amount":"32","tag_ids":[$client]}]}""", id = "c4")
+        assistant.send(id, "The taxi was 32", emptyList())
+        val told = requests.last()["messages"]!!.jsonArray.map { it.jsonObject }.filter { it["role"]!!.jsonPrimitive.content == "tool" }
+            .last()["content"]!!.jsonPrimitive.content
+        assertTrue(told, told.contains("${card.label} waiting for the user to confirm; tags now: $client;"))
+        val changed = messages(id).last().drafts.single()
+        assertEquals(listOf(client), changed.draft.tagIds)
+
+        // With the switch off again the model cannot see tags: a draft it sends again keeps the card's.
+        service.saveAutoTag(false)
+        replies += toolReply("""{"bills":[{"draft_id":"${changed.label}","type":"EXPENSE","amount":"33"}]}""", id = "c5")
+        assistant.send(id, "No, 33", emptyList())
+        assertEquals(listOf(client), messages(id).last().drafts.single().draft.tagIds)
+        // A saved card is no longer changed.
+        val last = messages(id).last().drafts.single()
+        assistant.confirmed(last.id, 77)
+        assistant.setDraftTags(last.id, emptyList())
+        assertEquals(listOf(client), messages(id).last().drafts.single().draft.tagIds)
+    }
 }

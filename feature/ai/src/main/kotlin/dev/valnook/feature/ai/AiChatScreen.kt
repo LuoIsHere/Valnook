@@ -76,7 +76,8 @@ fun AiChatScreen(vm: AiChatViewModel, onEdit: (prefill: String, operation: Strin
     val actions = remember(vm) {
         AiDraftActions(onConfirm = { vm.confirm(it, onEdit) }, onEdit = { vm.edit(it, onEdit) }, onDiscard = vm::discard,
             onUndo = vm::undo, onOpenBill = onOpenBill, onKeepImages = vm::setKeepImages, onRates = onRates,
-            onEditBill = onEditBill?.let { open -> { card: AiDraftCard -> vm.editBill(card, open) } })
+            onEditBill = onEditBill?.let { open -> { card: AiDraftCard -> vm.editBill(card, open) } },
+            onRemoveTag = vm::removeTag)
     }
     val list = rememberLazyListState()
     // New messages, and the working line, scroll into view.
@@ -284,7 +285,7 @@ private fun AssistantMessage(message: AiChatMessage, ui: AiChatUi, avatar: Image
         if (message.text.isNotBlank()) Bubble(message.text, mine = false, Modifier.testTag("ai-chat-reply-${message.id}"))
         message.drafts.forEach { card ->
             AiDraftCardView(card, ui.categories, ui.accounts, card.id in ui.busyCards, actions, money = ui.money[card.id],
-                billGone = card.id in ui.goneBills, thumbnails = thumbnails, lostPictures = ui.lostPictures)
+                billGone = card.id in ui.goneBills, thumbnails = thumbnails, lostPictures = ui.lostPictures, tags = ui.tags)
         }
         val waiting = message.drafts.filter { it.state == AiDraftState.PENDING && it.draft.hasAmount && ui.money[it.id]?.missingRate != true }
         if (waiting.size >= 2) PrimaryButton(stringResource(R.string.ai_chat_confirm_all), { vm.confirmAll(message.drafts) },

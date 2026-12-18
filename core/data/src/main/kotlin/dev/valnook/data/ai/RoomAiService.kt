@@ -34,8 +34,9 @@ class RoomAiService(
 
     override fun observeKeySaved(): Flow<Boolean> = keys.saved
 
-    override fun observeChoices(): Flow<AiChoices> = combine(db.bills().observeAccountRows(), db.bills().observeCategories()) { accounts, categories ->
-        AiChoices(accounts.map { it.choice() }, categories.map { it.toModel() })
+    override fun observeChoices(): Flow<AiChoices> = combine(db.bills().observeAccountRows(), db.bills().observeCategories(),
+        db.bills().observeTags()) { accounts, categories, tags ->
+        AiChoices(accounts.map { it.choice() }, categories.map { it.toModel() }, tags.map { it.toModel() })
     }
 
     override fun observeFeatures(): Flow<AiFeatures> =
@@ -58,6 +59,10 @@ class RoomAiService(
 
     override suspend fun saveKeepImages(keep: Boolean) {
         update { it.copy(default_keep_images = keep) }
+    }
+
+    override suspend fun saveAutoTag(on: Boolean) {
+        update { it.copy(auto_tag = on) }
     }
 
     override suspend fun saveQuery(query: Boolean) {
@@ -128,16 +133,16 @@ class RoomAiService(
         val settings = observeSettings().first()
         val choices = db.withAccountUse(observeChoices().first())
         val base = db.overview().settings()?.base_currency
-        val habits = if (settings.sendHabits) db.bills().recentHabits(AiRules.HABITS).map { AiHabit(it.note, it.category_id) }
-            else emptyList()
         // What a conversation sends: the bookkeeping tool, the query tools, or both, as switched on, and the balance
         // tools with the queries once sending balances is on.
         val balances = observeFeatures().first().balances
+        val bills = settings.billChat || !settings.query
+        val tags = AiPrompt.tagOffer(settings, choices.tags, db.tagLastUse(settings, choices), bills, settings.query)
         val system = AiPrompt.system(settings, choices.categories, choices.accounts,
-            LocalDateTime.now(clock), base, english(), habits, balances = balances)
+            LocalDateTime.now(clock), base, english(), db.aiHabits(settings), bills, settings.query, balances, tags)
         val placeholder = if (english()) "(what you type or share)" else "（您输入或分享的内容）"
         val body = AiPrompt.chatRequest(system, listOf(AiPrompt.message("user", placeholder)), settings.thinking,
-            bills = settings.billChat || !settings.query, queries = settings.query, balances = balances)
+            bills = bills, queries = settings.query, balances = balances, tags = tags)
         return AiJson.pretty.encodeToString(kotlinx.serialization.json.JsonObject.serializer(),
             client.request(settings.connection, body, settings.thinking))
     }
@@ -157,6 +162,20 @@ class RoomAiService(
             is_favorite, credit = is_credit, hidden = !show_on_accounts_page, mainId = savings_account_id, mainName = account_name)
 }
 
+/** The recent notes a request sends when [settings] say so, each with its bill's tags when drafts may take tags. */
+internal suspend fun ValnookDatabase.aiHabits(settings: AiSettings): List<AiHabit> {
+    if (!settings.sendHabits) return emptyList()
+    val rows = bills().recentHabits(AiRules.HABITS)
+    val tags = if (settings.autoTag && rows.isNotEmpty())
+        bills().tagLinksOf(rows.map { it.bill_id }).groupBy({ it.bill_id }, { it.tag_id }) else emptyMap()
+    return rows.map { AiHabit(it.note, it.category_id, tags[it.bill_id].orEmpty()) }
+}
+
+/** When each tag was last used; read only when drafts may take tags and there are more than a request lists. */
+internal suspend fun ValnookDatabase.tagLastUse(settings: AiSettings, choices: AiChoices): Map<Long, Long> =
+    if (settings.autoTag && choices.tags.count { !it.hidden } > AiPrompt.TAG_LIMIT)
+        bills().tagLastUse().associate { it.id to it.last_ms } else emptyMap()
+
 /** The choices with when each account was last used, read for a request only: it changes with every bill. */
 internal suspend fun ValnookDatabase.withAccountUse(choices: AiChoices): AiChoices {
     val used = bills().accountLastUse().associate { it.id to it.last_ms }
@@ -167,9 +186,9 @@ internal fun AiSettingsEntity.toModel() = AiSettings(
     AiConnection(preset_id, base_url, model, extra_params, thinking_off_params, thinking_on_params),
     enabled, bill_chat, share_text, share_image, query_enabled, thinking, chat, send_habits, default_time_minutes,
     default_cash_account_id, default_expense_category_id, default_income_category_id, my_rules, user_nickname, ai_nickname,
-    default_keep_images, default_time_now)
+    default_keep_images, default_time_now, auto_tag)
 
 internal fun AiSettings.toEntity() = AiSettingsEntity(1, connection.presetId, connection.baseUrl, connection.model,
     connection.extraParams, connection.thinkingOffParams, connection.thinkingOnParams, enabled, billChat, shareText,
     shareImage, query, thinking, chat, sendHabits, defaultTimeMinutes, defaultCashAccountId, defaultExpenseCategoryId,
-    defaultIncomeCategoryId, myRules, userNickname, aiNickname, 0, 0, defaultKeepImages, defaultTimeNow)
+    defaultIncomeCategoryId, myRules, userNickname, aiNickname, 0, 0, defaultKeepImages, defaultTimeNow, autoTag)

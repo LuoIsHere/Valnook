@@ -151,6 +151,13 @@ private fun FeaturesCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {
             contentPadding = PaddingValues(vertical = Space.xs))
         SwitchRow(stringResource(R.string.ai_feature_chat), s.chat, { on -> vm.setFeatures { it.copy(chat = on) } }, Modifier.testTag("ai-feature-chat"), summary = stringResource(R.string.ai_feature_chat_summary), enabled = true,
             contentPadding = PaddingValues(vertical = Space.xs))
+        SwitchRow(stringResource(R.string.ai_feature_auto_tag), s.autoTag, vm::setAutoTag, Modifier.testTag("ai-feature-auto-tag"),
+            summary = stringResource(R.string.ai_feature_auto_tag_summary), contentPadding = PaddingValues(vertical = Space.xs),
+            extra = {
+                if (ui.choices.tags.isEmpty()) Text(stringResource(R.string.ai_feature_auto_tag_no_tags),
+                    Modifier.testTag("ai-feature-auto-tag-none"), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            })
         SwitchRow(stringResource(R.string.ai_feature_habits), s.sendHabits, { on -> vm.setFeatures { it.copy(sendHabits = on) } }, Modifier.testTag("ai-feature-habits"), summary = stringResource(R.string.ai_feature_habits_summary), enabled = true,
             contentPadding = PaddingValues(vertical = Space.xs))
         SwitchRow(stringResource(R.string.ai_feature_keep_images), s.defaultKeepImages, vm::setKeepImages,

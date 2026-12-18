@@ -28,6 +28,8 @@ import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.BillImageThumb
 import dev.valnook.designsystem.BillImageViewer
 import dev.valnook.designsystem.CategoryIcon
+import dev.valnook.designsystem.RemovableTagPill
+import dev.valnook.designsystem.TagPill
 import dev.valnook.designsystem.categoryName
 import dev.valnook.domain.ai.AiBillDraft
 import dev.valnook.domain.ai.AiDraftCard
@@ -36,6 +38,7 @@ import dev.valnook.domain.ai.AiDraftState
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillRateSource
+import dev.valnook.domain.model.BillTag
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.shortRate
@@ -57,6 +60,8 @@ class AiDraftActions(
     val onRates: (() -> Unit)? = null,
     /** Opens a saved card's bill in the bill page, to change it again; null where that is not offered. */
     val onEditBill: ((AiDraftCard) -> Unit)? = null,
+    /** Takes a tag off a waiting card. */
+    val onRemoveTag: (AiDraftCard, Long) -> Unit = { _, _ -> },
 )
 
 /**
@@ -67,7 +72,8 @@ class AiDraftActions(
 @Composable
 fun AiDraftCardView(card: AiDraftCard, categories: Map<Long, BillCategory>, accounts: Map<Long, BillAccountChoice>,
     busy: Boolean, actions: AiDraftActions, modifier: Modifier = Modifier, money: AiDraftMoney? = null,
-    billGone: Boolean = false, thumbnails: Map<String, ByteArray> = emptyMap(), lostPictures: Set<String> = emptySet()) {
+    billGone: Boolean = false, thumbnails: Map<String, ByteArray> = emptyMap(), lostPictures: Set<String> = emptySet(),
+    tags: Map<Long, BillTag> = emptyMap()) {
     val draft = card.draft
     val colors = MaterialTheme.colorScheme
     val faded = card.state == AiDraftState.DISCARDED || card.state == AiDraftState.REPLACED
@@ -78,8 +84,7 @@ fun AiDraftCardView(card: AiDraftCard, categories: Map<Long, BillCategory>, acco
             DraftHeadline(draft, categories, accounts, money)
             if (card.state == AiDraftState.PENDING) Conversion(card, money, actions)
             DraftDetails(draft, accounts)
-            if (draft.note.isNotBlank()) Text(draft.note, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
-                overflow = TextOverflow.Ellipsis)
+            NoteAndTags(card, tags, busy, actions)
             DraftFlags(draft)
             // A discarded or replaced card let its pictures go; the message it came from still shows them.
             if (card.images.isNotEmpty() && (card.state == AiDraftState.PENDING || card.state == AiDraftState.CONFIRMED))
@@ -106,6 +111,31 @@ fun AiDraftCardView(card: AiDraftCard, categories: Map<Long, BillCategory>, acco
                 AiDraftState.REPLACED -> Text(stringResource(R.string.ai_draft_replaced), style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/**
+ * The note and the tags in one wrapping run: short notes keep the tags on their line, long ones push them below, and
+ * without a note they have a line of their own. Every tag shows; on a waiting card each can be taken off. Tags deleted
+ * since the draft was made are not shown, and are not saved.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NoteAndTags(card: AiDraftCard, tags: Map<Long, BillTag>, busy: Boolean, actions: AiDraftActions) {
+    val draft = card.draft
+    val shown = draft.tagIds.mapNotNull(tags::get)
+    if (draft.note.isBlank() && shown.isEmpty()) return
+    FlowRow(Modifier.fillMaxWidth().testTag("ai-draft-${card.label}-note"), horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        verticalArrangement = Arrangement.spacedBy(Space.xs), itemVerticalAlignment = Alignment.CenterVertically) {
+        if (draft.note.isNotBlank()) Text(draft.note, style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+            overflow = TextOverflow.Ellipsis)
+        shown.forEach { tag ->
+            val tagModifier = Modifier.testTag("ai-draft-${card.label}-tag-${tag.id}")
+            if (card.state == AiDraftState.PENDING && !busy) RemovableTagPill(tag.name, tag.colorKey,
+                stringResource(R.string.ai_draft_remove_tag, tag.name), { actions.onRemoveTag(card, tag.id) }, tagModifier,
+                Modifier.testTag("ai-draft-${card.label}-tag-${tag.id}-remove"))
+            else TagPill(tag.name, tag.colorKey, tagModifier)
         }
     }
 }

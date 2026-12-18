@@ -181,7 +181,7 @@
     <string name="ai_feature_chat">闲聊</string>
     <string name="ai_feature_chat_summary">开启后回复内容更完整；关闭后回复简短，仅围绕记账。均不提供投资或理财建议</string>
     <string name="ai_feature_habits">发送最近的记账习惯作为参考</string>
-    <string name="ai_feature_habits_summary">每次请求附带最近 20 条不同的备注及其分类</string>
+    <string name="ai_feature_habits_summary">每次请求附带最近 20 条不同的备注及其分类；同时开启“自动添加标签”时，另附其标签</string>
     <string name="ai_feature_keep_images">图片默认保存到账单</string>
     <string name="ai_feature_keep_images_summary">新的记账卡片默认勾选“保存图片为附件”。图片占用空间和备份时间，建议按需保存。</string>
     <string name="ai_section_data">数据</string>
@@ -210,7 +210,7 @@
     <string name="ai_model_hint">填写模型名，或从列表中选择</string>
     <string name="ai_notice_provider">服务提供方：AI 功能由您在本页填写的接口地址所对应的服务提供。Valnook 不提供 AI 服务，不经手、不保存您与该服务之间传输的内容。</string>
     <string name="ai_notice_when">联网时机：仅在您使用 AI 记账、AI 查询、分享识别、执行能力检测或获取模型列表时，应用才会向该地址发送请求。</string>
-    <string name="ai_notice_sent">发送的数据：您输入或分享的文字和图片，以及同一对话中之前的文字往来（之前的图片不再发送）；当前日期时间与主币种；未隐藏的账单分类名称；账户页上显示的子账户（最多 100 个）的名称、币种、类型和是否收藏，以及它们所属主账户的名称；“我的规则”与双方昵称；开启“发送最近的记账习惯作为参考”后，最近 20 条不同的备注及其分类；开启“AI 查询”并提问时的查询结果（每次提问最多查询 12 次），包括收支汇总金额，每次查询最多 20 笔账单的日期、分类（包括已隐藏的分类）、账户、金额和备注，信用卡账期的日期及各期消费、退款和还款合计，以及按账户、资产类型、币种的资产占比（只有百分比；按账户时含主账户的名称，不计入未在账户页显示的子账户）；开启“发送余额和信用额度”后，另发送该功能说明中列出的余额、欠款和信用额度。API Key 通过请求头发送。</string>
+    <string name="ai_notice_sent">发送的数据：您输入或分享的文字和图片，以及同一对话中之前的文字往来（之前的图片不再发送）；当前日期时间与主币种；未隐藏的账单分类名称；开启“自动添加标签”后，未隐藏的标签名称（最多 100 个）；账户页上显示的子账户（最多 100 个）的名称、币种、类型和是否收藏，以及它们所属主账户的名称；“我的规则”与双方昵称；开启“发送最近的记账习惯作为参考”后，最近 20 条不同的备注及其分类（同时开启“自动添加标签”时，另含其标签）；开启“AI 查询”并提问时的查询结果（每次提问最多查询 12 次），包括收支汇总金额，每次查询最多 20 笔账单的日期、分类（包括已隐藏的分类）、账户、金额、标签和备注，按标签查询而无同名标签时的未隐藏标签名称（最多 100 个），信用卡账期的日期及各期消费、退款和还款合计，以及按账户、资产类型、币种的资产占比（只有百分比；按账户时含主账户的名称，不计入未在账户页显示的子账户）；开启“发送余额和信用额度”后，另发送该功能说明中列出的余额、欠款和信用额度。API Key 通过请求头发送。</string>
     <string name="ai_notice_not_sent">不发送的数据：净资产、定期存款和投资的金额、卡包内容、投资持仓与交易记录、头像及设备信息；未开启“发送余额和信用额度”时，账户余额和信用额度也不发送。</string>
     <string name="ai_notice_storage">API Key 保存：API Key 加密保存在本机，使用 Android Keystore 管理密钥，并通过 AES-GCM 加密内容。不会上传至 Valnook 的服务器（Valnook 没有服务器）。除非您在“设置 › 加密”中开启“备份包含 AI 的 API Key”，否则不会纳入本地备份、OneDrive 等云备份；不会出现在其他文件导出中，网页端管理也无法访问。卸载应用、清除应用数据、清空全部数据或换机后，需重新填写，或从包含 API Key 的加密备份中恢复。</string>
     <string name="ai_notice_cost">费用：使用 AI 功能产生的费用由服务提供方收取，由您自行承担，并以服务提供方的账单为准；Valnook 不就 AI 功能收取费用。一次提问或识别可能发送多次请求，能力检测、重试、已取消或失败的请求也可能计费；应用内显示的用量仅供参考。服务提供方可能调整价格或计费方式，请以其官方说明为准。</string>
@@ -230,7 +230,7 @@
     <string name="ai_guide_notice_example">本指南以 DeepSeek 为例说明填写方法。Valnook 与 DeepSeek 及其关联方不存在任何合作或隶属关系，示例不构成推荐。</string>
     <string name="ai_guide_notice_checked">示例依据 DeepSeek 官方文档整理，核对日期为 %1$s。服务提供方可能调整网址、模型名称、参数或价格，请以官方最新说明为准。</string>
     <string name="ai_guide_notice_links">指南中的链接指向第三方网站，内容由对方负责。打开前请核对网址。</string>
-    <string name="ai_guide_notice_costs">使用 AI 功能产生的费用由服务提供方收取，由您自行承担，并以其账单为准。记账时，您输入的文字、发送的图片以及分类和账户名称会发送给您所填写的服务提供方；开启“AI 查询”或“发送余额和信用额度”后，提问时查询到的内容也会发送。</string>
+    <string name="ai_guide_notice_costs">使用 AI 功能产生的费用由服务提供方收取，由您自行承担，并以其账单为准。记账时，您输入的文字、发送的图片以及分类和账户名称（开启“自动添加标签”后另含标签名称）会发送给您所填写的服务提供方；开启“AI 查询”或“发送余额和信用额度”后，提问时查询到的内容也会发送。</string>
     <string name="ai_guide_notice_key">建议为 Valnook 单独创建一个 API Key，便于查看用量，也可以单独停用。请妥善保管 API Key，不要截图、转发，或填写到来源不明的应用和网站；如怀疑已经泄露，请立即在服务提供方平台删除该 API Key。在适用法律允许的最大范围内，开发者不对 API Key 泄露、被盗用或未经授权使用造成的费用或损失承担责任。</string>
     <string name="ai_guide_prepare_title">需要准备的信息</string>
     <string name="ai_guide_prepare_body">Valnook 支持兼容 OpenAI 对话接口（Chat Completions）的服务。完成配置需要以下三项信息：</string>
@@ -280,7 +280,7 @@
     <string name="ai_guide_filled_key">已填入示例参数。请填写 API Key，然后点按“保存并检测”。</string>
     <string name="ai_guide_filled">已填入示例参数。已保存的 API Key 如不属于该服务，请在此填写新的 API Key，然后点按“保存并检测”。</string>
     <string name="ai_feature_query">AI 查询</string>
-    <string name="ai_feature_query_summary">开启后，AI 可以查询您的账单、信用卡账期和资产分布来回答问题。查询到的账单金额、分类和备注，信用卡各期的消费、退款和还款合计，以及各账户、资产类型、币种的占比会发送给模型。余额和信用额度仅在开启“发送余额和信用额度”后发送；定期存款和投资的金额不发送。</string>
+    <string name="ai_feature_query_summary">开启后，AI 可以查询您的账单、信用卡账期和资产分布来回答问题。查询到的账单金额、分类、标签和备注，信用卡各期的消费、退款和还款合计，以及各账户、资产类型、币种的占比会发送给模型。余额和信用额度仅在开启“发送余额和信用额度”后发送；定期存款和投资的金额不发送。</string>
     <string name="ai_chat_example_query">这个月餐饮花了多少</string>
     <string name="ai_chat_querying">正在查询：%1$s</string>
     <plurals name="ai_query_process"><item quantity="other">查询过程 · %1$d 次</item></plurals>
@@ -339,4 +339,10 @@
     <plurals name="ai_query_cash_plan"><item quantity="other">资金安排 · 未来 %1$d 天</item></plurals>
     <string name="ai_query_planned">计划支出 %1$s</string>
     <string name="ai_query_balance_changes">余额变化</string>
+    <string name="ai_feature_auto_tag">自动添加标签</string>
+    <string name="ai_feature_auto_tag_summary">开启后，AI 记账时从已有标签中选择适用的标签，不新建标签，保存前可修改。每次记账请求附带未隐藏的标签名称（最多 100 个）。</string>
+    <string name="ai_feature_auto_tag_no_tags">尚未创建标签，可在“设置 › 账单标签”中创建。</string>
+    <string name="ai_draft_remove_tag">移除标签“%1$s”</string>
+    <string name="ai_query_by_tag">按标签</string>
+    <string name="ai_query_tag">标签“%1$s”</string>
 </resources>

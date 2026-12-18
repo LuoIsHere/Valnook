@@ -5,6 +5,7 @@ import dev.valnook.domain.ai.AiDistributionBy
 import dev.valnook.domain.ai.AiQueryCall
 import dev.valnook.domain.ai.AiQueryGroup
 import dev.valnook.domain.ai.AiQuerySort
+import dev.valnook.domain.ai.AiQueryTag
 import dev.valnook.domain.ai.AiRules
 import dev.valnook.domain.calculation.AssetDistribution
 import dev.valnook.domain.calculation.CreditBillingCalendar
@@ -17,6 +18,8 @@ import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillCounting
 import dev.valnook.domain.model.BillDayRates
+import dev.valnook.domain.model.BillTag
+import dev.valnook.domain.model.BillTagRules
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.CashAccount
 import dev.valnook.domain.model.CreditCycleTotals
@@ -25,6 +28,7 @@ import dev.valnook.domain.repository.BillCounter
 import dev.valnook.domain.repository.BillRepository
 import dev.valnook.domain.repository.PagedCashRepository
 import dev.valnook.domain.repository.observeCreditCycleSummary
+import dev.valnook.data.transaction.labelKey
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import java.math.BigDecimal
@@ -75,20 +79,39 @@ object AiQueryTools {
         "keyword" to prop("string", "Text in the bill's note"),
     )
 
-    val summaryTool: JsonObject = tool(SUMMARY,
+    /** The filter by tag names, offered only to a user who has tags. */
+    private val tagFilter = mapOf("tags" to JsonObject(mapOf("type" to JsonPrimitive("array"), "items" to prop("string"),
+        "maxItems" to JsonPrimitive(BillTagRules.MAX_PER_BILL),
+        "description" to JsonPrimitive("Tag names; bills with any of them"))))
+
+    private fun summaryToolOf(tags: Boolean) = tool(SUMMARY,
         "Sum the user's expense or income in the base currency as the app's statistics count it, optionally grouped. " +
             "Up to ${AiRules.QUERY_SUMMARY_ROWS} rows.",
         linkedMapOf("bill_type" to prop("string", values = listOf("EXPENSE", "INCOME"))) + range +
             ("group_by" to prop("string", "ACCOUNT: by sub-account; MAIN_ACCOUNT: by the account before the \" · \"",
-                AiQueryGroup.entries.map { it.name })) + filters,
+                AiQueryGroup.entries.filter { tags || it != AiQueryGroup.TAG }.map { it.name })) + filters +
+            (if (tags) tagFilter else emptyMap()),
         listOf("bill_type", "from", "to"))
 
-    val billsTool: JsonObject = tool(BILLS,
-        "List the user's expense and income bills with date, category, account id, amount and note. Up to ${AiRules.QUERY_BILL_ROWS}.",
+    private fun billsToolOf(tags: Boolean) = tool(BILLS,
+        "List the user's expense and income bills with date, category, account id, amount" + (if (tags) ", tags" else "") +
+            " and note. Up to ${AiRules.QUERY_BILL_ROWS}.",
         range + linkedMapOf("bill_type" to prop("string", values = listOf("EXPENSE", "INCOME"))) + filters +
+            (if (tags) tagFilter else emptyMap()) +
             linkedMapOf("sort" to prop("string", values = AiQuerySort.entries.map { it.name }),
                 "limit" to prop("integer", "1 to ${AiRules.QUERY_BILL_ROWS}")),
         listOf("from", "to"))
+
+    val summaryTool: JsonObject = summaryToolOf(tags = false)
+    val billsTool: JsonObject = billsToolOf(tags = false)
+    private val taggedSummaryTool = summaryToolOf(tags = true)
+    private val taggedBillsTool = billsToolOf(tags = true)
+
+    /** The summary tool, with the tag filter and the TAG group for a user who has tags ([tags]). */
+    fun summaryTool(tags: Boolean): JsonObject = if (tags) taggedSummaryTool else summaryTool
+
+    /** The bill list tool, with the tag filter and each bill's tags for a user who has tags ([tags]). */
+    fun billsTool(tags: Boolean): JsonObject = if (tags) taggedBillsTool else billsTool
 
     private val cycleProperties = linkedMapOf("account_id" to prop("integer", "A credit card; all credit cards when left out"),
         "statement_month" to prop("string", "YYYY-MM: the cycle whose statement is in this month; " +
@@ -117,6 +140,9 @@ object AiQueryTools {
 /** An argument the model gave that cannot be used; its message goes back to the model to correct. */
 class AiQueryError(message: String) : IllegalArgumentException(message)
 
+/** How a tag name a question gives is compared with the user's: as names are, with a leading "#" left out. */
+private fun tagKey(name: String) = labelKey(name.trim().trimStart('#', '\uFF03').trim())
+
 /**
  * Reads a query call's arguments against what the request sent. Unknown values are errors for the model to correct;
  * a range past [AiRules.QUERY_MONTHS] is cut to its last months, and dates the wrong way round are swapped. The
@@ -124,7 +150,10 @@ class AiQueryError(message: String) : IllegalArgumentException(message)
  * a planned purchase without a currency is in [base], the base currency code.
  */
 class AiQueryReader(private val categories: List<BillCategory>, accounts: List<AiAccountChoice>,
-    private val today: LocalDate = LocalDate.now(), private val balances: Boolean = false, private val base: String? = null) {
+    private val today: LocalDate = LocalDate.now(), private val balances: Boolean = false, private val base: String? = null,
+    /** Every tag, hidden ones too: a question may name any of them. */
+    private val tags: List<BillTag> = emptyList()) {
+    private val tagByKey = tags.associateBy { tagKey(it.name) }
     private val categoryById = categories.associateBy { it.id }
     private val accountById = accounts.associateBy { it.id }
     private val sentAccounts = accounts.map { it.id }.toSet()
@@ -242,14 +271,41 @@ class AiQueryReader(private val categories: List<BillCategory>, accounts: List<A
         // A single account_id, as earlier answers in the conversation may have used, counts as one more id.
         val accountIds = listed((accountIds(root) + listOfNotNull(id("account_id"))).distinct())
         val keyword = text("keyword").orEmpty().take(AiRules.QUERY_KEYWORD_MAX)
-        return if (summary) AiQueryCall(true, type, from, to, choice("group_by", AiQueryGroup.entries.toTypedArray())
-            ?: AiQueryGroup.NONE, categoryId, accountIds, keyword, shortened = shortened)
-        else {
+        val named = tagsNamed(root)
+        return if (summary) {
+            val group = choice("group_by", AiQueryGroup.entries.toTypedArray()) ?: AiQueryGroup.NONE
+            if (group == AiQueryGroup.TAG && tags.isEmpty()) throw AiQueryError("group_by TAG: the user has no tags.")
+            AiQueryCall(true, type, from, to, group, categoryId, accountIds, keyword, shortened = shortened, tags = named)
+        } else {
             val limit = text("limit")?.let { it.toIntOrNull() ?: throw AiQueryError("limit must be a number.") }
                 ?.coerceIn(1, AiRules.QUERY_BILL_ROWS) ?: AiRules.QUERY_BILL_ROWS
             AiQueryCall(false, type, from, to, AiQueryGroup.NONE, categoryId, accountIds, keyword,
-                choice("sort", AiQuerySort.entries.toTypedArray()) ?: AiQuerySort.TIME_DESC, limit, shortened)
+                choice("sort", AiQuerySort.entries.toTypedArray()) ?: AiQuerySort.TIME_DESC, limit, shortened, tags = named)
         }
+    }
+
+    /**
+     * The tags named in tags, matched as tag names are (case, full and half width, a leading "#" aside). A name
+     * that matches none is an error that lists the tags that are not hidden, so the model can correct it or ask.
+     */
+    private fun tagsNamed(root: JsonObject): List<AiQueryTag> {
+        val names = when (val value = root["tags"]) {
+            null, JsonNull -> emptyList()
+            is JsonArray -> value.map { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.contentOrNull
+                ?: throw AiQueryError("tags must be a list of tag names.") }
+            is JsonPrimitive -> listOf(value.content)
+            else -> throw AiQueryError("tags must be a list of tag names.")
+        }.map { it.trim() }.filter { it.isNotEmpty() }
+        if (names.isEmpty()) return emptyList()
+        if (tags.isEmpty()) throw AiQueryError("The user has no tags; leave tags out.")
+        if (names.size > BillTagRules.MAX_PER_BILL) throw AiQueryError("tags takes at most ${BillTagRules.MAX_PER_BILL} names.")
+        val unknown = names.filter { tagKey(it) !in tagByKey }
+        if (unknown.isNotEmpty()) {
+            val shown = AiPrompt.sentTags(tags, emptyMap()).sortedWith(compareBy<BillTag> { it.sortOrder }.thenBy { it.id })
+            throw AiQueryError("No tag is named ${unknown.joinToString { "\"$it\"" }}. The user's tags: " +
+                shown.joinToString { it.name }.ifEmpty { "none shown" } + ". Use one of them, or ask the user which they mean.")
+        }
+        return names.map { tagByKey.getValue(tagKey(it)) }.distinctBy { it.id }.map { AiQueryTag(it.id, it.name) }
     }
 
     /** [ids] when there are not too many and the request listed each. */
@@ -296,8 +352,11 @@ data class AiQueryResult(val text: String, val rows: Int)
  * their names are never given. [balances]: sending balances was on for the request.
  */
 class AiQueryRunner(categories: List<BillCategory>, val accounts: List<AiAccountChoice>, val english: Boolean,
-    val balances: Boolean = false) {
+    val balances: Boolean = false,
+    /** Every tag, hidden ones too; with none, results read as they did before tags. */
+    tags: List<BillTag> = emptyList()) {
     private val categoryById = categories.associateBy { it.id }
+    private val tagById = tags.associateBy { it.id }
     private val accountById = accounts.associateBy { it.id }
     /** Each account as a group: its name and the ids of its sent sub-accounts, so the model can query them. */
     private val mainLabels = accounts.groupBy { it.mainId }.mapValues { (_, subs) ->
@@ -311,7 +370,8 @@ class AiQueryRunner(categories: List<BillCategory>, val accounts: List<AiAccount
                 counting.dateOf(bill).let { it >= call.from && it <= call.to } &&
                 (call.categoryId == null || bill.categoryId == call.categoryId || bill.subCategoryId == call.categoryId) &&
                 (call.accountIds.isEmpty() || bill.cashAccountId?.let { it in call.accountIds } == true) &&
-                (call.keyword.isEmpty() || bill.note.contains(call.keyword, ignoreCase = true))
+                (call.keyword.isEmpty() || bill.note.contains(call.keyword, ignoreCase = true)) &&
+                (call.tags.isEmpty() || call.tags.any { it.id in bill.tagIds })
         }
         val notes = buildList {
             if (call.shortened) add("The range was cut to ${AiRules.QUERY_MONTHS} months: ${call.from} to ${call.to}.")
@@ -334,11 +394,16 @@ class AiQueryRunner(categories: List<BillCategory>, val accounts: List<AiAccount
         val total = valued.fold(BigDecimal.ZERO) { sum, (_, value) -> sum + value }
         val lines = mutableListOf(head, "Total: ${amount(total)} (${valued.size} bills)")
         if (call.group == AiQueryGroup.NONE) return AiQueryResult((lines + notes).joinToString("\n"), 1)
-        val groups = valued.groupBy { (bill, _) -> groupKey(call.group, bill, counting) }
+        if (call.group == AiQueryGroup.TAG) lines += "A bill can have several tags, so the groups may add up to more than the total."
+        // By tag a bill is in the group of each of its tags; any other way, in exactly one group.
+        val groups = valued.flatMap { row -> groupKeys(call.group, row.first, counting).map { it to row } }
+            .groupBy({ it.first }, { it.second })
             .map { (key, rows) -> Triple(key, rows.fold(BigDecimal.ZERO) { sum, (_, value) -> sum + value }, rows.size) }
             .sortedWith(when (call.group) {
                 AiQueryGroup.MONTH, AiQueryGroup.DAY -> compareBy { it.first.order }
-                AiQueryGroup.MONTH_CATEGORY -> compareBy<Triple<GroupKey, BigDecimal, Int>> { it.first.order }.thenByDescending { it.second }
+                // Bills without tags last, as on the statistics page.
+                AiQueryGroup.MONTH_CATEGORY, AiQueryGroup.TAG ->
+                    compareBy<Triple<GroupKey, BigDecimal, Int>> { it.first.order }.thenByDescending { it.second }
                 else -> compareByDescending<Triple<GroupKey, BigDecimal, Int>> { it.second }.thenBy { it.first.label }
             })
         val shown = groups.take(AiRules.QUERY_SUMMARY_ROWS)
@@ -360,7 +425,9 @@ class AiQueryRunner(categories: List<BillCategory>, val accounts: List<AiAccount
             ", ${matching.size} match" + (if (shown.size < matching.size) ", showing ${shown.size}" else "") +
             " (${if (call.sort == AiQuerySort.AMOUNT_DESC) "largest" else "newest"} first)."
         if (shown.isEmpty()) return AiQueryResult((listOf(head, "No bills match.") + notes).joinToString("\n"), 0)
-        val lines = mutableListOf(head, "time | type | category | account id | amount paid | in $base, net of refunds | note")
+        val tagged = tagById.isNotEmpty()
+        val lines = mutableListOf(head, "time | type | category | account id | amount paid | in $base, net of refunds | " +
+            (if (tagged) "tags | " else "") + "note")
         shown.forEach { bill ->
             val time = Instant.ofEpochMilli(bill.occurredAtMs).atZone(counting.zone).toLocalDateTime().format(TIME)
             val paid = BigDecimal.valueOf(bill.paidMinor, bill.currency.fraction_digits).toPlainString() + " " + bill.currency.code
@@ -372,7 +439,9 @@ class AiQueryRunner(categories: List<BillCategory>, val accounts: List<AiAccount
                 in accountById -> id.toString()
                 else -> "other"
             }
-            lines += "$time | ${bill.type} | ${categoryText(bill)} | $account | $paid | $value | $note"
+            val tags = if (tagged) bill.tagIds.mapNotNull(tagById::get).sortedWith(compareBy<BillTag> { it.sortOrder }
+                .thenBy { it.id }).joinToString(", ") { it.name }.ifEmpty { "none" } + " | " else ""
+            lines += "$time | ${bill.type} | ${categoryText(bill)} | $account | $paid | $value | $tags$note"
         }
         return AiQueryResult((lines + notes).joinToString("\n"), shown.size)
     }
@@ -432,6 +501,15 @@ class AiQueryRunner(categories: List<BillCategory>, val accounts: List<AiAccount
         if (call.accountIds.isNotEmpty()) append(if (call.accountIds.size == 1) ", account " else ", accounts ")
             .append(call.accountIds.joinToString(transform = ::accountLabel))
         if (call.keyword.isNotEmpty()) append(", note contains \"").append(call.keyword).append('"')
+        if (call.tags.isNotEmpty()) append(if (call.tags.size == 1) ", tag " else ", any of tags ")
+            .append(call.tags.joinToString { "\"${it.name}\"" })
+    }
+
+    /** The groups [bill] is in: one, or by tag one for each of its tags, or "no tag". */
+    private fun groupKeys(group: AiQueryGroup, bill: Bill, counting: BillCounting): List<GroupKey> {
+        if (group != AiQueryGroup.TAG) return listOf(groupKey(group, bill, counting))
+        val tags = bill.tagIds.mapNotNull(tagById::get)
+        return if (tags.isEmpty()) listOf(GroupKey("no tag", "1")) else tags.map { GroupKey("\"${it.name}\"", "0") }
     }
 
     /** A group's name for the model and where it sorts: by time for months and days. */
@@ -456,6 +534,7 @@ class AiQueryRunner(categories: List<BillCategory>, val accounts: List<AiAccount
                 null -> "no account"
                 else -> accountById[id]?.let { mainLabels[it.mainId] } ?: "other accounts"
             }, "")
+            AiQueryGroup.TAG -> error("by tag a bill can be in several groups: see groupKeys")
         }
     }
 

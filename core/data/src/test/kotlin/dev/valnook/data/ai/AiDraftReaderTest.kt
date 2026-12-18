@@ -224,4 +224,22 @@ class AiDraftReaderTest {
         assertThrows(IllegalArgumentException::class.java) { reader().read("""[1]""") }
         assertThrows(IllegalArgumentException::class.java) { reader().read("""{"bills":{"type":"EXPENSE"}}""") }
     }
+
+    @Test fun tags_come_through_only_when_listed_and_never_more_than_a_bill_takes() {
+        val listed = (1L..12L).toSet()
+        fun tagged(bill: String, tags: Set<Long> = listed) =
+            AiDraftReader(AiSettings(autoTag = true), categories, sent, all, now, "CNY", tagIds = tags)
+                .read("""{"bills":[$bill]}""").drafts.single().second.tagIds
+        assertEquals(listOf(3L, 5L), tagged("""{"amount":"8","tag_ids":[3,99,5,3]}"""))
+        // As text, as a string holding the array, or one id alone.
+        assertEquals(listOf(4L), tagged("""{"amount":"8","tag_ids":["4"]}"""))
+        assertEquals(listOf(2L, 6L), tagged("""{"amount":"8","tag_ids":"[2, 6]"}"""))
+        assertEquals(listOf(7L), tagged("""{"amount":"8","tag_ids":7}"""))
+        assertEquals((1L..10L).toList(), tagged("""{"amount":"8","tag_ids":[1,2,3,4,5,6,7,8,9,10,11,12]}"""))
+        // A transfer takes them too.
+        assertEquals(listOf(1L), tagged("""{"type":"TRANSFER","amount":"8","account_id":7,"tag_ids":[1]}"""))
+        // With no list sent, nothing the model sends is kept.
+        assertEquals(emptyList<Long>(), tagged("""{"amount":"8","tag_ids":[3]}""", emptySet()))
+        assertEquals(emptyList<Long>(), one("""{"amount":"8","tag_ids":[3]}""").tagIds)
+    }
 }

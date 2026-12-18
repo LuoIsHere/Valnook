@@ -45,6 +45,8 @@ data class AiBillDraft(
     val toAmountMinor: Long? = null,
     val rate: java.math.BigDecimal? = null,
     val accountAmountMinor: Long? = null,
+    /** Tags from the list the request sent, at most [dev.valnook.domain.model.BillTagRules.MAX_PER_BILL]. */
+    val tagIds: List<Long> = emptyList(),
 ) {
     /** An amount was given, paid or (for a transfer between currencies) received. */
     val hasAmount: Boolean get() = amountMinor != null || toAmountMinor != null
@@ -78,7 +80,10 @@ data class AiDraftCard(
  * How a summary query groups the bills it counts. [ACCOUNT] is by sub-account; [MAIN_ACCOUNT] by the account the
  * sub-accounts belong to, such as a card with one sub-account per currency.
  */
-enum class AiQueryGroup { NONE, CATEGORY, SUB_CATEGORY, MONTH, MONTH_CATEGORY, DAY, ACCOUNT, MAIN_ACCOUNT }
+enum class AiQueryGroup { NONE, CATEGORY, SUB_CATEGORY, MONTH, MONTH_CATEGORY, DAY, ACCOUNT, MAIN_ACCOUNT, TAG }
+
+/** A tag a query was limited to, with its name as it was then, so the query reads the same once it is renamed. */
+data class AiQueryTag(val id: Long, val name: String)
 
 enum class AiQuerySort { TIME_DESC, AMOUNT_DESC }
 
@@ -134,6 +139,8 @@ data class AiQueryCall(
     val balanceChanges: Boolean = false,
     /** With [cycles]: this many of the one card's last statements instead, with what each left owing. */
     val cycleLast: Int? = null,
+    /** Bills with any of these tags (every bill when empty); a refund goes with its bill's tags. */
+    val tags: List<AiQueryTag> = emptyList(),
 ) {
     /**
      * Whether running it sends balances, amounts owed or limits, so the conversation is marked for them;
@@ -268,6 +275,8 @@ interface AiAssistant {
     /** The saved bill was deleted again: the card waits once more. */
     suspend fun undone(cardId: Long)
     suspend fun setKeepImages(cardId: Long, keep: Boolean)
+    /** A waiting card's tags are now [tagIds]; a card that is not waiting stays as it is. */
+    suspend fun setDraftTags(cardId: Long, tagIds: List<Long>)
     /**
      * A saved card's bill as it is now, edited since perhaps: the card shows [draft] and, unless null, [images].
      * Cards that are not saved stay as they are.

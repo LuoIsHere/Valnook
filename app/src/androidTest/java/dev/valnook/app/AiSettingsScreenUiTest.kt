@@ -80,6 +80,7 @@ class AiSettingsScreenUiTest {
                 thinking = thinking, chat = chat, sendHabits = sendHabits)
         }
         override suspend fun saveKeepImages(keep: Boolean) { settings.value = settings.value.copy(defaultKeepImages = keep) }
+        override suspend fun saveAutoTag(on: Boolean) { settings.value = settings.value.copy(autoTag = on) }
         override suspend fun saveQuery(query: Boolean) {
             settings.value = settings.value.copy(query = query)
             if (!query) consent.value = null

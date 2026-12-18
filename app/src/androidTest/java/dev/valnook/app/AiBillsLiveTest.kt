@@ -36,6 +36,10 @@ import java.util.UUID
  * continues the previous conversation). Without prompts, it sends [ACCOUNT_PROMPTS], which name accounts set up two
  * ways: a card with a sub-account per currency, and a bank with a sub-account per card. Reports each reply's drafts,
  * with the account chosen as "account · sub-account", and usage, never the key.
+ *
+ * With `-e liveAiTags true` it also makes synthetic tags and, unless told otherwise, sends [TAG_PROMPTS]. A line
+ * "!untag" takes every tag off the waiting drafts of the conversation, as the card's "x" does; "!autotag on" and
+ * "!autotag off" switch "Add tags automatically".
  */
 @OptInTest
 class AiBillsLiveTest {
@@ -53,8 +57,9 @@ class AiBillsLiveTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveAiBills") == "true")
         val key = take("ai_test_key").trim()
         val (baseUrl, model, thinkingOff) = take("ai_live_connection").lines().map { it.trim() }.let { Triple(it[0], it[1], it.getOrElse(2) { "" }) }
+        val tagged = InstrumentationRegistry.getArguments().getString("liveAiTags") == "true"
         val prompts = take("ai_live_prompts.txt").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-            .ifEmpty { ACCOUNT_PROMPTS }
+            .ifEmpty { if (tagged) TAG_PROMPTS else ACCOUNT_PROMPTS }
         if (key.isEmpty()) throw AssertionError("NO_KEY")
 
         val clock = Clock.systemDefaultZone()
@@ -105,6 +110,13 @@ class AiBillsLiveTest {
                 override suspend fun release(keys: Collection<String>) = Unit
             }
             val assistant = RoomAiAssistant(db, chat, service, keys, clock, { false }, pictures, pictures, client)
+            if (tagged) {
+                listOf("出差" to "blue", "客户A" to "green", "装修" to "orange").forEach { (name, color) ->
+                    commands.execute(dev.valnook.domain.repository.SaveBillTag(UUID.randomUUID().toString(), null, null, name, color))
+                }
+                service.saveAutoTag(true)
+            }
+            val tagNames = { runBlocking { service.observeChoices().first().tags.associate { it.id to it.name } } }
 
             // What the model is offered, by id, to read the drafts against.
             val system = AiJson.format.parseToJsonElement(service.promptPreview()).jsonObject["messages"]!!.jsonArray[0]
@@ -116,6 +128,14 @@ class AiBillsLiveTest {
 
             var conversation: Long? = null
             prompts.forEachIndexed { index, line ->
+                when (line) {
+                    "!untag" -> {
+                        conversation?.let { id -> assistant.observeMessages(id).first().flatMap { it.drafts }
+                            .filter { it.state == AiDraftState.PENDING }.forEach { assistant.setDraftTags(it.id, emptyList()) } }
+                        return@forEachIndexed
+                    }
+                    "!autotag on", "!autotag off" -> { service.saveAutoTag(line.endsWith("on")); return@forEachIndexed }
+                }
                 val follow = line.startsWith("> ")
                 val text = line.removePrefix("> ")
                 val started = System.currentTimeMillis()
@@ -137,6 +157,7 @@ class AiBillsLiveTest {
                         "报销=${d.reimbursable}".takeIf { d.reimbursable },
                         d.rate?.let { "汇率=${it.toPlainString()}" },
                         d.accountAmountMinor?.let { "账户金额=$it" },
+                        d.tagIds.takeIf { it.isNotEmpty() }?.let { ids -> "标签=" + ids.joinToString("、") { tagNames()[it] ?: "#$it" } },
                         d.flags.takeIf { it.isNotEmpty() }?.let { "标记=$it" }).joinToString(" ")
                 }
                 report("case_${index + 1}", "${if (follow) "（续）" else ""}$text\n→ ${reply.kind} ${reply.problem ?: ""} " +
@@ -152,5 +173,12 @@ class AiBillsLiveTest {
     private companion object {
         /** Messages that name an account by its main name with a currency, or by a card's last digits. */
         val ACCOUNT_PROMPTS = listOf("双币卡刷了 20 美元打车", "双币卡刷了 35 元吃午饭", "合成银行尾号 5678 的卡买书花了 50")
+
+        /**
+         * A clear fit, none, a tag the user names, one that does not exist, one taken off before the amount changes,
+         * and the same plain bill with the switch off, to compare what the tags cost.
+         */
+        val TAG_PROMPTS = listOf("出差打车去机场 86", "午饭 25", "给客户A买礼品 300，标签加上装修", "买菜 40，加上“旅行”标签",
+            "出差住酒店 450", "!untag", "> 酒店改成 460", "!autotag off", "午饭 25")
     }
 }

@@ -143,6 +143,11 @@ data class AiSettings(
     val defaultKeepImages: Boolean = true,
     /** A bill that names a day but no time takes the time of day the message was sent instead of [defaultTimeMinutes]. */
     val defaultTimeNow: Boolean = false,
+    /**
+     * Drafts may carry the user's tags: bookkeeping requests then list the tags that are not hidden, and the model
+     * picks from them. It never makes a tag.
+     */
+    val autoTag: Boolean = false,
 )
 
 /**
@@ -249,7 +254,9 @@ data class AiAccountChoice(val id: Long, val name: String, val currencyCode: Str
         get() = if (name.substringAfterLast(" · ") == currencyCode) name else "$name · $currencyCode"
 }
 
-data class AiChoices(val accounts: List<AiAccountChoice> = emptyList(), val categories: List<BillCategory> = emptyList())
+data class AiChoices(val accounts: List<AiAccountChoice> = emptyList(), val categories: List<BillCategory> = emptyList(),
+    /** Every bill tag, hidden ones too, in their order. */
+    val tags: List<dev.valnook.domain.model.BillTag> = emptyList())
 
 class AiException(val problem: AiProblem, val status: Int? = null) : Exception(problem.name)
 
@@ -274,6 +281,8 @@ interface AiService {
         sendHabits: Boolean)
     /** [AiSettings.defaultKeepImages]. */
     suspend fun saveKeepImages(keep: Boolean)
+    /** [AiSettings.autoTag]. */
+    suspend fun saveAutoTag(on: Boolean)
     /**
      * [AiSettings.query]: whether conversations may look up bills to answer questions. Turning it off also takes back
      * the consent to send balances, so turning it on again does not send them without the notice.

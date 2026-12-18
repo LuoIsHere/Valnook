@@ -5,6 +5,7 @@ import dev.valnook.domain.ai.AiRules
 import dev.valnook.domain.ai.AiSettings
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
+import dev.valnook.domain.model.BillTag
 import kotlinx.serialization.json.*
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -15,18 +16,55 @@ import java.util.Locale
  * What every request starts with, in a fixed order so services that cache a repeated beginning can: tools, the fixed
  * rules, the user's rules, categories and accounts, then the time, which changes on every request, last.
  */
-/** A note the user filed under [categoryId] (a subcategory when it had one). */
-data class AiHabit(val note: String, val categoryId: Long)
+/** A note the user filed under [categoryId] (a subcategory when it had one), and the tags of that bill. */
+data class AiHabit(val note: String, val categoryId: Long, val tagIds: List<Long> = emptyList())
+
+/**
+ * What a request says about tags. [sent]: the tags drafts may take, listed in the prompt and offered as tag_ids;
+ * empty when drafts take none. [queries]: the query tools may name tags and group by them. [cannotSet]: the user has
+ * tags but drafts may not take them, which the rules then say. All off adds nothing to a request.
+ */
+data class AiTagOffer(val sent: List<BillTag> = emptyList(), val queries: Boolean = false, val cannotSet: Boolean = false) {
+    val drafts: Boolean get() = sent.isNotEmpty()
+}
 
 object AiPrompt {
     /** Raised whenever the fixed rules change. */
-    const val RULES_VERSION = 13
+    const val RULES_VERSION = 14
 
     /** The most accounts a request lists; past it the frequent and the most recently used are kept. */
     const val ACCOUNT_LIMIT = 100
 
+    /** The most tags a request lists; past it the most recently used are kept. */
+    const val TAG_LIMIT = 100
+
+    /** The bill draft tool, with tag_ids when drafts may take the listed tags ([tags]). */
+    fun billTool(tags: Boolean): JsonObject = if (tags) taggedBillTool else billTool
+
+    /**
+     * What [settings] let a request say about [tags] (every tag, hidden ones too): drafts may take tags when
+     * [AiSettings.autoTag] is on and the request offers [bills]; queries may name them when it offers [queries].
+     * [lastUse]: when each tag was last put on a bill, to choose among more than [TAG_LIMIT].
+     */
+    fun tagOffer(settings: AiSettings, tags: List<BillTag>, lastUse: Map<Long, Long>, bills: Boolean,
+        queries: Boolean): AiTagOffer = AiTagOffer(
+        sent = if (bills && settings.autoTag) sentTags(tags, lastUse) else emptyList(),
+        queries = queries && tags.isNotEmpty(),
+        cannotSet = bills && !settings.autoTag && tags.isNotEmpty())
+
+    /** The tags drafts may take: those not hidden, at most [TAG_LIMIT], keeping the most recently used; by id. */
+    fun sentTags(tags: List<BillTag>, lastUse: Map<Long, Long>): List<BillTag> {
+        val shown = tags.filter { !it.hidden }
+        val kept = if (shown.size <= TAG_LIMIT) shown else shown.sortedWith(compareByDescending<BillTag> {
+            lastUse[it.id] ?: Long.MIN_VALUE }.thenBy { it.sortOrder }.thenBy { it.id }).take(TAG_LIMIT)
+        return kept.sortedBy { it.id }
+    }
+
     /** The bill draft tool: the only one in bill requests. Names and descriptions are short English to save tokens. */
-    val billTool: JsonObject = tool(BILL_TOOL,
+    val billTool: JsonObject = billToolOf(tags = false)
+    private val taggedBillTool: JsonObject = billToolOf(tags = true)
+
+    private fun billToolOf(tags: Boolean): JsonObject = tool(BILL_TOOL,
         "Create bill drafts for the user to confirm in the app. Pass draft_id to replace an unconfirmed draft.",
         obj(
             "message" to prop("string", "Reply or question shown to the user"),
@@ -49,6 +87,9 @@ object AiPrompt {
                     "note" to prop("string", null),
                     "counterparty" to prop("string", "Who pays back, or the other side of a transfer"),
                     "reimbursable" to prop("boolean", "Someone is to pay all of this expense back"),
+                    *(if (tags) arrayOf("tag_ids" to JsonObject(mapOf("type" to JsonPrimitive("array"),
+                        "items" to prop("integer", null), "description" to JsonPrimitive("Ids from the Tags list"))))
+                    else emptyArray()),
                 ),
                 "required" to JsonArray(listOf(JsonPrimitive("type"))),
             ))))),
@@ -62,18 +103,35 @@ object AiPrompt {
     fun system(settings: AiSettings, categories: List<BillCategory>, accounts: List<AiAccountChoice>,
         now: LocalDateTime, baseCurrency: String?, english: Boolean, habits: List<AiHabit> = emptyList(),
         bills: Boolean = settings.billChat || !settings.query, queries: Boolean = settings.query,
-        balances: Boolean = false): String = buildString {
-        append(fixedRules(settings, english, bills, queries, balances && queries))
+        balances: Boolean = false, tags: AiTagOffer = AiTagOffer()): String = buildString {
+        append(fixedRules(settings, english, bills, queries, balances && queries, tags))
         personal(settings)?.let { append("\n\n").append(it) }
         append("\n\n").append(categoryList(categories, english))
         append("\n\n").append(accountList(accounts))
-        if (settings.sendHabits && habits.isNotEmpty()) append("\n\n").append(habitList(habits))
+        if (tags.drafts) append("\n\n").append(tagList(tags.sent))
+        if (settings.sendHabits && habits.isNotEmpty()) append("\n\n").append(habitList(habits,
+            if (tags.drafts) tags.sent.map { it.id }.toSet() else emptySet()))
         append("\n\n").append(time(now, baseCurrency))
     }
 
-    /** Recent notes with the category they were filed under, newest first, as hints. */
-    internal fun habitList(habits: List<AiHabit>): String = "Recent bills (note -> category id), as hints:\n" +
-        habits.take(AiRules.HABITS).joinToString("\n") { "${it.note.replace('\n', ' ').take(HABIT_NOTE)} -> ${it.categoryId}" }
+    /**
+     * Recent notes with the category they were filed under, newest first, as hints; with the tags of each among
+     * [tagIds], the tags the request lists, when it lists any.
+     */
+    internal fun habitList(habits: List<AiHabit>, tagIds: Set<Long> = emptySet()): String {
+        val shown = habits.take(AiRules.HABITS)
+        val tagged = shown.associateWith { habit -> habit.tagIds.filter { it in tagIds } }
+        val header = if (tagged.values.any { it.isNotEmpty() }) "Recent bills (note -> category id; tag ids), as hints:"
+            else "Recent bills (note -> category id), as hints:"
+        return header + "\n" + shown.joinToString("\n") { habit ->
+            "${habit.note.replace('\n', ' ').take(HABIT_NOTE)} -> ${habit.categoryId}" +
+                tagged.getValue(habit).takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "; tags ").orEmpty()
+        }
+    }
+
+    /** The tags drafts may take, by id, for tag_ids. */
+    internal fun tagList(tags: List<BillTag>): String =
+        "Tags (id name), for tag_ids:\n" + tags.joinToString("\n") { "${it.id} ${it.name}" }
 
     /** What comes before shared content, so the model reads it as bills to find rather than words to answer. */
     const val SHARE_INTRO = "Shared from another app. Make drafts of the bills in it, each with the currency it shows; if there are none, send an empty bills list and say so in message."
@@ -93,12 +151,12 @@ object AiPrompt {
      */
     fun chatRequest(system: String, conversation: List<JsonObject>, thinking: Boolean, bills: Boolean, queries: Boolean,
         forceTool: Boolean = false, toolsOff: Boolean = false, afterQuery: Boolean = false,
-        balances: Boolean = false): JsonObject = JsonObject(buildMap {
+        balances: Boolean = false, tags: AiTagOffer = AiTagOffer()): JsonObject = JsonObject(buildMap {
         put("messages", JsonArray(listOf(message("system", system)) + conversation))
         val tools = buildList {
-            if (bills) add(billTool)
+            if (bills) add(billTool(tags.drafts))
             if (queries) {
-                add(AiQueryTools.summaryTool); add(AiQueryTools.billsTool)
+                add(AiQueryTools.summaryTool(tags.queries)); add(AiQueryTools.billsTool(tags.queries))
                 add(if (balances) AiQueryTools.cyclesToolWithBalances else AiQueryTools.cyclesTool)
                 add(AiQueryTools.distributionTool)
                 if (balances) { add(AiBalanceTools.balancesTool); add(AiBalanceTools.cashPlanTool); add(AiBalanceTools.changesTool) }
@@ -119,7 +177,7 @@ object AiPrompt {
     fun message(role: String, content: String) = JsonObject(mapOf("role" to JsonPrimitive(role), "content" to JsonPrimitive(content)))
 
     internal fun fixedRules(settings: AiSettings, english: Boolean, bills: Boolean = true, queries: Boolean = false,
-        balances: Boolean = false): String = listOfNotNull(
+        balances: Boolean = false, tags: AiTagOffer = AiTagOffer()): String = listOfNotNull(
         "You are the bookkeeping assistant in Valnook, a personal finance app. Rules v$RULES_VERSION:",
         if (bills) "- Turn what the user says or shows into bill drafts by calling create_bill_drafts. You never save anything; the user confirms every draft in the app."
         else "- Recording bills here is turned off. If asked to record one, say that turning on \"${if (english) "AI bookkeeping" else "AI 记账"}\" in Settings lets you.",
@@ -134,6 +192,15 @@ object AiPrompt {
         "- A transfer's amount is what left account_id, in its currency; if the user only says what arrived in to_account_id's currency, give that amount with that currency.",
         "- Do not record a refund of a purchase or money paid back for an expense, and do not make a draft for the purchase they belong to, which is usually recorded already: tell the user to open that bill in the app to record the refund or the payment back. Money coming back from savings, investments or loans is not a refund: record it, such as a transfer into the account.",
         "- occurred_at: local \"YYYY-MM-DDTHH:MM\"; only \"YYYY-MM-DD\" when a day but no time was said; leave it out when nothing about time was said. A part of the day counts as a time: morning (早上, 上午) 08:00, noon (中午) 12:00, afternoon (下午) 15:00, evening (晚上) 19:00, late night (深夜, 半夜) 22:00.",
+        if (bills && tags.drafts) "- tag_ids: tags from the Tags list that clearly fit the bill; leave it out when none does. " +
+            "Tags group bills across categories, such as a trip, a project or a person. Choose at most 3 yourself, and do " +
+            "not add one only because it resembles the category. When the user names a tag, look it up in the Tags list and " +
+            "add it if it is there, whether or not it seems to fit. Never invent a tag: only when a named tag is not listed, " +
+            "say that it has to be created in the app first. When you change a waiting draft, give it the tags its state says " +
+            "it has now, changed only as the user asks: the user may have taken some off." else null,
+        if (bills && tags.cannotSet) "- You cannot set tags on drafts. If asked to, say that the user can add them with " +
+            "\"${if (english) "Edit" else "修改"}\" on the draft, or turn on \"${if (english) "Add tags automatically" else "自动添加标签"}\" " +
+            "in Settings." else null,
         "- When something needed is missing, such as the amount, ask in message, or make a draft without it.",
         if (balances) null else "- Never give investment or financial advice.",
         *(if (queries) arrayOf(
@@ -145,6 +212,9 @@ object AiPrompt {
                 "looked up once \"${balancesSwitch(english)}\" is turned on in Settings: say so when asked. Net worth, holdings and " +
                 "investments cannot be looked up: say so.",
             *(if (balances) BALANCE_RULES else emptyArray()),
+            if (tags.queries) "- Bills may have tags that the user made, such as a trip or a project. When a question names " +
+                "one, pass its name in tags; to compare them, group by TAG. A bill can have several tags, so never add tag " +
+                "groups up; use the total the result gives." else null,
         ) else arrayOf(
             "- You cannot look up the user's bills, assets, balances, investments or cards. If asked about their bills or how " +
                 "their assets are spread, say that turning on \"${if (english) "AI queries" else "AI 查询"}\" in Settings lets you " +

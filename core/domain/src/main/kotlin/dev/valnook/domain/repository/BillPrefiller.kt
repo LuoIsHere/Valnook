@@ -38,6 +38,7 @@ data class BillPrefillFields(
     val rate: BigDecimal? = null,
     /** Between currencies, what the account was actually charged or credited, in its currency (expense and income). */
     val accountAmountMinor: Long? = null,
+    val tagIds: List<Long> = emptyList(),
 )
 
 /**

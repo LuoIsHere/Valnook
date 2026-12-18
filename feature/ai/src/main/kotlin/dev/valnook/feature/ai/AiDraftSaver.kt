@@ -52,7 +52,7 @@ class AiDraftSaver(
         return BillPrefillFields(draft.type, draft.amountMinor, draft.currencyCode, draft.occurredAt,
             draft.discountMinor, draft.cashAccountId, draft.toCashAccountId, draft.categoryId, draft.subCategoryId,
             draft.note, draft.counterparty, draft.reimbursable, kept, draft.toAmountMinor, draft.rate,
-            draft.accountAmountMinor)
+            draft.accountAmountMinor, draft.tagIds)
     }
 
     /**
@@ -82,10 +82,14 @@ class AiDraftSaver(
     suspend fun prefill(draft: AiBillDraft, pictures: List<BillImage>): String = prefiller.encode(fields(draft, pictures),
         bills.observeAccountChoices().first(), settings.first().baseCurrency?.code)
 
-    /** Saves [draft] under [operationId]; a save that already went through under it is found instead of repeated. */
+    /**
+     * Saves [draft] under [operationId]; a save that already went through under it is found instead of repeated. A
+     * tag deleted since the draft was made is left off.
+     */
     suspend fun save(draft: AiBillDraft, pictures: List<BillImage>, operationId: String): AiSaveOutcome = try {
         savedAs(operationId)?.let { AiSaveOutcome.Saved(it) } ?: run {
-            val fields = fields(draft, pictures)
+            val live = if (draft.tagIds.isEmpty()) emptySet() else bills.observeTags().first().map { it.id }.toSet()
+            val fields = fields(draft.copy(tagIds = draft.tagIds.filter { it in live }), pictures)
             val accounts = bills.observeAccountChoices().first()
             val appSettings = settings.first()
             val dayRates = appSettings.baseCurrency?.let { base ->
@@ -116,7 +120,7 @@ class AiDraftSaver(
             bill.subCategoryId, bill.cashAccountId, bill.toCashAccountId,
             java.time.Instant.ofEpochMilli(bill.occurredAtMs).atZone(clock.zone).toLocalDateTime(), bill.note,
             bill.counterparty, bill.reimbursable, toAmountMinor = bill.toAmountMinor?.takeIf { transferCross },
-            accountAmountMinor = bill.accountAmountMinor.takeIf { cross })
+            accountAmountMinor = bill.accountAmountMinor.takeIf { cross }, tagIds = bill.tagIds)
         return AiSavedBill(draft, bills.observeImages(billId).first())
     }
 

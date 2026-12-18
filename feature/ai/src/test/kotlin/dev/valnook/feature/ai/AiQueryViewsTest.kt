@@ -44,6 +44,14 @@ class AiQueryViewsTest {
             distribution = dev.valnook.domain.ai.AiDistributionBy.CURRENCY)
         assertEquals(AiStatsTarget.Assets, target(ran(month), ran(distribution)))
         assertNull(target())
+        // One tag within a month, a day included, opens that tag's page; several tags, the month's.
+        val trip = dev.valnook.domain.ai.AiQueryTag(5, "Trip")
+        assertEquals(AiStatsTarget.Tag(5, november), target(ran(month.copy(tags = listOf(trip)))))
+        assertEquals(AiStatsTarget.Tag(5, november),
+            target(ran(AiQueryCall(false, null, d("2026-11-08"), d("2026-11-08"), tags = listOf(trip)))))
+        assertEquals(AiStatsTarget.Month(true, november),
+            target(ran(month.copy(tags = listOf(trip, dev.valnook.domain.ai.AiQueryTag(3, "Client"))))))
+        assertNull(target(ran(AiQueryCall(true, BillType.EXPENSE, d("2026-10-01"), d("2026-11-30"), tags = listOf(trip)))))
     }
 
     @Test fun accounts_read_as_account_and_sub_account_and_a_whole_account_by_its_name() {

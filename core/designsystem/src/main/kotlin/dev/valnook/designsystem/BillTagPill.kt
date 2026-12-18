@@ -3,6 +3,9 @@ package dev.valnook.designsystem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -10,11 +13,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Constraints
@@ -38,6 +45,24 @@ import androidx.compose.ui.unit.dp
         .background(tagPillFill(billColor(colorKey), dark))
         .padding(horizontal = 6.dp, vertical = 1.dp),
         style = MaterialTheme.typography.labelMedium, color = tagPillText(dark), maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/**
+ * A [TagPill] that can be taken off: a small "x" after the name, read out as [removeLabel]. The pill keeps its size;
+ * taps near the "x" still reach it, as Compose widens a small target's touch area to the accessible minimum.
+ */
+@Composable fun RemovableTagPill(name: String, colorKey: String, removeLabel: String, onRemove: () -> Unit,
+    modifier: Modifier = Modifier, removeModifier: Modifier = Modifier) {
+    val dark = isDarkTheme()
+    Row(modifier.clip(TagPillShape).background(tagPillFill(billColor(colorKey), dark))
+        .padding(start = 6.dp, end = 4.dp, top = 1.dp, bottom = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("#$name", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium,
+            color = tagPillText(dark), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(3.dp))
+        FaIcon(FaIcons.xmark, null, removeModifier.size(10.dp)
+            .clickable(onClick = onRemove)
+            .semantics { contentDescription = removeLabel; role = Role.Button }, tint = tagPillText(dark))
+    }
 }
 
 /** A tag as a row of pills shows it. */

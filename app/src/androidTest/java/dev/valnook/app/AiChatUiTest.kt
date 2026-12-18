@@ -547,4 +547,52 @@ class AiChatUiTest {
         gone("ai-draft-d1-converted")
         rule.onNodeWithTag("ai-draft-d1-confirm").assertTextEquals(text(AiR.string.ai_draft_confirm))
     }
+
+    /**
+     * With "Add tags automatically" on, drafts show their tags by the note: on its line when it is short, below it when
+     * it is long, alone without one. A tag can be taken off a waiting card, and the bill is saved with the rest.
+     */
+    @Test fun drafts_show_their_tags_by_the_note_and_one_taken_off_is_not_saved() {
+        fun tag(name: String, color: String) = runBlocking {
+            graph.commands.execute(dev.valnook.domain.repository.SaveBillTag(UUID.randomUUID().toString(), null, null,
+                name, color)).id
+        }
+        val trip = tag("合成出差", "blue")
+        val client = tag("合成客户", "green")
+        runBlocking { graph.ai!!.saveAutoTag(true) }
+        openChat()
+        waitTag("ai-chat-examples")
+        val food = category("food")
+        drafts("记好了", """{"type":"EXPENSE","amount":"25","category_id":$food,"account_id":$cashId,"note":"合成午饭",
+            "tag_ids":[$trip,$client]}""",
+            """{"type":"EXPENSE","amount":"30","category_id":$food,"account_id":$cashId,
+            "note":"合成的一条很长的备注，用来看标签会不会换到下一行显示，而不是挤在备注后面","tag_ids":[$client]}""",
+            """{"type":"EXPENSE","amount":"12","category_id":$food,"account_id":$cashId,"tag_ids":[$trip]}""")
+        send("午饭 25，晚饭 30，水果 12")
+        waitTag("ai-draft-d3-pending")
+        val system = ScriptedAiTransport.requests.single()!!["messages"]!!.jsonArray.first().jsonObject["content"]!!.jsonPrimitive.content
+        assertTrue(system.contains("Tags (id name), for tag_ids:\n$trip 合成出差\n$client 合成客户"))
+        listOf("d1" to trip, "d1" to client, "d2" to client, "d3" to trip).forEach { (card, id) ->
+            rule.onNodeWithTag("ai-draft-$card-tag-$id", useUnmergedTree = true).assertExists()
+        }
+        // Short note: the tags share its line; long note: the tag goes below it.
+        fun top(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        val note = rule.onNodeWithText("合成午饭").fetchSemanticsNode().boundsInRoot
+        assertTrue(top("ai-draft-d1-tag-$trip") < note.bottom)
+        val long = rule.onNodeWithText("合成的一条很长的备注", substring = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(top("ai-draft-d2-tag-$client") >= long.bottom)
+        rule.waitForIdle()
+        TestShots.capture(rule.onRoot(), "ai-tags", "drafts")
+
+        rule.onNodeWithTag("ai-draft-d1-tag-$trip-remove", useUnmergedTree = true).performClick()
+        gone("ai-draft-d1-tag-$trip")
+        rule.onNodeWithTag("ai-draft-d1-confirm").performClick()
+        waitTag("ai-draft-d1-confirmed")
+        // A saved card keeps its tags, without the "x".
+        rule.onNodeWithTag("ai-draft-d1-tag-$client", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("ai-draft-d1-tag-$client-remove", useUnmergedTree = true).assertDoesNotExist()
+        val saved = db.openHelper.readableDatabase.query("SELECT l.tag_id FROM bill_tag_links l JOIN bill_entries b ON b.id=l.bill_id " +
+            "WHERE b.note='合成午饭'").use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) } }
+        assertEquals(listOf(client), saved)
+    }
 }

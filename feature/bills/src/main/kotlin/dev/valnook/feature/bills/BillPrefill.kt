@@ -20,7 +20,7 @@ object BillPrefill : BillPrefiller {
         with(fields) {
             form(type, amountMinor, currencyCode, occurredAt, accounts, baseCurrency, discountMinor, cashAccountId,
                 toCashAccountId, categoryId, subCategoryId, note, counterparty, reimbursable, images, toAmountMinor, rate,
-                accountAmountMinor)
+                accountAmountMinor, tagIds)
         }
 
     override fun encode(fields: BillPrefillFields, accounts: List<BillAccountChoice>, baseCurrency: String?): String =
@@ -67,6 +67,7 @@ object BillPrefill : BillPrefiller {
         rate: BigDecimal? = null,
         /** Between currencies, what the account was actually charged or credited, in its currency (expense and income). */
         accountAmountMinor: Long? = null,
+        tagIds: List<Long> = emptyList(),
     ): BillForm {
         val own = accounts.firstOrNull { it.cashAccountId == cashAccountId }
         val tab = when (type) { BillType.INCOME -> BillTab.INCOME; BillType.TRANSFER -> BillTab.TRANSFER; else -> BillTab.EXPENSE }
@@ -91,7 +92,8 @@ object BillPrefill : BillPrefiller {
                 accountChosen = own != null, fromExternal = own == null && target != null, toCashAccountId = target?.cashAccountId,
                 toExternal = own != null && target == null,
                 counterparty = if (outside) BillRules.counterpartyOrTruncated(counterparty) else "",
-                occurredAt = time, countInStats = false, note = text, images = images).withRepaymentNote(accounts)
+                occurredAt = time, countInStats = false, note = text, images = images,
+                tagIds = tagIds.distinct().take(BillTagRules.MAX_PER_BILL)).withRepaymentNote(accounts)
         }
         val following = own?.currency?.code ?: baseCurrency
         val currency = currencyCode?.takeIf { code -> code != following && Currency.supported.any { it.code == code } }
@@ -110,7 +112,8 @@ object BillPrefill : BillPrefiller {
             incomeSubId = if (tab == BillTab.INCOME) subCategoryId else null,
             occurredAt = time, countInStats = !payBack, note = text, reimbursable = payBack,
             payer = if (payBack) BillRules.counterpartyOrTruncated(counterparty) else "",
-            countedBeforeReimbursable = if (payBack) true else null, images = images)
+            countedBeforeReimbursable = if (payBack) true else null, images = images,
+            tagIds = tagIds.distinct().take(BillTagRules.MAX_PER_BILL))
     }
 
     /** [form] as the bill page's navigation argument. */

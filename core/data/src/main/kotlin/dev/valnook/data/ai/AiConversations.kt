@@ -34,7 +34,7 @@ internal object AiConversations {
      * sent again.
      */
     fun history(messages: List<AiMessageEntity>, drafts: List<AiDraftEntity>, pictureCounts: Map<Long, Int>,
-        steps: List<AiQueryStepEntity> = emptyList()): List<JsonObject> {
+        steps: List<AiQueryStepEntity> = emptyList(), tags: Boolean = false): List<JsonObject> {
         val starts = messages.withIndex().filter { it.value.kind == AiMessageKind.USER.name }.map { it.index }
         val from = starts.takeLast(AiRules.CONTEXT_TURNS).firstOrNull() ?: return emptyList()
         val byMessage = drafts.groupBy { it.message_id }
@@ -46,7 +46,7 @@ internal object AiConversations {
                         userText(message.text, pictureCounts[message.id] ?: 0, earlier = true)))
                 AiMessageKind.ASSISTANT.name -> {
                     val raw = parse(message.raw) ?: return@flatMap emptyList()
-                    val status = status(byMessage[message.id].orEmpty())
+                    val status = status(byMessage[message.id].orEmpty(), tags)
                     var told = false
                     // The first bill call hears what became of the drafts; a query its summary.
                     fun results(reply: JsonObject, stored: Map<String, String>) = toolCalls(reply).map { (id, name) ->
@@ -127,6 +127,9 @@ internal object AiConversations {
         if (call.pastBalances) put("past", JsonPrimitive(true))
         if (call.balanceChanges) put("changes", JsonPrimitive(true))
         call.cycleLast?.let { put("last", JsonPrimitive(it)) }
+        if (call.tags.isNotEmpty()) put("tags", JsonArray(call.tags.map { tag ->
+            JsonObject(mapOf("id" to JsonPrimitive(tag.id), "name" to JsonPrimitive(tag.name)))
+        }))
     })
 
     /** A stored query; one stored with a single "account" reads as that one id. */
@@ -146,21 +149,31 @@ internal object AiConversations {
             (o["balances"] as? JsonPrimitive)?.booleanOrNull ?: false, long("actual"),
             (o["cashPlan"] as? JsonPrimitive)?.intOrNull, long("planned"), string("plannedCurrency"),
             (o["past"] as? JsonPrimitive)?.booleanOrNull ?: false, (o["changes"] as? JsonPrimitive)?.booleanOrNull ?: false,
-            (o["last"] as? JsonPrimitive)?.intOrNull)
+            (o["last"] as? JsonPrimitive)?.intOrNull,
+            (o["tags"] as? JsonArray).orEmpty().mapNotNull { tag ->
+                val fields = tag as? JsonObject ?: return@mapNotNull null
+                val id = (fields["id"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
+                dev.valnook.domain.ai.AiQueryTag(id, (fields["name"] as? JsonPrimitive)?.contentOrNull.orEmpty())
+            })
     }.getOrNull()
 
     fun toolResult(callId: String, content: String) = JsonObject(mapOf("role" to JsonPrimitive("tool"),
         "tool_call_id" to JsonPrimitive(callId), "content" to JsonPrimitive(content)))
 
-    /** What became of a reply's drafts, for the model. */
-    fun status(drafts: List<AiDraftEntity>): String {
+    /**
+     * What became of a reply's drafts, for the model. With [tags] (drafts may take tags) a waiting draft says which
+     * it has now, so a draft sent again does not bring back a tag the user took off.
+     */
+    fun status(drafts: List<AiDraftEntity>, tags: Boolean = false): String {
         if (drafts.isEmpty()) return "No drafts were made."
         return "Drafts " + drafts.joinToString("; ") { draft ->
             draft.label + " " + when (draft.state) {
                 AiDraftState.CONFIRMED.name -> "saved by the user; it can no longer be changed here"
                 AiDraftState.DISCARDED.name -> "discarded by the user"
                 AiDraftState.REPLACED.name -> "replaced by a later draft"
-                else -> "waiting for the user to confirm; pass its draft_id to change it"
+                else -> "waiting for the user to confirm; " + (if (tags) "tags now: " +
+                    decodeDraft(draft.payload)?.tagIds.orEmpty().joinToString(", ").ifEmpty { "none" } + "; " else "") +
+                    "pass its draft_id to change it"
             }
         } + "."
     }
@@ -223,6 +236,7 @@ internal object AiConversations {
         draft.toAmountMinor?.let { put("toAmount", JsonPrimitive(it)) }
         draft.rate?.let { put("rate", JsonPrimitive(it.toPlainString())) }
         draft.accountAmountMinor?.let { put("accountAmount", JsonPrimitive(it)) }
+        if (draft.tagIds.isNotEmpty()) put("tags", JsonArray(draft.tagIds.map(::JsonPrimitive)))
     }).toString()
 
     fun decodeDraft(text: String): AiBillDraft? = runCatching {
@@ -234,7 +248,9 @@ internal object AiConversations {
             string("note").orEmpty(), string("counterparty").orEmpty(), (o["reimbursable"] as? JsonPrimitive)?.booleanOrNull ?: false,
             (o["flags"] as? JsonArray).orEmpty().mapNotNull { flag ->
                 (flag as? JsonPrimitive)?.contentOrNull?.let { name -> AiDraftFlag.entries.firstOrNull { it.name == name } }
-            }.toSet(), long("toAmount"), string("rate")?.toBigDecimalOrNull(), long("accountAmount"))
+            }.toSet(), long("toAmount"), string("rate")?.toBigDecimalOrNull(), long("accountAmount"),
+            // A draft stored before tags reads as having none.
+            (o["tags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.longOrNull })
     }.getOrNull()
 
     fun encodeImages(images: List<BillImage>): String = JsonArray(images.map(::encodeImage)).toString()

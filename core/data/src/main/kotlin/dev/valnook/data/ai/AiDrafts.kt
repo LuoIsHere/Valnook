@@ -9,6 +9,7 @@ import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillCategoryPresets
 import dev.valnook.domain.model.BillRules
+import dev.valnook.domain.model.BillTagRules
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
 import kotlinx.serialization.json.*
@@ -39,6 +40,8 @@ class AiDraftReader(
     private val baseCurrency: String?,
     /** Reading a screenshot or a share, where the currency is to be read off it: a missing one is flagged. */
     private val currencyExpected: Boolean = false,
+    /** The tags the request listed for drafts; any other tag id is dropped, and with none listed every one is. */
+    private val tagIds: Set<Long> = emptySet(),
 ) {
     private val shown = categories.filter { !it.hidden }
     private val byId = categories.associateBy { it.id }
@@ -77,6 +80,7 @@ class AiDraftReader(
         val time = time(item, flags)
         val note = text(item, "note")?.trim()?.take(BillRules.MAX_NOTE_LENGTH).orEmpty()
         val counterparty = text(item, "counterparty")?.let(BillRules::counterpartyOrTruncated).orEmpty()
+        val tags = tags(item)
 
         if (type == BillType.TRANSFER) {
             if (accountId == null && toAccountId == null) flags += AiDraftFlag.ACCOUNT
@@ -91,7 +95,7 @@ class AiDraftReader(
                 val received = amount(item, "amount", said).takeIf { it != null && it > 0 }
                 if (received == null) flags += AiDraftFlag.AMOUNT
                 return label to AiBillDraft(type, null, currency, 0, null, null, accountId, toAccountId, time, note,
-                    counterparty, false, flags, toAmountMinor = received, rate = rate(item))
+                    counterparty, false, flags, toAmountMinor = received, rate = rate(item), tagIds = tags)
             }
             val amount = amount(item, "amount", currency).takeIf { it != null && it > 0 }
             if (amount == null) flags += AiDraftFlag.AMOUNT
@@ -99,7 +103,7 @@ class AiDraftReader(
             val received = if (crossing && amount != null) amount(item, "account_amount", toCurrency!!)?.takeIf { it > 0 } else null
             return label to AiBillDraft(type, amount, currency, 0, null, null, accountId, toAccountId, time, note,
                 counterparty, false, flags, toAmountMinor = received,
-                rate = if (crossing && received == null) rate(item) else null)
+                rate = if (crossing && received == null) rate(item) else null, tagIds = tags)
         }
 
         val kind = if (type == BillType.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
@@ -124,7 +128,22 @@ class AiDraftReader(
         val charged = if (crossing && amount != null) amount(item, "account_amount", accountCurrency!!)?.takeIf { it > 0 } else null
         return label to AiBillDraft(type, amount, currency, discount, category, sub, account, null, time, note,
             counterparty, reimbursable, flags, rate = if (crossing && charged == null) rate(item) else null,
-            accountAmountMinor = charged)
+            accountAmountMinor = charged, tagIds = tags)
+    }
+
+    /** tag_ids as models send them (numbers, numbers as text, or the array as a string), kept to the listed tags. */
+    private fun tags(item: JsonObject): List<Long> {
+        if (tagIds.isEmpty()) return emptyList()
+        val values = when (val value = item["tag_ids"]) {
+            is JsonArray -> value
+            is JsonPrimitive -> runCatching { AiJson.format.parseToJsonElement(value.content) }.getOrNull() as? JsonArray
+                ?: JsonArray(listOf(value))
+            else -> return emptyList()
+        }
+        return values.mapNotNull { element ->
+            (element as? JsonPrimitive)?.contentOrNull?.trim()?.let { it.toLongOrNull() ?: it.toDoubleOrNull()
+                ?.takeIf { d -> d % 1.0 == 0.0 }?.toLong() }
+        }.filter { it in tagIds }.distinct().take(BillTagRules.MAX_PER_BILL)
     }
 
     /** The category and subcategory named, if they are shown ones of [kind]; a subcategory alone brings its parent. */

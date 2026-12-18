@@ -36,6 +36,8 @@ import java.util.UUID
  * With `-e liveAiBalances true` balances are sent too, over records from three months back (an account added last
  * month, a card statement and its repayment); "[nobal] " asks with balances off, and "[spend] " records a bill on the
  * debit card before asking.
+ *
+ * With `-e liveAiTags true` some bills carry synthetic tags, one of them two, and without prompts it asks [TAG_PROMPTS].
  */
 @OptInTest
 class AiQueryLiveTest {
@@ -53,8 +55,9 @@ class AiQueryLiveTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveAiQueries") == "true")
         val key = take("ai_test_key").trim()
         val (baseUrl, model, thinkingOff) = take("ai_live_connection").lines().map { it.trim() }.let { Triple(it[0], it[1], it.getOrElse(2) { "" }) }
+        val tagged = InstrumentationRegistry.getArguments().getString("liveAiTags") == "true"
         val prompts = take("ai_live_prompts.txt").lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-            .ifEmpty { ACCOUNT_PROMPTS }
+            .ifEmpty { if (tagged) TAG_PROMPTS else ACCOUNT_PROMPTS }
         if (key.isEmpty()) throw AssertionError("NO_KEY")
         val withBalances = InstrumentationRegistry.getArguments().getString("liveAiBalances") == "true"
 
@@ -95,17 +98,22 @@ class AiQueryLiveTest {
                 arrayOf(key)).use { it.moveToFirst(); it.getLong(0) }
             val months = (0L..2L).map { YearMonth.from(today).minusMonths(it) }
             suspend fun bill(type: BillType, month: YearMonth, day: Int, amount: Long, sub: String, note: String,
-                currency: String = "CNY", account: Long = card): Long {
+                currency: String = "CNY", account: Long = card, tags: List<Long?> = emptyList()): Long {
                 val at = month.atDay(day).atTime(12, 30).atZone(zone).toInstant().toEpochMilli()
                 return commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(type, at, amount, currency, 0,
-                    account, amount, categoryId = category(sub.substringBeforeLast('.')), subCategoryId = category(sub), note = note))).id
+                    account, amount, categoryId = category(sub.substringBeforeLast('.')), subCategoryId = category(sub), note = note,
+                    tagIds = tags.filterNotNull()))).id
             }
+            suspend fun tag(name: String, color: String) =
+                commands.execute(SaveBillTag(UUID.randomUUID().toString(), null, null, name, color)).id
+            val trip = if (tagged) tag("出差", "blue") else null
+            val customer = if (tagged) tag("客户A", "green") else null
             // This month (days 1 to 10, all before the 20th).
             val now = months[0]
             bill(BillType.EXPENSE, now, 1, 3_500, "food.lunch", "合成午饭")
             bill(BillType.EXPENSE, now, 3, 4_200, "food.lunch", "合成午饭")
-            bill(BillType.EXPENSE, now, 5, 12_800, "food.dinner", "合成聚餐")
-            bill(BillType.EXPENSE, now, 5, 3_200, "transport.taxi", "合成打车")
+            bill(BillType.EXPENSE, now, 5, 12_800, "food.dinner", "合成聚餐", tags = listOf(customer))
+            bill(BillType.EXPENSE, now, 5, 3_200, "transport.taxi", "合成打车", tags = listOf(trip))
             bill(BillType.EXPENSE, now, 8, 89_900, "shopping.electronics", "合成耳机")
             bill(BillType.EXPENSE, now, 9, 500, "food.drinks", "合成咖啡", "USD", dollars)
             bill(BillType.INCOME, now, 10, 1_500_000, "income.pay.salary", "合成工资")
@@ -116,7 +124,7 @@ class AiQueryLiveTest {
             // Last month: a train ticket, a jacket partly refunded, meals.
             val last = months[1]
             bill(BillType.EXPENSE, last, 2, 6_000, "food.lunch", "合成午饭")
-            bill(BillType.EXPENSE, last, 12, 55_300, "transport.rail", "合成高铁")
+            bill(BillType.EXPENSE, last, 12, 55_300, "transport.rail", "合成高铁", tags = listOf(trip, customer))
             val jacket = bill(BillType.EXPENSE, last, 12, 45_900, "shopping.clothing", "合成外套")
             bill(BillType.EXPENSE, last, 20, 30_000, "food.dinner", "合成生日宴")
             bill(BillType.INCOME, last, 10, 1_500_000, "income.pay.salary", "合成工资")
@@ -130,7 +138,7 @@ class AiQueryLiveTest {
             bill(BillType.INCOME, earlier, 10, 1_500_000, "income.pay.salary", "合成工资")
             // A flight on the card ending 1234 for its last statement, part of an earlier one repaid from the debit card,
             // and a savings account added on the 12th of last month.
-            bill(BillType.EXPENSE, last, 20, 318_000, "transport.flights", "合成机票", account = card1234)
+            bill(BillType.EXPENSE, last, 20, 318_000, "transport.flights", "合成机票", account = card1234, tags = listOf(trip))
             bill(BillType.EXPENSE, earlier, 20, 120_000, "shopping.electronics", "合成显示器", account = card1234)
             commands.execute(SaveBill(UUID.randomUUID().toString(), null, null, BillDraft(BillType.TRANSFER,
                 last.atDay(8).atTime(9, 0).atZone(zone).toInstant().toEpochMilli(), 120_000, "CNY", 0, card, 120_000,
@@ -185,7 +193,10 @@ class AiQueryLiveTest {
 
             // What the app itself counts, to hold the answers against.
             val choices = service.observeChoices().first()
-            val runner = AiQueryRunner(choices.categories, AiPrompt.sentAccounts(choices.accounts), english = false)
+            val runner = AiQueryRunner(choices.categories, AiPrompt.sentAccounts(choices.accounts), english = false,
+                tags = choices.tags)
+            if (tagged) report("truth_tags", queries.run(AiQueryCall(true, BillType.EXPENSE, months[2].atDay(1), today,
+                AiQueryGroup.TAG), runner).text)
             months.forEach { month ->
                 listOf(BillType.EXPENSE, BillType.INCOME).forEach { type ->
                     val call = AiQueryCall(true, type, month.atDay(1), month.atEndOfMonth(), AiQueryGroup.CATEGORY)
@@ -241,7 +252,8 @@ class AiQueryLiveTest {
                         listOfNotNull(if (c.summary) "summary" else "bills", c.type?.name, "${c.from}..${c.to}",
                             c.group.takeIf { c.summary }?.name, c.categoryId?.let { "cat=$it" },
                             c.accountIds.takeIf { it.isNotEmpty() }?.joinToString(",", "acct=") { names[it] ?: "#$it" },
-                            c.keyword.takeIf { it.isNotEmpty() }?.let { "kw=$it" }, c.sort.takeIf { !c.summary }?.name,
+                            c.keyword.takeIf { it.isNotEmpty() }?.let { "kw=$it" },
+                            c.tags.takeIf { it.isNotEmpty() }?.joinToString(",", "tags=") { it.name }, c.sort.takeIf { !c.summary }?.name,
                             "limit=${c.limit}".takeIf { !c.summary }).joinToString(" ")
                     } ?: "unreadable") + " -> " + (if (record.error) "ERROR" else "${record.rows} rows")
                 }
@@ -260,6 +272,9 @@ class AiQueryLiveTest {
 
     private companion object {
         /** Questions that name an account by its main name, by a card's last digits, or as a whole. */
+        /** One tag's total, and which tag cost most, where a bill with two tags must not be counted twice. */
+        val TAG_PROMPTS = listOf("最近三个月出差一共花了多少", "最近三个月哪个标签花得最多")
+
         val ACCOUNT_PROMPTS = listOf("双币卡这个月一共花了多少", "合成银行尾号 1234 的卡这个月花了多少", "这个月每个账户各花了多少")
     }
 }

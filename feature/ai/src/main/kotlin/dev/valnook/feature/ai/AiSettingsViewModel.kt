@@ -136,6 +136,11 @@ class AiSettingsViewModel(private val service: AiService, val avatars: AiAvatars
         }
     }
 
+    /** Whether drafts may take the user's tags; the tag names are then sent with bookkeeping requests. */
+    fun setAutoTag(on: Boolean) {
+        viewModelScope.launch { runCatching { service.saveAutoTag(on) } }
+    }
+
     fun setKeepImages(keep: Boolean) {
         viewModelScope.launch { runCatching { service.saveKeepImages(keep) } }
     }
