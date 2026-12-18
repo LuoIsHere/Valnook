@@ -47,7 +47,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
             is UpdateInstrumentPrices -> priceBatchJson(command)
             is SaveAccount -> accountAggregateJson(result.id)
             is DeleteBalanceAccount, is DeleteAccount, is DeleteAssetType, is DeleteInstrument, is DeleteBillCategory,
-            is DeleteTermDeposit -> null
+            is DeleteTermDeposit, is DeleteBillTag, is MergeBillTag -> null
             is AccountGroupCommand -> groupLayoutJson()
             is SetInstrumentQuoteLink -> instrumentLinkJson(result.id)
             // The closes themselves can be years of days; the event says which span came from where.
@@ -56,7 +56,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
                 .put("first_day", command.closes.first().epochDay).put("last_day", command.closes.last().epochDay)
                 .put("replace_from", command.replaceFrom ?: JSONObject.NULL))
             // Order and favourites touch several rows; the command itself says what changed.
-            is ReorderBillCategories, is SaveBillFavorites, is SettleBills -> null
+            is ReorderBillCategories, is SaveBillFavorites, is SettleBills, is ReorderBillTags -> null
             else -> rowJson(tableForResult(result.kind), result.id)
         }
         val context = contextSnapshot(result)
@@ -176,6 +176,11 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         is DeleteBillCategory -> "bill_categories" to command.categoryId
         is ReorderBillCategories, is SaveBillFavorites, is SettleBill, is SettleBills -> null
         is WaiveReimbursement -> "bill_entries" to command.billId
+        is SaveBillTag -> command.tagId?.let { "bill_tags" to it }
+        is SetBillTagHidden -> "bill_tags" to command.tagId
+        is DeleteBillTag -> "bill_tags" to command.tagId
+        is MergeBillTag -> "bill_tags" to command.tagId
+        is ReorderBillTags -> null
     }
 
     private fun tableForResult(kind: String): String = when (kind) {
@@ -190,6 +195,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         "INVESTMENT_TRADE" -> "investment_trades"
         "BILL" -> "bill_entries"
         "BILL_CATEGORY" -> "bill_categories"
+        "BILL_TAG" -> "bill_tags"
         else -> throw IllegalStateException("Unknown audited result kind: $kind")
     }
 
@@ -200,10 +206,12 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         is DeleteBalanceAccount, is DeleteAccount, is DeleteAccountGroup, is DeleteAssetType, is DeleteInstrument -> "DELETE"
         is SaveInstrument -> if (command.instrumentId == null) "CREATE" else "UPDATE"
         is CreateInvestmentPosition, is SetCashBalance, is OpenTermDeposit, is RecordInvestmentTrade, is RecordDividend -> "CREATE"
-        is DeleteInvestmentTrade, is DeleteBill, is DeleteBillCategory, is DeleteCashEntry, is DeleteTermDeposit -> "DELETE"
+        is DeleteInvestmentTrade, is DeleteBill, is DeleteBillCategory, is DeleteCashEntry, is DeleteTermDeposit,
+        is DeleteBillTag -> "DELETE"
         is SaveBill -> if (command.billId == null) "CREATE" else "UPDATE"
         is SettleBill, is SettleBills -> "CREATE"
         is SaveBillCategory -> if (command.categoryId == null) "CREATE" else "UPDATE"
+        is SaveBillTag -> if (command.tagId == null) "CREATE" else "UPDATE"
         else -> "UPDATE"
     }
 

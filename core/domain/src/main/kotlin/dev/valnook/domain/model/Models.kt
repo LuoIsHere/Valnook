@@ -97,7 +97,11 @@ enum class ErrorCode { CURRENCY, FORMAT, PRECISION, OVERFLOW, POSITIVE, DATE, IN
     /** A price service prices the code in another currency than the instrument's. */
     QUOTE_CURRENCY,
     /** A new instrument has no code, or one that has a code would lose it. */
-    SYMBOL_REQUIRED }
+    SYMBOL_REQUIRED,
+    /** Another bill tag has the same name, ignoring case and full or half width. */
+    TAG_DUPLICATE,
+    /** There are already [BillTagRules.MAX_TAGS] bill tags. */
+    TAG_LIMIT }
 class DomainException(val code: ErrorCode) : IllegalArgumentException(code.name)
 data class SavingsAccount(val id: Long, val name: String, val note: String, val revision: Long = 1, val icon: AccountIcon = AccountIcon(),
     val showDepositSummary: Boolean = true, val showInvestmentSummary: Boolean = true,

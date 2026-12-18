@@ -70,6 +70,29 @@ data class ReorderBillCategories(override val operation_id: String, val kind: Bi
 data class DeleteBillCategory(override val operation_id: String, val categoryId: Long, val expectedRevision: Long,
     val moveToCategoryId: Long?, val deleteBills: Boolean = false, val billTitle: String = "") : BillCommand
 
+/** Making, changing and removing bill tags. A bill's own tags are set with [SaveBill] ([BillDraft.tagIds]). */
+sealed interface BillTagCommand : BillCommand
+
+/** A new tag when [tagId] is null, otherwise an edit of the tag last read at [expectedRevision]. */
+data class SaveBillTag(override val operation_id: String, val tagId: Long?, val expectedRevision: Long?,
+    val name: String, val colorKey: String) : BillTagCommand
+
+data class SetBillTagHidden(override val operation_id: String, val tagId: Long, val expectedRevision: Long,
+    val hidden: Boolean) : BillTagCommand
+
+/** [orderedIds] are every tag, in their new order. */
+data class ReorderBillTags(override val operation_id: String, val orderedIds: List<Long>) : BillTagCommand
+
+/** Deletes a tag; the bills that had it are kept without it. */
+data class DeleteBillTag(override val operation_id: String, val tagId: Long, val expectedRevision: Long) : BillTagCommand
+
+/**
+ * Moves the bills of tag [tagId] (read at [expectedRevision]) to [intoTagId], then deletes [tagId]. A bill that had
+ * both keeps one.
+ */
+data class MergeBillTag(override val operation_id: String, val tagId: Long, val expectedRevision: Long,
+    val intoTagId: Long) : BillTagCommand
+
 /** The sub-accounts pinned at the top of the account picker, in order; every other one is unpinned. */
 data class SaveBillFavorites(override val operation_id: String, val orderedCashAccountIds: List<Long>) : BillCommand
 
@@ -102,6 +125,10 @@ data class BillAccountChoice(
 
 interface BillRepository {
     fun observeCategories(): Flow<List<BillCategory>>
+    /** Every bill tag, hidden ones included, in the user's order. */
+    fun observeTags(): Flow<List<dev.valnook.domain.model.BillTag>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    /** How many bills still in place have each tag; tags no bill has are absent. */
+    fun observeTagUsage(): Flow<Map<Long, Int>> = kotlinx.coroutines.flow.flowOf(emptyMap())
     fun observeBill(billId: Long): Flow<Bill?>
     /** An expense's refunds and reimbursements still in place, oldest first. */
     fun observeChildren(parentId: Long): Flow<List<Bill>> = kotlinx.coroutines.flow.flowOf(emptyList())

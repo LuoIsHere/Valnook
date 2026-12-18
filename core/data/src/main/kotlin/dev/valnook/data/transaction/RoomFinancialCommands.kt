@@ -124,7 +124,7 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
             // Categories and favourites change no balance.
             // Bills deleted with their category leave their cash where it is.
             is SaveBillCategory, is SetBillCategoryHidden, is ReorderBillCategories, is DeleteBillCategory,
-            is SaveBillFavorites -> null
+            is SaveBillFavorites, is BillTagCommand -> null
             is SaveBill -> {
                 val old = command.billId?.let { db.bills().bill(it) }?.occurred_at_ms?.let(::day)
                 listOfNotNull(old, day(command.draft.occurredAtMs)).min().coerceAtLeast(baseline)

@@ -29,6 +29,12 @@ class RoomBills(private val db: ValnookDatabase) : BillRepository {
     override fun observeCategories(): Flow<List<BillCategory>> =
         dao.observeCategories().map { rows -> rows.map { it.toModel() } }.distinctUntilChanged()
 
+    override fun observeTags(): Flow<List<BillTag>> =
+        dao.observeTags().map { rows -> rows.map { it.toModel() } }.distinctUntilChanged()
+
+    override fun observeTagUsage(): Flow<Map<Long, Int>> =
+        dao.observeTagUsage().map { rows -> rows.associate { it.tag_id to it.bills } }.distinctUntilChanged()
+
     override fun observeBill(billId: Long): Flow<Bill?> = dao.observeBill(billId).map { it?.toModel() }.distinctUntilChanged()
 
     override fun observeChildren(parentId: Long): Flow<List<Bill>> =
@@ -124,7 +130,10 @@ internal fun BillCategoryEntity.toModel() = BillCategory(id, BillCategoryKind.va
     custom_name, icon_key, color_key, sort_order, hidden, last_cash_account_id, revision)
 
 internal fun BillRow.toModel() = bill.toModel().copy(refundedMinor = refunded_minor, reimbursedMinor = reimbursed_minor,
-    parentNote = parent_note, imageCount = image_count.toInt())
+    parentNote = parent_note, imageCount = image_count.toInt(),
+    tagIds = tag_ids?.split(',')?.mapNotNull { it.trim().toLongOrNull() }?.sorted().orEmpty())
+
+internal fun dev.valnook.data.database.BillTagEntity.toModel() = BillTag(id, name, color_key, sort_order, hidden, revision)
 
 internal fun dev.valnook.data.database.BillAttachmentEntity.toModel() =
     BillImage(image_key, byte_size, width.toInt(), height.toInt())

@@ -87,6 +87,38 @@ data class BillEntryEntity(
 )
 
 /**
+ * A bill tag. [normalized_name] is the name in NFKC lower case, unique, so names that differ only in case or width
+ * are one tag. Shown in [sort_order] everywhere.
+ */
+@Entity(tableName = "bill_tags", indices = [Index(value = ["normalized_name"], unique = true)])
+data class BillTagEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val normalized_name: String,
+    val color_key: String,
+    val sort_order: Long,
+    val hidden: Boolean,
+    val revision: Long,
+    val created_at_ms: Long,
+    val updated_at_ms: Long,
+)
+
+/**
+ * A tag on a bill. Only expenses, income and transfers have rows here; refunds and reimbursements read their bill's.
+ * A deleted bill has none. Backed up with the bill.
+ */
+@Entity(tableName = "bill_tag_links", primaryKeys = ["bill_id", "tag_id"],
+    foreignKeys = [
+        ForeignKey(entity = BillEntryEntity::class, parentColumns = ["id"], childColumns = ["bill_id"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(entity = BillTagEntity::class, parentColumns = ["id"], childColumns = ["tag_id"], onDelete = ForeignKey.RESTRICT)
+    ],
+    indices = [Index("tag_id")])
+data class BillTagLinkEntity(
+    val bill_id: Long,
+    val tag_id: Long,
+)
+
+/**
  * A picture on a bill, in its place [sort_order] (0 first). The file is named by [image_key], the SHA-256 of its bytes,
  * so bills holding the same picture share one file. Backed up with the bill; the file itself is not in the archive.
  */

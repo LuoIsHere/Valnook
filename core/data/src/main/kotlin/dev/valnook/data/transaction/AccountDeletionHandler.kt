@@ -175,6 +175,8 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
                     rate = "1", rate_source = BillRateSource.SAME.name)
             }
             check(bills.updateBill(next) == 1)
+            // A deleted bill has no tags.
+            if (next.is_deleted) bills.deleteTagLinks(bill.id)
         }
         bills.forgetAccounts(cashIds)
     }

@@ -37,6 +37,8 @@ data class AiSettingsEntity(
     @ColumnInfo(defaultValue = "1") val default_keep_images: Boolean = true,
     /** A bill that names only a day takes the current time rather than [default_time_minutes]. */
     @ColumnInfo(defaultValue = "0") val default_time_now: Boolean = false,
+    /** The AI may put the user's existing tags on bills it drafts; the tag names are then sent with each request. */
+    @ColumnInfo(defaultValue = "0") val auto_tag: Boolean = false,
 )
 
 @Dao

@@ -24,6 +24,7 @@ internal class BillCommandHandler(
     private val describeImage: (suspend (String) -> BillImage?)? = null,
 ) {
     private val dao = db.bills()
+    private val tags = BillTagCommandHandler(db)
 
     /** [released] collects the pictures bills stopped holding, to delete once the transaction is in. */
     suspend fun execute(command: BillCommand, now: Long, released: MutableSet<String>): OperationResult = when (command) {
@@ -37,6 +38,7 @@ internal class BillCommandHandler(
         is SettleBill -> settle(command, now)
         is SettleBills -> settleBatch(command, now)
         is WaiveReimbursement -> waive(command, now)
+        is BillTagCommand -> tags.execute(command, now)
     }
 
     /** One cash entry the bill should have. */
@@ -73,6 +75,7 @@ internal class BillCommandHandler(
             old.id
         }
         command.draft.images?.let { writeImages(id, it, now, released) }
+        command.draft.tagIds?.let { tags.write(entity.copy(id = id), it) }
         fault(TransactionPoint.AFTER_BUSINESS)
         syncLegs(id, entity.operation_id, command.operation_id, resolved.legs, entity.occurred_at_ms, now,
             if (old == null) "BILL" else "BILL_EDIT")
@@ -205,6 +208,7 @@ internal class BillCommandHandler(
     private suspend fun remove(bill: BillEntryEntity, operation: String, now: Long, released: MutableSet<String>) {
         val rows = listOf(bill) + dao.children(bill.id)
         dropImages(bill.id, released)
+        tags.drop(bill.id)
         rows.forEach { row ->
             if (dao.updateBill(row.copy(is_deleted = true, revision = R.add(row.revision, 1), updated_at_ms = now)) != 1) {
                 throw DomainException(ErrorCode.STALE_RECORD)
@@ -227,6 +231,7 @@ internal class BillCommandHandler(
     private suspend fun retire(bill: BillEntryEntity, note: String, now: Long, released: MutableSet<String>) {
         val rows = listOf(bill) + dao.children(bill.id)
         dropImages(bill.id, released)
+        tags.drop(bill.id)
         rows.forEach { row ->
             if (dao.updateBill(row.copy(is_deleted = true, revision = R.add(row.revision, 1), updated_at_ms = now)) != 1) {
                 throw DomainException(ErrorCode.STALE_RECORD)

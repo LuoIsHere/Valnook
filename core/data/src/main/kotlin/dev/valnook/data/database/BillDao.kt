@@ -39,6 +39,18 @@ data class BillImageCounts(val not_uploaded: Int, val only_in_cloud: Int, val on
 /** Room bills' pictures take here, and where the rest are. */
 data class BillImageUsageRow(val on_device: Int, val on_device_bytes: Long, val only_in_cloud: Int, val not_uploaded: Int)
 
+/**
+ * The start of every query that reads [BillRow]s: a bill ("b") with what came back for it, its own bill ("p") for
+ * the note, its picture count and its tags (its bill's for a refund or reimbursement). A query adds WHERE and ORDER BY.
+ */
+internal const val BILL_ROWS = """SELECT b.*,
+        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REFUND') AS refunded_minor,
+        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REIMBURSEMENT') AS reimbursed_minor,
+        p.note AS parent_note,
+        (SELECT COUNT(*) FROM bill_attachments a WHERE a.bill_id=b.id) AS image_count,
+        (SELECT GROUP_CONCAT(l.tag_id) FROM bill_tag_links l WHERE l.bill_id=COALESCE(b.parent_id,b.id)) AS tag_ids
+        FROM bill_entries b LEFT JOIN bill_entries p ON p.id=b.parent_id"""
+
 /** A bill with what came back for it so far (in its own currency) and, for a refund or reimbursement, its bill's note. */
 data class BillRow(
     @Embedded val bill: BillEntryEntity,
@@ -46,7 +58,12 @@ data class BillRow(
     val reimbursed_minor: Long,
     val parent_note: String?,
     val image_count: Long,
+    /** Its tag ids joined by commas in no particular order, or null without any. */
+    val tag_ids: String?,
 )
+
+/** How many bills still in place have the tag [tag_id]. */
+data class BillTagUsageRow(val tag_id: Long, val bills: Int)
 
 @Dao
 interface BillDao {
@@ -95,6 +112,58 @@ interface BillDao {
     @Query("SELECT id FROM bill_categories WHERE builtin_key=:key")
     suspend fun presetId(key: String): Long?
 
+    // Tags
+
+    @Query("SELECT * FROM bill_tags ORDER BY sort_order,id")
+    fun observeTags(): Flow<List<BillTagEntity>>
+
+    @Query("SELECT * FROM bill_tags ORDER BY sort_order,id")
+    suspend fun tags(): List<BillTagEntity>
+
+    @Query("SELECT * FROM bill_tags WHERE id=:id")
+    suspend fun tag(id: Long): BillTagEntity?
+
+    @Query("SELECT * FROM bill_tags WHERE normalized_name=:normalized")
+    suspend fun tagNamed(normalized: String): BillTagEntity?
+
+    @Query("SELECT COUNT(*) FROM bill_tags")
+    suspend fun tagCount(): Int
+
+    @Query("SELECT COALESCE(MAX(sort_order),-1)+1 FROM bill_tags")
+    suspend fun nextTagOrder(): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTag(value: BillTagEntity): Long
+
+    @Update
+    suspend fun updateTag(value: BillTagEntity): Int
+
+    @Query("UPDATE bill_tags SET sort_order=:order,revision=revision+1,updated_at_ms=:now WHERE id=:id")
+    suspend fun setTagOrder(id: Long, order: Long, now: Long): Int
+
+    @Query("DELETE FROM bill_tags WHERE id=:id")
+    suspend fun deleteTag(id: Long): Int
+
+    @Query("SELECT tag_id FROM bill_tag_links WHERE bill_id=:billId")
+    suspend fun tagIdsOf(billId: Long): List<Long>
+
+    @Query("DELETE FROM bill_tag_links WHERE bill_id=:billId")
+    suspend fun deleteTagLinks(billId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTagLinks(values: List<BillTagLinkEntity>)
+
+    /** Gives every bill with tag [from] the tag [into] as well; one that has both already is left as it is. */
+    @Query("INSERT OR IGNORE INTO bill_tag_links(bill_id,tag_id) SELECT bill_id,:into FROM bill_tag_links WHERE tag_id=:from")
+    suspend fun copyTagLinks(from: Long, into: Long)
+
+    @Query("DELETE FROM bill_tag_links WHERE tag_id=:tagId")
+    suspend fun deleteLinksOfTag(tagId: Long): Int
+
+    @Query("""SELECT l.tag_id AS tag_id, COUNT(*) AS bills FROM bill_tag_links l JOIN bill_entries b ON b.id=l.bill_id
+        WHERE b.is_deleted=0 GROUP BY l.tag_id""")
+    fun observeTagUsage(): Flow<List<BillTagUsageRow>>
+
     /** A bill's refunds and reimbursements still in place. */
     @Query("SELECT * FROM bill_entries WHERE parent_id=:parentId AND is_deleted=0 ORDER BY occurred_at_ms,id")
     suspend fun children(parentId: Long): List<BillEntryEntity>
@@ -102,30 +171,15 @@ interface BillDao {
     @Query("SELECT * FROM bill_entries WHERE id=:id")
     suspend fun bill(id: Long): BillEntryEntity?
 
-    @Query("""SELECT b.*,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REFUND') AS refunded_minor,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REIMBURSEMENT') AS reimbursed_minor,
-        p.note AS parent_note,
-        (SELECT COUNT(*) FROM bill_attachments a WHERE a.bill_id=b.id) AS image_count
-        FROM bill_entries b LEFT JOIN bill_entries p ON p.id=b.parent_id WHERE b.id=:id AND b.is_deleted=0""")
+    @Query(BILL_ROWS + """ WHERE b.id=:id AND b.is_deleted=0""")
     fun observeBill(id: Long): Flow<BillRow?>
 
     /** An expense's refunds and reimbursements still in place, oldest first. */
-    @Query("""SELECT b.*,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REFUND') AS refunded_minor,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REIMBURSEMENT') AS reimbursed_minor,
-        p.note AS parent_note,
-        (SELECT COUNT(*) FROM bill_attachments a WHERE a.bill_id=b.id) AS image_count
-        FROM bill_entries b LEFT JOIN bill_entries p ON p.id=b.parent_id WHERE b.parent_id=:parentId AND b.is_deleted=0 ORDER BY b.occurred_at_ms,b.id""")
+    @Query(BILL_ROWS + """ WHERE b.parent_id=:parentId AND b.is_deleted=0 ORDER BY b.occurred_at_ms,b.id""")
     fun observeChildren(parentId: Long): Flow<List<BillRow>>
 
     /** Every expense marked to be paid back, newest first. */
-    @Query("""SELECT b.*,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REFUND') AS refunded_minor,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REIMBURSEMENT') AS reimbursed_minor,
-        p.note AS parent_note,
-        (SELECT COUNT(*) FROM bill_attachments a WHERE a.bill_id=b.id) AS image_count
-        FROM bill_entries b LEFT JOIN bill_entries p ON p.id=b.parent_id WHERE b.is_deleted=0 AND b.type='EXPENSE' AND b.reimbursable<>0
+    @Query(BILL_ROWS + """ WHERE b.is_deleted=0 AND b.type='EXPENSE' AND b.reimbursable<>0
         ORDER BY b.occurred_at_ms DESC,b.id DESC""")
     fun observeReimbursable(): Flow<List<BillRow>>
 
@@ -135,21 +189,11 @@ interface BillDao {
     @Update
     suspend fun updateBill(value: BillEntryEntity): Int
 
-    @Query("""SELECT b.*,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REFUND') AS refunded_minor,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REIMBURSEMENT') AS reimbursed_minor,
-        p.note AS parent_note,
-        (SELECT COUNT(*) FROM bill_attachments a WHERE a.bill_id=b.id) AS image_count
-        FROM bill_entries b LEFT JOIN bill_entries p ON p.id=b.parent_id WHERE b.is_deleted=0 AND b.occurred_at_ms>=:startMs AND b.occurred_at_ms<:endMs
+    @Query(BILL_ROWS + """ WHERE b.is_deleted=0 AND b.occurred_at_ms>=:startMs AND b.occurred_at_ms<:endMs
         ORDER BY b.occurred_at_ms DESC,b.id DESC""")
     fun observeRange(startMs: Long, endMs: Long): Flow<List<BillRow>>
 
-    @Query("""SELECT b.*,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REFUND') AS refunded_minor,
-        (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REIMBURSEMENT') AS reimbursed_minor,
-        p.note AS parent_note,
-        (SELECT COUNT(*) FROM bill_attachments a WHERE a.bill_id=b.id) AS image_count
-        FROM bill_entries b LEFT JOIN bill_entries p ON p.id=b.parent_id WHERE b.is_deleted=0 AND b.note LIKE '%' || :escaped || '%' ESCAPE '\'
+    @Query(BILL_ROWS + """ WHERE b.is_deleted=0 AND b.note LIKE '%' || :escaped || '%' ESCAPE '\'
         AND (:startMs IS NULL OR b.occurred_at_ms>=:startMs) AND (:endMs IS NULL OR b.occurred_at_ms<:endMs)
         ORDER BY b.occurred_at_ms DESC,b.id DESC LIMIT :limit""")
     fun observeSearch(escaped: String, startMs: Long?, endMs: Long?, limit: Int): Flow<List<BillRow>>

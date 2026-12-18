@@ -95,7 +95,8 @@ internal object CommandFingerprint {
                 d.toCashAccountId, d.toAmountMinor, d.feeMinor, d.counterparty.trim(), d.categoryId, d.subCategoryId,
                 d.countInStats, d.note.trim(), d.reimbursable) +
                 // Left out when the save keeps the pictures, so earlier saves keep their fingerprints.
-                (d.images?.let { images -> listOf("IMAGES") + images.map { it.key } } ?: emptyList()) }
+                (d.images?.let { images -> listOf("IMAGES") + images.map { it.key } } ?: emptyList()) +
+                (d.tagIds?.let { ids -> listOf("TAGS") + ids.sorted() } ?: emptyList()) }
             is DeleteBill -> listOf("BILL_DELETE", command.billId, command.expectedRevision)
             is SaveBillCategory -> listOf("BILL_CATEGORY_SAVE", command.categoryId, command.expectedRevision,
                 command.kind.name, command.parentId, command.name?.trim(), command.iconKey, command.colorKey)
@@ -104,6 +105,12 @@ internal object CommandFingerprint {
             is DeleteBillCategory -> listOf("BILL_CATEGORY_DELETE", command.categoryId, command.expectedRevision,
                 command.moveToCategoryId, command.deleteBills, command.billTitle)
             is SaveBillFavorites -> listOf("BILL_FAVORITES") + command.orderedCashAccountIds
+            is SaveBillTag -> listOf("BILL_TAG_SAVE", command.tagId, command.expectedRevision, command.name.trim(),
+                command.colorKey)
+            is SetBillTagHidden -> listOf("BILL_TAG_HIDE", command.tagId, command.expectedRevision, command.hidden)
+            is ReorderBillTags -> listOf("BILL_TAG_ORDER") + command.orderedIds
+            is DeleteBillTag -> listOf("BILL_TAG_DELETE", command.tagId, command.expectedRevision)
+            is MergeBillTag -> listOf("BILL_TAG_MERGE", command.tagId, command.expectedRevision, command.intoTagId)
             is SettleBill -> command.draft.let { d -> listOf("BILL_SETTLE", command.parentId, command.parentRevision,
                 command.type.name, d.occurredAtMs, d.amountMinor, d.cashAccountId, d.accountAmountMinor,
                 d.rate.stripTrailingZeros().toPlainString(), d.rateSource.name, d.note.trim()) }

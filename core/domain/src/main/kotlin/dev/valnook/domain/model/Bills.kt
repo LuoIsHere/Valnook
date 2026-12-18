@@ -87,6 +87,11 @@ data class BillDraft(
      * that does not deal with pictures never drops them.
      */
     val images: List<BillImage>? = null,
+    /**
+     * The ids of the bill's tags, at most [BillTagRules.MAX_PER_BILL]; null leaves them as they are and an empty list
+     * clears them, as with [images]. Refunds and reimbursements take none: they read their bill's.
+     */
+    val tagIds: List<Long>? = null,
 ) {
     val paidMinor: Long get() = amountMinor - discountMinor
 }
@@ -129,6 +134,11 @@ data class Bill(
     val parentNote: String? = null,
     /** How many pictures the bill has. */
     val imageCount: Int = 0,
+    /**
+     * The ids of its tags, in no particular order (show them in the tags' own order); for a refund or reimbursement,
+     * its bill's.
+     */
+    val tagIds: List<Long> = emptyList(),
 ) {
     val paidMinor: Long get() = amountMinor - discountMinor
 
