@@ -272,4 +272,6 @@
     <string name="update_new_body">You have %1$s. Download the new version from the release page.</string>
     <string name="update_new_download">Go to download page</string>
     <string name="update_new_later">Later</string>
+    <string name="settings_auto_check">Check for updates automatically</string>
+    <string name="settings_auto_check_summary">Once a day, when you first open the app, connects to GitHub to get the latest version number</string>
 </resources>

@@ -36,10 +36,11 @@ object TestModule {
     /** This version's release notes count as seen, so they cover no other test's screen; their own tests clear it. */
     @Provides
     @Singleton
-    fun appUpdates(@ApplicationContext context: Context): dev.valnook.app.update.AppUpdatePreferences =
-        dev.valnook.app.update.AppUpdatePreferences(context.getSharedPreferences("app-updates-fixture", 0)).apply {
-            markSeen(BuildConfig.VERSION_NAME)
-        }
+    fun appUpdates(@ApplicationContext context: Context): dev.valnook.app.update.AppUpdatePreferences {
+        val prefs = context.getSharedPreferences("app-updates-fixture", 0)
+        prefs.edit().clear().commit()
+        return dev.valnook.app.update.AppUpdatePreferences(prefs).apply { markSeen(BuildConfig.VERSION_NAME) }
+    }
 
     /** Never GitHub: each test scripts the answer. */
     @Provides

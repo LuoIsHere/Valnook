@@ -5,6 +5,8 @@ import dev.valnook.designsystem.PageLoading
 import dev.valnook.designsystem.PageMessage
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -87,8 +89,10 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
     }
     entry<AboutKey> {
         // Checking sends nothing of the data, so it works in demo mode too.
+        val autoCheck by remember(updates) { updates?.autoCheck ?: MutableStateFlow(false) }.collectAsStateWithLifecycle()
         AboutScreen(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, { open(PrivacyPolicyKey) },
-            { open(LicenseKey) }, BuildConfig.INTERNAL_BUILD_ID, { open(ThirdPartyKey) }, updates?.let { it::check })
+            { open(LicenseKey) }, BuildConfig.INTERNAL_BUILD_ID, { open(ThirdPartyKey) }, updates?.let { it::check },
+            autoCheck, { on -> updates?.setAutoCheck(on) })
     }
     entry<LicenseKey> { LicenseScreen() }
     entry<ThirdPartyKey> { ThirdPartyNoticesScreen() }

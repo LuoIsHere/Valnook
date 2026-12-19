@@ -2,6 +2,7 @@ package dev.valnook.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,13 +25,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.GlassCard
+import dev.valnook.designsystem.SwitchRow
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.domain.update.UpdateCheckResult
 
 @Composable
 fun AboutScreen(versionName: String, versionCode: Int, onPrivacyPolicy: () -> Unit, onLicense: () -> Unit = {}, internalBuildId: String = "",
-    onThirdParty: () -> Unit = {}, checkForUpdates: (suspend () -> UpdateCheckResult)? = null) {
+    onThirdParty: () -> Unit = {}, checkForUpdates: (suspend () -> UpdateCheckResult)? = null, autoCheck: Boolean = false,
+    onAutoCheck: (Boolean) -> Unit = {}) {
     val uriHandler = LocalUriHandler.current
     val repositoryUrl = stringResource(R.string.settings_repository_url)
     val notesWritten = hasReleaseNotes(versionName)
@@ -57,7 +60,13 @@ fun AboutScreen(versionName: String, versionCode: Int, onPrivacyPolicy: () -> Un
                     stringResource(R.string.settings_whats_new_summary, versionName), { notes = true },
                     Modifier.testTag("about-whats-new"))
                 if (notesWritten && checkForUpdates != null) HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
-                if (checkForUpdates != null) UpdateCheckEntry(versionName, checkForUpdates)
+                if (checkForUpdates != null) {
+                    UpdateCheckEntry(versionName, checkForUpdates)
+                    // Off unless turned on, and kept on this device only; turned on, the first check is the next day.
+                    SwitchRow(stringResource(R.string.settings_auto_check), autoCheck, onAutoCheck,
+                        Modifier.testTag("about-auto-check"), summary = stringResource(R.string.settings_auto_check_summary),
+                        contentPadding = PaddingValues(horizontal = Space.cardInset, vertical = Space.md))
+                }
             }
         }
         item {

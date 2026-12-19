@@ -34,6 +34,9 @@
     <string name="fx_notice_using_none">暂无可用的汇率。</string>
     <string name="fx_notice_sentences">%1$s%2$s</string>
     <string name="quote_notice_failed_title">每日更新未完成</string>
+    <string name="update_notice_new">点按打开下载页面。</string>
+    <string name="update_notice_failed_title">无法检查更新</string>
+    <string name="update_notice_failed">未能从 GitHub 获取版本信息。点按可前往“关于”重试或关闭自动检查。</string>
     <string name="quote_notice_refused_title">部分标的的价格未更新</string>
     <string name="quote_notice_no_key">未保存 Finnhub 的 API Key，每日更新已暂停。点按前往“投资品价格自动更新”填写。</string>
     <string name="quote_notice_key_invalid">Finnhub 的 API Key 无效，每日更新已暂停。点按前往“投资品价格自动更新”更换。</string>

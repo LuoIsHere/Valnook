@@ -261,4 +261,6 @@
     <string name="update_new_body">当前版本为 %1$s。请前往发布页面下载安装包。</string>
     <string name="update_new_download">前往下载页面</string>
     <string name="update_new_later">以后再说</string>
+    <string name="settings_auto_check">自动检查更新</string>
+    <string name="settings_auto_check_summary">每天第一次打开应用时连接 GitHub，获取最新发布的版本号</string>
 </resources>

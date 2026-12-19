@@ -79,7 +79,11 @@ import dev.valnook.app.di.DataMode
 import dev.valnook.app.lock.LocalContentCovered
 import dev.valnook.app.onboarding.OnboardingGate
 import dev.valnook.app.update.AppUpdates
-import dev.valnook.app.update.ReleaseNotesPrompt
+import dev.valnook.app.update.AutoCheckOutcome
+import dev.valnook.app.update.AutoUpdateCheckEffect
+import dev.valnook.app.update.AutoUpdateNotice
+import dev.valnook.feature.settings.NewVersionDialog
+import dev.valnook.app.update.releaseNotesPrompt
 import dev.valnook.app.quick.LaunchRequests
 import dev.valnook.app.quick.QuickEntryPreferences
 import dev.valnook.designsystem.AccountAvatar
@@ -198,6 +202,7 @@ fun ValnookRoot(
                         val quoteNotice by remember(active.id) { active.graph.quoteSync.observeNotice() }
                             .collectAsStateWithLifecycle(null)
                         val noticeScope = rememberCoroutineScope()
+                        var updateOutcome by remember(active.id) { mutableStateOf<AutoCheckOutcome?>(null) }
                         // Background failures stack under the status bar, above every page.
                         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -206,12 +211,18 @@ fun ValnookRoot(
                             FxNoticeBanner(fxNotice, { id -> noticeScope.launch { active.graph.fxSync.consumeNotice(id) } })
                             QuoteNoticeBanner(quoteNotice, { id -> noticeScope.launch { active.graph.quoteSync.consumeNotice(id) } },
                                 { pageRequests.value = PriceSettingsKey })
+                            AutoUpdateNotice(updateOutcome, { updateOutcome = null }, { pageRequests.value = AboutKey })
                         }
                         if (updates != null) {
                             val aiOn by remember(active.id) {
                                 active.graph.ai?.observeSettings()?.map { it.enabled } ?: flowOf(false)
                             }.collectAsStateWithLifecycle(null)
-                            ReleaseNotesPrompt(updates.preferences, aiOn) { pageRequests.value = PrivacyPolicyKey }
+                            val notesPending = releaseNotesPrompt(updates.preferences, aiOn) { pageRequests.value = PrivacyPolicyKey }
+                            // The daily check comes after the release notes, and only on a screen that can be seen.
+                            AutoUpdateCheckEffect(updates, !notesPending && !LocalContentCovered.current) { updateOutcome = it }
+                            (updateOutcome as? AutoCheckOutcome.NewVersion)?.takeIf { it.asks }?.let { found ->
+                                NewVersionDialog(found.release, BuildConfig.VERSION_NAME) { updateOutcome = null }
+                            }
                         }
                     }
                 }
