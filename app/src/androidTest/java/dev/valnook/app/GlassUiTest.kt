@@ -479,4 +479,160 @@ class GlassUiTest {
         rule.waitForIdle()
         save("glass-accounts-expanded", rule.onRoot().captureToImage().asAndroidBitmap())
     }
+
+    @Test fun liquid_drop_refracts_and_tints_icons_as_it_moves() {
+        val cases = listOf(
+            Triple(true, GlassTuning.STANDARD, "dark"),
+            Triple(false, GlassTuning.STANDARD, "light"),
+            Triple(true, GlassTuning.STRONG, "dark-strong"),
+        )
+        for ((dark, tuning, mode) in cases) {
+            verifyDropScenario(dark, tuning, mode, saveRest = mode != "dark-strong")
+        }
+    }
+
+    private fun verifyDropScenario(dark: Boolean, tuning: GlassTuning, mode: String, saveRest: Boolean) {
+        val items = listOf(0, 1, 2, 3)
+        val icons = listOf(FaIcons.wallet, FaIcons.chartLine, FaIcons.receipt, FaIcons.gear)
+        val labels = listOf("账户", "投资", "账单", "设置")
+        fun sampleBounds(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val chosen = mutableStateOf(1)
+        scene {
+            ValnookTheme(dark_theme = dark, glassStyle = GlassStyle.Liquid, pageGlow = false, glassTuning = tuning) {
+                val backdrop = rememberGlassBackdrop()
+                Box(Modifier.fillMaxSize()) {
+                    GlassPage(backdrop, Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize().padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Spacer(Modifier.height(120.dp))
+                            GlassCard {
+                                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("账户余额", style = MaterialTheme.typography.titleMedium)
+                                    Text("98,420.15", style = MaterialTheme.typography.headlineLarge)
+                                    Text("合成背景  数据预览", style = MaterialTheme.typography.titleLarge)
+                                }
+                            }
+                            GlassCard {
+                                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("资产合计", style = MaterialTheme.typography.titleMedium)
+                                    Text("128,640.28", style = MaterialTheme.typography.headlineLarge)
+                                    Text("今日变动 +2,140.50", style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                        }
+                    }
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 208.dp, start = 16.dp, end = 16.dp)) {
+                        NavigationCapsule(items, chosen.value, { chosen.value = it }, { icons[it] },
+                            { labels[it] }, backdrop = backdrop, optionModifier = { Modifier.testTag("drop-tab-$it") },
+                            slots = items.size)
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        if (saveRest) TestShots.capture(rule.onRoot(), "drop-shots", "drop-$mode-rest")
+        val restBitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        try {
+            val restSelected = strongBlueCount(restBitmap, sampleBounds("drop-tab-1"))
+            val restOther = strongBlueCount(restBitmap, sampleBounds("drop-tab-3"))
+            assertTrue("$mode rest: selected tab must be tinted blue ($restSelected)", restSelected > 20)
+            assertTrue("$mode rest: unselected tab must stay neutral ($restOther)", restOther < 10)
+            val capsule = sampleBounds("navigation-capsule")
+            val tabs = sampleBounds("navigation-tabs")
+            val midFrom = sampleBounds("capsule-indicator").center - tabs.topLeft
+            val midTarget = midFrom + ((sampleBounds("drop-tab-2").center - tabs.topLeft) - midFrom) * 0.5f
+            holdAndDragDrop(midFrom, midTarget, "drop-$mode-drag") { dragBitmap ->
+                val midRect = sampleBounds("capsule-indicator")
+                val dragBlue = strongBlueCount(dragBitmap, midRect)
+                val topOverflow = overflowDiffCount(restBitmap, dragBitmap, capsule, midRect.center.x, side = 0, dark)
+                val bottomOverflow = overflowDiffCount(restBitmap, dragBitmap, capsule, midRect.center.x, side = 1, dark)
+                assertTrue("$mode drag: drop covering tabs must show blue tint ($dragBlue)", dragBlue > 20)
+                assertTrue("$mode drag: drop must overflow above bar ($topOverflow px)", topOverflow > 0)
+                assertTrue("$mode drag: drop must overflow below bar ($bottomOverflow px)", bottomOverflow > 0)
+            }
+            val past = with(rule.density) { 16.dp.toPx() }
+            val leftFrom = sampleBounds("capsule-indicator").center - tabs.topLeft
+            val leftShot = if (mode == "dark") "drop-dark-left-drag" else null
+            holdAndDragDrop(leftFrom, Offset(-past, leftFrom.y), leftShot) { dragBitmap ->
+                val leftOverflow = overflowDiffCount(restBitmap, dragBitmap, capsule, capsule.center.y, side = 2, dark)
+                assertTrue("$mode left drag: drop must overflow left of bar ($leftOverflow px)", leftOverflow > 0)
+            }
+            val rightFrom = sampleBounds("capsule-indicator").center - tabs.topLeft
+            val rightShot = if (mode == "dark") "drop-dark-right-drag" else null
+            holdAndDragDrop(rightFrom, Offset(tabs.width + past, rightFrom.y), rightShot) { dragBitmap ->
+                val rightOverflow = overflowDiffCount(restBitmap, dragBitmap, capsule, capsule.center.y, side = 3, dark)
+                assertTrue("$mode right drag: drop must overflow right of bar ($rightOverflow px)", rightOverflow > 0)
+            }
+        } finally {
+            restBitmap.recycle()
+        }
+    }
+
+    private fun holdAndDragDrop(from: Offset, to: Offset, shotName: String?, check: (Bitmap) -> Unit) {
+        try {
+            rule.mainClock.autoAdvance = false
+            rule.onNodeWithTag("navigation-tabs").performTouchInput {
+                down(from)
+                for (step in 1..10) moveTo(from + (to - from) * (step / 10f), delayMillis = 16)
+            }
+            rule.mainClock.advanceTimeBy(160)
+            rule.mainClock.advanceTimeByFrame()
+            if (shotName != null) TestShots.capture(rule.onRoot(), "drop-shots", shotName)
+            val dragBitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+            try {
+                check(dragBitmap)
+            } finally {
+                dragBitmap.recycle()
+            }
+            rule.onNodeWithTag("navigation-tabs").performTouchInput { up() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+    }
+
+    private fun strongBlueCount(bitmap: Bitmap, rect: androidx.compose.ui.geometry.Rect): Int {
+        val l = rect.left.toInt().coerceIn(0, bitmap.width - 1)
+        val r = rect.right.toInt().coerceIn(l + 1, bitmap.width)
+        val t = rect.top.toInt().coerceIn(0, bitmap.height - 1)
+        val b = rect.bottom.toInt().coerceIn(t + 1, bitmap.height)
+        var count = 0
+        for (y in t until b step 2) for (x in l until r step 2) {
+            val p = bitmap.getPixel(x, y)
+            if (android.graphics.Color.blue(p) - android.graphics.Color.red(p) > 40) count++
+        }
+        return count
+    }
+
+    /** Counts changed pixels just outside [capsule]: [side] 0=top, 1=bottom, 2=left, 3=right. */
+    private fun overflowDiffCount(rest: Bitmap, drag: Bitmap, capsule: androidx.compose.ui.geometry.Rect,
+        anchor: Float, side: Int, dark: Boolean): Int {
+        val threshold = if (dark) 10 else 3
+        val near = with(rule.density) { 2.dp.toPx() }.toInt()
+        val far = with(rule.density) { if (side < 2) 4.dp.toPx() else 6.dp.toPx() }.toInt()
+        val halfSpan = with(rule.density) { if (side < 2) 18.dp.toPx() else 12.dp.toPx() }.toInt()
+        val xs = when (side) {
+            2 -> (capsule.left.toInt() - far)..(capsule.left.toInt() - near)
+            3 -> (capsule.right.toInt() + near)..(capsule.right.toInt() + far)
+            else -> (anchor.toInt() - halfSpan)..(anchor.toInt() + halfSpan)
+        }
+        val ys = when (side) {
+            0 -> (capsule.top.toInt() - far)..(capsule.top.toInt() - near)
+            1 -> (capsule.bottom.toInt() + near)..(capsule.bottom.toInt() + far)
+            else -> (anchor.toInt() - halfSpan)..(anchor.toInt() + halfSpan)
+        }
+        var changed = 0
+        for (y in ys) if (y in 0 until drag.height) for (x in xs) if (x in 0 until drag.width) {
+            val a = rest.getPixel(x, y)
+            val b = drag.getPixel(x, y)
+            val diff = maxOf(
+                kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(b)),
+                kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(b)),
+                kotlin.math.abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(b)),
+            )
+            if (diff > threshold) changed++
+        }
+        return changed
+    }
 }

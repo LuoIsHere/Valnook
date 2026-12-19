@@ -112,6 +112,7 @@ uniform float rimGlow;
 uniform float glowBand;
 uniform float innerShadow;
 uniform float shadowBand;
+uniform float prism;
 
 half4 edgeLight(float2 p, float2 extent, float radius) {
     float2 corner;
@@ -120,15 +121,26 @@ half4 edgeLight(float2 p, float2 extent, float radius) {
     float2 normal = edgeNormal(p, corner);
     float facing = dot(normal, float2(-0.6, -0.8));
     float lit = pow(max(facing, 0.0), 1.5);
-    float line = exp(-inside * inside / (lineWidth * lineWidth)) * (lit + 0.45 * pow(max(-facing, 0.0), 2.0) + 0.08);
+    float line = exp(-inside * inside / (lineWidth * lineWidth)) * (lit + 0.55 * pow(max(-facing, 0.0), 2.0) + 0.12);
     float sheen = 0.35 * exp(-inside * inside / (sheenWidth * sheenWidth)) * lit * lit;
     float glow = rimGlow * pow(clamp(1.0 - inside / glowBand, 0.0, 1.0), 3.0);
     float white = clamp(highlight * (line + sheen) + glow, 0.0, 1.0);
     float shade = innerShadow * pow(clamp(1.0 - inside / shadowBand, 0.0, 1.0), 2.0) * clamp(normal.y, 0.0, 1.0);
+    float3 rgb = float3(white);
+    float alpha = white + shade * (1.0 - white);
+    if (prism > 0.0) {
+        float rimBand = exp(-inside * inside / (sheenWidth * sheenWidth * 0.30));
+        float angle = atan(normal.y, normal.x) * 2.0;
+        float3 spectrum = 0.5 + 0.5 * cos(angle + float3(0.0, 2.094, 4.189));
+        float irid = clamp(prism * rimBand * (0.28 + 0.72 * abs(facing)), 0.0, 0.24);
+        rgb = rgb + spectrum * irid * 0.55;
+        alpha = max(alpha, irid * 0.45);
+        rgb = min(rgb, float3(alpha));
+    }
     // Nothing outside the shape, with one pixel of antialiasing: a surface that is not clipped, such as a moving
     // indicator, keeps its light on itself.
     float cover = clamp(0.5 - edge, 0.0, 1.0);
-    return half4(half3(white), white + shade * (1.0 - white)) * cover;
+    return half4(half3(rgb), alpha) * cover;
 }
 """
 

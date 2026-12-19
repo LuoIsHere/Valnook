@@ -19,19 +19,22 @@ import kotlin.math.min
  * The parts whose rims catch the light (see [EDGE_LIGHT_SKSL]), each with its share of the tuned [LiquidGlassSpec]
  * highlight, how deep its glow reaches and whether it shows its thickness.
  */
-internal enum class GlassEdgeKind(val share: Float, val glowBand: Dp, val shaded: Boolean) {
+internal enum class GlassEdgeKind(val share: Float, val glowBand: Dp, val shaded: Boolean, val prismatic: Boolean) {
     /** A bar or button floating over the page. */
-    Floating(1f, 12.dp, true),
+    Floating(1f, 12.dp, true, true),
 
     /** A liquid card lying on the page: flat, so no shade. */
-    Card(0.8f, 10.dp, false),
+    Card(0.8f, 10.dp, false, false),
 
     /** The chosen option's drop on liquid glass. */
-    Drop(0.7f, 6.dp, false),
+    Drop(0.7f, 6.dp, false, true),
 }
 
 /** Light from the dark themes' glass is this share of the light themes': white reads far stronger on dark glass. */
-private const val DARK_SHARE = 0.35f
+private const val DARK_SHARE = 0.50f
+
+/** Scales tuned dispersion into the subtle prismatic sheen along curved glass rims. */
+private const val PRISM_SCALE = 1.1f
 
 /** The glow just inside the rim, as a share of the highlight. */
 private const val RIM_GLOW = 0.12f
@@ -51,6 +54,7 @@ internal fun RuntimeShader.setEdgeLight(spec: LiquidGlassSpec, dark: Boolean, ki
         setFloatUniform("glowBand", kind.glowBand.toPx())
         setFloatUniform("innerShadow", if (kind.shaded) spec.innerShadow else 0f)
         setFloatUniform("shadowBand", SHADOW_BAND.toPx())
+        setFloatUniform("prism", if (kind.prismatic) spec.dispersion * PRISM_SCALE else 0f)
     }
 }
 

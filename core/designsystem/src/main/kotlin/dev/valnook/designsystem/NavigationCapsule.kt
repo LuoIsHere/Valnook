@@ -69,7 +69,7 @@ fun <T> NavigationCapsule(items: List<T>, selected: T, onSelect: (T) -> Unit,
         val tab = minOf((full - CAPSULE_PADDING * 2 - TAB_SPACING * (columns - 1)) / columns, MAX_TAB_WIDTH)
         val bar = tab * count + TAB_SPACING * (count - 1) + CAPSULE_PADDING * 2
         val chosen = items.indexOf(selected).coerceAtLeast(0)
-        GlassSurface(shape = shape, backdrop = backdrop,
+        GlassSurface(shape = shape, backdrop = backdrop, clipContent = false,
             modifier = Modifier.align(Alignment.CenterStart)
                 // Narrower and towards the start as it folds; centered while whole.
                 .layout { measurable, constraints ->
@@ -81,27 +81,33 @@ fun <T> NavigationCapsule(items: List<T>, selected: T, onSelect: (T) -> Unit,
                     layout(placeable.width, placeable.height) { placeable.placeRelative(start, 0) }
                 }
                 .testTag("navigation-capsule")) {
-            Box(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).requiredWidth(bar)
-                .graphicsLayer {
-                    val shift = (tab + TAB_SPACING).toPx() * chosen * progress()
-                    translationX = if (rtl) shift else -shift
-                }
-                .testTag("navigation-tabs")
-                // Folded, the tabs stay laid out under the button but are not read out on their own.
-                .then(if (folded) Modifier.semantics { hideFromAccessibility() } else Modifier)) {
-                CapsuleChoiceRow(items, selected, onSelect,
-                    modifier = Modifier.padding(CAPSULE_PADDING), optionModifier = optionModifier,
-                    controlHeight = 56.dp, containerColor = Color.Transparent,
-                    indicatorInset = 0.dp, spacing = TAB_SPACING, draggable = !folded) { item ->
-                    val style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp,
-                        fontWeight = if (item == selected) FontWeight.SemiBold else FontWeight.Normal)
-                    // The other tabs are gone a little before the capsule is down to one tab.
-                    Column(Modifier.graphicsLayer { if (item != selected) alpha = (1f - progress() * 1.6f).coerceIn(0f, 1f) },
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        FaIcon(icon(item), null, Modifier.size(20.dp))
-                        Text(label(item), maxLines = 1, style = style,
-                            // Every tab has the same width. A name that does not fit shrinks instead of being cut off.
-                            autoSize = TextAutoSize.StepBased(6.sp, style.fontSize, .25.sp))
+            // Clip only while folding so the held/sliding drop can bulge past the bar edges when expanded.
+            Box(Modifier.fillMaxWidth().graphicsLayer {
+                clip = progress() > 0.001f
+                this.shape = shape
+            }) {
+                Box(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).requiredWidth(bar)
+                    .graphicsLayer {
+                        val shift = (tab + TAB_SPACING).toPx() * chosen * progress()
+                        translationX = if (rtl) shift else -shift
+                    }
+                    .testTag("navigation-tabs")
+                    // Folded, the tabs stay laid out under the button but are not read out on their own.
+                    .then(if (folded) Modifier.semantics { hideFromAccessibility() } else Modifier)) {
+                    CapsuleChoiceRow(items, selected, onSelect,
+                        modifier = Modifier.padding(CAPSULE_PADDING), optionModifier = optionModifier,
+                        controlHeight = 56.dp, containerColor = Color.Transparent,
+                        indicatorInset = 0.dp, spacing = TAB_SPACING, draggable = !folded) { item ->
+                        val style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp,
+                            fontWeight = if (item == selected) FontWeight.SemiBold else FontWeight.Normal)
+                        // The other tabs are gone a little before the capsule is down to one tab.
+                        Column(Modifier.graphicsLayer { if (item != selected) alpha = (1f - progress() * 1.6f).coerceIn(0f, 1f) },
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            FaIcon(icon(item), null, Modifier.size(20.dp))
+                            Text(label(item), maxLines = 1, style = style,
+                                // Every tab has the same width. A name that does not fit shrinks instead of being cut off.
+                                autoSize = TextAutoSize.StepBased(6.sp, style.fontSize, .25.sp))
+                        }
                     }
                 }
             }

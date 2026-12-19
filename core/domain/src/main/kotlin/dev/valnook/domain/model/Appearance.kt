@@ -94,8 +94,8 @@ class GlassTuning private constructor(private val values: FloatArray) {
 
         /** Restrained: little bend and colour at the rim, and springs that barely overshoot. */
         val LIGHT = preset(
-            GlassParameter.BLUR_RADIUS to 9f, GlassParameter.TINT to 0.24f, GlassParameter.CLEAR_RIM to 0.30f,
-            GlassParameter.REFRACTION to 12f, GlassParameter.DISPERSION to 0.02f, GlassParameter.HIGHLIGHT to 0.75f,
+            GlassParameter.BLUR_RADIUS to 7.5f, GlassParameter.TINT to 0.18f, GlassParameter.CLEAR_RIM to 0.45f,
+            GlassParameter.REFRACTION to 12f, GlassParameter.DISPERSION to 0.03f, GlassParameter.HIGHLIGHT to 0.75f,
             GlassParameter.INNER_SHADOW to 0.04f, GlassParameter.TOUCH_LIGHT to 0.12f,
             GlassParameter.INDICATOR_DAMPING to 0.78f, GlassParameter.INDICATOR_STIFFNESS to 500f,
             GlassParameter.FOLLOW_STIFFNESS to 3000f, GlassParameter.HOLD_SCALE to 1.10f, GlassParameter.STRETCH to 0.10f,
@@ -103,8 +103,8 @@ class GlassTuning private constructor(private val values: FloatArray) {
 
         /** The default: a clear rim that bends the page, and springs with a visible give. */
         val STANDARD = preset(
-            GlassParameter.BLUR_RADIUS to 6f, GlassParameter.TINT to 0.16f, GlassParameter.CLEAR_RIM to 0.60f,
-            GlassParameter.REFRACTION to 20f, GlassParameter.DISPERSION to 0.06f, GlassParameter.HIGHLIGHT to 1f,
+            GlassParameter.BLUR_RADIUS to 4.5f, GlassParameter.TINT to 0.10f, GlassParameter.CLEAR_RIM to 0.75f,
+            GlassParameter.REFRACTION to 22f, GlassParameter.DISPERSION to 0.08f, GlassParameter.HIGHLIGHT to 1f,
             GlassParameter.INNER_SHADOW to 0.10f, GlassParameter.TOUCH_LIGHT to 0.25f,
             GlassParameter.INDICATOR_DAMPING to 0.62f, GlassParameter.INDICATOR_STIFFNESS to 380f,
             GlassParameter.FOLLOW_STIFFNESS to 1500f, GlassParameter.HOLD_SCALE to 1.16f, GlassParameter.STRETCH to 0.22f,
@@ -112,12 +112,12 @@ class GlassTuning private constructor(private val values: FloatArray) {
 
         /** Pronounced: the clearest rim, the strongest bend and light, and the most give. */
         val STRONG = preset(
-            GlassParameter.BLUR_RADIUS to 4f, GlassParameter.TINT to 0.10f, GlassParameter.CLEAR_RIM to 0.85f,
-            GlassParameter.REFRACTION to 28f, GlassParameter.DISPERSION to 0.10f, GlassParameter.HIGHLIGHT to 1.25f,
+            GlassParameter.BLUR_RADIUS to 2.0f, GlassParameter.TINT to 0.03f, GlassParameter.CLEAR_RIM to 1.00f,
+            GlassParameter.REFRACTION to 30f, GlassParameter.DISPERSION to 0.14f, GlassParameter.HIGHLIGHT to 1.30f,
             GlassParameter.INNER_SHADOW to 0.16f, GlassParameter.TOUCH_LIGHT to 0.35f,
-            GlassParameter.INDICATOR_DAMPING to 0.52f, GlassParameter.INDICATOR_STIFFNESS to 340f,
+            GlassParameter.INDICATOR_DAMPING to 0.68f, GlassParameter.INDICATOR_STIFFNESS to 340f,
             GlassParameter.FOLLOW_STIFFNESS to 900f, GlassParameter.HOLD_SCALE to 1.22f, GlassParameter.STRETCH to 0.28f,
-            GlassParameter.DEFORM_DAMPING to 0.34f, GlassParameter.PRESS_SCALE to 1.12f)
+            GlassParameter.DEFORM_DAMPING to 0.52f, GlassParameter.PRESS_SCALE to 1.12f)
 
         /** The preset of [strength]; null for [GlassStrength.CUSTOM], whose values are the user's. */
         fun preset(strength: GlassStrength): GlassTuning? = when (strength) {

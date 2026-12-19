@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -109,12 +110,15 @@ fun GlassPage(backdrop: GlassBackdrop?, modifier: Modifier = Modifier, content: 
  *
  * A floating liquid surface lights up under the finger; one with [onClick] also swells while pressed and springs back
  * when let go, in place of a ripple, with the page under it magnified as it swells.
+ *
+ * When [clipContent] is false, the glass background and border are still clipped to [shape], while [content] is left
+ * unclipped so an overflowing overlay (such as a swollen navigation indicator) can protrude past the edges.
  */
 @Composable
 fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(20.dp),
     backdrop: GlassBackdrop? = null, tintAlpha: Float = pageCardAlpha(), floating: Boolean = shape != RectangleShape,
     onClick: (() -> Unit)? = null, shown: (() -> Float)? = null, prominent: Boolean = false, selected: Boolean? = null,
-    content: @Composable BoxScope.() -> Unit) {
+    clipContent: Boolean = true, content: @Composable BoxScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dialogBlur = LocalGlassDialogBlur.current
     val alpha = when (dialogBlur) { true -> GlassMaterial.panelAlpha; false -> 1f; null -> tintAlpha }
@@ -130,6 +134,11 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
     var origin by remember { mutableStateOf(Offset.Zero) }
     val radius = with(LocalDensity.current) { GlassMaterial.blurRadius.toPx() }
     val blur = remember(radius, backdrop) { if (backdrop != null) BlurEffect(radius, radius, TileMode.Clamp) else null }
+    val selectedBorder = if (selected == true) Modifier.border(SELECTED_OUTLINE, colors.primary, shape) else Modifier
+    val drawBackground: DrawScope.() -> Unit = {
+        drawGlassBackground(card, liquid, backdrop, sample, origin, shape, touch, foundation, tint,
+            colors.background, radius, blur)
+    }
     val surface = modifier
         // Measured before the surface swells, so the page it shows is magnified about its middle.
         .then(if (backdrop != null) Modifier.onGloballyPositioned {
@@ -153,50 +162,61 @@ fun GlassSurface(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShap
                 ambientColor = LiquidCardSpec.shadowColor, spotColor = LiquidCardSpec.shadowColor)
             else -> Modifier
         })
-        .clip(shape)
+        .then(if (clipContent) Modifier.clip(shape) else Modifier)
         .then(if (touch != null) Modifier.glassTouch(touch) else Modifier)
         .then(if (onClick != null) Modifier.clickable(interactionSource = null,
             indication = if (touch != null) null else LocalIndication.current, role = Role.Button, onClick = onClick)
             else Modifier)
         .then(if (selected != null) Modifier.semantics { this.selected = selected } else Modifier)
-        .then(if (selected == true) Modifier.border(SELECTED_OUTLINE, colors.primary, shape) else Modifier)
+        .then(if (clipContent) selectedBorder else Modifier)
         .then(if (card != null) Modifier.onGloballyPositioned { card.origin = it.positionInWindow() } else Modifier)
-        .drawWithContent {
-            if (card != null) {
-                with(card) { draw(shape) }
-                drawContent()
-                return@drawWithContent
-            }
-            if (liquid != null && backdrop != null && sample != null && with(liquid) {
-                    draw(backdrop, sample, origin, shape, touch?.at ?: Offset.Zero, touch?.strength() ?: 0f)
-                }) {
-                drawContent()
-                return@drawWithContent
-            }
-            // Keep the material tint and the blurred scene contribution independent.
-            // An opaque foundation prevents the unblurred page leaking through overlays.
-            if (foundation != null) with(foundation) { draw() }
-            drawRect(tint)
-            if (backdrop != null && sample != null && backdrop.generation > 0 && size.width > 0 && size.height > 0) {
-                val overscan = ceil(radius * 2).toInt()
-                val delta = backdrop.origin - origin
-                sample.renderEffect = blur
-                sample.alpha = 0.28f
-                sample.record(size = IntSize(size.width.toInt() + overscan * 2,
-                    size.height.toInt() + overscan * 2)) {
-                    drawRect(colors.background)
-                    translate(delta.x + overscan, delta.y + overscan) { drawLayer(backdrop.layer) }
-                }
-                translate(-overscan.toFloat(), -overscan.toFloat()) { drawLayer(sample) }
-            }
+        .then(if (clipContent) Modifier.drawWithContent {
+            drawBackground()
             drawContent()
+        } else Modifier)
+    val boxContent: @Composable BoxScope.() -> Unit = if (clipContent) content else {
+        {
+            Box(Modifier.matchParentSize().clip(shape).then(selectedBorder).drawBehind(drawBackground))
+            content()
         }
+    }
     // Only the few surfaces over the page, and the liquid card, tell their content what they are; a card stays as
     // cheap as it was.
     when {
-        card != null -> CompositionLocalProvider(LocalOnLiquidCard provides true) { Box(surface, content = content) }
-        backdrop == null -> Box(surface, content = content)
-        else -> CompositionLocalProvider(LocalOnLiquidGlass provides (liquid != null)) { Box(surface, content = content) }
+        card != null -> CompositionLocalProvider(LocalOnLiquidCard provides true) { Box(surface, content = boxContent) }
+        backdrop == null -> Box(surface, content = boxContent)
+        else -> CompositionLocalProvider(LocalOnLiquidGlass provides (liquid != null)) { Box(surface, content = boxContent) }
+    }
+}
+
+@Suppress("LongParameterList")
+private fun DrawScope.drawGlassBackground(card: LiquidCard?, liquid: LiquidGlass?, backdrop: GlassBackdrop?,
+    sample: GraphicsLayer?, origin: Offset, shape: Shape, touch: GlassTouch?, foundation: PageBackground?,
+    tint: Color, background: Color, radius: Float, blur: BlurEffect?) {
+    if (card != null) {
+        with(card) { draw(shape) }
+        return
+    }
+    if (liquid != null && backdrop != null && sample != null && with(liquid) {
+            draw(backdrop, sample, origin, shape, touch?.at ?: Offset.Zero, touch?.strength() ?: 0f)
+        }) {
+        return
+    }
+    // Keep the material tint and the blurred scene contribution independent.
+    // An opaque foundation prevents the unblurred page leaking through overlays.
+    if (foundation != null) with(foundation) { draw() }
+    drawRect(tint)
+    if (backdrop != null && sample != null && backdrop.generation > 0 && size.width > 0 && size.height > 0) {
+        val overscan = ceil(radius * 2).toInt()
+        val delta = backdrop.origin - origin
+        sample.renderEffect = blur
+        sample.alpha = 0.28f
+        sample.record(size = IntSize(size.width.toInt() + overscan * 2,
+            size.height.toInt() + overscan * 2)) {
+            drawRect(background)
+            translate(delta.x + overscan, delta.y + overscan) { drawLayer(backdrop.layer) }
+        }
+        translate(-overscan.toFloat(), -overscan.toFloat()) { drawLayer(sample) }
     }
 }
 

@@ -70,7 +70,7 @@ internal data class LiquidGlassSpec(
 ) {
     companion object {
         /** The dark themes' glass is a little denser than the light themes'. */
-        private const val DARK_TINT_EXTRA = 0.06f
+        private const val DARK_TINT_EXTRA = 0.03f
 
         fun of(tuning: GlassTuning) = LiquidGlassSpec(
             blurRadius = tuning[GlassParameter.BLUR_RADIUS].dp,
@@ -246,8 +246,9 @@ half4 main(float2 xy) {
         // A round edge: flat further in, steep at the rim. The page is taken from further inside.
         float2 bend = edgeNormal(p, corner) * ((1.0 - sqrt(1.0 - rim * rim)) * shift);
         if (dispersion > 0.0 && rim > 0.0) {
-            rgb = float3(content.eval(xy - bend * (1.0 + dispersion)).r, content.eval(xy - bend).g,
-                content.eval(xy - bend * (1.0 - dispersion)).b);
+            float spread = dispersion * 1.6;
+            rgb = float3(content.eval(xy - bend * (1.0 + spread)).r, content.eval(xy - bend).g,
+                content.eval(xy - bend * max(0.0, 1.0 - spread)).b);
         } else {
             rgb = content.eval(xy - bend).rgb;
         }
