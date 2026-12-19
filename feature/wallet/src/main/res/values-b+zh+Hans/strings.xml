@@ -58,7 +58,7 @@
     <string name="wallet_no_card_faces_yet_faces">暂无卡面。应用过的卡面和在“设置 › 卡面库”上传的卡面会显示在此处。</string>
     <string name="wallet_card_face_already_library">这张卡面已在卡面库中。</string>
     <string name="wallet_library_full_faces_delete_faces">卡面库已满（%1$s 张），请先在“设置 › 卡面库”中删除不用的卡面。</string>
-    <string name="wallet_card_limit_reached">卡包已满（%1$d 张），请先删除不用的卡片。</string>
+    <string name="wallet_card_limit_reached">卡包已满（%1$s 张），请先删除不用的卡片。</string>
     <string name="wallet_library_counts">卡包卡片 %1$d / %2$d · 卡面库 %3$d / %4$d</string>
     <string name="wallet_card_face_use_change_face">这张卡面正在使用，请先为使用它的卡片更换卡面。</string>
     <string name="wallet_unable_process_image_choose_another">无法处理图片，请换一张图片。</string>

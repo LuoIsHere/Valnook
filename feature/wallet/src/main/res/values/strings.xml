@@ -58,7 +58,7 @@
     <string name="wallet_no_card_faces_yet_faces">No card faces yet. Faces you apply or upload in Settings › Card face library appear here.</string>
     <string name="wallet_card_face_already_library">This card face is already in the library.</string>
     <string name="wallet_library_full_faces_delete_faces">The library is full (%1$s faces). Delete faces you no longer need in Settings › Card face library.</string>
-    <string name="wallet_card_limit_reached">Wallet is full (%1$d cards). Delete cards you no longer need first.</string>
+    <string name="wallet_card_limit_reached">Wallet is full (%1$s cards). Delete cards you no longer need first.</string>
     <string name="wallet_library_counts">Wallet cards %1$d / %2$d · Card face library %3$d / %4$d</string>
     <string name="wallet_card_face_use_change_face">This card face is in use. Change the face of the cards using it first.</string>
     <string name="wallet_unable_process_image_choose_another">Could not process the image. Choose another one.</string>
