@@ -25,6 +25,7 @@ import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.CapsuleChoiceRow
 import dev.valnook.designsystem.pageContentPadding
+import dev.valnook.designsystem.LocalGlassTopHeaderHost
 import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.LocalPageHeaderBackground
 import dev.valnook.designsystem.pageHeaderBackground
@@ -73,22 +74,38 @@ fun StatisticsScreen(vm: StatisticsViewModel, summary: @Composable () -> Unit = 
     val assets = @Composable { AssetStatistics(vm, state, showLoading, summary, distribution) }
     if (ledger == null) { assets(); return }
     val topSpace = LocalPageTopSpace.current
+    val headerHost = LocalGlassTopHeaderHost.current
     val tab by vm.tab.collectAsStateWithLifecycle()
     val names = mapOf(StatisticsTab.ASSETS to stringResource(R.string.statistics_tab_assets),
         StatisticsTab.EXPENSE to stringResource(R.string.statistics_tab_expense),
         StatisticsTab.INCOME to stringResource(R.string.statistics_tab_income))
-    // The pages slide under the tab row, which already sits below the title bar: they start right away. The tab row
-    // takes the title bar's background from the very top, so the two read as one while a page scrolls.
-    CompositionLocalProvider(LocalPageTopSpace provides 0.dp) {
+    if (headerHost != null) {
+        // In liquid glass mode the tab row floats in the shared gradient top bar while pages scroll beneath both.
         SwipeTabs(StatisticsTab.entries, tab, vm::setTab, label = { names.getValue(it) },
             modifier = Modifier.fillMaxSize().testTag("statistics-pages"),
-            tabRowModifier = Modifier.pageHeaderBackground(LocalPageHeaderBackground.current).padding(top = topSpace)
-                .testTag("statistics-tabs"),
-            optionModifier = { Modifier.testTag("statistics-tab-${it.name.lowercase()}") }, key = { it.name }) { shown ->
+            tabRowModifier = Modifier.testTag("statistics-tabs"),
+            optionModifier = { Modifier.testTag("statistics-tab-${it.name.lowercase()}") }, key = { it.name },
+            headerHost = headerHost) { shown ->
             when (shown) {
                 StatisticsTab.ASSETS -> assets()
                 StatisticsTab.EXPENSE -> ledger(true)
                 StatisticsTab.INCOME -> ledger(false)
+            }
+        }
+    } else {
+        // The pages slide under the tab row, which already sits below the title bar: they start right away. The tab row
+        // takes the title bar's background from the very top, so the two read as one while a page scrolls.
+        CompositionLocalProvider(LocalPageTopSpace provides 0.dp) {
+            SwipeTabs(StatisticsTab.entries, tab, vm::setTab, label = { names.getValue(it) },
+                modifier = Modifier.fillMaxSize().testTag("statistics-pages"),
+                tabRowModifier = Modifier.pageHeaderBackground(LocalPageHeaderBackground.current).padding(top = topSpace)
+                    .testTag("statistics-tabs"),
+                optionModifier = { Modifier.testTag("statistics-tab-${it.name.lowercase()}") }, key = { it.name }) { shown ->
+                when (shown) {
+                    StatisticsTab.ASSETS -> assets()
+                    StatisticsTab.EXPENSE -> ledger(true)
+                    StatisticsTab.INCOME -> ledger(false)
+                }
             }
         }
     }

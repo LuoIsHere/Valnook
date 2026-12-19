@@ -3,6 +3,10 @@ package dev.valnook.app.navigation
 import androidx.lifecycle.createSavedStateHandle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import dev.valnook.designsystem.GlassBackdrop
+import dev.valnook.designsystem.ProvideGlassTopHeader
 import dev.valnook.app.di.AppGraph
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.repository.BillCounter
@@ -38,20 +42,24 @@ import java.time.YearMonth
 /** The bill pages: the list, its statistics, the editor, a bill's detail, reimbursements, categories and tags. */
 internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavKey) -> Unit, pop: () -> Unit,
     onBillsToolbar: (BillsToolbarState?) -> Unit, onCategoriesToolbar: (BillCategoriesToolbarState?) -> Unit,
-    onTagsToolbar: (BillTagsToolbarState?) -> Unit) {
+    onTagsToolbar: (BillTagsToolbarState?) -> Unit, glassTopBackdrop: GlassBackdrop? = null,
+    onTopHeader: (NavKey, (@Composable () -> Unit)?) -> Unit = { _, _ -> }) {
     // Opened at [day] from the statistics page, on that day's month; or on [month] with [filter] set.
-    val billsPage = @androidx.compose.runtime.Composable { day: LocalDate?, month: YearMonth?, filter: BillFilter ->
-        BillsScreen(pageViewModel {
-            BillsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
-                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), month ?: day?.let(YearMonth::from),
-                filter)
-        }, { open(BillDetailKey(it)) }, { open(BillEditorKey(copyFromId = it)) }, onBillsToolbar, day)
+    val billsPage = @androidx.compose.runtime.Composable { key: NavKey, day: LocalDate?, month: YearMonth?, filter: BillFilter ->
+        val headerCallback = remember(key, onTopHeader) { { slot: (@Composable () -> Unit)? -> onTopHeader(key, slot) } }
+        ProvideGlassTopHeader(glassTopBackdrop, headerCallback) {
+            BillsScreen(pageViewModel {
+                BillsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
+                    graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), month ?: day?.let(YearMonth::from),
+                    filter)
+            }, { open(BillDetailKey(it)) }, { open(BillEditorKey(copyFromId = it)) }, onBillsToolbar, day)
+        }
     }
-    entry<BillsKey> { billsPage(null, null, BillFilter()) }
-    entry<HiddenBillsKey> { billsPage(null, null, BillFilter()) }
-    entry<BillsDayKey> { route -> billsPage(LocalDate.parse(route.date), null, BillFilter()) }
+    entry<BillsKey> { billsPage(BillsKey, null, null, BillFilter()) }
+    entry<HiddenBillsKey> { billsPage(HiddenBillsKey, null, null, BillFilter()) }
+    entry<BillsDayKey> { route -> billsPage(route, LocalDate.parse(route.date), null, BillFilter()) }
     entry<BillsUntaggedKey> { route ->
-        billsPage(null, YearMonth.parse(route.month),
+        billsPage(route, null, YearMonth.parse(route.month),
             BillFilter(type = if (route.expense) BillType.EXPENSE else BillType.INCOME, untagged = true))
     }
     entry<BillTagStatsKey> { route ->

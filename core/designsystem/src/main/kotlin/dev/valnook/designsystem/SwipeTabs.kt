@@ -37,6 +37,7 @@ fun <T> SwipeTabs(
     tabRowModifier: Modifier = Modifier,
     optionModifier: (T) -> Modifier = { Modifier },
     key: (T) -> Any = { it.toString() },
+    headerHost: GlassTopHeaderHost? = null,
     above: @Composable () -> Unit = {},
     page: @Composable (T) -> Unit,
 ) {
@@ -51,7 +52,7 @@ fun <T> SwipeTabs(
         val target = options.indexOf(selected)
         if (target >= 0 && target != pager.settledPage && !pager.isScrollInProgress) pager.scrollToPage(target)
     }
-    Column(modifier) {
+    val tabRow: @Composable (Boolean) -> Unit = { showDivider ->
         UnderlineTabRow(options, options.getOrElse(pager.currentPage) { selected }, { option ->
             val target = options.indexOf(option)
             // One slide all the way: pages passed on the way never count as at rest, so they keep their entrance.
@@ -59,7 +60,12 @@ fun <T> SwipeTabs(
                 pager.animateScrollToPage(target, animationSpec = tween(260 + 80 * abs(target - pager.currentPage),
                     easing = FastOutSlowInEasing))
             }
-        }, label, tabRowModifier, optionModifier, progress = { pager.currentPage + pager.currentPageOffsetFraction })
+        }, label, tabRowModifier, optionModifier, progress = { pager.currentPage + pager.currentPageOffsetFraction },
+            showDivider = showDivider)
+    }
+    if (headerHost != null) headerHost.Register { tabRow(false) }
+    Column(modifier) {
+        if (headerHost == null) tabRow(true)
         above()
         // The pages either side are ready before the finger brings them in, data and all; their entrances still wait.
         HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1,

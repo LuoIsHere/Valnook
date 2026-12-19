@@ -125,11 +125,66 @@ class GlassUiTest {
         filterBarMatchesTitleBar(AppearanceSettings.Classic, tolerance = 2)
 
     /**
-     * Under liquid glass the header lays the bar's own tint over the page, and the bar tints what it shows once more:
-     * the two differ by a step or two, never by a band.
+     * Under liquid glass the Bills filter bar is promoted into the progressive gradient top bar: bills glide behind
+     * both bars with a smooth transition across the toolbar-to-filter boundary and no flat opaque band.
      */
-    @Test fun under_liquid_glass_the_bills_filter_bar_stays_close_to_the_title_bar() =
-        filterBarMatchesTitleBar(AppearanceSettings(), tolerance = 3)
+    @Test fun under_liquid_glass_the_bills_filter_bar_stays_close_to_the_title_bar() {
+        val graph = sessions.session.value.graph
+        runBlocking {
+            val account = graph.commands.execute(SaveAccount(java.util.UUID.randomUUID().toString(), null, null,
+                "Synthetic Bank", "", listOf(CashBalanceChange("CNY", 1_000_000, null, name = "Synthetic card")))).id
+            val cash = db.cash().accountIds(account).single()
+            val food = graph.bills!!.observeCategories().first().single { it.builtinKey == "food" }.id
+            repeat(40) { index ->
+                graph.commands.execute(SaveBill(java.util.UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE,
+                    graph.clock.millis() - index * 60_000L, 1_000, "CNY", 0, cash, 1_000, categoryId = food)))
+            }
+            val settings = graph.settings.observeSettings().first()
+            graph.settingsWriter.applyChange(dev.valnook.domain.repository.SaveNavigationConfiguration(settings.revision,
+                NavigationConfiguration(NavigationItemId.entries, setOf(NavigationItemId.BILLS, NavigationItemId.ACCOUNTS,
+                    NavigationItemId.SETTINGS))))
+        }
+        scene { ValnookRoot(sessions, webAdmin, AppearanceSettings()) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("nav-bills").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("nav-bills").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("bills-filter-bar").fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(500)
+        scrollListSlowly("bills-list")
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithTag("root-toolbar-background").assertExists()
+        val bar = rule.onNodeWithTag("root-toolbar").fetchSemanticsNode().boundsInWindow
+        val filters = rule.onNodeWithTag("bills-filter-bar").fetchSemanticsNode().boundsInWindow
+        val listBounds = rule.onNodeWithTag("bills-list").fetchSemanticsNode().boundsInWindow
+        assertTrue("Bills list must extend behind promoted filter bar", listBounds.top < filters.bottom)
+        assertTrue("Promoted filter bar must sit directly under toolbar", filters.top >= bar.bottom - 2f)
+        val image = rule.onRoot().captureToImage().asAndroidBitmap()
+        try {
+            val x = image.width / 2
+            val barBottom = image.getPixel(x, (bar.bottom.toInt() - 2).coerceIn(0, image.height - 1))
+            val filterTop = image.getPixel(x, ((bar.bottom + filters.top) / 2f).toInt().coerceIn(0, image.height - 1))
+            val distance = listOf(16, 8, 0).maxOf { shift ->
+                kotlin.math.abs((barBottom shr shift and 0xFF) - (filterTop shr shift and 0xFF))
+            }
+            val hex = { color: Int -> Integer.toHexString(color) }
+            assertTrue("Progressive scrim seam must stay smooth: bar=${hex(barBottom)} filter=${hex(filterTop)} dist=$distance",
+                distance <= 24)
+        } finally {
+            image.recycle()
+        }
+    }
+
+    private fun scrollListSlowly(tag: String) {
+        rule.onNodeWithTag(tag).performTouchInput {
+            val start = Offset(center.x, height * 0.78f)
+            val end = Offset(center.x, height * 0.35f)
+            down(start)
+            for (step in 1..12) {
+                moveTo(start + (end - start) * (step / 12f), delayMillis = 20)
+            }
+            advanceEventTime(120)
+            up()
+        }
+    }
 
     private fun filterBarMatchesTitleBar(appearance: AppearanceSettings, tolerance: Int) {
         val graph = sessions.session.value.graph
@@ -495,7 +550,6 @@ class GlassUiTest {
         val items = listOf(0, 1, 2, 3)
         val icons = listOf(FaIcons.wallet, FaIcons.chartLine, FaIcons.receipt, FaIcons.gear)
         val labels = listOf("账户", "投资", "账单", "设置")
-        fun sampleBounds(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val chosen = mutableStateOf(1)
         scene {
             ValnookTheme(dark_theme = dark, glassStyle = GlassStyle.Liquid, pageGlow = false, glassTuning = tuning) {
@@ -592,6 +646,9 @@ class GlassUiTest {
         rule.waitForIdle()
     }
 
+    private fun sampleBounds(tag: String) =
+        rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
     private fun strongBlueCount(bitmap: Bitmap, rect: androidx.compose.ui.geometry.Rect): Int {
         val l = rect.left.toInt().coerceIn(0, bitmap.width - 1)
         val r = rect.right.toInt().coerceIn(l + 1, bitmap.width)
@@ -634,5 +691,85 @@ class GlassUiTest {
             if (diff > threshold) changed++
         }
         return changed
+    }
+
+    /**
+     * In liquid glass mode, the Bills filter bar is promoted into the root progressive gradient top bar: bills scroll
+     * underneath it with a smooth bottom-to-top veil (no hard seam), and the type capsule drags with the blue optical
+     * drop lens. Saves dark and light screenshots for visual inspection.
+     */
+    @Test fun liquid_top_bar_fades_gradually_and_bills_type_bar_drags_with_drop_lens() {
+        val graph = sessions.session.value.graph
+        runBlocking {
+            val account = graph.commands.execute(SaveAccount(java.util.UUID.randomUUID().toString(), null, null,
+                "Synthetic Bank", "", listOf(CashBalanceChange("CNY", 1_000_000, null, name = "Synthetic card")))).id
+            val cash = db.cash().accountIds(account).single()
+            val food = graph.bills!!.observeCategories().first().single { it.builtinKey == "food" }.id
+            repeat(40) { index ->
+                graph.commands.execute(SaveBill(java.util.UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE,
+                    graph.clock.millis() - index * 60_000L, 2_500, "CNY", 0, cash, 2_500, categoryId = food,
+                    note = "Lunch ${index + 1}")))
+            }
+            val settings = graph.settings.observeSettings().first()
+            graph.settingsWriter.applyChange(dev.valnook.domain.repository.SaveNavigationConfiguration(settings.revision,
+                NavigationConfiguration(NavigationItemId.entries, setOf(NavigationItemId.BILLS, NavigationItemId.ACCOUNTS,
+                    NavigationItemId.SETTINGS))))
+        }
+        val activity = rule.activity
+        for (dark in listOf(true, false)) {
+            val mode = if (dark) "dark" else "light"
+            val configuration = android.content.res.Configuration(activity.resources.configuration).apply {
+                uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    if (dark) android.content.res.Configuration.UI_MODE_NIGHT_YES else android.content.res.Configuration.UI_MODE_NIGHT_NO
+            }
+            scene {
+                CompositionLocalProvider(LocalConfiguration provides configuration) {
+                    key(dark) { ValnookRoot(sessions, webAdmin, AppearanceSettings(liquidGlass = true)) }
+                }
+            }
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("nav-bills").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("nav-bills").performClick()
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("bills-filter-bar").fetchSemanticsNodes().isNotEmpty() }
+            rule.mainClock.advanceTimeBy(500)
+            verifyBillsTopBarScenario(mode)
+        }
+    }
+
+    private fun verifyBillsTopBarScenario(mode: String) {
+        scrollListSlowly("bills-list")
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithTag("root-toolbar-background").assertExists()
+        val bar = rule.onNodeWithTag("root-toolbar").fetchSemanticsNode().boundsInWindow
+        val filters = rule.onNodeWithTag("bills-filter-bar").fetchSemanticsNode().boundsInWindow
+        val listBounds = rule.onNodeWithTag("bills-list").fetchSemanticsNode().boundsInWindow
+        assertTrue("$mode: bills list must extend behind promoted filter bar", listBounds.top < filters.bottom)
+        assertTrue("$mode: promoted filter bar must sit immediately under toolbar", filters.top >= bar.bottom - 2f)
+        TestShots.capture(rule.onRoot(), "topbar-shots", "bills-topbar-$mode-scrolled")
+        val typeRow = sampleBounds("bills-type-ALL")
+        val toNode = sampleBounds("bills-type-EXPENSE")
+        val dragFrom = typeRow.center
+        val dragTo = toNode.center
+        try {
+            rule.mainClock.autoAdvance = false
+            rule.onRoot().performTouchInput {
+                down(dragFrom)
+                for (step in 1..10) moveTo(dragFrom + (dragTo - dragFrom) * (step / 10f), delayMillis = 16)
+            }
+            rule.mainClock.advanceTimeBy(160)
+            rule.mainClock.advanceTimeByFrame()
+            TestShots.capture(rule.onRoot(), "topbar-shots", "bills-topbar-$mode-drag")
+            val dragBitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+            try {
+                val blue = strongBlueCount(dragBitmap, androidx.compose.ui.geometry.Rect(
+                    dragTo.x - 40f, dragTo.y - 30f, dragTo.x + 40f, dragTo.y + 30f))
+                assertTrue("$mode: dragged bills type drop must tint active option blue ($blue)", blue > 10)
+            } finally {
+                dragBitmap.recycle()
+            }
+            rule.onRoot().performTouchInput { up() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
     }
 }

@@ -55,7 +55,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -90,8 +89,9 @@ import dev.valnook.designsystem.AccountAvatar
 import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
 import dev.valnook.designsystem.FloatingNotice
-import dev.valnook.designsystem.GlassBarContent
 import dev.valnook.designsystem.rememberGlassLimits
+import dev.valnook.designsystem.GlassTopBar
+import dev.valnook.designsystem.ProvideGlassTopHeader
 import dev.valnook.designsystem.GlassSurface
 import dev.valnook.designsystem.LocalAccountImageLoader
 import dev.valnook.designsystem.LocalBillImages
@@ -406,9 +406,12 @@ private fun SessionRoot(
     val toolbarBackground = animateFloatAsState(
         if (!balanceInBar && (if(walletCurrent)walletToolbar?.scrolled==true else scrolledUnder)) 1f else 0f,
         animationSpec = tween(120), label = "toolbar-background")
-    val toolbarBackgroundAlpha by toolbarBackground
     // A page's fixed header right under the bar fades in with it, so the two never show as separate bands.
     val pageHeaderBackground = rememberPageHeaderBackground(toolbarBackground, if (glassTop) backdrop else null)
+    val topHeaders = remember(graph.sessionId) { mutableStateMapOf<NavKey, @Composable () -> Unit>() }
+    val setTopHeader: (NavKey, (@Composable () -> Unit)?) -> Unit = remember(graph.sessionId) {
+        { key, slot -> if (slot == null) topHeaders.remove(key) else topHeaders[key] = slot }
+    }
     val density = LocalDensity.current
     // Whether the keyboard is open, not its height on each frame of its animation.
     val ime = WindowInsets.ime
@@ -482,12 +485,13 @@ private fun SessionRoot(
         Scaffold(modifier = Modifier.nestedScroll(toolbarScrollBehavior.nestedScrollConnection)
             .nestedScroll(navigationCollapse.connection),
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal), topBar = {
-            Box(Modifier.testTag("root-toolbar")) {
-            if (toolbarBackgroundAlpha > 0f) GlassSurface(
-                Modifier.matchParentSize().testTag("root-toolbar-background"),
-                shape = RectangleShape, backdrop = if (glassTop) backdrop else null, shown = { toolbarBackground.value }
-            ) {}
-            GlassBarContent(if (glassTop) backdrop else null) { barColors ->
+            GlassTopBar(
+                backdrop = if (glassTop) backdrop else null,
+                shown = { toolbarBackground.value },
+                barModifier = Modifier.testTag("root-toolbar"),
+                backgroundModifier = Modifier.testTag("root-toolbar-background"),
+                header = if (glassTop) topHeaders[current] else null,
+            ) { barColors ->
             TopAppBar(title = {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically,
@@ -520,7 +524,6 @@ private fun SessionRoot(
                     onDeleteAccount = { account, cash -> deleteTarget = account to cash },
                     onDeleteInstrument = { instrumentDeleteTarget = it })
             }, scrollBehavior = toolbarScrollBehavior)
-            }
             }
         }) { padding ->
             CompositionLocalProvider(LocalAccountImageLoader provides accountImages,
@@ -565,30 +568,36 @@ private fun SessionRoot(
                                         ({ open(EncryptionKey) }) else null)
                             }
                             entry<WalletKey> { walletPage() }
-                            billEntries(graph, open, pop, toolbars.onBills, toolbars.onBillCategories, toolbars.onBillTags)
+                            billEntries(graph, open, pop, toolbars.onBills, toolbars.onBillCategories, toolbars.onBillTags,
+                                if (glassTop) backdrop else null, setTopHeader)
                             entry<HiddenWalletKey> { walletPage() }
-                            val statisticsPage = @Composable {
-                                StatisticsScreen(pageViewModel {
-                                    StatisticsViewModel(graph.statistics, graph.clock, createSavedStateHandle())
-                                }, summary = {
-                                    AccountOverviewSummary(pageViewModel {
-                                        AccountsViewModel(graph.overview)
+                            val statisticsPage = @Composable { key: NavKey ->
+                                val headerCallback = remember(key, setTopHeader) {
+                                    { slot: (@Composable () -> Unit)? -> setTopHeader(key, slot) }
+                                }
+                                ProvideGlassTopHeader(if (glassTop) backdrop else null, headerCallback) {
+                                    StatisticsScreen(pageViewModel {
+                                        StatisticsViewModel(graph.statistics, graph.clock, createSavedStateHandle())
+                                    }, summary = {
+                                        AccountOverviewSummary(pageViewModel {
+                                            AccountsViewModel(graph.overview)
+                                        })
+                                    }, ledger = graph.bills?.let { bills -> { expense ->
+                                        BillStatsPage(pageViewModel {
+                                            BillStatsViewModel(bills, graph.settings.observeSettings(),
+                                                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle())
+                                        }, expense,
+                                            onCategory = { id, month -> open(BillStatsCategoryKey(id, expense, month.toString())) },
+                                            onDay = { open(BillsDayKey(it.toString())) },
+                                            onTag = { id, month -> open(BillTagStatsKey(id, month.toString())) },
+                                            onUntagged = { open(BillsUntaggedKey(it.toString(), expense)) })
+                                    } }, distribution = pageViewModel {
+                                        DistributionViewModel(graph.overview)
                                     })
-                                }, ledger = graph.bills?.let { bills -> { expense ->
-                                    BillStatsPage(pageViewModel {
-                                        BillStatsViewModel(bills, graph.settings.observeSettings(),
-                                            graph.overview.observeFxContext(), graph.clock, createSavedStateHandle())
-                                    }, expense,
-                                        onCategory = { id, month -> open(BillStatsCategoryKey(id, expense, month.toString())) },
-                                        onDay = { open(BillsDayKey(it.toString())) },
-                                        onTag = { id, month -> open(BillTagStatsKey(id, month.toString())) },
-                                        onUntagged = { open(BillsUntaggedKey(it.toString(), expense)) })
-                                } }, distribution = pageViewModel {
-                                    DistributionViewModel(graph.overview)
-                                })
+                                }
                             }
-                            entry<StatisticsKey> { statisticsPage() }
-                            entry<HiddenStatisticsKey> { statisticsPage() }
+                            entry<StatisticsKey> { statisticsPage(StatisticsKey) }
+                            entry<HiddenStatisticsKey> { statisticsPage(HiddenStatisticsKey) }
                             entry<SettingsKey> {
                                 val vm = pageViewModel {
                                     SettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle(), graph.fxSync)

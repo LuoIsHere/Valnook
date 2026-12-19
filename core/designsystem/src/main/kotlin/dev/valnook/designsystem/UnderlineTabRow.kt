@@ -52,6 +52,7 @@ fun <T> UnderlineTabRow(
     modifier: Modifier = Modifier,
     optionModifier: (T) -> Modifier = { Modifier },
     progress: (() -> Float)? = null,
+    showDivider: Boolean = true,
 ) {
     val density = LocalDensity.current
     val height = maxOf(48.dp, (24f * density.fontScale + 16f).dp)
@@ -134,6 +135,6 @@ fun <T> UnderlineTabRow(
                     .testTag("underline-indicator"))
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (showDivider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }

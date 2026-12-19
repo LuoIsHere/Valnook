@@ -10,13 +10,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,12 +42,16 @@ import dev.valnook.designsystem.AccountImageLoader
 import dev.valnook.designsystem.BackButton
 import dev.valnook.designsystem.BillImageCodec
 import dev.valnook.designsystem.CurrencyPickerRates
+import dev.valnook.designsystem.GlassPage
+import dev.valnook.designsystem.GlassTopBar
 import dev.valnook.designsystem.LocalAccountImageLoader
 import dev.valnook.designsystem.LocalBillImages
 import dev.valnook.designsystem.LocalCurrencyPickerRates
 import dev.valnook.designsystem.LocalPageBottomSpace
+import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
+import dev.valnook.designsystem.rememberGlassBackdrop
 import dev.valnook.domain.ai.AiBillDraft
 import dev.valnook.domain.ai.AiFeatures
 import dev.valnook.domain.fx.FxContext
@@ -322,38 +330,62 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
             if (request != null && !request.closesShare) { editor = null; chat?.refresh() } else onClose(false)
         }
         BackHandler(onBack = back)
-        // As in the app: the sides here, the top in the bar, and the bottom left to each page (and the keyboard below).
-        Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal), topBar = {
-            TopAppBar(title = { Text(if (request?.billId != null) stringResource(dev.valnook.app.R.string.title_edit_bill)
-                else if (request != null) stringResource(dev.valnook.feature.ai.R.string.ai_share_new_bill)
-                else chatToolbar?.title ?: stringResource(dev.valnook.feature.ai.R.string.ai_chat_title)) }, navigationIcon = {
-                BackButton(stringResource(dev.valnook.feature.ai.R.string.ai_share_back), back)
-            })
-        }) { padding ->
-            val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        // As in the app: the sides here, the top in the glass bar, and the bottom left to each page (and the keyboard below).
+        val title = if (request?.billId != null) stringResource(dev.valnook.app.R.string.title_edit_bill)
+            else if (request != null) stringResource(dev.valnook.feature.ai.R.string.ai_share_new_bill)
+            else chatToolbar?.title ?: stringResource(dev.valnook.feature.ai.R.string.ai_chat_title)
+        ShareScaffold(title, back) {
             CompositionLocalProvider(LocalBillImages provides graph.billImages,
-                LocalAccountImageLoader provides accountImages, LocalPageBottomSpace provides bottom,
-                LocalCurrencyPickerRates provides pickerRates) {
-                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                LocalAccountImageLoader provides accountImages, LocalCurrencyPickerRates provides pickerRates) {
+                if (request != null) {
+                    BillEditorScreen(editorViewModel(request, graph, bills), onDone = {
+                        if (request.closesShare) { shareSaved(); closing = true }
+                        else {
+                            editor = null
+                            if (request.byHand) chat?.savedByHand()
+                            chat?.refresh()
+                        }
+                    }, onManageCategories = null, balances = !restricted)
+                } else if (chat != null) AiChatScreen(chat,
+                    onEdit = { prefill, operation -> editor = EditorRequest(++nextKey, prefill, operation, closesShare = false) },
+                    // The bill details live in the app itself; here a saved draft only says so.
+                    onOpenBill = null,
+                    onManual = { prefill -> editor = EditorRequest(++nextKey, prefill, null, closesShare = false, byHand = true) },
+                    onToolbar = { chatToolbar = it },
+                    // A saved card's bill opens here too, not in the app.
+                    onEditBill = { billId -> editor = EditorRequest(++nextKey, null, null, closesShare = false, billId = billId) })
+                else Surface(Modifier.fillMaxSize()) {}
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ShareScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+    val backdrop = rememberGlassBackdrop()
+    val scrollState = rememberTopAppBarState()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(scrollState)
+    val scrolledUnder by remember(scrollState) { derivedStateOf { scrollState.contentOffset < -0.5f } }
+    val toolbarBackground = animateFloatAsState(if (scrolledUnder) 1f else 0f, tween(120), label = "share-toolbar-bg")
+    Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal), topBar = {
+        GlassTopBar(backdrop = backdrop, shown = { toolbarBackground.value }) { barColors ->
+            TopAppBar(title = { Text(title) }, navigationIcon = {
+                BackButton(stringResource(dev.valnook.feature.ai.R.string.ai_share_back), onBack)
+            }, colors = barColors, scrollBehavior = scrollBehavior)
+        }
+    }) { padding ->
+        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val direction = LocalLayoutDirection.current
+        val viewportPadding = PaddingValues(start = padding.calculateLeftPadding(direction),
+            end = padding.calculateRightPadding(direction))
+        CompositionLocalProvider(LocalPageBottomSpace provides bottom,
+            LocalPageTopSpace provides padding.calculateTopPadding()) {
+            GlassPage(backdrop, Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(viewportPadding).consumeWindowInsets(padding).imePadding()
                     .testTag("share-root")) {
-                    if (request != null) {
-                        BillEditorScreen(editorViewModel(request, graph, bills), onDone = {
-                            if (request.closesShare) { shareSaved(); closing = true }
-                            else {
-                                editor = null
-                                if (request.byHand) chat?.savedByHand()
-                                chat?.refresh()
-                            }
-                        }, onManageCategories = null, balances = !restricted)
-                    } else if (chat != null) AiChatScreen(chat,
-                        onEdit = { prefill, operation -> editor = EditorRequest(++nextKey, prefill, operation, closesShare = false) },
-                        // The bill details live in the app itself; here a saved draft only says so.
-                        onOpenBill = null,
-                        onManual = { prefill -> editor = EditorRequest(++nextKey, prefill, null, closesShare = false, byHand = true) },
-                        onToolbar = { chatToolbar = it },
-                        // A saved card's bill opens here too, not in the app.
-                        onEditBill = { billId -> editor = EditorRequest(++nextKey, null, null, closesShare = false, billId = billId) })
-                    else Surface(Modifier.fillMaxSize()) {}
+                    content()
                 }
             }
         }

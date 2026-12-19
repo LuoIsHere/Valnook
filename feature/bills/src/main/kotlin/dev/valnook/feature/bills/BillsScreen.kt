@@ -23,7 +23,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -74,51 +76,64 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
     }
     var sheet by rememberSaveable { mutableStateOf<FilterSheet?>(null) }
     val topSpace = LocalPageTopSpace.current
-    // The filter bar stays above the list, under the title bar, while the list scrolls below it.
-    Column(Modifier.fillMaxSize()) {
-        FilterBar(state, vm, { sheet = it }, Modifier.pageHeaderBackground(LocalPageHeaderBackground.current)
-            .padding(top = topSpace).padding(start = 16.dp, end = 16.dp, top = Space.sm, bottom = Space.xs))
-        // The list starts below the bar, not under the title bar.
-        CompositionLocalProvider(LocalPageTopSpace provides 0.dp) {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("bills-list"), state = list, contentPadding = pageContentPadding(),
-                verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                item(key = "header") {
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        if (searching) {
-                            GlassTextField(state.query, vm::setQuery, stringResource(R.string.bill_search_notes),
-                                Modifier.fillMaxWidth().testTag("bills-search"))
-                            SearchScopeRow(state, vm, locale)
-                            if (state.searchCapped) Text(stringResource(R.string.bills_search_capped, SEARCH_LIMIT),
-                                Modifier.padding(horizontal = 4.dp).testTag("bills-search-capped"),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            FilterSummary(state, vm)
-                        } else MonthHeader(state, vm)
+    val headerHost = LocalGlassTopHeaderHost.current
+    val billsList: @Composable (Modifier) -> Unit = { listModifier ->
+        LazyColumn(listModifier.testTag("bills-list"), state = list, contentPadding = pageContentPadding(),
+            verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            item(key = "header") {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    if (searching) {
+                        GlassTextField(state.query, vm::setQuery, stringResource(R.string.bill_search_notes),
+                            Modifier.fillMaxWidth().testTag("bills-search"))
+                        SearchScopeRow(state, vm, locale)
+                        if (state.searchCapped) Text(stringResource(R.string.bills_search_capped, SEARCH_LIMIT),
+                            Modifier.padding(horizontal = 4.dp).testTag("bills-search-capped"),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FilterSummary(state, vm)
+                    } else MonthHeader(state, vm)
+                }
+            }
+            if (state.loaded && state.days.isEmpty()) item(key = "empty") {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    EmptyState(stringResource(when {
+                        state.query.isNotBlank() -> R.string.bills_none_found
+                        state.filter.active -> R.string.bills_none_filtered
+                        else -> R.string.bills_none_this_month
+                    }))
+                    if (state.filter.active) TextButton(vm::clearFilter, Modifier.testTag("bills-empty-clear")) {
+                        Text(stringResource(R.string.bills_filter_clear_all))
                     }
                 }
-                if (state.loaded && state.days.isEmpty()) item(key = "empty") {
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        EmptyState(stringResource(when {
-                            state.query.isNotBlank() -> R.string.bills_none_found
-                            state.filter.active -> R.string.bills_none_filtered
-                            else -> R.string.bills_none_this_month
-                        }))
-                        if (state.filter.active) TextButton(vm::clearFilter, Modifier.testTag("bills-empty-clear")) {
-                            Text(stringResource(R.string.bills_filter_clear_all))
-                        }
-                    }
-                }
-                state.days.forEach { day ->
-                    item(key = "day-${day.date}") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DayHeader(day, locale, state.base?.code)
-                            GlassCard {
-                                day.bills.forEachIndexed { index, bill ->
-                                    BillRow(bill, state, { onOpen(bill.id) }, { onCopy(bill.id) }, showDivider = index < day.bills.lastIndex)
-                                }
+            }
+            state.days.forEach { day ->
+                item(key = "day-${day.date}") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DayHeader(day, locale, state.base?.code)
+                        GlassCard {
+                            day.bills.forEachIndexed { index, bill ->
+                                BillRow(bill, state, { onOpen(bill.id) }, { onCopy(bill.id) }, showDivider = index < day.bills.lastIndex)
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+    if (headerHost != null) {
+        headerHost.Register {
+            FilterBar(state, vm, { sheet = it },
+                Modifier.padding(start = 16.dp, end = 16.dp, top = Space.xs, bottom = Space.sm))
+        }
+        // Full-height list so bills glide smoothly behind the promoted filter bar and title bar.
+        billsList(Modifier.fillMaxSize())
+    } else {
+        // The filter bar stays above the list, under the title bar, while the list scrolls below it.
+        Column(Modifier.fillMaxSize()) {
+            FilterBar(state, vm, { sheet = it }, Modifier.pageHeaderBackground(LocalPageHeaderBackground.current)
+                .padding(top = topSpace).padding(start = 16.dp, end = 16.dp, top = Space.sm, bottom = Space.xs))
+            // The list starts below the bar, not under the title bar.
+            CompositionLocalProvider(LocalPageTopSpace provides 0.dp) {
+                billsList(Modifier.fillMaxWidth().weight(1f))
             }
         }
     }
@@ -450,10 +465,22 @@ private enum class TypeChoice(val type: BillType?) { ALL(null), EXPENSE(BillType
 @Composable private fun FilterBar(state: BillsState, vm: BillsViewModel, onSheet: (FilterSheet) -> Unit, modifier: Modifier) {
     val filter = state.filter
     val labels = filterLabels(state)
+    val topBackdrop = LocalTopBarBackdrop.current
     Column(modifier.fillMaxWidth().testTag("bills-filter-bar"), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        CapsuleChoiceRow(TypeChoice.entries, TypeChoice.entries.first { it.type == filter.type }, { vm.setType(it.type) },
-            Modifier.fillMaxWidth(), optionModifier = { Modifier.testTag("bills-type-${it.name}") }, controlHeight = 40.dp) {
-            Text(it.type?.let { type -> stringResource(typeLabel(type)) } ?: stringResource(R.string.bills_filter_all))
+        if (topBackdrop != null) {
+            val capsuleShape = RoundedCornerShape(50)
+            GlassSurface(Modifier.fillMaxWidth(), shape = capsuleShape, backdrop = topBackdrop, clipContent = false) {
+                CapsuleChoiceRow(TypeChoice.entries, TypeChoice.entries.first { it.type == filter.type }, { vm.setType(it.type) },
+                    Modifier.fillMaxWidth(), optionModifier = { Modifier.testTag("bills-type-${it.name}") }, controlHeight = 40.dp,
+                    containerColor = Color.Transparent, indicatorInset = 3.dp, draggable = true) {
+                    Text(it.type?.let { type -> stringResource(typeLabel(type)) } ?: stringResource(R.string.bills_filter_all))
+                }
+            }
+        } else {
+            CapsuleChoiceRow(TypeChoice.entries, TypeChoice.entries.first { it.type == filter.type }, { vm.setType(it.type) },
+                Modifier.fillMaxWidth(), optionModifier = { Modifier.testTag("bills-type-${it.name}") }, controlHeight = 40.dp) {
+                Text(it.type?.let { type -> stringResource(typeLabel(type)) } ?: stringResource(R.string.bills_filter_all))
+            }
         }
         // Out to the screen edges, so a chip scrolls off the edge instead of being cut at the page padding.
         Row(Modifier.fillMaxWidth().bleedHorizontally(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -495,10 +522,20 @@ private enum class TypeChoice(val type: BillType?) { ALL(null), EXPENSE(BillType
     }
 }
 
+@Composable private fun glassFilterChipColors(): SelectableChipColors {
+    if (LocalTopBarBackdrop.current == null) return FilterChipDefaults.filterChipColors()
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.background.luminance() < 0.5f
+    return FilterChipDefaults.filterChipColors(
+        containerColor = colors.surfaceContainerLow.copy(alpha = if (dark) 0.78f else 0.86f),
+        selectedContainerColor = colors.secondaryContainer.copy(alpha = if (dark) 0.88f else 0.94f),
+    )
+}
+
 /** A filter chip that opens a sheet: its [label] until set, then what is chosen ([value]). */
 @Composable private fun FilterSheetChip(label: String, value: String?, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
     FilterChip(value != null, onClick, { Text(value ?: label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        Modifier.widthIn(max = 200.dp).testTag(tag), enabled = enabled,
+        Modifier.widthIn(max = 200.dp).testTag(tag), enabled = enabled, colors = glassFilterChipColors(),
         trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
 }
 
@@ -519,7 +556,7 @@ internal fun typeLabel(type: BillType): Int = when (type) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(value != null, { open = true }, { Text(value ?: label, maxLines = 1,
-            overflow = TextOverflow.Ellipsis) }, Modifier.widthIn(max = 200.dp).testTag(tag),
+            overflow = TextOverflow.Ellipsis) }, Modifier.widthIn(max = 200.dp).testTag(tag), colors = glassFilterChipColors(),
             trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
         ValnookMenu(open, { open = false }) {
             options.forEach { option ->
