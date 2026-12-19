@@ -515,7 +515,7 @@ class BillsUiTest {
         rule.onNodeWithTag("bill-settle-beyond").assertDoesNotExist()
         rule.onNodeWithTag("bill-key-BACKSPACE").performTouchInput { longClick() }
         keys("100")
-        rule.onNodeWithTag("bill-settle-beyond").assertTextEquals("比还剩的多 20.00 CNY，多出的部分不计入收支。")
+        rule.onNodeWithTag("bill-settle-beyond").assertTextEquals("超出剩余待回款 20.00 CNY，超出部分不计入收入。")
         rule.onNodeWithTag("bill-settle-problem").assertDoesNotExist()
         rule.onNodeWithTag("bill-confirm").performClick()
         rule.waitUntil(8_000) { balance() == 100_000L - 8_000 + 10_000 }
@@ -539,7 +539,7 @@ class BillsUiTest {
         rule.onNodeWithTag("reimbursements-batch-next").performClick()
         waitTag("reimbursements-batch")
         rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("reimbursements-batch-amount-$taxi"))).performTextReplacement("35")
-        rule.onNodeWithTag("reimbursements-batch-beyond-$taxi").assertTextEquals("比还剩的多 5.00 CNY，多出的部分不计入收支。")
+        rule.onNodeWithTag("reimbursements-batch-beyond-$taxi").assertTextEquals("超出剩余待回款 5.00 CNY，超出部分不计入收入。")
         rule.onNodeWithTag("reimbursements-batch-confirm").performClick()
         rule.waitUntil(8_000) { balance() == 100_000L - 3_000 + 3_500 }
         assertEquals("DONE", runBlocking { db.bills().bill(taxi)!!.reimburse_state })
@@ -855,6 +855,7 @@ class BillsUiTest {
         rule.waitUntil(8_000) { rule.onAllNodesWithTag("bills-category-sheet").fetchSemanticsNodes().isEmpty() }
         rule.waitUntil(8_000) { shown("合成午餐") && shown("退款 · 合成午餐") && !shown("合成打车") && !shown("合成工资") }
         expense("20.00 CNY")
+        rule.onAllNodesWithTag("bills-month-income-balance").assertCountEquals(0)
         rule.onNodeWithText("已筛选 · 2 笔").assertExists()
         rule.onNodeWithTag("bills-filter-category").assertTextContains("餐饮 › 午餐")
         rule.onNodeWithTag("bills-filter-summary-text").assertTextEquals("已筛选：餐饮 › 午餐")
@@ -874,6 +875,11 @@ class BillsUiTest {
         // Income cannot have a food category, so it goes. The type control already shows the type: no summary line.
         rule.onNodeWithTag("bills-type-INCOME").performClick()
         rule.waitUntil(8_000) { shown("合成工资") && !shown("合成午餐") && !shown("退款 · 合成午餐") }
+        rule.waitUntil(8_000) {
+            rule.onAllNodes(hasTestTag("bills-month-income") and hasText("1 000.00 CNY")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithTag("bills-month-expense").assertCountEquals(0)
+        rule.onAllNodesWithTag("bills-month-income-balance").assertCountEquals(0)
         rule.onNodeWithTag("bills-filter-category").assertTextContains("分类")
         rule.onAllNodesWithTag("bills-filter-summary").assertCountEquals(0)
     }

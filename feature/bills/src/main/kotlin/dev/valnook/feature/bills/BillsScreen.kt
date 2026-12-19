@@ -1,5 +1,12 @@
 package dev.valnook.feature.bills
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -195,36 +202,73 @@ private enum class FilterSheet { CATEGORY, ACCOUNT, TAGS }
     }
 }
 
+private enum class MonthHeaderMode { ALL, EXPENSE, INCOME, TRANSFER }
+
+private data class MonthSummarySnapshot(
+    val mode: MonthHeaderMode,
+    val totals: BillTotals?,
+    val filteredCount: Int?,
+)
+
 @Composable private fun MonthHeader(state: BillsState, vm: BillsViewModel) {
     val totals = state.monthTotals
     val base = state.base?.code
     val colors = MaterialTheme.colorScheme
-    // Transfers are neither expense nor income: with only them listed, the header counts them and has no totals.
-    val transfers = state.filter.type == BillType.TRANSFER
+    val mode = when (state.filter.type) {
+        null -> MonthHeaderMode.ALL
+        BillType.EXPENSE -> MonthHeaderMode.EXPENSE
+        BillType.INCOME -> MonthHeaderMode.INCOME
+        BillType.TRANSFER -> MonthHeaderMode.TRANSFER
+        else -> MonthHeaderMode.EXPENSE
+    }
+    val snapshot = MonthSummarySnapshot(mode, totals, state.filteredCount)
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("bills-month-summary"),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // With a filter set, the totals count only what it keeps, and say so.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            if (!transfers) Text(stringResource(R.string.bills_month_expense), style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant)
-            state.filteredCount?.let { count ->
-                StatusTag(pluralStringResource(R.plurals.bills_filtered_count, count, count), TagTone.NEUTRAL,
-                    Modifier.testTag("bills-filtered-count"))
+        // Key by mode so outgoing totals stay intact during the crossfade and month paging updates in place.
+        AnimatedContent(
+            targetState = snapshot,
+            contentKey = { it.mode },
+            transitionSpec = {
+                (fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(120, easing = FastOutSlowInEasing)))
+                    .using(SizeTransform(clip = false) { _, _ -> tween(200, easing = FastOutSlowInEasing) })
+            },
+            label = "bills-month-summary-mode",
+        ) { shown ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val showTotals = shown.mode != MonthHeaderMode.TRANSFER
+                val incomeOnly = shown.mode == MonthHeaderMode.INCOME
+                // With a filter set, the totals count only what it keeps, and say so.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    if (showTotals) Text(
+                        stringResource(if (incomeOnly) R.string.bills_month_income else R.string.bills_month_expense),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                    shown.filteredCount?.let { count ->
+                        StatusTag(pluralStringResource(R.plurals.bills_filtered_count, count, count), TagTone.NEUTRAL,
+                            Modifier.testTag("bills-filtered-count"))
+                    }
+                }
+                if (showTotals) {
+                    val amount = shown.totals?.let { totalText(if (incomeOnly) it.income else it.expense, base, it) } ?: "—"
+                    Text(amount, Modifier.testTag(if (incomeOnly) "bills-month-income" else "bills-month-expense"),
+                        style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+                if (shown.mode == MonthHeaderMode.ALL && shown.totals != null) {
+                    val palette = LocalGainLossPalette.current
+                    val balance = shown.totals.income - shown.totals.expense
+                    // A zero stays plain, as a zero balance does.
+                    Text(colouredText(R.string.bills_month_income_balance,
+                        totalText(shown.totals.income, base, shown.totals) to
+                            if (shown.totals.income.signum() > 0) palette.gain else Color.Unspecified,
+                        totalText(balance, base, shown.totals) to when (balance.signum()) {
+                            1 -> palette.gain; -1 -> palette.loss; else -> Color.Unspecified }),
+                        Modifier.testTag("bills-month-income-balance"), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant)
+                }
             }
-        }
-        if (!transfers) Text(totals?.let { totalText(it.expense, base, it) } ?: "—", Modifier.testTag("bills-month-expense"),
-            style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"), maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
-        if (totals != null) {
-            val palette = LocalGainLossPalette.current
-            val balance = totals.income - totals.expense
-            // A zero stays plain, as a zero balance does.
-            Text(colouredText(R.string.bills_month_income_balance, totalText(totals.income, base, totals) to
-                if (totals.income.signum() > 0) palette.gain else Color.Unspecified,
-                totalText(balance, base, totals) to when (balance.signum()) {
-                    1 -> palette.gain; -1 -> palette.loss; else -> Color.Unspecified }),
-                Modifier.testTag("bills-month-income-balance"), style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant)
         }
         if (totals?.partial == true) Text(stringResource(R.string.bills_totals_partial), style = MaterialTheme.typography.bodySmall,
             color = colors.error)

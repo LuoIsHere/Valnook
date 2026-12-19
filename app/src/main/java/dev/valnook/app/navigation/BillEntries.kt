@@ -5,6 +5,8 @@ import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.GlassBackdrop
 import dev.valnook.designsystem.ProvideGlassTopHeader
 import dev.valnook.app.di.AppGraph
@@ -43,11 +45,11 @@ import java.time.YearMonth
 internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavKey) -> Unit, pop: () -> Unit,
     onBillsToolbar: (BillsToolbarState?) -> Unit, onCategoriesToolbar: (BillCategoriesToolbarState?) -> Unit,
     onTagsToolbar: (BillTagsToolbarState?) -> Unit, glassTopBackdrop: GlassBackdrop? = null,
-    onTopHeader: (NavKey, (@Composable () -> Unit)?) -> Unit = { _, _ -> }) {
+    onTopHeader: (NavKey, (@Composable () -> Unit)?) -> Unit = { _, _ -> }, topHeaderHeight: () -> Dp = { 0.dp }) {
     // Opened at [day] from the statistics page, on that day's month; or on [month] with [filter] set.
     val billsPage = @androidx.compose.runtime.Composable { key: NavKey, day: LocalDate?, month: YearMonth?, filter: BillFilter ->
         val headerCallback = remember(key, onTopHeader) { { slot: (@Composable () -> Unit)? -> onTopHeader(key, slot) } }
-        ProvideGlassTopHeader(glassTopBackdrop, headerCallback) {
+        ProvideGlassTopHeader(glassTopBackdrop, headerCallback, headerHeight = topHeaderHeight) {
             BillsScreen(pageViewModel {
                 BillsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
                     graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), month ?: day?.let(YearMonth::from),

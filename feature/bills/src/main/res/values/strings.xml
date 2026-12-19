@@ -114,6 +114,7 @@
     <string name="bills_cycle_by_month">By month</string>
     <string name="bills_cycle_this_one">%1$s (this cycle)</string>
     <string name="bills_month_expense">Expense</string>
+    <string name="bills_month_income">Income</string>
     <string name="bills_none_filtered">No bills match.</string>
     <string name="bills_none_found">No bills match this note or tag.</string>
     <string name="bills_none_this_month">No bills this month.</string>

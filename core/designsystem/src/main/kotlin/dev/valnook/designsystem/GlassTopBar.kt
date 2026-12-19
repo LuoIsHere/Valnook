@@ -1,5 +1,12 @@
 package dev.valnook.designsystem
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +31,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * Allows a screen rendered inside [GlassPage] to promote a fixed sub-header (such as a filter bar or tab row) into
@@ -61,12 +71,24 @@ fun rememberGlassTopHeaderHost(backdrop: GlassBackdrop?,
     return if (liquid && backdrop != null) remember(backdrop, onHeader) { GlassTopHeaderHost(backdrop, onHeader) } else null
 }
 
-/** Provides a [GlassTopHeaderHost] to [content] in liquid glass mode so its fixed sub-header floats in [GlassTopBar]. */
+/**
+ * Provides a [GlassTopHeaderHost] to [content] in liquid glass mode so its fixed sub-header floats in [GlassTopBar].
+ * Adds [headerHeight] to [LocalPageTopSpace] within this page's scope so enter and exit transitions keep a stable
+ * top inset regardless of what the root bar currently hosts.
+ */
 @Composable
 fun ProvideGlassTopHeader(backdrop: GlassBackdrop?, onHeader: ((@Composable () -> Unit)?) -> Unit,
-    content: @Composable () -> Unit) {
+    headerHeight: () -> Dp = { 0.dp }, content: @Composable () -> Unit) {
     val host = rememberGlassTopHeaderHost(backdrop, onHeader)
-    CompositionLocalProvider(LocalGlassTopHeaderHost provides host, content = content)
+    if (host != null) {
+        CompositionLocalProvider(
+            LocalGlassTopHeaderHost provides host,
+            LocalPageTopSpace provides (LocalPageTopSpace.current + headerHeight()),
+            content = content,
+        )
+    } else {
+        CompositionLocalProvider(LocalGlassTopHeaderHost provides null, content = content)
+    }
 }
 
 /**
@@ -83,24 +105,49 @@ fun GlassTopBar(
     modifier: Modifier = Modifier,
     barModifier: Modifier = Modifier,
     backgroundModifier: Modifier = Modifier,
+    headerKey: Any? = null,
     header: (@Composable () -> Unit)? = null,
+    onBarHeightPx: ((Int) -> Unit)? = null,
+    onHeaderHeightPx: ((Any, Int) -> Unit)? = null,
     bar: @Composable (TopAppBarColors) -> Unit,
 ) {
     val liquid = drawsLiquid(backdrop)
     val visible by remember(shown) { derivedStateOf { shown() > 0f } }
+    val measuredBarModifier = barModifier.onSizeChanged { if (it.height > 0) onBarHeightPx?.invoke(it.height) }
     Box(modifier) {
         if (liquid && backdrop != null) {
             if (visible) {
                 GlassTopScrim(backdrop, shown, Modifier.matchParentSize().then(backgroundModifier))
             }
             Column(Modifier.fillMaxWidth()) {
-                Box(barModifier) { GlassBarContent(backdrop, bar) }
-                if (header != null) {
-                    CompositionLocalProvider(
-                        LocalOnLiquidGlass provides true,
-                        LocalTopBarBackdrop provides backdrop,
-                    ) {
-                        header()
+                Box(measuredBarModifier) { GlassBarContent(backdrop, bar) }
+                val activeKey = headerKey ?: Unit
+                val headerSlot = if (header != null) activeKey to header else null
+                AnimatedContent(
+                    targetState = headerSlot,
+                    contentKey = { it?.first },
+                    transitionSpec = {
+                        (fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(100, easing = FastOutSlowInEasing)))
+                            .using(SizeTransform(clip = false) { _, _ -> tween(160, easing = FastOutSlowInEasing) })
+                    },
+                    label = "glass-top-header",
+                ) { active ->
+                    if (active != null) {
+                        CompositionLocalProvider(
+                            LocalOnLiquidGlass provides true,
+                            LocalTopBarBackdrop provides backdrop,
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth().onSizeChanged { size ->
+                                    if (size.height > 0 && active.first == activeKey) {
+                                        onHeaderHeightPx?.invoke(active.first, size.height)
+                                    }
+                                },
+                            ) {
+                                active.second()
+                            }
+                        }
                     }
                 }
             }
@@ -113,7 +160,7 @@ fun GlassTopBar(
                     shown = shown,
                 ) {}
             }
-            Box(barModifier) { GlassBarContent(backdrop, bar) }
+            Box(measuredBarModifier) { GlassBarContent(backdrop, bar) }
         }
     }
 }

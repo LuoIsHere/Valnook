@@ -114,6 +114,7 @@
     <string name="bills_cycle_by_month">按月</string>
     <string name="bills_cycle_this_one">%1$s（本期）</string>
     <string name="bills_month_expense">支出</string>
+    <string name="bills_month_income">收入</string>
     <string name="bills_none_filtered">没有符合条件的账单。</string>
     <string name="bills_none_found">未找到备注或标签相符的账单。</string>
     <string name="bills_none_this_month">这个月没有账单。</string>

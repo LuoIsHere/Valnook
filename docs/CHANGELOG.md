@@ -2,8 +2,6 @@
 
 ## 0.0.21
 
-*(Draft section to prepend above `## 0.0.20` in `docs/CHANGELOG.md`.)*
-
 ### Automatic price updates
 - Added Settings › Automatic price updates (`core:quote`, `feature:prices`). Connect your own API keys: Finnhub updates daily closing prices for US stocks and ETFs, and EODHD fetches historical closes and other markets on demand.
 - Daily updates are off by default. After turning them on, Valnook checks Finnhub once per US trading day after UTC 22:00 when you open or return to the app (with at least 30 minutes between retries and no background requests). Turning daily updates on, saving or verifying the Finnhub key while on, tapping Update now or enabling daily updates for an instrument also refreshes it.
@@ -32,6 +30,7 @@
 
 ### Bills and reimbursements
 - A reimbursement payback can now exceed the original expense (for example when reimbursed at full price after a coupon). The extra amount is excluded from income and expense totals and shown separately on the bill detail page.
+- Fixed the Bills header showing Expense when filtered to Income: it now displays the income total, hides the redundant income/balance sub-line on single-type views (Expense and Income), and transitions smoothly between filter modes.
 
 ### AI features
 - Added optional Send balances and credit limits (off by default, requires AI queries, shows a notice each time it is enabled). When on, AI queries can answer questions about upcoming repayments, available cash, planned spending and historical balance changes. Term deposit and investment amounts are never sent. Turning AI queries off, changing the API address or restoring a backup turns this option off; conversations that used it become read-only when off.
@@ -39,8 +38,8 @@
 
 ### Appearance and liquid glass
 - Added Settings › Appearance with preview-based theme selection, liquid glass (on by default), background glow (off by default) and Classic look in Battery Saver (on by default). High contrast always uses the classic look.
-- Navigation bars, title bars, floating action buttons, the AI chat input bar and primary summary/wallet cards use liquid glass. Content flows beneath title bars, and title bar backing appears as you scroll.
-- Added drag-to-switch on the navigation indicator with damped spring motion and subtle stretch/deformation (instant when animations are disabled in Android). Glass buttons scale and illuminate under touch instead of showing a ripple.
+- Navigation bars, progressive gradient title bars (hosting fixed filter and tab bars), floating action buttons, the AI chat input bar and primary summary/wallet cards use liquid glass. Content flows beneath title bars, and title bar backing appears as you scroll.
+- Added drag-to-switch on the navigation indicator and Bills type filter with damped spring motion and subtle stretch/deformation (instant when animations are disabled in Android). Glass buttons scale and illuminate under touch instead of showing a ripple.
 - Added Light, Standard, Strong and Custom strength presets plus Advanced settings to tune 15 material and motion parameters with a live preview and reset-to-defaults.
 - Appearance settings are included in backups and restored with them; restoring an older backup keeps the device's current appearance.
 - Unified loading, error and empty states (with a consistent Retry button) and unified cloud, FX and price update banners.
@@ -51,7 +50,7 @@
 
 ### Backups, architecture and fixes
 - Full backups now use data format 22 (schema 36). Backups created with 0.0.21 cannot be restored in 0.0.20 or earlier versions.
-- Fixed cloud backup failure, FX and price update banners disappearing behind the app lock screen (cloud and FX banners were affected in 0.0.20).
+- Fixed cloud backup failure and FX banners disappearing behind the app lock screen.
 - Updated cloud backup failure notices to show the actual reason for failure.
 - Fixed historical daily statistics not recalculating after the device time zone changed.
 - Split automatic exchange rates and the LAN web server out of `core:data` into `core:fx` and `core:webadmin`, and added `core:quote`, `core:update` and `feature:prices`.

@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
@@ -413,6 +414,11 @@ private fun SessionRoot(
         { key, slot -> if (slot == null) topHeaders.remove(key) else topHeaders[key] = slot }
     }
     val density = LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val topHeaderHeights = remember(graph.sessionId, density.fontScale) { mutableStateMapOf<String, Dp>() }
+    val topHeaderHeight: (String) -> Dp = { group ->
+        topHeaderHeights[group] ?: if (group == "bills") 110.dp else 48.dp
+    }
     // Whether the keyboard is open, not its height on each frame of its animation.
     val ime = WindowInsets.ime
     val keyboardOpen by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
@@ -490,7 +496,14 @@ private fun SessionRoot(
                 shown = { toolbarBackground.value },
                 barModifier = Modifier.testTag("root-toolbar"),
                 backgroundModifier = Modifier.testTag("root-toolbar-background"),
+                headerKey = if (glassTop && topHeaders[current] != null) current else null,
                 header = if (glassTop) topHeaders[current] else null,
+                onBarHeightPx = { topBarHeightPx = it },
+                onHeaderHeightPx = { slotKey, heightPx ->
+                    (slotKey as? NavKey)?.let(::topHeaderGroup)?.let { group ->
+                        topHeaderHeights[group] = with(density) { heightPx.toDp() }
+                    }
+                },
             ) { barColors ->
             TopAppBar(title = {
                 Column {
@@ -526,11 +539,13 @@ private fun SessionRoot(
             }, scrollBehavior = toolbarScrollBehavior)
             }
         }) { padding ->
+            val baseTopSpace = if (topBarHeightPx > 0) with(density) { topBarHeightPx.toDp() }
+                else padding.calculateTopPadding()
             CompositionLocalProvider(LocalAccountImageLoader provides accountImages,
                 LocalBillImages provides graph.billImages,
                 LocalCreditCycles provides graph.cashPages,
                 LocalPageBottomSpace provides bottomSpace,
-                LocalPageTopSpace provides if (glassTop) padding.calculateTopPadding() else 0.dp,
+                LocalPageTopSpace provides if (glassTop) baseTopSpace else 0.dp,
                 LocalPageHeaderBackground provides pageHeaderBackground,
                 LocalPageTopBarHeight provides barHeight,
                 LocalPageTitle provides title,
@@ -569,13 +584,13 @@ private fun SessionRoot(
                             }
                             entry<WalletKey> { walletPage() }
                             billEntries(graph, open, pop, toolbars.onBills, toolbars.onBillCategories, toolbars.onBillTags,
-                                if (glassTop) backdrop else null, setTopHeader)
+                                backdrop, setTopHeader) { topHeaderHeight("bills") }
                             entry<HiddenWalletKey> { walletPage() }
                             val statisticsPage = @Composable { key: NavKey ->
                                 val headerCallback = remember(key, setTopHeader) {
                                     { slot: (@Composable () -> Unit)? -> setTopHeader(key, slot) }
                                 }
-                                ProvideGlassTopHeader(if (glassTop) backdrop else null, headerCallback) {
+                                ProvideGlassTopHeader(backdrop, headerCallback, headerHeight = { topHeaderHeight("statistics") }) {
                                     StatisticsScreen(pageViewModel {
                                         StatisticsViewModel(graph.statistics, graph.clock, createSavedStateHandle())
                                     }, summary = {
@@ -684,4 +699,10 @@ private fun SessionRoot(
                 aiPending = aiPending)
         }
     }
+}
+
+private fun topHeaderGroup(key: NavKey): String? = when (key) {
+    BillsKey, HiddenBillsKey, is BillsDayKey, is BillsUntaggedKey -> "bills"
+    StatisticsKey, HiddenStatisticsKey -> "statistics"
+    else -> null
 }

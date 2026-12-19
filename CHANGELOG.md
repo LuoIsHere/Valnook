@@ -10,4 +10,4 @@
 - Added a one-time What's new dialog after updates, plus Check for updates and optional daily automatic update checks (off by default) in Settings › About.
 - Reimbursements can now exceed the original expense; the extra amount is excluded from totals and shown on the bill detail page.
 - Full backups now use data format 22 (database schema 36) and cannot be restored in 0.0.20 or earlier versions.
-- Fixed the currency picker showing no base currency when opening from Share or app icon shortcuts, the share form losing draft text on rotation or process recreation, and cloud, FX and price banners disappearing behind the app lock screen. See the [full changelog](docs/CHANGELOG.md#0021) for details.
+- Fixed the Bills header showing Expense when filtered to Income, the currency picker showing no base currency when opening from Share or app icon shortcuts, the share form losing draft text on rotation or process recreation, and cloud and FX banners disappearing behind the app lock screen. See the [full changelog](docs/CHANGELOG.md#0021) for details.

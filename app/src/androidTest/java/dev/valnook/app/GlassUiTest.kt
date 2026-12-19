@@ -173,6 +173,72 @@ class GlassUiTest {
         }
     }
 
+    /**
+     * Leaving or re-entering Bills under liquid glass must keep the month summary at the exact same vertical offset
+     * on every frame of the transition, without flashing upward while the promoted filter bar changes.
+     */
+    @Test fun leaving_bills_under_liquid_glass_keeps_summary_position_steady() {
+        val graph = sessions.session.value.graph
+        runBlocking {
+            val account = graph.commands.execute(SaveAccount(java.util.UUID.randomUUID().toString(), null, null,
+                "Synthetic Bank", "", listOf(CashBalanceChange("CNY", 1_000_000, null, name = "Synthetic card")))).id
+            val cash = db.cash().accountIds(account).single()
+            val food = graph.bills!!.observeCategories().first().single { it.builtinKey == "food" }.id
+            repeat(5) { index ->
+                graph.commands.execute(SaveBill(java.util.UUID.randomUUID().toString(), null, null, BillDraft(BillType.EXPENSE,
+                    graph.clock.millis() - index * 60_000L, 1_000, "CNY", 0, cash, 1_000, categoryId = food)))
+            }
+            val settings = graph.settings.observeSettings().first()
+            graph.settingsWriter.applyChange(dev.valnook.domain.repository.SaveNavigationConfiguration(settings.revision,
+                NavigationConfiguration(NavigationItemId.entries, setOf(NavigationItemId.BILLS, NavigationItemId.ACCOUNTS,
+                    NavigationItemId.SETTINGS))))
+        }
+        scene { ValnookRoot(sessions, webAdmin, AppearanceSettings()) }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("nav-bills").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("nav-bills").performClick()
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithTag("bills-filter-bar").fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodesWithTag("bills-month-summary").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        val beforeTop = rule.onNodeWithTag("bills-month-summary").fetchSemanticsNode().boundsInWindow.top
+
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.onNodeWithTag("nav-accounts").performClick()
+            repeat(6) { frame ->
+                rule.mainClock.advanceTimeBy(16)
+                val nodes = rule.onAllNodesWithTag("bills-month-summary").fetchSemanticsNodes()
+                if (nodes.isNotEmpty()) {
+                    val top = nodes.first().boundsInWindow.top
+                    assertTrue("Exit frame $frame shifted bills-month-summary: before=$beforeTop now=$top",
+                        kotlin.math.abs(top - beforeTop) <= 2f)
+                }
+            }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("accounts-list").fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(500)
+
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.onNodeWithTag("nav-bills").performClick()
+            repeat(10) { frame ->
+                rule.mainClock.advanceTimeBy(16)
+                val nodes = rule.onAllNodesWithTag("bills-month-summary").fetchSemanticsNodes()
+                if (nodes.isNotEmpty()) {
+                    val top = nodes.first().boundsInWindow.top
+                    assertTrue("Enter frame $frame shifted bills-month-summary: before=$beforeTop now=$top",
+                        kotlin.math.abs(top - beforeTop) <= 2f)
+                }
+            }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
     private fun scrollListSlowly(tag: String) {
         rule.onNodeWithTag(tag).performTouchInput {
             val start = Offset(center.x, height * 0.78f)
