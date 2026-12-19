@@ -38,8 +38,8 @@ internal object Help {
 
         Options:
           --out <file|folder>  Where to write the result. For images, a new or empty folder.
-          --secure <folder>    backup: also save the card details and the AI service key the backup holds,
-                               as plain text, in this new or empty folder.
+          --secure <folder>    backup: also save the card details, AI API key and price source API keys
+                               the backup holds, as plain text, in this new or empty folder.
           --key-file <file|folder>
                                backup: unlock with this valnook-key.json or the one in a Valnook_backup
                                folder, so today's passphrase opens an older backup of the same key.

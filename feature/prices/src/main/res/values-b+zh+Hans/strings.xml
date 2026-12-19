@@ -52,7 +52,7 @@
     <string name="prices_auto_none">暂无标的开启每日更新，可在标的编辑页开启。</string>
     <string name="prices_auto_on_title">开启每日更新？</string>
     <plurals name="prices_auto_resume">
-        <item quantity="other">之前开启的 %1$d 个标的将恢复每日更新。自获取到的首个收盘日起，手动填写和由成交价设定的价格将被替换。</item>
+        <item quantity="other">此前开启的 %1$d 个标的将恢复每日更新。自获取到的首个收盘日起，手动填写或按成交价更新的价格将被替换。</item>
     </plurals>
     <string name="prices_auto_off_title">关闭每日更新？</string>
     <plurals name="prices_auto_off_text">
@@ -98,7 +98,7 @@
     <string name="prices_summary_separator">、</string>
     <string name="prices_summary_none">未设置 · 需使用您自己的 EODHD 或 Finnhub API Key</string>
     <string name="prices_summary_auto">%1$s · 每日更新已开启</string>
-    <string name="prices_summary_no_key">未保存 Finnhub 的 API Key，每日更新已暂停</string>
+    <string name="prices_summary_no_key">每日更新已开启，但未保存 Finnhub 的 API Key</string>
     <string name="prices_summary_key_refused">Finnhub 的 API Key 无效</string>
     <string name="prices_summary_failed">上次每日更新失败</string>
 
@@ -124,7 +124,7 @@
     <string name="prices_guide_link_title">关联标的</string>
     <string name="prices_guide_link_body">在标的编辑页开启“关联价格数据源”，搜索并选择代码。</string>
     <string name="prices_guide_link_auto">每日更新收盘价：用于美股和美国 ETF，需要 Finnhub 的 API Key。开启后无法手动修改价格。</string>
-    <string name="prices_guide_link_history">获取历史收盘价：点按标的详情页“价格数据源”右侧的时钟图标，需要 EODHD 的 API Key，每次消耗 1 次调用。自获取到的首个收盘日起，手动填写和由成交价设定的价格将被替换。</string>
+    <string name="prices_guide_link_history">获取历史收盘价：点按标的详情页“价格数据源”右侧的时钟图标，需使用 EODHD 的 API Key，每次消耗 1 次调用。自获取到的首个收盘日起，手动填写或按成交价更新的价格将被替换。</string>
     <string name="prices_guide_link_note">未关联的标的，价格仍需手动填写。</string>
     <string name="prices_guide_done">填写 API Key</string>
 

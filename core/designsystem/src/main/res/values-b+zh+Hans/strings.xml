@@ -58,7 +58,7 @@
     <string name="error_conflict">该操作与已保存的操作冲突，请返回核对记录。</string>
     <string name="error_closed">存单已结算，不能再次结算。</string>
     <string name="error_maturity">存单尚未到期，暂不能结算。</string>
-    <string name="error_precision">小数位过多：金额按币种精度，当前价最多 5 位，成交价、份额与利率最多 8 位。</string>
+    <string name="error_precision">小数位过多：金额按币种精度，当前价最多 5 位，成交价、份额与利率最多 8 位，汇率最多 12 位。</string>
     <string name="error_overflow">数值超出可保存范围，请减小输入。</string>
     <string name="error_name">名称不能为空，且不能超过长度上限。</string>
     <string name="error_symbol_required">请填写代码。没有官方代码时可自行填写。</string>
@@ -80,7 +80,7 @@
     <string name="error_category_protected">此分类不能删除，以确保账单始终有分类可选。可以改名或隐藏。</string>
     <string name="error_category_has_subcategories">请先删除它的子分类，隐藏的也要删除。</string>
     <string name="error_settlement_limit">超过这笔支出剩余可退款的金额。</string>
-    <string name="error_bill_settled">该账单已有退款或报销回款：实付金额不能小于已退款的合计，类型、币种和“需要报销”无法更改。请先撤销相关记录。</string>
+    <string name="error_bill_settled">该账单已有退款或报销回款：实付金额不能低于已退款总额，类型与币种无法更改；已有报销回款时不能取消“需要报销”。请先撤销相关记录。</string>
     <string name="error_small">成交金额小于最小货币单位。</string>
     <string name="error_date">日期无效，到期日必须晚于开始日。</string>
     <string name="error_positive">数值不能为负；本金、成交价和成交份额必须大于零。</string>

@@ -250,8 +250,10 @@ data class BillTagsToolbarState(val add: () -> Unit)
                     }
                 }
                 into?.let { target ->
-                    Text(pluralStringResource(R.plurals.bill_tag_merge_confirm, usage, from.name, usage, target.name),
-                        Modifier.testTag("bill-tag-merge-summary"), maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    val message = if (usage == 0) stringResource(R.string.bill_tag_merge_confirm_unused, from.name)
+                    else pluralStringResource(R.plurals.bill_tag_merge_confirm, usage, from.name, usage, target.name)
+                    Text(message, Modifier.testTag("bill-tag-merge-summary"), maxLines = 6,
+                        overflow = TextOverflow.Ellipsis)
                 }
                 state.error?.let { HintMessage(tagErrorText(it), isError = true) }
             }

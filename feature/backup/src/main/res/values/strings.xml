@@ -13,7 +13,7 @@
     <string name="backup_created">Backup time</string>
     <string name="backup_versions">Source versions</string>
     <string name="backup_counts">Main accounts / subaccounts / investment trades / change history</string>
-    <string name="backup_overwrite_warning">This replaces all current records, Wallet cards and images, and financial, display and AI preferences. It does not merge. Older backups without Wallet data restore an empty Wallet. Card back details and colors are not in this backup; a successful restore permanently clears them. The backup is not encrypted.</string>
+    <string name="backup_overwrite_warning">This replaces all current records, Wallet cards and images, and financial, appearance and AI preferences. It does not merge (Send balances and credit limits is turned off after restore). Older backups without Wallet data restore an empty Wallet. Card back details and colors are not in this backup; a successful restore permanently clears them. The backup is not encrypted.</string>
     <string name="backup_audit_incomplete">Some earlier activity happened before change history was recorded, so it has no before/after values.</string>
     <string name="backup_continue">Continue</string>
     <string name="backup_cancel">Cancel</string>
@@ -178,7 +178,7 @@
     <string name="bill_images_clear_no_cloud">OneDrive is not connected, so clearing deletes these pictures from their bills for good. This cannot be undone.</string>
     <string name="bill_images_delete">Delete</string>
     <string name="bill_images_clear_action">Clear</string>
-    <string name="backup_overwrite_warning_encrypted">This replaces all current records, Wallet cards and images, and financial, display and AI preferences. It does not merge. Older backups without Wallet data restore an empty Wallet. A successful restore clears the card back details and colors on this device; if the backup included card details, bring them back in Settings › Encryption with its passphrase or recovery key. API keys the backup includes replace the ones on this device.</string>
+    <string name="backup_overwrite_warning_encrypted">This replaces all current records, Wallet cards and images, and financial, appearance and AI preferences. It does not merge (Send balances and credit limits is turned off after restore). Older backups without Wallet data restore an empty Wallet. A successful restore clears the card back details and colors on this device; if the backup included card details, bring them back in Settings › Encryption with its passphrase or recovery key. Any AI or price source API keys included in the backup replace the matching keys on this device; others stay unchanged.</string>
     <string name="cloud_notice_access_encrypted">Access: Valnook can read and write only its own app folder in OneDrive and read your Microsoft account\'s basic profile; it cannot see your other OneDrive files. New backups and bill pictures are encrypted before they are uploaded and can\'t be read without your passphrase or recovery key, though file names, sizes and times stay visible. What was uploaded before encryption was turned on stays readable until it is removed or encrypted.</string>
     <string name="backup_encryption_row">Backup encryption</string>
     <string name="backup_encryption_off">Off</string>

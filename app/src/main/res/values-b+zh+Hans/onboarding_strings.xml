@@ -11,7 +11,7 @@
     <string name="onboarding_save_error">无法保存初始化设置，请重试。</string>
     <string name="onboarding_retry">重试</string>
     <string name="onboarding_change_base">更换主币种？</string>
-    <string name="onboarding_change_base_hint">更换后汇率的目标币种将改变，因此会清除当前填写的汇率。</string>
+    <string name="onboarding_change_base_hint">更换主币种后，已填汇率的目标币种随之变化，当前填写的汇率将被清空。</string>
     <string name="onboarding_cancel">取消</string>
     <string name="onboarding_confirm">更换币种</string>
 </resources>

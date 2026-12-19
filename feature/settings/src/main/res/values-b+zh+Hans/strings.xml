@@ -11,22 +11,22 @@
     <string name="settings_liquid_glass">液态玻璃</string>
     <string name="settings_liquid_glass_summary">导航栏、标题栏和部分卡片显示为半透明玻璃，透出下方的内容。关闭后使用经典效果。</string>
     <string name="settings_page_glow">背景光晕</string>
-    <string name="settings_page_glow_summary">在页面背景上显示柔和的色光，卡片略微透出光色。</string>
+    <string name="settings_page_glow_summary">在页面背景呈现柔和光晕，卡片略微透出背景光色。</string>
     <string name="settings_page_glow_needs_liquid">需先开启“液态玻璃”</string>
     <string name="settings_glass_power_save">省电模式时使用经典效果</string>
     <string name="settings_glass_power_save_summary">设备开启省电模式时，暂停液态玻璃和背景光晕以减少耗电；关闭省电模式后自动恢复。</string>
     <string name="settings_glass_paused_power">省电模式已开启，当前使用经典效果。</string>
     <string name="settings_glass_paused_contrast">系统已开启高对比度，当前使用经典效果。</string>
     <string name="settings_glass_contrast_note">系统开启高对比度或高对比度文字时，始终使用经典效果，以保证文字清晰。</string>
-    <string name="settings_appearance_local_note">外观设置保存在此设备，并随备份一起保存和恢复。</string>
+    <string name="settings_appearance_local_note">外观设置保存在本机，并随备份一同保存和恢复。</string>
     <string name="settings_glass_strength">强度</string>
     <string name="settings_glass_strength_light">轻</string>
     <string name="settings_glass_strength_standard">标准</string>
     <string name="settings_glass_strength_strong">强</string>
     <string name="settings_glass_strength_custom">自定义</string>
-    <string name="settings_glass_strength_light_summary">折射、高光和动效的幅度较小。</string>
-    <string name="settings_glass_strength_standard_summary">通透度、折射和动效的幅度适中。</string>
-    <string name="settings_glass_strength_strong_summary">边缘更通透，折射、高光和动效的幅度更大。</string>
+    <string name="settings_glass_strength_light_summary">折射、高光与动效较柔和。</string>
+    <string name="settings_glass_strength_standard_summary">通透度、折射与动效适中。</string>
+    <string name="settings_glass_strength_strong_summary">边缘更通透，折射、高光与动效更明显。</string>
     <string name="settings_glass_strength_custom_summary">使用“高级设置”中调整的参数。</string>
     <string name="settings_glass_advanced">高级设置</string>
     <string name="settings_glass_advanced_summary">分别调整材质和动效的参数</string>
@@ -43,15 +43,15 @@
     <string name="settings_glass_value_percent">%1$s%%</string>
     <string name="settings_glass_value_times">%1$s 倍</string>
     <string name="settings_glass_param_blur_radius">模糊半径</string>
-    <string name="settings_glass_param_blur_radius_summary">透过玻璃看到的页面的模糊程度。</string>
+    <string name="settings_glass_param_blur_radius_summary">透过玻璃所见背景页面的模糊程度。</string>
     <string name="settings_glass_param_tint">着色浓度</string>
     <string name="settings_glass_param_tint_summary">玻璃本身颜色的浓淡，深色主题下略浓。</string>
     <string name="settings_glass_param_clear_rim">边缘通透度</string>
     <string name="settings_glass_param_clear_rim_summary">玻璃边缘透出页面的程度，不影响中间的文字。</string>
     <string name="settings_glass_param_refraction">折射偏移</string>
-    <string name="settings_glass_param_refraction_summary">边缘处页面被弯折的距离。</string>
+    <string name="settings_glass_param_refraction_summary">玻璃边缘处背景画面的折射偏移幅度。</string>
     <string name="settings_glass_param_dispersion">色散</string>
-    <string name="settings_glass_param_dispersion_summary">边缘彩色细边的强弱。</string>
+    <string name="settings_glass_param_dispersion_summary">玻璃边缘色散效果的强弱。</string>
     <string name="settings_glass_param_highlight">高光强度</string>
     <string name="settings_glass_param_highlight_summary">边缘反光的亮度，光源位于左上方。</string>
     <string name="settings_glass_param_inner_shadow">内阴影</string>
@@ -59,7 +59,7 @@
     <string name="settings_glass_param_touch_light">按压高光</string>
     <string name="settings_glass_param_touch_light_summary">按下玻璃时手指位置的光亮程度。</string>
     <string name="settings_glass_param_indicator_damping">指示器阻尼比</string>
-    <string name="settings_glass_param_indicator_damping_summary">数值越小，指示器到位时越过目标再返回的幅度越大。</string>
+    <string name="settings_glass_param_indicator_damping_summary">数值越小，指示器到位时的回弹幅度越大。</string>
     <string name="settings_glass_param_indicator_stiffness">指示器刚度</string>
     <string name="settings_glass_param_indicator_stiffness_summary">数值越大，指示器移动到位越快。</string>
     <string name="settings_glass_param_follow_stiffness">跟随刚度</string>
@@ -113,7 +113,7 @@
     <string name="settings_color_gain">盈利 +100.00</string>
     <string name="settings_color_loss">亏损 -100.00</string>
     <string name="settings_clear_warning">此操作无法在应用内撤销。</string>
-    <string name="settings_clear_scope">将清空：全部账户与子账户、账单、账单标签与账单分类、本机的账单图片、存单、标的、持仓与交易、价格历史、资产类型、账户分类与图标、卡包卡片与卡面（含卡片背面信息）、AI 设置、检测结果、头像与对话记录、AI 和价格数据源的 API Key、主币种、汇率和修改历史，并关闭自动获取汇率和投资品价格的每日更新。清空后需重新完成首次设置。\n\n将保留：语言、主题、涨跌配色、导航栏、快速记账、OneDrive 连接和“加密”页的设置。\n\nOneDrive 中的备份不会删除；如已开启自动备份，之后将备份清空后的数据，较早的备份会随轮换清理。</string>
+    <string name="settings_clear_scope">将清空：全部账户与子账户、账单、账单标签与账单分类、本机的账单图片、存单、标的、持仓与交易、价格历史、资产类型、账户分类与图标、卡包卡片与卡面（含卡片背面信息）、AI 设置、检测结果、头像与对话记录、AI 和价格数据源的 API Key、主币种、汇率和修改历史，并关闭自动获取汇率和投资品价格的每日更新。清空后需重新完成首次设置。\n\n将保留：语言、外观（主题、液态玻璃和背景光晕等）、涨跌配色、导航栏、快速记账、账单图片自动清理设置、自动检查更新、OneDrive 连接和“加密”页的设置。\n\nOneDrive 中的备份不会删除；如已开启自动备份，之后将备份清空后的数据，较早的备份会随轮换清理。</string>
     <string name="settings_clear_input">请准确输入确认码</string>
     <string name="settings_clear_failed">清空失败，请重试。</string>
     <string name="settings_clearing">正在清空…</string>
@@ -154,7 +154,7 @@
     <string name="settings_fx_status_never">尚未更新</string>
     <string name="settings_fx_status_running">正在更新…</string>
     <string name="settings_fx_status_ok">汇率日期 %1$s · %2$s 更新</string>
-    <string name="settings_fx_status_failed">更新失败，%1$s 后打开或回到应用时重试</string>
+    <string name="settings_fx_status_failed">更新失败，%1$s 后再次打开或返回应用时重试</string>
     <string name="settings_fx_update_now">立即更新</string>
     <string name="settings_fx_missing">以下币种没有可用汇率：%1$s</string>
     <string name="settings_fx_readonly">汇率由自动获取更新；关闭后可以手动修改。</string>
@@ -178,11 +178,11 @@
     <string name="settings_fx_notice_accept">开启</string>
     <string name="settings_fx_auto_on">自动获取，每天更新</string>
     <string name="settings_fx_updated_today">今日已更新</string>
-    <string name="settings_fx_auto_empty">暂无使用外币的账户。添加后，其汇率将在此处列出。</string>
+    <string name="settings_fx_auto_empty">暂无外币账户。添加后，对应汇率将在此列出。</string>
     <string name="settings_navigation_preview_label">预览</string>
     <string name="settings_navigation_preview">导航栏预览：%1$s</string>
     <string name="settings_navigation_separator">、</string>
-    <string name="settings_navigation_shown">显示在导航栏 %1$d</string>
+    <string name="settings_navigation_shown">导航栏已显示 · %1$d</string>
     <string name="settings_navigation_hidden_count">已隐藏 %1$d</string>
     <string name="settings_navigation_none_hidden">没有隐藏的页面</string>
     <string name="settings_navigation_always">始终显示</string>
@@ -241,8 +241,8 @@
         <item>新增“价格数据源”一节：说明向 Finnhub、EODHD 发送的内容（代码、日期区间和 API Key）及联网时机；不发送数量、持仓、余额等财务记录。</item>
         <item>AI 功能：新增可选的“发送余额和信用额度”和“自动添加标签”，补充费用、API Key 保管和免责内容。</item>
         <item>完整备份新增价格历史、账单标签和外观设置；价格数据源的 API Key 仅在开启相应选项后纳入加密备份。</item>
-        <item>新增截图记账及移走原截图的处理说明。</item>
-        <item>检查更新：在您点按时，或开启自动检查后每天一次，连接 GitHub 获取最新版本号。</item>
+        <item>新增截图记账及将原截图移至系统回收站的处理说明。</item>
+        <item>检查更新：手动点按检查时，或开启自动检查后每天首次打开应用时，连接 GitHub 获取最新版本号。</item>
     </string-array>
     <string name="release_notes_ai">您已开启 AI 功能。AI 功能说明新增了费用、API Key 保管、免责声明、“发送余额和信用额度”及“自动添加标签”的内容，请查阅。</string>
     <string name="release_notes_ai_view">查看 AI 功能说明</string>
@@ -262,5 +262,5 @@
     <string name="update_new_download">前往下载页面</string>
     <string name="update_new_later">以后再说</string>
     <string name="settings_auto_check">自动检查更新</string>
-    <string name="settings_auto_check_summary">每天第一次打开应用时连接 GitHub，获取最新发布的版本号</string>
+    <string name="settings_auto_check_summary">每天首次打开应用时连接 GitHub，获取最新发布的版本号</string>
 </resources>

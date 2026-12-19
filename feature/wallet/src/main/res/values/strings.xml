@@ -99,7 +99,7 @@
     <string name="wallet_keep_editing">Keep editing</string>
     <string name="wallet_discard">Discard</string>
     <string name="wallet_private_details_unavailable">Private details unavailable</string>
-    <string name="wallet_could_not_securely_read_save">Could not securely read or save these details. Retry after closing the editor. If the local key or encrypted file is lost, backups cannot recover it.</string>
+    <string name="wallet_could_not_securely_read_save">Could not securely read or save these details. Retry after closing the editor. If the local key or encrypted file is lost, they can only be recovered from an encrypted backup made with Include card details on (and Include CVVs on for CVVs).</string>
     <string name="wallet_private_not_confirmed">Could not confirm it\'s you. Try again later.</string>
     <string name="wallet_private_needs_screen_lock">Set a screen lock to view and edit the card back.</string>
     <string name="wallet_private_open_settings">Open settings</string>

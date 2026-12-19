@@ -13,7 +13,7 @@
     <string name="backup_created">备份时间</string>
     <string name="backup_versions">来源版本</string>
     <string name="backup_counts">主账户 / 子账户 / 投资交易 / 修改历史</string>
-    <string name="backup_overwrite_warning">此操作将覆盖全部当前记录、卡包卡片及图片，并恢复财务、显示和 AI 设置，不会合并。不含卡包的旧备份会将卡包恢复为空。该备份不包含卡片背面信息及配色，恢复成功后，本机的这些内容将永久清除。备份文件未加密。</string>
+    <string name="backup_overwrite_warning">此操作将覆盖全部当前记录、卡包卡片及图片，并恢复财务、外观与 AI 设置，不会合并（恢复后“发送余额和信用额度”将自动关闭）。不含卡包的旧备份会将卡包恢复为空。该备份不包含卡片背面信息及配色，恢复成功后，本机相关内容将被永久清除。备份文件未加密。</string>
     <string name="backup_audit_incomplete">部分较早的操作发生在开始记录修改历史之前，因此没有修改前后的数值。</string>
     <string name="backup_continue">继续</string>
     <string name="backup_cancel">取消</string>
@@ -104,7 +104,7 @@
     <string name="cloud_notice_where">存放位置：您 OneDrive 中 Valnook 应用文件夹下的 Valnook_backup 文件夹。</string>
     <string name="cloud_notice_pictures">账单图片：保存在 Valnook_backup 下的 bill_images 文件夹，供所有备份共用，每次备份仅上传新增的图片。请勿手动修改该文件夹，否则图片可能无法恢复。</string>
     <string name="cloud_notice_pictures_encrypted">账单图片：加密后保存在 Valnook_backup 下的 bill_images_encrypted 文件夹，文件名也加密，供所有备份共用，每次备份仅上传新增的图片。开启加密前上传的图片会在之后的备份中移入该文件夹。请勿手动修改这些文件夹，否则图片可能无法恢复。</string>
-    <string name="cloud_notice_keep">保留规则：保留最近 5 份已验证的备份。不再被任何保留的备份或现有账单使用的图片，在上传满 3 天后删除。</string>
+    <string name="cloud_notice_keep">保留规则：保留最近 5 份已验证的备份。不再被保留中的备份或现有账单使用的图片，于上传满 3 天后删除。</string>
     <string name="cloud_notice_disconnect">断开连接：仅对本机生效，不会删除 OneDrive 中的文件，也不会撤销 Microsoft 授权；如需撤销，请使用“管理 Microsoft 授权”。</string>
     <string name="cloud_notice_not_sent">不上传的内容：AI 对话记录。卡片背面信息、AI 的 API Key、价格数据源的 API Key 默认也不上传，仅在“设置 › 加密”中开启对应的开关后，才会纳入加密备份。</string>
     <string name="cloud_notice_access">访问范围：Valnook 仅能读写 OneDrive 中自己的应用文件夹，并读取 Microsoft 账户的基本资料，无法访问您 OneDrive 中的其他文件。备份文件未加密，能访问您 OneDrive 的人均可读取其内容。</string>
@@ -114,9 +114,9 @@
     <string name="cloud_images_uploading">正在上传图片 %1$d / %2$d</string>
     <string name="cloud_images_fetching">正在取回图片 %1$d / %2$d</string>
     <string name="cloud_images_encrypting">正在加密已备份的图片 %1$d / %2$d</string>
-    <string name="cloud_images_decrypting">正在将已备份的图片恢复为未加密 %1$d / %2$d</string>
+    <string name="cloud_images_decrypting">正在解密已备份的图片 %1$d / %2$d</string>
     <string name="cloud_images_to_encrypt">OneDrive 中仍有 %1$d 张图片未加密，将在之后的备份中继续加密。</string>
-    <string name="cloud_images_to_decrypt">OneDrive 中仍有 %1$d 张图片处于加密状态，将在之后的备份中继续恢复为未加密。</string>
+    <string name="cloud_images_to_decrypt">OneDrive 中仍有 %1$d 张已加密图片，将在后续备份中继续解密。</string>
     <string name="cloud_images_stop">停止</string>
     <string name="cloud_images_read_notice">查看说明</string>
     <string name="cloud_images_conflict">OneDrive 的 Valnook_backup 中存在非 Valnook 创建的 bill_images 或 bill_images_encrypted 文件夹，图片未能备份。请在 OneDrive 中将其删除或移至其他位置，下次备份时会重新创建。数据备份不受影响。</string>
@@ -144,7 +144,7 @@
     <string name="cloud_disconnect_anyway">仍然断开</string>
     <string name="backup_local_no_pictures">该备份不包含账单图片（本机 %1$d 张）。换机或卸载后，图片只能从 OneDrive 取回。</string>
     <string name="backup_preview_pictures">备份不包含账单图片文件：本机已有的图片正常显示，OneDrive 中的图片可以取回，其余显示为图片缺失。</string>
-    <string name="backup_preview_pictures_encrypted">该 OneDrive 文件夹中的备份已加密，图片可能也已加密，需在“加密”页输入口令或恢复密钥后取回。</string>
+    <string name="backup_preview_pictures_encrypted">该 OneDrive 文件夹中的备份已加密，图片可能也已加密，需在“设置 › 加密”中输入口令或恢复密钥后取回。</string>
     <string name="bill_images_title">账单图片</string>
     <string name="bill_images_summary">本机 %1$d 张 · %2$s</string>
     <string name="bill_images_on_device">本机 %1$d 张，共 %2$s</string>
@@ -172,7 +172,7 @@
     <string name="bill_images_clear_no_cloud">未连接 OneDrive，这些图片将从账单中彻底删除。此操作无法撤销。</string>
     <string name="bill_images_delete">删除</string>
     <string name="bill_images_clear_action">清理</string>
-    <string name="backup_overwrite_warning_encrypted">此操作将覆盖全部当前记录、卡包卡片及图片，并恢复财务、显示和 AI 设置，不会合并。不含卡包的旧备份会将卡包恢复为空。恢复成功后，本机的卡片背面信息及配色会被清除；如该备份包含卡片背面信息，可在“设置 › 加密”中使用其口令或恢复密钥找回。如该备份包含 API Key，将替换本机保存的 API Key。</string>
+    <string name="backup_overwrite_warning_encrypted">此操作将覆盖全部当前记录、卡包卡片及图片，并恢复财务、外观与 AI 设置，不会合并（恢复后“发送余额和信用额度”将自动关闭）。不含卡包的旧备份会将卡包恢复为空。恢复成功后，本机的卡片背面信息及配色将被清除；若备份包含卡片背面信息，可在“设置 › 加密”中使用口令或恢复密钥找回。若备份包含 AI 或价格数据源的 API Key，将替换本机对应的 API Key（未包含的保持不变）。</string>
     <string name="cloud_notice_access_encrypted">访问范围：Valnook 仅能读写 OneDrive 中自己的应用文件夹，并读取 Microsoft 账户的基本资料，无法访问您 OneDrive 中的其他文件。新的备份和账单图片加密后上传，没有口令或恢复密钥无法读取，但文件名称、大小和时间仍可见。开启加密前上传的内容，在被清理或加密前仍可被读取。</string>
     <string name="backup_encryption_row">备份加密</string>
     <string name="backup_encryption_off">未开启</string>
@@ -196,9 +196,9 @@
     <string name="backup_secret_wrong">口令或恢复密钥不正确。</string>
     <string name="backup_secret_open">打开</string>
     <string name="backup_key_replace_title">改用该备份的密钥？</string>
-    <string name="backup_key_replace_body">该备份使用另一个主密钥加密。恢复后，本机将改用其主密钥和口令加密之后的所有备份，不再使用当前的密钥。选择“取消”将保留本机密钥，不进行恢复。</string>
+    <string name="backup_key_replace_body">该备份使用另一主密钥加密。恢复后，本机后续备份将改用该主密钥及口令加密，不再使用当前密钥。选择“取消”将保留本机密钥且不执行恢复。</string>
     <string name="backup_key_replace_confirm">继续</string>
-    <string name="backup_error_key_unavailable">无法读取本机的加密密钥，未保存任何文件。请前往“加密”页处理。</string>
+    <string name="backup_error_key_unavailable">无法读取本机加密密钥，未保存任何文件。请前往“设置 › 加密”处理。</string>
     <string name="backup_error_encryption_change_pending">备份加密的更改尚未同步到 OneDrive，请在同步完成后重试。</string>
     <string name="backup_error_wrong_secret">口令或恢复密钥不正确。</string>
 </resources>

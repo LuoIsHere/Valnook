@@ -25,7 +25,7 @@
     <string name="ai_extra_params">附加请求参数（JSON）</string>
     <string name="ai_thinking_off_params">思考关参数（JSON）</string>
     <string name="ai_thinking_on_params">思考开参数（JSON）</string>
-    <string name="ai_params_hint">以下参数将原样合并到每次请求中；思考开、关参数分别在开启和关闭深度思考时使用。各服务的写法不同，请参考服务提供方的文档。</string>
+    <string name="ai_params_hint">以下参数将原样合并至每次请求；开启或关闭深度思考时，将分别附带对应的思考参数。各服务写法不同，请参阅服务提供方文档。</string>
     <string name="ai_params_invalid">须为一个 JSON 对象或留空</string>
     <string name="ai_save">保存</string>
     <string name="ai_save_failed">保存失败，请检查填写的内容</string>
@@ -65,7 +65,7 @@
     <string name="ai_problem_thinking_still_on">服务提供方未关闭思考模式，并要求回传思考内容。请在“高级参数”中调整思考关参数</string>
 
     <string name="ai_section_defaults">默认值</string>
-    <string name="ai_defaults_note">AI 未提供或提供的内容无效时使用。账户优先使用该分类上次使用的账户。</string>
+    <string name="ai_defaults_note">AI 未填写或识别结果无效时采用以下默认值；账户优先沿用该分类上次使用的账户。</string>
     <string name="ai_default_time">默认时间（仅提及日期时）</string>
     <string name="ai_default_time_now">当前时间</string>
     <string name="ai_default_time_fixed">固定时间</string>
@@ -176,7 +176,7 @@
     <string name="ai_feature_bill_chat">AI 记账</string>
     <string name="ai_feature_bill_chat_summary">入口位于记账页“+”按钮上方</string>
     <string name="ai_feature_thinking">默认开启深度思考</string>
-    <string name="ai_feature_thinking_summary">新对话默认开启深度思考，对话页可随时切换。深度思考会增加 token 用量和等待时间，分享识别不使用。</string>
+    <string name="ai_feature_thinking_summary">新对话默认开启深度思考，可在对话页随时切换。深度思考会增加 token 用量与等待时间，系统分享识别时不启用。</string>
     <string name="ai_feature_thinking_unavailable">需通过深度思考检测</string>
     <string name="ai_feature_chat">闲聊</string>
     <string name="ai_feature_chat_summary">开启后回复内容更完整；关闭后回复简短，仅围绕记账。均不提供投资或理财建议</string>

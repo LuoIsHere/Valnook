@@ -60,7 +60,7 @@
     <string name="bill_paid">实付</string>
     <string name="bill_problem_account">请选择账户。</string>
     <string name="bill_problem_amount">请输入大于 0 的金额。</string>
-    <string name="bill_problem_both_external">至少一方要是您自己的账户。</string>
+    <string name="bill_problem_both_external">转出与转入至少一方须为您本人的账户。</string>
     <string name="bill_problem_category">请选择分类。</string>
     <string name="bill_problem_discount">优惠金额必须小于金额。</string>
     <string name="bill_problem_divide">不能除以 0。</string>
@@ -121,7 +121,7 @@
     <plurals name="bills_filtered_count">
         <item quantity="other">已筛选 · %1$d 笔</item>
     </plurals>
-    <string name="bills_search_capped">只在备注或标签相符的最近 %1$d 笔账单中查找。</string>
+    <string name="bills_search_capped">仅在备注或标签相符的最近 %1$d 笔账单中查找。</string>
     <string name="bills_month_income_balance">收入 %1$s · 结余 %2$s</string>
     <string name="bill_no_account">不计入账户</string>
     <string name="bill_no_account_hint">只记账，不改变任何账户的余额</string>
@@ -148,8 +148,8 @@
     <string name="bill_settle_received">到账金额（%1$s）</string>
     <string name="bill_settle_no_rate">没有 %1$s→%2$s 的汇率，请输入实际到账金额</string>
     <string name="bill_settle_use_rate">按汇率计算</string>
-    <string name="bill_settle_over">超过了这笔账单还能退回的金额。</string>
-    <string name="bill_settle_beyond">比还剩的多 %1$s %2$s，多出的部分不计入收支。</string>
+    <string name="bill_settle_over">超过该账单剩余可退金额。</string>
+    <string name="bill_settle_beyond">超出剩余待回款 %1$s %2$s，超出部分不计入收入。</string>
     <string name="bill_settle_choose_account">请选择到账账户。</string>
     <string name="bill_settle_account">到账账户</string>
     <string name="bill_parent">原账单</string>
@@ -233,12 +233,12 @@
     <string name="bill_tags_selected">标签，已选 %1$d 个</string>
     <string name="bill_tags_search">搜索或新建标签</string>
     <string name="bill_tag_create">新建“%1$s”</string>
-    <string name="bill_tags_intro">标签用于归集不同分类的账单，例如一次旅行或一次装修。输入名称即可新建。</string>
+    <string name="bill_tags_intro">标签用于跨分类整理账单（例如一次旅行或装修），输入名称即可新建。</string>
     <string name="bill_tags_full">每笔账单最多 10 个标签。</string>
     <string name="bill_tags_manage">管理标签</string>
     <string name="bill_tag_name_invalid">名称须为 1–20 个字符，不能包含 #、逗号、顿号或换行。</string>
     <string name="bill_tags_hint">已隐藏的标签不在记账页显示，已有账单不受影响。</string>
-    <string name="bill_tags_empty">标签用于归集不同分类的账单，例如一次旅行或一次装修。一笔账单可带多个标签。</string>
+    <string name="bill_tags_empty">标签用于跨分类整理账单（例如一次旅行或装修）。一笔账单可添加多个标签。</string>
     <string name="bill_tag_new">新建标签</string>
     <string name="bill_tag_edit">编辑标签</string>
     <plurals name="bill_tag_usage">
@@ -247,11 +247,12 @@
     <string name="bill_tag_view_bills">查看账单</string>
     <string name="bill_tag_merge">合并到其他标签</string>
     <plurals name="bill_tag_merge_confirm">
-        <item quantity="other">“%1$s”的 %2$d 笔账单将改用“%3$s”，随后删除“%1$s”。此操作无法撤销。</item>
+        <item quantity="other">将把“%1$s”下的 %2$d 笔账单改用“%3$s”，随后删除“%1$s”。此操作无法撤销。</item>
     </plurals>
+    <string name="bill_tag_merge_confirm_unused">没有账单使用“%1$s”，将直接删除该标签。此操作无法撤销。</string>
     <string name="bill_tag_delete_title">删除标签</string>
     <plurals name="bill_tag_delete_confirm">
-        <item quantity="other">%1$d 笔账单使用“%2$s”。删除后，这些账单保留，但不再带有此标签。此操作无法撤销。</item>
+        <item quantity="other">%1$d 笔账单使用了“%2$s”。删除后，相关账单将保留并仅移除此标签。此操作无法撤销。</item>
     </plurals>
     <string name="bill_tag_delete_unused">没有账单使用此标签。</string>
     <string name="bill_tag_merge_action">合并</string>
@@ -263,8 +264,8 @@
     <string name="bills_filter_no_tags">尚未创建标签。</string>
     <string name="stats_by_tag">按标签</string>
     <string name="stats_tags_show_all">显示全部 %1$d 个</string>
-    <string name="stats_tags_overlap">一笔账单可带多个标签，各标签金额之和可能大于总额。</string>
-    <string name="tag_stats_empty">所选期间没有带此标签的账单。</string>
+    <string name="stats_tags_overlap">一笔账单可添加多个标签，各标签金额之和可能大于总额。</string>
+    <string name="tag_stats_empty">所选时间段内没有该标签的账单。</string>
     <string name="tag_stats_expense">支出</string>
     <string name="tag_stats_missing">此标签已删除。</string>
 </resources>

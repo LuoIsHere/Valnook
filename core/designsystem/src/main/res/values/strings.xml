@@ -58,7 +58,7 @@
     <string name="error_conflict">This operation conflicts with one already saved. Go back and review your records.</string>
     <string name="error_closed">This deposit is already settled.</string>
     <string name="error_maturity">The deposit has not matured and cannot be settled yet.</string>
-    <string name="error_precision">Too many decimal places. Amounts follow currency precision; current prices allow up to 5, and trade prices, quantities, and rates up to 8.</string>
+    <string name="error_precision">Too many decimal places. Amounts follow currency precision; current prices allow up to 5, trade prices, quantities and rates up to 8, and exchange rates up to 12.</string>
     <string name="error_overflow">The value is too large to save. Use a smaller value.</string>
     <string name="error_name">Name is required and must not be too long.</string>
     <string name="error_symbol_required">Enter a symbol. If there is no official one, make one up.</string>
@@ -80,7 +80,7 @@
     <string name="error_category_protected">This category can\'t be deleted, so every bill always has a category. You can rename or hide it.</string>
     <string name="error_category_has_subcategories">Delete its subcategories first, hidden ones included.</string>
     <string name="error_settlement_limit">This is more than what is left of this expense to refund.</string>
-    <string name="error_bill_settled">This bill has refunds or reimbursements: the amount paid cannot go below what was refunded, and its type, currency and “To be paid back” cannot change. Undo them first.</string>
+    <string name="error_bill_settled">This bill has refunds or reimbursements: the amount paid cannot go below what was refunded, and its type and currency cannot change; once reimbursed, “To be paid back” cannot be turned off. Undo them first.</string>
     <string name="error_small">The trade amount is below the smallest currency unit.</string>
     <string name="error_date">Invalid date. The maturity date must be after the start date.</string>
     <string name="error_positive">Values can\'t be negative; principal, price and quantity must be greater than zero.</string>

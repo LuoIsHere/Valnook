@@ -41,7 +41,7 @@
     <string name="wallet_use">使用中</string>
     <string name="wallet_not_use">未使用</string>
     <string name="wallet_unable_load_card_faces_reopen">卡面加载失败，请重新打开此页面重试。</string>
-    <string name="wallet_card_faces_stay_here_after">卡片更换卡面或被删除后，卡面仍保留在此处，直到您将其删除。正在使用的卡面无法删除。</string>
+    <string name="wallet_card_faces_stay_here_after">卡片更换卡面或被删除后，卡面仍保留在此处，直至手动删除。使用中的卡面无法删除。</string>
     <string name="wallet_no_card_faces_yet_tap">暂无卡面。点按 ＋ 上传，或在编辑卡片时选择图片。</string>
     <string name="wallet_delete_card_face">删除这张卡面？</string>
     <string name="wallet_removed_from_library_from_later">卡面将从卡面库删除，之后的备份不再包含它；已有备份不受影响。</string>
@@ -90,7 +90,7 @@
     <string name="wallet_private_card_details">卡片背面隐私提示</string>
     <string name="wallet_card_numbers_cardholder_names_expiry">卡号、持卡人姓名、有效期、CVV1 和 CVV2 属于敏感信息，泄露可能造成财产损失。</string>
     <string name="wallet_details_entered_here_are_encrypted">您填写的卡片背面信息加密保存在本机，使用 Android Keystore 管理密钥，并通过 AES-GCM 加密内容。除非您在“设置 › 加密”中开启“备份包含卡片背面信息”，否则不会上传，也不会纳入本地备份、OneDrive 等云备份；开启后仅纳入加密备份。不会出现在其他文件导出中，网页端管理也无法访问。</string>
-    <string name="wallet_uninstalling_clearing_app_data_successfully">删除卡片、清空全部数据、成功覆盖恢复备份、卸载应用、清除应用数据或换机后，这部分内容只能从包含卡片背面信息的加密备份中找回，其中 CVV 需另行开启“包括 CVV”。可在“设置 › 加密”中开启“启动锁”。</string>
+    <string name="wallet_uninstalling_clearing_app_data_successfully">删除卡片、清空全部数据、覆盖恢复备份、卸载应用、清除应用数据或更换设备后，相关内容仅可从包含卡片背面信息的加密备份中恢复（CVV 另需开启“包括 CVV”）。可在“设置 › 加密”中开启“启动锁”。</string>
     <string name="wallet_copying_field_places_system_clipboard">主动复制会将对应内容写入系统剪贴板，不受本地加密存储保护，请谨慎使用。</string>
     <string name="wallet_fullest_extent_permitted_by_applicable">在适用法律允许的最大范围内，开发者不对卡片信息泄露造成的财产损失承担责任。</string>
     <string name="wallet_don_t_show_again">不再提示</string>
@@ -99,12 +99,12 @@
     <string name="wallet_keep_editing">继续编辑</string>
     <string name="wallet_discard">放弃</string>
     <string name="wallet_private_details_unavailable">卡片背面信息暂不可用</string>
-    <string name="wallet_could_not_securely_read_save">无法安全读取或保存这些内容，请关闭编辑后重试。如本机密钥或加密文件丢失，且没有包含卡片背面信息的加密备份，这部分内容将无法恢复。</string>
+    <string name="wallet_could_not_securely_read_save">无法安全读取或保存此项内容，请关闭编辑后重试。若本机密钥或加密文件丢失，且没有在开启“备份包含卡片背面信息”后生成的加密备份，相关内容将无法恢复（CVV 另需开启“包括 CVV”）。</string>
     <string name="wallet_private_not_confirmed">未能完成身份验证，请稍后重试。</string>
     <string name="wallet_private_needs_screen_lock">设置锁屏后才能查看和编辑卡片背面信息。</string>
     <string name="wallet_private_open_settings">去设置</string>
     <string name="wallet_private_confirm_title">验证身份</string>
-    <string name="wallet_private_key_invalidated">保护卡片背面信息的密钥已失效（例如曾移除锁屏），本机无法读取。如有副本，可在“加密”页使用口令或恢复密钥找回，也可直接清除。</string>
+    <string name="wallet_private_key_invalidated">保护卡片背面信息的密钥已失效（例如曾移除锁屏），本机无法读取。如有副本，可在“设置 › 加密”中使用口令或恢复密钥找回，或直接清除。</string>
     <string name="wallet_private_resolve">去处理</string>
     <string name="wallet_private_changed_elsewhere">卡片背面信息已在其他位置更改，本次修改未保存。请重新翻到背面查看最新内容。</string>
     <string name="wallet_ok_2">知道了</string>

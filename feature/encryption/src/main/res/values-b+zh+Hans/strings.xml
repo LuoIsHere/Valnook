@@ -94,7 +94,7 @@
     <string name="action_rotate_body">将生成新的主密钥和恢复密钥并启用新口令，随后立即备份。该备份校验通过后，使用旧主密钥加密的云备份将被删除；保存在其他位置的备份仍可使用旧口令或旧恢复密钥打开。其他设备需输入新口令才能继续备份。</string>
     <string name="action_rotate_pictures">已上传的账单图片不会重新加密：持有旧口令或旧恢复密钥、且能访问该 OneDrive 的人仍可打开。之后上传的图片使用新密钥。</string>
     <string name="action_rotate_confirm">更换</string>
-    <string name="action_disable_body">关闭后，之后的备份不再加密，也不再包含卡片背面信息和 API Key；OneDrive 中的账单图片将在之后的备份中恢复为未加密。以前的加密备份仍需口令或恢复密钥才能恢复。连接同一 OneDrive 的其他设备将收到询问。</string>
+    <string name="action_disable_body">关闭后，后续备份不再加密，也不再包含卡片背面信息与 API Key；OneDrive 中的账单图片将在后续备份中逐步解密。此前的加密备份仍需口令或恢复密钥方可恢复。连接同一 OneDrive 的其他设备将收到确认提示。</string>
     <string name="action_disable_confirm">关闭</string>
     <string name="action_regenerate_note">旧恢复密钥仍可打开以前的备份。</string>
 
@@ -105,9 +105,9 @@
     <string name="problem_confirm_disabled">确认</string>
     <string name="problem_accept_disabled">不核实，直接备份</string>
     <string name="problem_accept_disabled_title">不加密备份？</string>
-    <string name="problem_accept_disabled_body">备份将以未加密的形式上传到 OneDrive。如密钥文件系他人更改，原本应加密的备份将以明文上传。</string>
+    <string name="problem_accept_disabled_body">备份将以未加密形式上传至 OneDrive。若密钥文件被他人篡改，原本应加密的备份将以明文上传。</string>
     <string name="problem_accept_disabled_confirm">不加密备份</string>
-    <string name="problem_key_tampered">OneDrive 中的密钥文件已被更改或无法读取，云备份已暂停。请检查 Microsoft 账户的安全，例如修改密码。</string>
+    <string name="problem_key_tampered">OneDrive 中的密钥文件已被更改或无法读取，云备份已暂停。请检查 Microsoft 账户安全（例如及时修改密码）。</string>
     <string name="problem_key_missing">未找到 OneDrive 中的密钥文件，云备份已暂停。如由您本人删除，可重新上传本机的密钥文件。</string>
     <string name="problem_disable_here">在本机同样关闭</string>
     <string name="problem_keep_encrypting">继续加密</string>
@@ -116,7 +116,7 @@
     <string name="problem_reupload_body">将本机的密钥文件上传到 OneDrive，之后正常备份。</string>
     <string name="problem_reupload_confirm">上传</string>
     <string name="pictures_to_encrypt">OneDrive 中仍有 %1$d 张图片未加密，将在之后的备份中继续加密。</string>
-    <string name="pictures_to_decrypt">OneDrive 中仍有 %1$d 张图片处于加密状态，将在之后的备份中继续恢复为未加密。</string>
+    <string name="pictures_to_decrypt">OneDrive 中仍有 %1$d 张已加密图片，将在后续备份中继续解密。</string>
     <string name="plain_uploads_warning">有设备仍在上传未加密的备份。请将连接同一 OneDrive 的所有设备升级到最新版本。</string>
     <string name="recovery_unconfirmed_warning">上次生成的恢复密钥尚未确认保存。如未保存，请使用“重新生成恢复密钥”生成新的恢复密钥。</string>
     <string name="change_dropped_warning">另一台设备已先更改加密设置，本机最近一次更改未生效。如仍需更改，请检查设置后重新操作。</string>
@@ -163,7 +163,7 @@
     <string name="card_backs_failed">操作未完成，请重试。</string>
     <string name="card_backs_title">卡片背面信息</string>
     <string name="app_lock_label">启动锁</string>
-    <string name="app_lock_description">打开应用，或离开 30 秒后返回时，需验证指纹、面容或锁屏密码。分享记账无需验证，但无法查看已有账务。</string>
+    <string name="app_lock_description">打开应用或切到后台超过 30 秒后返回时，需验证指纹、面容或锁屏密码。分享记账无需验证，但无法查看已有记录。</string>
     <string name="app_lock_no_screen_lock">未设置锁屏时无法开启，请在系统设置中设置锁屏。</string>
     <string name="app_lock_inactive">暂不生效</string>
     <string name="app_lock_inactive_description">锁屏已移除，启动锁暂不生效，重新设置锁屏后恢复。</string>

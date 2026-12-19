@@ -19,11 +19,11 @@ const state = {
 };
 const copy = {
   "zh-CN": {
-    deletionCode: "确认码", deleteParentScope: "删除此主账户及全部子账户、现金流水、存单、持仓和交易。保留全局标的及其他账户。历史统计会重算，无法撤销。",
-    deleteChildScope: "删除此子账户及现金流水。保留存单与投资交易，解除其现金关联；不转移余额，其他账户余额不变。历史统计会重算，无法撤销。",
+    deletionCode: "确认码", deleteParentScope: "删除此主账户及全部子账户、现金流水、存单、持仓和交易。保留全局标的及其他账户；绑定该账户的卡包卡片将保留并解除绑定。历史统计会重算，无法撤销。",
+    deleteChildScope: "删除此子账户及现金流水。保留存单与投资交易并解除现金关联；绑定该账户的卡包卡片将保留并解除绑定；不转移余额，其他账户余额不变。历史统计会重算，无法撤销。",
     deleteLimitNotice: "关联账户改为独立额度：同币种继承总额度，其他币种按比例折算。汇总额度可能增加；各自欠款不变。",
     accounts: "账户", records: "记录", investments: "投资", statistics: "统计", connected: "已连接", demoMode: "演示模式",
-    sessionEnded: "会话已结束", sessionLost: "连接已失效，请回到手机重新配对。", TIMEOUT: "手机长时间没有响应，请检查手机网络后重试。", reconnecting: "连接暂时中断，正在恢复…", loading: "正在加载…",
+    sessionEnded: "会话已结束", sessionLost: "连接已失效，请回到手机重新配对。", TIMEOUT: "手机长时间没有响应，请检查手机网络后重试。", reconnecting: "连接暂时中断，正在重新连接…", loading: "正在加载…",
     empty: "暂无数据", save: "保存", cancel: "取消", saved: "✓ 已保存", showDeposits: "显示定期汇总", showInvestments: "显示投资汇总", showOnAccounts: "在账户页显示", includeAvailable: "计入可用现金", searchInstrument: "搜索标的",
     newAccount: "添加账户",
     newInstrument: "添加标的", instruments: "标的", positions: "持仓", refresh: "刷新",
@@ -38,7 +38,7 @@ const copy = {
  fromDate: "开始日期", toDate: "结束日期", all: "全部",
     type: "类型", deposit: "存单", search: "搜索", filter: "筛选", time: "时间", subaccount: "子账户", object: "对象",
     amountQuantity: "金额 / 数量", updated: "更新", amount: "金额", editCashRecord: "编辑现金记录", assetTypes: "资产类型",
-    nameCode: "名称 / 代码", assetType: "资产类型", priceUpdated: "价格更新", newPosition: "添加持仓", instrument: "标的",
+    assetType: "资产类型", priceUpdated: "价格更新", newPosition: "添加持仓", instrument: "标的",
     averageCost: "持仓均价", holdingCost: "持仓成本", realized: "已实现盈亏", unrealized: "浮动盈亏", assetTypeName: "资产类型名称",
     newAssetType: "添加资产类型", symbol: "代码", price: "当前价格", editInstrument: "编辑标的", direction: "交易方向",
     buy: "买入", sell: "卖出", executionPrice: "成交单价", fee: "手续费", cashLink: "现金联动", cashAccount: "子账户",
@@ -55,8 +55,8 @@ const copy = {
     dueAfter: "账单日后 N 天", dueFixed: "每月固定日期"
   },
   "en": {
-    deletionCode: "Confirmation code", deleteParentScope: "Delete this account, all subaccounts, cash entries, deposits, holdings and trades. Keep global instruments and other accounts. Historical totals are recalculated. This cannot be undone.",
-    deleteChildScope: "Delete this subaccount and cash entries. Keep deposits and trades without their cash links. No balance is transferred; other balances stay unchanged. Historical totals are recalculated. This cannot be undone.",
+    deletionCode: "Confirmation code", deleteParentScope: "Delete this account, all subaccounts, cash entries, deposits, holdings and trades. Global instruments and other accounts stay; linked Wallet cards are kept and unlinked. Historical totals are recalculated. This cannot be undone.",
+    deleteChildScope: "Delete this subaccount and cash entries. Deposits and trades stay without their cash links, and linked Wallet cards are kept and unlinked. No balance is transferred; other balances stay unchanged. Historical totals are recalculated. This cannot be undone.",
     deleteLimitNotice: "Each linked account gets its own limit: the full limit in the same currency, or converted by its ratio in another. The combined limit may increase. Their debts stay unchanged.",
     accounts: "Accounts", records: "Records", investments: "Investments", statistics: "Statistics", demoMode: "Demo mode",
     connected: "Connected", sessionEnded: "Session ended", sessionLost: "Session expired. Pair again from your phone.", TIMEOUT: "The phone did not answer in time. Check its connection and try again.", reconnecting: "Connection interrupted. Reconnecting…",
@@ -74,7 +74,7 @@ const copy = {
  fromDate: "From", toDate: "To", all: "All",
     type: "Type", deposit: "Deposit", search: "Search", filter: "Filter", time: "Time", subaccount: "Subaccount", object: "Object",
     amountQuantity: "Amount / quantity", updated: "Updated", amount: "Amount", editCashRecord: "Edit cash record", assetTypes: "Asset classes",
-    nameCode: "Name / symbol", assetType: "Asset class", priceUpdated: "Price updated", newPosition: "New holding", instrument: "Instrument",
+    assetType: "Asset class", priceUpdated: "Price updated", newPosition: "New holding", instrument: "Instrument",
     averageCost: "Average cost", holdingCost: "Holding cost", realized: "Realized P/L", unrealized: "Unrealized P/L", assetTypeName: "Asset class name",
     newAssetType: "New asset class", symbol: "Symbol", price: "Current price", editInstrument: "Edit instrument", direction: "Trade direction",
     buy: "Buy", sell: "Sell", executionPrice: "Execution price", fee: "Fee", cashLink: "Link cash", cashAccount: "Subaccount",
@@ -216,7 +216,7 @@ Object.assign(copy.en, {
 
 const domainMessages = {
   CURRENCY: ["请输入有效币种代码，例如 CNY 或 USD。", "Enter a valid currency code, such as CNY or USD."],
-  PRECISION: ["小数位过多：金额按币种精度，现价最多 5 位，成交价、份额与利率最多 8 位。", "Too many decimal places. Amounts follow currency precision; current prices allow up to 5, and trade prices, quantities, and rates up to 8."],
+  PRECISION: ["小数位过多：金额按币种精度，现价最多 5 位，成交价、数量与利率最多 8 位，汇率最多 12 位。", "Too many decimal places. Amounts follow currency precision; current prices allow up to 5, trade prices, quantities and rates up to 8, and exchange rates up to 12."],
   OVERFLOW: ["数值超出支持范围。", "This value exceeds the supported range."],
   POSITIVE: ["请输入大于零的数值。", "Enter a value greater than zero."],
   // The same refusals for one named field; {field} is that field's label.
@@ -244,7 +244,7 @@ const domainMessages = {
   HISTORY_CONFLICT: ["此修改与后续记录冲突，请核对交易时间和数量。", "This change conflicts with later records. Check the time and quantity."],
   OPERATION_CONFLICT: ["提交内容与原操作不一致，请刷新核对。", "The submission differs from the original operation. Refresh and review."],
   NOT_FOUND: ["该记录已不存在，请刷新页面。", "This record is no longer available. Refresh the page."],
-  SOURCE_RECORD: ["请修改来源记录，联动现金会同步更新。", "Edit the source record; linked cash will update with it."],
+  SOURCE_RECORD: ["这是联动产生的现金记录，请修改对应的来源记录。", "Edit the source record; linked cash will update with it."],
   PRICE_CONFIRMATION: ["更换币种后，请核对当前价格并勾选确认项。", "After changing currency, check the current price and tick the confirmation box."],
   INVALID_ACCOUNT_TYPE: ["账户类型创建后不能直接修改。", "The account type cannot be changed after creation."],
   CREDIT_LIMIT_IN_USE: ["有其他信用账户正在共享该额度，请先解除关联。", "Other credit accounts share this limit. Unlink them first."],
@@ -311,10 +311,10 @@ const v2 = {
   accountTotalBase: ["账户合计（已折算）", "Account total (converted)"], actions: ["操作", "Actions"], addThisInstrument: ["添加这个标的", "Add this instrument"],
   addTo: ["添加到“{name}”", "Add to “{name}”"], allAccounts: ["全部账户", "All accounts"], allTime: ["全部时间", "All time"], annualRatePct: ["年利率（%）", "Annual rate (%)"],
   asOf: ["截至 {when}", "As of {when}"], assetTypesSub: ["用于在统计页按类型查看投资分布", "Used to group investments on the statistics page"],
-  billEntry: ["账单流水", "Bill entry"], byAccount: ["按账户", "By account"], byAssetClass: ["按资产构成", "By asset class"], byCurrency: ["按币种", "By currency"],
+  billEntry: ["账单流水", "Bill entry"], byAccount: ["按账户", "By account"], byAssetClass: ["按资产类型", "By asset class"], byCurrency: ["按币种", "By currency"],
   cashAndCredit: ["现金与信用", "Cash and credit"], cashEntries: ["现金流水", "Cash entries"], cashEntriesChip: ["现金", "Cash"], cashEntry: ["现金记录", "Cash entry"],
   cashLinkHint: ["联动后，交易金额计入所选子账户的余额", "Linked, the trade amount moves this subaccount’s balance"], cashLinked: ["联动现金", "Cash linked"],
-  chooseAgain: ["重新选择", "Choose again"], chronologyInvalid: ["交易顺序与数量不一致，盈亏可能不准确，请在手机上核对。", "The trades do not add up in order; profit may be off. Check them on the phone."],
+  chooseAgain: ["重新选择", "Choose again"], chronologyInvalid: ["交易时间顺序与持仓数量存在冲突，盈亏可能不准确，请在手机上核对。", "The trades do not add up in order; profit may be off. Check them on the phone."],
   clearFilters: ["清除筛选", "Clear filters"], closed: ["已清仓", "Closed"], closedPositions: ["已清仓", "Closed"], connectAgain: ["重新连接", "Connect again"],
   connectedSameLan: ["已连接 · 同一局域网", "Connected · same network"], connectingPhone: ["正在连接手机…", "Connecting to the phone…"], createAccount: ["创建账户", "Create account"],
   credit: ["信用", "Credit"], savings: ["储蓄", "Savings"], creditBalanceLabel: ["当前余额（欠款为负数）", "Balance (debt is negative)"], creditDebt: ["信用负债", "Credit debt"],
@@ -372,7 +372,7 @@ const v2 = {
   pricesUpdated: ["价格更新：{when}", "Prices: {when}"], qrFailedUseCode: ["二维码已失效，请输入手机上的配对码。", "The QR code has expired. Enter the code on the phone."],
   quickSearch: ["快速搜索（Ctrl K）", "Quick search (Ctrl K)"], range1m: ["1 月", "1M"], range3m: ["3 月", "3M"], range6m: ["6 月", "6M"], range1y: ["1 年", "1Y"], rangeAll: ["全部", "All"],
   rangeChange: ["区间变化", "Change over range"], rangeOf: ["请输入 1–{max}", "Enter 1–{max}"], realizedShort: ["已实现", "Realized"], unrealizedShort: ["浮动", "Unrealized"],
-  reconnectingNotice: ["连接暂时中断，正在恢复。此期间不能保存，已填写的内容会保留。", "Connection lost; reconnecting. Saving waits until it is back; what you entered stays."],
+  reconnectingNotice: ["连接暂时中断，正在重新连接。此期间不能保存，已填写的内容会保留。", "Connection lost; reconnecting. Saving waits until it is back; what you entered stays."],
   reconnectingShort: ["重新连接中", "Reconnecting"], recordTrade: ["记录交易", "Record trade"], recordsSub: ["现金、定期和交易的全部流水", "Every cash, deposit and trade entry"],
   savePrices: ["保存价格", "Save prices"], searchAccounts: ["搜索账户或备注", "Search accounts or notes"], searchInstrumentHint: ["名称、代码或币种", "Name, symbol or currency"],
   searchRecords: ["搜索备注、标的、账户", "Search notes, instruments, accounts"], select: ["选择", "Select"],
@@ -400,7 +400,7 @@ const v2 = {
   typeCodeToConfirm: ["为避免误删，请输入确认码：", "To confirm, enter this code:"], updatedWhen: ["更新于 {when}", "Updated {when}"], used: ["已用", "Used"],
   viewAccount: ["查看“{name}”", "Open “{name}”"], viewDeposit: ["查看存单", "Open deposit"], viewPosition: ["查看持仓", "Open holding"],
   browserEnded: ["已在电脑上结束。如需继续，请在手机上重新开启网页端管理。", "Ended from this computer. To continue, start Web admin on the phone again."],
-  saveFailedShort: ["保存失败", "Save failed"], unknownResult: ["正在确认保存结果，请勿重复新建。点保存可继续确认。", "Checking whether it was saved. Do not create it again; choose Save to check again."],
+  saveFailedShort: ["保存失败", "Save failed"],
 };
 Object.entries(v2).forEach(([key, [zh, en, enOne]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; if (enOne) singular.en[key] = enOne; });
 // Copy for the bills pages and income/expense statistics (v0.0.19). Bill words follow the app's bill screens.
@@ -449,8 +449,8 @@ const v3 = {
   closeOn: ["{date} 收盘", "Close {date}"], closeFrom: ["{date} 收盘 · {source}", "Close {date} · {source}"], priceData: ["价格数据源", "Price sources"],
   priceAuto: ["价格由 Finnhub 每日更新（在手机上设置），无法手动修改。", "Finnhub updates this price daily, as set on the phone, so it can't be changed by hand."],
   priceAutoShort: ["每日更新", "Updated daily"],
-  priceLinked: ["价格可手动修改，也可在手机上从 EODHD 获取收盘价。自获取到的首个收盘日起，手动填写和由成交价设定的价格将被替换。",
-    "You can change the price by hand, or get closes from EODHD on the phone. Those replace prices typed or set from trades, from the first day fetched."],
+  priceLinked: ["价格可手动修改；若已在手机上关联 EODHD 代码，也可在手机上获取收盘价。自获取到的首个收盘日起，手动填写或按成交价更新的价格将被替换。",
+    "You can change the price by hand; if linked to an EODHD code on the phone, closes can also be fetched there. Those replace prices typed or set from trades, from the first day fetched."],
   currencyLinked: ["已关联价格数据源，币种无法更改", "Linked to price sources, so the currency can't change"],
   SYMBOL_REQUIRED: ["请填写代码", "Enter a symbol"],
   symbolHint: ["没有官方代码时可自行填写", "Make one up if there is no official one"],

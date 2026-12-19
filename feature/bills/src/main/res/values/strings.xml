@@ -257,6 +257,7 @@
         <item quantity="one">The %2$d bill tagged \"%1$s\" will be tagged \"%3$s\" instead, and \"%1$s\" will be deleted. This cannot be undone.</item>
         <item quantity="other">The %2$d bills tagged \"%1$s\" will be tagged \"%3$s\" instead, and \"%1$s\" will be deleted. This cannot be undone.</item>
     </plurals>
+    <string name="bill_tag_merge_confirm_unused">No bills use “%1$s”. It will be deleted. This cannot be undone.</string>
     <string name="bill_tag_delete_title">Delete tag</string>
     <plurals name="bill_tag_delete_confirm">
         <item quantity="one">%1$d bill uses \"%2$s\". The bill will be kept without this tag. This cannot be undone.</item>

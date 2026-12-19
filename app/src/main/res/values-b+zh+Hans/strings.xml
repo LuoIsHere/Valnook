@@ -22,13 +22,13 @@
     <string name="wallet_delete_card">删除卡片</string>
     <string name="title_card_faces">卡面库</string>
     <string name="onboarding_fx_auto_hint">完成设置后自动获取当前汇率，之后可在“设置”中关闭。</string>
-    <string name="onboarding_fx_auto_later_hint">也可以之后在“设置 › 汇率”中开启。</string>
+    <string name="onboarding_fx_auto_later_hint">之后也可在“设置 › 汇率”中开启。</string>
     <string name="onboarding_no_base">选择主币种后即可完成设置。</string>
     <string name="fx_notice_failed_title">汇率更新失败</string>
     <string name="fx_notice_missing_title">部分币种没有汇率</string>
-    <string name="fx_notice_network">网络不可用，30 分钟后打开或回到应用时会重试。</string>
-    <string name="fx_notice_service">汇率服务暂时不可用，30 分钟后打开或回到应用时会重试。</string>
-    <string name="fx_notice_storage">汇率未能保存，30 分钟后打开或回到应用时会重试。</string>
+    <string name="fx_notice_network">网络不可用，30 分钟后再次打开或返回应用时自动重试。</string>
+    <string name="fx_notice_service">汇率服务暂时不可用，30 分钟后再次打开或返回应用时自动重试。</string>
+    <string name="fx_notice_storage">汇率未能保存，30 分钟后再次打开或返回应用时自动重试。</string>
     <string name="fx_notice_missing">%1$s 没有可用汇率，未计入合计。</string>
     <string name="fx_notice_using">正在使用 %1$s 的汇率。</string>
     <string name="fx_notice_using_none">暂无可用的汇率。</string>
@@ -40,7 +40,7 @@
     <string name="quote_notice_refused_title">部分标的的价格未更新</string>
     <string name="quote_notice_no_key">未保存 Finnhub 的 API Key，每日更新已暂停。点按前往“投资品价格自动更新”填写。</string>
     <string name="quote_notice_key_invalid">Finnhub 的 API Key 无效，每日更新已暂停。点按前往“投资品价格自动更新”更换。</string>
-    <string name="quote_notice_retry">%1$s将在 30 分钟后打开或回到应用时重试。</string>
+    <string name="quote_notice_retry">%1$s将在 30 分钟后再次打开或返回应用时重试。</string>
     <string name="quote_notice_instrument">%1$s：%2$s</string>
     <string name="quote_notice_join"></string>
     <string name="nav_expand_bar">当前页面：%1$s，点按展开导航栏</string>
