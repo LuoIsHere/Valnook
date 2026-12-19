@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.0.21
+
+*(Draft section to prepend above `## 0.0.20` in `docs/CHANGELOG.md`.)*
+
+### Automatic price updates
+- Added Settings › Automatic price updates (`core:quote`, `feature:prices`). Connect your own API keys: Finnhub updates daily closing prices for US stocks and ETFs, and EODHD fetches historical closes and other markets on demand.
+- Daily updates are off by default. After turning them on, Valnook checks Finnhub once per US trading day after UTC 22:00 when you open or return to the app (with at least 30 minutes between retries and no background requests). Turning daily updates on, saving or verifying the Finnhub key while on, tapping Update now or enabling daily updates for an instrument also refreshes it.
+- EODHD requests always show the call count and ask for confirmation first. Remaining daily calls are shown in settings and refreshed before confirmations (checking quota does not consume calls).
+- Added a connection test and a step-by-step quick guide. Possible missing trading days are listed in settings so you can backfill with EODHD or dismiss them.
+- Price sources replace manual and trade-derived prices starting from the first fetched closing date; earlier prices stay untouched. While daily updates are active for an instrument, manual edits and trade-price updates are disabled on both the phone and web management. Switching symbols on the same service removes closes fetched for the old symbol.
+- New instruments now require a symbol. Existing instruments without a symbol can fill it in once (locked after trades exist), and saving warns when another instrument shares the same symbol and currency.
+- Price trends now let you choose a range from the past month to all time, with years shown across year boundaries.
+- Price source API keys are encrypted on the device with Android Keystore and AES-GCM. They join encrypted backups only when Include the price source API keys is enabled in Settings › Encryption. The AI encryption switch was renamed to Include the AI API key, and all three switches were updated to consistent names.
+- Expanded the AI and price update notices with third-party fee notes, API key handling guidance and disclaimers.
+
+### Quick bookkeeping and screenshots
+- Added the Bill from screen Quick Settings tile. After you approve the system screen-share prompt, it captures a single frame (cropped past system bars), saves it only to private cache and cleans it up when the editor closes (leftovers are cleared after a day). When AI is enabled and image checks pass, the screenshot goes into AI chat for a draft; otherwise it attaches to a new bill.
+- Added Move original screenshot to bin in Settings › Quick entry (off by default). After saving the first bill from a shared screenshot, Valnook moves the original image from `Screenshots` to the system bin. Devices that share a copy leave the original in place and show a notice.
+- Fixed the currency picker showing no base currency when opened from Share or the app icon shortcuts.
+- Fixed the Share bill form losing entered text when rotating the screen, switching theme or font scale, or restoring after Android closed the app in the background.
+
+### Bill tags
+- Added bill tags (up to 10 per bill, 200 total) in database schema 36.
+- Manage tags in Settings › Bill tags: create, rename, recolor, hide, merge and delete.
+- Filter and search by tag on the Bills page, and view tags on bill details. Refunds and reimbursements follow the original bill's tags.
+- Added By tag statistics under Expense and Income, with a dedicated monthly, yearly or all-time page per tag.
+- Added optional auto-tagging in AI bookkeeping (off by default) using existing unhidden tags, and tag filtering and breakdowns in AI queries.
+- Web management now displays bill tags and supports filtering, searching and By tag statistics (read-only; creating and editing tags stays on the phone).
+- Excel exports (report format 5) add a Tags column to the Bills sheet.
+
+### Bills and reimbursements
+- A reimbursement payback can now exceed the original expense (for example when reimbursed at full price after a coupon). The extra amount is excluded from income and expense totals and shown separately on the bill detail page.
+
+### AI features
+- Added optional Send balances and credit limits (off by default, requires AI queries, shows a notice each time it is enabled). When on, AI queries can answer questions about upcoming repayments, available cash, planned spending and historical balance changes. Term deposit and investment amounts are never sent. Turning AI queries off, changing the API address or restoring a backup turns this option off; conversations that used it become read-only when off.
+- Fixed AI asset distribution lookups counting subaccounts that are hidden from the Accounts page.
+
+### Appearance and liquid glass
+- Added Settings › Appearance with preview-based theme selection, liquid glass (on by default), background glow (off by default) and Classic look in Battery Saver (on by default). High contrast always uses the classic look.
+- Navigation bars, title bars, floating action buttons, the AI chat input bar and primary summary/wallet cards use liquid glass. Content flows beneath title bars, and title bar backing appears as you scroll.
+- Added drag-to-switch on the navigation indicator with damped spring motion and subtle stretch/deformation (instant when animations are disabled in Android). Glass buttons scale and illuminate under touch instead of showing a ripple.
+- Added Light, Standard, Strong and Custom strength presets plus Advanced settings to tune 15 material and motion parameters with a live preview and reset-to-defaults.
+- Appearance settings are included in backups and restored with them; restoring an older backup keeps the device's current appearance.
+- Unified loading, error and empty states (with a consistent Retry button) and unified cloud, FX and price update banners.
+
+### What's new and update checks
+- Added a one-time What's new dialog shown after upgrading to a new version (never on fresh installs), summarizing key changes, privacy policy updates and a read-only link to AI notices when AI is enabled. Reopen it anytime from Settings › About › What's new.
+- Added `core:update`, Check for updates and optional Check for updates automatically (off by default) in Settings › About. When enabled, Valnook queries GitHub Releases once per local day on the first visit to the main screen (no background requests). New versions show a dialog the first time and a banner thereafter; up-to-date checks stay silent.
+
+### Backups, architecture and fixes
+- Full backups now use data format 22 (schema 36). Backups created with 0.0.21 cannot be restored in 0.0.20 or earlier versions.
+- Fixed cloud backup failure, FX and price update banners disappearing behind the app lock screen (cloud and FX banners were affected in 0.0.20).
+- Updated cloud backup failure notices to show the actual reason for failure.
+- Fixed historical daily statistics not recalculating after the device time zone changed.
+- Split automatic exchange rates and the LAN web server out of `core:data` into `core:fx` and `core:webadmin`, and added `core:quote`, `core:update` and `feature:prices`.
+- `quickCheck` now also runs `detekt` and cross-platform code rules (`checkCodeRules`).
+- Updated the Privacy Policy with the new Price Sources section, screenshot capture and bin handling, optional AI balances and auto-tagging, appearance backup, bill tags, GitHub update checks and expanded disclaimers.
+
 ## 0.0.20
 
 ### Backup encryption

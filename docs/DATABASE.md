@@ -1,8 +1,8 @@
 # Valnook Database Structure
 
-This document describes how Valnook stores data on the device. It covers database schema 33, used by Valnook 0.0.20.
+This document describes how Valnook stores data on the device. It covers database schema 36, used by Valnook 0.0.21.
 
-The database is the app's internal storage, not a stable interface. Tables and columns can change in any version, and the app migrates existing data automatically when it is updated. The exported Room schema, [`33.json`](../core/data/schemas/dev.valnook.data.database.ValnookDatabase/33.json), is the authoritative definition; this document explains what the tables mean.
+The database is the app's internal storage, not a stable interface. Tables and columns can change in any version, and the app migrates existing data automatically when it is updated. The exported Room schema, [`36.json`](../core/data/schemas/dev.valnook.data.database.ValnookDatabase/36.json), is the authoritative definition; this document explains what the tables mean.
 
 ## Storage overview
 
@@ -13,8 +13,9 @@ The database is the app's internal storage, not a stable interface. Tables and c
   - Private card-back details (card number, cardholder name, expiry date, CVVs, and back and edge colors) are encrypted with AES-GCM using a key held in Android Keystore, and stored in the app's no-backup directory. The key works only within 60 seconds after the user verifies with a fingerprint (or another strong biometric) or the screen lock, and can exist only while a screen lock is set. Card backs saved by 0.0.19 or earlier stay under the previous key, which needs no verification, until a card back with saved details is next opened or any card back is saved; then all of them move to this key. The database only keeps a random link to each file in `local_wallet_identity`. While backup encryption is on, opening or saving a card back also writes encrypted copies of all card backs to the no-backup directory; only the backup passphrase or recovery key opens them. Copies brought by a restore stay there until they are brought back or cleared.
   - Bill pictures are WebP files in `files/bill_images/`, each named by the SHA-256 of its bytes, so bills with the same picture share one file. `bill_attachments` records which bill holds which picture; `bill_image_files` records what this device knows about each file.
   - The AI service's API key is encrypted with AES-GCM under its own Keystore key, which needs no verification, and stored in the no-backup directory.
+  - The price source API keys (EODHD and Finnhub) are encrypted with AES-GCM under their own Keystore key (`quote_private`), which needs no verification, and stored in the no-backup directory.
   - While backup encryption is on, the backup key is kept in the no-backup directory, encrypted under a Keystore key that needs no verification, together with the key file as this device last read or wrote it. After encryption is turned off, the picture keys are kept the same way until the pictures in OneDrive are unencrypted again. See [Backup Encryption](ENCRYPTION.md#on-the-device).
-  - The theme, the first-launch setup state, the App lock switch and the backup encryption state (whether it is on, the key ID and the switches for sensitive data in backups) are kept in Android shared preferences, together with the automatic clean-up period for bill pictures, the Quick bookkeeping start page, the result of the last AI service check (with the address, model and parameters it was made for), the progress of moving pictures in OneDrive, and which notices were read.
+  - The first-launch setup state, the App lock switch and the backup encryption state (whether it is on, the key ID and the switches for sensitive data in backups) are kept in Android shared preferences, together with the automatic clean-up period for bill pictures, the Quick bookkeeping start page, the result of the last AI service check (with the address, model and parameters it was made for), the progress of moving pictures in OneDrive, and which notices were read. Appearance settings (`appearance`: theme, liquid glass, page glow, classic look in Battery Saver, strength preset and 15 custom values) are stored separately and included in full backups from backup data version 21. Update-check state (`app_updates`: last seen release notes version, automatic update-check switch, last check day and last announced version) is kept locally, excluded from backups, and kept across Clear data.
   - The chat avatars of the user and the AI are WebP files in `files/ai_avatars/`. They are never sent or backed up, and Clear data deletes them.
   - Microsoft sign-in tokens are kept by Microsoft's sign-in library (MSAL) in its own cache.
   - Web management sessions exist only in memory.
@@ -51,6 +52,7 @@ erDiagram
     asset_types ||--o{ instruments : classifies
     instruments ||--o{ investments : "held as"
     instruments ||--o{ instrument_price_history : prices
+    instruments ||--o| instrument_quote_links : "price codes"
     investments ||--o{ investment_trades : trades
     cash_accounts |o--o{ investment_trades : "pays or receives"
     cash_accounts |o--o{ wallet_cards : "linked card"
@@ -59,6 +61,8 @@ erDiagram
     bill_categories |o--o{ bill_entries : classifies
     bill_entries ||--o{ bill_entries : "refunds and reimbursements"
     bill_entries ||--o{ bill_attachments : pictures
+    bill_entries ||--o{ bill_tag_links : tagged
+    bill_tags ||--o{ bill_tag_links : "used by"
     wallet_card_images |o--o{ wallet_cards : "face"
     wallet_cards ||--o| local_wallet_identity : "private link"
     audit_events ||--o{ audit_event_accounts : touches
@@ -217,12 +221,12 @@ Investment instruments and their current price.
 | `id` (PK) | INTEGER |  | Instrument ID. |
 | `asset_type_id` | INTEGER |  | Asset type. |
 | `name` | TEXT |  | Instrument name. |
-| `symbol` | TEXT |  | Ticker or code. |
+| `symbol` | TEXT |  | Ticker or code. Required when an instrument is saved; empty only for one from an earlier version. Two instruments may share a symbol and currency: the app warns before saving but does not refuse. |
 | `currency_code` | TEXT |  | Trading currency. |
 | `current_price_e5` | INTEGER |  | Current price times 10^5. |
 | `currency_locked` | INTEGER |  | Boolean. Set once the instrument is added to an account; the currency can no longer change. |
 | `revision` | INTEGER |  | Revision for optimistic concurrency; increases on every change. |
-| `symbol_locked` | INTEGER |  | Boolean. Set after the first trade; the symbol can no longer change. |
+| `symbol_locked` | INTEGER |  | Boolean. Set after the first trade; the symbol can no longer change, except that an empty one can be filled in once. |
 | `price_updated_at_ms` | INTEGER |  | The time the current price applies from: when it was entered, or the time of the trade it came from (UTC ms). |
 | `created_at_ms` | INTEGER |  | When the row was created (UTC ms). |
 | `updated_at_ms` | INTEGER |  | When the row was last changed (UTC ms). |
@@ -281,7 +285,7 @@ Keys: Unique: (`operation_id`). `investment_id` → `investments` (on delete: RE
 
 #### `instrument_price_history`
 
-Prices of an instrument over time, written whenever the current price is set.
+Prices of an instrument over time: one whenever the current price is set by hand or from a trade, and one for each close a price service gives, dated the start of that trading day in the device's time zone. An instrument has at most one close a trading day.
 
 | Column | Type | Null | Description |
 | --- | --- | --- | --- |
@@ -294,8 +298,26 @@ Prices of an instrument over time, written whenever the current price is set.
 | `updated_at_ms` | INTEGER |  | When the row was last changed (UTC ms). |
 | `revision` | INTEGER |  | Revision for optimistic concurrency; increases on every change. |
 | `is_deleted` | INTEGER |  | Boolean. Soft delete: the row is kept for history but no longer counts. |
+| `source` | TEXT |  | `MANUAL` (typed), `TRADE` (a trade's price set as the current price), `EODHD` or `FINNHUB` (a close from that service). Rows from before schema 34 read as `MANUAL`. |
+| `close_day` | INTEGER | yes | The trading day of a close from a price service, as epoch day. Empty for other prices. `effective_at_ms` follows it when the device changes its time zone. |
 
 Keys: `instrument_id` → `instruments` (on delete: RESTRICT). `currency_code` → `currencies` (on delete: RESTRICT).
+
+#### `instrument_quote_links`
+
+An instrument's codes at the price services. An instrument without a row has no link. At least one code is set, and `auto_update` needs a Finnhub code. The API keys are not stored here; see Storage overview.
+
+| Column | Type | Null | Description |
+| --- | --- | --- | --- |
+| `instrument_id` (PK) | INTEGER |  | Instrument. |
+| `eodhd_symbol` | TEXT | yes | Code at EODHD, such as `SPY.US` or `600519.SHG`. Empty when the instrument has no EODHD code. |
+| `finnhub_symbol` | TEXT | yes | Code at Finnhub, such as `SPY`. Empty when the instrument has no Finnhub code. |
+| `eodhd_currency` | TEXT | yes | The currency EODHD prices that code in, which must be the instrument's. Empty when unknown, as for codes chosen before schema 35. |
+| `auto_update` | INTEGER |  | Boolean. The instrument's own daily update switch. While `quote_local_state.auto_enabled` is on too, Finnhub updates the price every trading day and it cannot be set by hand. |
+| `revision` | INTEGER |  | Revision for optimistic concurrency; increases on every change. |
+| `updated_at_ms` | INTEGER |  | When the row was last changed (UTC ms). |
+
+Keys: `instrument_id` → `instruments` (on delete: RESTRICT).
 
 ### Balance history and operation receipts
 
@@ -449,6 +471,35 @@ What this device knows about each picture file: whether it is on the device and 
 | `cloud_delete_requested_at_ms` | INTEGER | yes | When the user asked to delete the OneDrive copy as well (UTC ms); the next backup deletes it. |
 | `cloud_pool` | TEXT | yes | Which OneDrive picture folder holds that copy: empty for the unencrypted folder, otherwise the ID of the picture key whose encrypted folder holds it. |
 
+#### `bill_tags`
+
+User-created tags for grouping bills across categories (up to 200 total).
+
+| Column | Type | Null | Description |
+| --- | --- | --- | --- |
+| `id` (PK) | INTEGER |  | Tag ID. |
+| `name` | TEXT |  | Display name (1–20 characters). |
+| `normalized_name` | TEXT |  | Lowercased normalized name used to enforce uniqueness. |
+| `color_key` | TEXT |  | Color palette key shown on tag chips. |
+| `sort_order` | INTEGER |  | Position in the tag list. |
+| `hidden` | INTEGER |  | Boolean. Hidden tags are omitted from new-bill pickers; existing bills keep them. |
+| `revision` | INTEGER |  | Revision for optimistic concurrency; increases on every change. |
+| `created_at_ms` | INTEGER |  | When the row was created (UTC ms). |
+| `updated_at_ms` | INTEGER |  | When the row was last changed (UTC ms). |
+
+Keys: Unique: (`normalized_name`).
+
+#### `bill_tag_links`
+
+Many-to-many links between bills and tags (up to 10 tags per bill). Soft-deleting a bill removes its links in the same transaction.
+
+| Column | Type | Null | Description |
+| --- | --- | --- | --- |
+| `bill_id` (PK) | INTEGER |  | Bill (`bill_entries.id`). |
+| `tag_id` (PK) | INTEGER |  | Tag (`bill_tags.id`). |
+
+Keys: Primary key: (`bill_id`, `tag_id`). `bill_id` → `bill_entries` (on delete: RESTRICT). `tag_id` → `bill_tags` (on delete: RESTRICT).
+
 ### Wallet
 
 #### `wallet_cards`
@@ -582,6 +633,7 @@ AI settings: a single row with `id` 1, or none while the defaults apply. The API
 | `updated_at_ms` | INTEGER |  | When the row was last changed (UTC ms). |
 | `default_keep_images` | INTEGER |  | Boolean. New draft cards keep their pictures on the bill by default. |
 | `default_time_now` | INTEGER |  | Boolean. A bill that names a date but no time takes the time the message was sent, instead of `default_time_minutes`. |
+| `auto_tag` | INTEGER |  | Boolean. Lets AI bookkeeping pick applicable unhidden existing tags for drafts; off by default. |
 
 ### Statistics cache
 
@@ -790,6 +842,46 @@ The cloud backup list as last fetched from OneDrive, kept so it is available off
 | `data_schema_version` | INTEGER |  | Backup data version. |
 | `verification_state` | TEXT |  | Whether the upload was read back and checked, as recorded with the file. |
 
+#### `quote_local_state`
+
+A single row with this device's price data switch and the result of the latest daily update; none until something is saved.
+
+| Column | Type | Null | Description |
+| --- | --- | --- | --- |
+| `id` (PK) | INTEGER |  | Always `1`. |
+| `auto_enabled` | INTEGER |  | Boolean. Daily updates from Finnhub are on. Off by default. |
+| `notice_dismissed` | INTEGER |  | Boolean. The notice shown before turning daily updates on is no longer shown. |
+| `eodhd_key_verified` | INTEGER |  | Boolean. The EODHD key on this device passed a check. Cleared when the key changes or a restore replaces it. |
+| `finnhub_key_verified` | INTEGER |  | Boolean. The Finnhub key on this device passed a check. Cleared when the key changes or a restore replaces it. |
+| `last_checked_day` | INTEGER | yes | The latest trading day whose closes were asked for, as epoch day. |
+| `last_run_at_ms` | INTEGER | yes | When the latest daily update ran (UTC ms). |
+| `last_error` | TEXT | yes | Why the latest daily update stopped, such as `NO_KEY`, `KEY_INVALID` or `NETWORK`. Empty after one that finished. |
+| `closes_zone` | TEXT |  | The time zone stored closes are dated in and daily statistics were computed for. When the device zone changes, both are recomputed. |
+
+#### `instrument_quote_state`
+
+Each linked instrument's daily update record on this device. Not a declared foreign key: rows of a deleted instrument are removed with it.
+
+| Column | Type | Null | Description |
+| --- | --- | --- | --- |
+| `instrument_id` (PK) | INTEGER |  | Instrument. |
+| `last_close_day` | INTEGER | yes | The latest trading day a close was stored for, as epoch day. |
+| `last_checked_at_ms` | INTEGER | yes | When the instrument's price was last asked for (UTC ms). |
+| `last_error` | TEXT | yes | Why the latest request failed, such as `NOT_FOUND` or `NOT_COVERED`. Empty after a success. |
+
+#### `quote_gaps`
+
+US trading days without a close, detected when a later close arrives. Follows regular exchange holidays; unexpected closures appear too and can be filled from EODHD or ignored.
+
+| Column | Type | Null | Description |
+| --- | --- | --- | --- |
+| `id` (PK) | INTEGER |  | Gap ID. |
+| `instrument_id` | INTEGER |  | Instrument. |
+| `from_day` | INTEGER |  | First trading day without a close, as epoch day. |
+| `to_day` | INTEGER |  | Last trading day without a close, as epoch day. |
+| `status` | TEXT |  | `PENDING` until filled from EODHD (`FILLED`) or dismissed (`IGNORED`). |
+| `created_at_ms` | INTEGER |  | When the row was created (UTC ms). |
+
 ### Demo data
 
 #### `demo_labels`
@@ -808,9 +900,9 @@ Keys: Primary key: (`entity_kind`, `entity_id`, `field_name`).
 
 ## Source data, derived data, and device-local state
 
-- **Source data** is what you entered, or what automatic exchange rates retrieved: accounts, groups, subaccounts, credit settings, deposits, asset types, instruments, holdings, trades and dividends, balance records, bills, bill categories and the pictures on bills, prices, settings including AI settings, exchange rates and their history, wallet cards and faces, operation receipts, and operation history.
+- **Source data** is what you entered, or what automatic exchange rates or price services retrieved: accounts, groups, subaccounts, credit settings, deposits, asset types, instruments, instrument codes, holdings, trades and dividends, balance records, bills, bill categories, bill tags and the pictures on bills, prices, settings including appearance and AI settings, exchange rates and their history, wallet cards and faces, operation receipts, and operation history.
 - **Derived data** can be rebuilt from source data at any time: `statistics_cache`, from the records and the start time kept in `statistics_state`. The holding fields `holding_quantity_e8`, `remaining_cost`, `realized_profit`, and `position_state` are also recomputed from the trades whenever they change.
-- **Device-local state** belongs to this installation and never leaves it: `local_maintenance_state`, `cloud_backup_state`, `cloud_backup_attempts`, `cloud_backup_index`, `fx_local_state`, `bill_image_files`, and `local_wallet_identity`, as well as the AI conversation database. The API key and card-back details stay on the device too, except inside encrypted backups made with **Include the AI key** or **Include card details** on.
+- **Device-local state** belongs to this installation and never leaves it: `local_maintenance_state`, `cloud_backup_state`, `cloud_backup_attempts`, `cloud_backup_index`, `fx_local_state`, `quote_local_state`, `instrument_quote_state`, `quote_gaps`, `bill_image_files`, and `local_wallet_identity`, as well as the AI conversation database and `app_updates`. API keys and card-back details stay on the device too, except inside encrypted backups made with the matching switches on.
 - **Demo text** lives in `demo_labels`, which is only filled in the bundled demo database.
 
 ## Backups
@@ -829,13 +921,19 @@ A full backup (`.val_backup`) is a ZIP archive with a manifest and one file per 
 | `instruments` | `data/instruments.jsonl` |
 | `investments` | `data/opening_positions.jsonl` |
 | `investment_trades` | `data/investment_trades.jsonl` |
-| `instrument_price_history` | `data/price_history.jsonl` |
+| `instrument_price_history` | `data/price_history.jsonl`; `price_source` from data version 19 and `close_date` from version 20 (0.0.21) |
+| `instrument_quote_links` | `data/instrument_quote_links.jsonl`, from backup data version 19 (0.0.21); `eodhd_currency` from version 20. API keys go into `secure/quote-keys.bin` only in encrypted backups. |
+| `quote_local_state` | Not included. Device-local; a restore keeps the daily update switch, clears the latest result and re-dates closes in this device's time zone. |
+| `instrument_quote_state` | Not included. Device-local; a restore empties it. |
+| `quote_gaps` | Not included. Device-local; a restore empties it. |
 | `operations` | `data/operation_receipts.jsonl` |
 | `cash_movements` | `data/cash_movements.jsonl` |
 | `cash_entries` | `data/cash_entries.jsonl` |
 | `bill_categories` | `data/bill_categories.jsonl`, from backup data version 11 (0.0.19) |
 | `bill_entries` | `data/bill_entries.jsonl`, from backup data version 11 (0.0.19) |
 | `bill_attachments` | `data/bill_attachments.jsonl`, from backup data version 13 (0.0.19). The picture files are not in the archive. |
+| `bill_tags` | `data/bill_tags.jsonl`, from backup data version 22 (0.0.21) |
+| `bill_tag_links` | `data/bill_tag_links.jsonl`, from backup data version 22 (0.0.21) |
 | `bill_image_files` | Not included. Device-local. |
 | `wallet_cards` | `data/wallet_cards.jsonl` |
 | `wallet_card_images` | `data/wallet_card_images.jsonl` |
@@ -860,11 +958,11 @@ A full backup (`.val_backup`) is a ZIP archive with a manifest and one file per 
 
 The archive also contains `verification/snapshot_totals.json`, which lets a restore confirm that totals match. Restoring replaces the local data in one transaction, rebuilds the statistics cache, and leaves card backs empty.
 
-An encrypted archive can also contain `secure/wallet-copies.bin` (card details, with **Include card details** on), `secure/wallet-key-file.json` (the key file that opens those copies) and `secure/ai-key.bin` (the API key, with **Include the AI key** on). Each secret in them is encrypted again on its own. They are not listed in the manifest and do not change the backup data version, and an unencrypted archive that contains them is rejected. After a restore, the card details can be brought back in Settings › Encryption › Device verification with that backup's passphrase or recovery key, and an API key in the backup replaces the one on the device. See [Backup Encryption](ENCRYPTION.md#restoring-an-encrypted-backup).
+An encrypted archive can also contain `secure/wallet-copies.bin` (card details, with **Include card details** on), `secure/wallet-key-file.json` (the key file that opens those copies), `secure/ai-key.bin` (the AI API key, with **Include the AI API key** on) and `secure/quote-keys.bin` (the EODHD and Finnhub API keys, with **Include the price source API keys** on). Each secret in them is encrypted again on its own. They are not listed in the manifest and do not change the backup data version, and an unencrypted archive that contains them is rejected. After a restore, the card details can be brought back in Settings › Encryption › Device verification with that backup's passphrase or recovery key, and any included API key replaces the matching key on the device. See [Backup Encryption](ENCRYPTION.md#restoring-an-encrypted-backup).
 
 Bill picture files are not in the archive, only the list of which bill holds which picture. The restore preview says so. After a restore, pictures on the device are used at once, pictures in OneDrive's picture folder are fetched when a bill is opened or all at once from the backup page, and the rest are shown as missing. While backup encryption is on, the pictures in OneDrive are encrypted too. See [How OneDrive Backup Works](ONEDRIVE_BACKUP.md).
 
-Backups from earlier versions can be restored. A backup without exchange rate history restores with an empty history, and one without bills restores with the preset bill categories, no bills and default AI settings. A backup from before data version 17 restores with the fixed AI default time, and one from before version 18 gains `CNH` when restored. Backups from 0.0.20 use backup data version 18 and cannot be restored by earlier versions.
+Backups from earlier versions can be restored. A backup without exchange rate history restores with an empty history, and one without bills restores with the preset bill categories, no bills and default AI settings. A backup from before data version 17 restores with the fixed AI default time, and one from before version 18 gains `CNH` when restored. Backups from 0.0.21 use backup data version 22 and cannot be restored by 0.0.20 or earlier versions.
 
 | Backup data version | Version | Adds |
 | --- | --- | --- |
@@ -877,6 +975,10 @@ Backups from earlier versions can be restored. A backup without exchange rate hi
 | 16 | 0.0.19 | Whether a credit card's statement day belongs to that day's statement. |
 | 17 | 0.0.20 | Whether the AI default time is the current time, and the ratio of a credit limit shared across currencies. |
 | 18 | 0.0.20 | Offshore renminbi (`CNH`) in the currency list. |
+| 19 | 0.0.21 (testing) | Price source links (`instrument_quote_links`) and `price_source` on `price_history.jsonl`. |
+| 20 | 0.0.21 (testing) | `close_date` on `price_history.jsonl` and `eodhd_currency` on `instrument_quote_links`. |
+| 21 | 0.0.21 (testing) | Appearance settings in `preferences/appearance.json`. |
+| 22 | 0.0.21 | Bill tags (`bill_tags`, `bill_tag_links`) and `auto_tag` on `ai_settings`. |
 
 ## How the app writes data
 
@@ -887,7 +989,7 @@ Backups from earlier versions can be restored. A backup without exchange rate hi
 - Balance changes are written twice: as an applied change with the balance before and after (`cash_movements`), and as a dated record in the subaccount's history (`cash_entries`).
 - Changes mark the affected days of the statistics cache as invalid; they are recomputed the next time statistics are read.
 - Bills change balances through `cash_entries` like other records. Deleting a bill moves its balances back; deleting a category together with its bills keeps the balances and marks their entries `BILL_REMOVED`.
-- Clear data deletes all source data and history, including bills, exchange rates and their history, bill pictures on the device, AI settings, the API key, AI conversations, and card backs with their encrypted copies. It keeps display settings, the cloud connection, and the settings and key on the Encryption page, recreates the default account group, the Uncategorized asset type and the preset bill categories, and turns automatic exchange rates off. Pictures already in OneDrive are not deleted by it.
+- Clear data deletes all source data and history, including bills, bill tags, exchange rates and their history, bill pictures on the device, instrument quote links and update state, quote gaps, AI settings, AI and price source API keys, AI conversations, and card backs with their encrypted copies. It keeps language, appearance settings, gain/loss colors, navigation bar, quick bookkeeping, automatic bill picture cleanup, `app_updates`, the cloud connection, and the settings and key on the Encryption page; recreates the default account group, the Uncategorized asset type and the preset bill categories; and turns automatic exchange rates and daily price updates off. Pictures already in OneDrive are not deleted by it.
 
 ## Schema history
 
@@ -925,3 +1027,6 @@ Backups from earlier versions can be restored. A backup without exchange rate hi
 | 30 → 31 | Which OneDrive picture folder, unencrypted or encrypted, holds each picture. |
 | 31 → 32 | Whether the AI default time is the current time, and the ratio of a credit limit shared across currencies. |
 | 32 → 33 | Offshore renminbi (`CNH`) added to the currencies; no table changes. |
+| 33 → 34 | Price sources: `instrument_quote_links`, `quote_local_state`, `instrument_quote_state`, `quote_gaps`, and `source` on `instrument_price_history`. |
+| 34 → 35 | Trading day (`close_day`) on `instrument_price_history`, `eodhd_currency` on `instrument_quote_links`, and `closes_zone` on `quote_local_state`. |
+| 35 → 36 | Bill tags (`bill_tags`, `bill_tag_links`) and `auto_tag` on `ai_settings`. |
