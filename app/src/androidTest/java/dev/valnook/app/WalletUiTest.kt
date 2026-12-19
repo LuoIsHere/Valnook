@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.platform.LocalDensity
@@ -1190,10 +1191,21 @@ class WalletUiTest {
         rule.waitUntil(10000){runBlocking{wallet.observeCards().first()}.single().imageKey==spare.key}
         rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-name").fetchSemanticsNodes().isEmpty()}
         rule.onNodeWithContentDescription(rule.activity.getString(dev.valnook.app.R.string.nav_back)).performClick()
-        rule.waitUntil(10000){rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitUntil(10000){
+            rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag("nav-settings").performClick()
-        rule.waitUntil(10000){rule.onAllNodesWithTag("settings-card-faces").fetchSemanticsNodes().isNotEmpty()}
-        rule.onNodeWithTag("settings-card-faces").performScrollTo().performClick()
+        rule.waitUntil(10000){rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty()}
+        val settingsList=rule.onNodeWithTag("settings-list")
+        settingsList.performScrollToNode(hasTestTag("settings-card-faces"))
+        val cardFaces=rule.onNodeWithTag("settings-card-faces")
+        val bars=rule.onAllNodesWithTag("navigation-capsule").fetchSemanticsNodes()
+        if(bars.isNotEmpty()){
+            val under=cardFaces.fetchSemanticsNode().boundsInRoot.bottom-bars.first().boundsInRoot.top
+            if(under>0f)settingsList.performSemanticsAction(SemanticsActions.ScrollBy){it(0f,under+16f)}
+        }
+        cardFaces.performClick()
         rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-face-$oldKey").fetchSemanticsNodes().isNotEmpty()}
         rule.onAllNodesWithTag("root-toolbar").assertCountEquals(1)
         rule.onNode(hasTestTag("root-toolbar") and hasAnyDescendant(hasTestTag("wallet-face-add"))).assertExists()
@@ -1211,6 +1223,7 @@ class WalletUiTest {
         assertEquals(4,cards.count{it.imageKey!=null});assertEquals(3,cards.mapNotNull{it.imageKey}.distinct().size)
         assertEquals(1,cards.count{it.bindingLost})
         assertTrue(runBlocking{runCatching{original.save(null,null,"Stale",null,null)}}.isFailure)
+        rule.waitUntil(15000){rule.onAllNodesWithTag("nav-wallet").fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithTag("nav-wallet").performClick()
         rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
         save("wallet-demo-overview")
@@ -1234,6 +1247,7 @@ class WalletUiTest {
         val visible=ids.reversed()[7]
         val before=rule.onNodeWithTag("wallet-card-$visible",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot.top
         rule.onNodeWithTag("nav-accounts").performClick()
+        rule.waitUntil(15000){rule.onAllNodesWithTag("nav-wallet").fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithTag("nav-wallet").performClick()
         rule.waitForIdle()
         assertEquals(before,rule.onNodeWithTag("wallet-card-$visible",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot.top,2f)
@@ -1289,15 +1303,16 @@ class WalletUiTest {
         val backColor=baseline.getPixel(x,(backBounds.top+30f).toInt())
         baseline.recycle()
         val originalGap=selectedBounds.top-backBounds.top
+        fun visibleGap(bitmap:Bitmap):Float {
+            // Early in the return the card's fading glow still tints the lips a few levels; the five faces differ
+            // by 40 or more in some channel.
+            fun first(color:Int)=(0 until bitmap.height).firstOrNull{near(bitmap.getPixel(x,it),color,12)}
+                ?: throw AssertionError("Opaque card face disappeared instead of being occluded")
+            return (first(selectedColor)-first(backColor)).toFloat()
+        }
         fun visibleGap():Float {
             val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
-            try {
-                // Early in the return the card's fading glow still tints the lips a few levels; the five faces differ
-                // by 40 or more in some channel.
-                fun first(color:Int)=(0 until bitmap.height).firstOrNull{near(bitmap.getPixel(x,it),color,12)}
-                    ?: throw AssertionError("Opaque card face disappeared instead of being occluded")
-                return (first(selectedColor)-first(backColor)).toFloat()
-            }finally{bitmap.recycle()}
+            return try {visibleGap(bitmap)} finally {bitmap.recycle()}
         }
         /**
          * Rows between the top card and the selected one that are lighter than the cards on both sides: the page
@@ -1305,27 +1320,31 @@ class WalletUiTest {
          * edge. The selected card's own edge row is left out: drawn in the transition overlay between pixels, its
          * anti-aliased edge comes out a shade light whatever lies behind it.
          */
+        fun seams(bitmap:Bitmap):List<Int> {
+            fun light(y:Int)=bitmap.getPixel(x,y).let{
+                .3f*android.graphics.Color.red(it)+.59f*android.graphics.Color.green(it)+.11f*android.graphics.Color.blue(it)}
+            val column=0 until bitmap.height
+            val top=column.first{y->colors.any{near(bitmap.getPixel(x,y),it,12)}}
+            val bottom=column.first{near(bitmap.getPixel(x,it),selectedColor,12)}
+            return (top+3 until bottom-1).filter{light(it)>maxOf(light(it-3),light(it+3))+12f}.onEach{y->
+                android.util.Log.i("WalletSeamTest","top=$top selected=$bottom row=$y "+
+                    (y-6..y+6).joinToString{Integer.toHexString(bitmap.getPixel(x,it))})
+            }
+        }
         fun seams():List<Int> {
             val bitmap=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
-            try {
-                fun light(y:Int)=bitmap.getPixel(x,y).let{
-                    .3f*android.graphics.Color.red(it)+.59f*android.graphics.Color.green(it)+.11f*android.graphics.Color.blue(it)}
-                val column=0 until bitmap.height
-                val top=column.first{y->colors.any{near(bitmap.getPixel(x,y),it,12)}}
-                val bottom=column.first{near(bitmap.getPixel(x,it),selectedColor,12)}
-                return (top+3 until bottom-1).filter{light(it)>maxOf(light(it-3),light(it+3))+12f}.onEach{y->
-                    android.util.Log.i("WalletSeamTest","top=$top selected=$bottom row=$y "+
-                        (y-6..y+6).joinToString{Integer.toHexString(bitmap.getPixel(x,it))})
-                }
-            }finally{bitmap.recycle()}
+            return try {seams(bitmap)} finally {bitmap.recycle()}
         }
         assertEquals("No seams in the resting stack",emptyList<Int>(),seams())
         rule.mainClock.autoAdvance=false
         try {
             rule.onNodeWithTag("wallet-card-$selected",useUnmergedTree=true).performTouchInput{click(androidx.compose.ui.geometry.Offset(center.x,20f))}
             rule.mainClock.advanceTimeBy(128);save("wallet-selection-fold-128ms")
-            assertEquals("No light line between the folding cards",emptyList<Int>(),seams())
-            val folded=visibleGap()
+            val midFrame=rule.onNodeWithTag("wallet-scene").captureToImage().asAndroidBitmap()
+            val folded=try {
+                assertEquals("No light line between the folding cards",emptyList<Int>(),seams(midFrame))
+                visibleGap(midFrame)
+            }finally{midFrame.recycle()}
             assertTrue("Upper card lips must converge behind selection",folded>0f&&folded<originalGap*.85f)
             rule.mainClock.advanceTimeBy(1000)
         }finally{rule.mainClock.autoAdvance=true}
@@ -1569,6 +1588,7 @@ class WalletUiTest {
         rule.waitUntil(10000){overview.cards.value?.size==15&&overview.cache.peek(requireNotNull(last.imageKey))!=null}
         // This is checked before the user ever opens Wallet.
         rule.onNodeWithTag("wallet-stack").assertDoesNotExist()
+        rule.waitUntil(15000){rule.onAllNodesWithTag("nav-wallet").fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithTag("nav-wallet").performClick()
         rule.onNodeWithTag("wallet-stack").performScrollToIndex(4)
         val position=rule.runOnUiThread{overview.scroll.firstVisibleItemIndex to overview.scroll.firstVisibleItemScrollOffset}
@@ -1616,6 +1636,7 @@ class WalletUiTest {
         root();switchDemo(true)
         rule.waitUntil(10000){rule.onAllNodesWithTag("nav-wallet").fetchSemanticsNodes().isNotEmpty()}
         val cards=runBlocking{wallet.observeCards().first()}
+        rule.waitUntil(15000){rule.onAllNodesWithTag("nav-wallet").fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithTag("nav-wallet").performClick()
         rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithTag("wallet-stack").performScrollToIndex(cards.lastIndex-1)

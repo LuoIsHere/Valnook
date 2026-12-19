@@ -314,7 +314,7 @@ class BillStatsUiTest {
         rule.onNodeWithTag("bill-tag-stats-expense").assertTextEquals("30.00 CNY")
         rule.onNodeWithTag("bill-tag-stats-income").assertDoesNotExist()
         rule.onNodeWithTag("bill-tag-stats-scope-ALL").performClick()
-        rule.onNodeWithTag("ledger-month").assertDoesNotExist()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("ledger-month").fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithTag("bill-tag-stats-expense").assertTextEquals("30.00 CNY")
         rule.onNodeWithTag("bill-tag-stats-scope-YEAR").performClick()
         waitTag("ledger-year")

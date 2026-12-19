@@ -188,6 +188,7 @@ class NeutralMotionUiTest {
         runBlocking { DemoDataSeeder(graph, graph.clock).seed() }
         val position = runBlocking { graph.overview.snapshot() }.positions.first { it.holding_quantity_e8 > 0 }
         scene { ValnookRoot(sessions, webAdmin) }
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("nav-investments").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("nav-investments").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("investment-home").fetchSemanticsNodes().isNotEmpty() }
         val toggle = rule.onNodeWithTag("investment-account-toggle-${position.account_id}")

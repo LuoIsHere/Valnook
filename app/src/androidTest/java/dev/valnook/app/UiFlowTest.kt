@@ -263,6 +263,7 @@ class UiFlowTest {
         listOf("ACCOUNTS", "DEPOSITS", "INVESTMENTS").forEach { rule.onNodeWithTag("account-section-$it").assertExists() }
         open_account_edit()
         wait_text("编辑账户")
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("account-add-row").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("＋ 添加子账户").performScrollTo().performClick()
         rule.onNodeWithText("子账户名称").performScrollTo().performTextReplacement("人民币现金")
         rule.onNodeWithText("余额").performScrollTo().performTextReplacement("-1.00")
@@ -374,6 +375,7 @@ class UiFlowTest {
         }
         wait_text("合成账户 A")
         rule.onNodeWithTag("account-total-$account_id").performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("account-section-INVESTMENTS").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("account-section-INVESTMENTS").performClick()
         wait_text("合成投资")
         rule.onNodeWithText("合成投资").performClick()
@@ -600,6 +602,7 @@ class UiFlowTest {
         }
         wait_text("合成账户 A")
         rule.onNodeWithTag("account-total-$account_id").performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("account-section-INVESTMENTS").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("account-section-INVESTMENTS").performClick()
         wait_text("TINY")
         rule.onNodeWithText("0.00%").assertIsDisplayed()
@@ -628,6 +631,7 @@ class UiFlowTest {
         }
         wait_text("合成账户 A")
         rule.onNodeWithTag("account-total-$account_id").performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("account-section-INVESTMENTS").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("account-section-INVESTMENTS").performClick()
         wait_text("QQQ")
         rule.onAllNodesWithText("QQQ")[0].performClick()
@@ -1068,6 +1072,7 @@ class UiFlowTest {
         rule.onNodeWithTag("account-total-$account_id").performScrollTo().performClick()
         open_account_edit()
         wait_text("编辑账户")
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("account-add-row").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("＋ 添加子账户").performScrollTo().performClick()
         rule.onNode(hasText("信用") and isSelectable()).performClick()
         rule.onNodeWithText("子账户名称").performScrollTo().performTextReplacement("Visa 测试卡")
@@ -1126,6 +1131,7 @@ class UiFlowTest {
         listOf(other to "合成账户 B", account_id to "合成账户 A").forEach { (id, name) ->
             rule.onNodeWithTag("dividend-account").performClick()
             wait_text("派息到哪个账户")
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("instrument-account-pick-$id").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("instrument-account-pick-$id").performClick()
             rule.waitUntil(5000){rule.onAllNodesWithTag("instrument-account-picker").fetchSemanticsNodes().isEmpty()}
             rule.waitUntil(5000){rule.onAllNodes(hasTestTag("dividend-account") and hasContentDescription(name, substring = true)).fetchSemanticsNodes().isNotEmpty()}
@@ -1211,6 +1217,7 @@ class UiFlowTest {
         rule.onNodeWithTag("instrument-delete-confirm").assertIsEnabled().performClick()
         // Back where the instrument was opened from, with it gone.
         wait_text("合成无交易标的")
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("合成删除基金").fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithText("合成删除基金").assertDoesNotExist()
         runBlocking {
             assertEquals(balance,db.cash().cash_one(account_id,"CNY")!!.balance_minor)

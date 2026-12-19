@@ -108,7 +108,7 @@ class BillImagesScreenUiTest {
         rule.onNodeWithTag("bill-images-clear-confirm").assertTextEquals("清理").performClick()
         rule.waitUntil(5_000) { cleared.size == 1 }
         assertEquals(now.toEpochMilli() - 6 * 30L * 24 * 3600 * 1000, cleared.single())
-        rule.onNodeWithTag("bill-images-result").assertTextContains("2 张还没备份到 OneDrive", substring = true)
+        rule.onNodeWithTag("bill-images-result").assertTextContains("2 张尚未备份到 OneDrive", substring = true)
         // Also from OneDrive: the button says delete.
         rule.onNodeWithTag("bill-images-clear").performClick()
         rule.onNodeWithTag("bill-images-clear-all").performClick()

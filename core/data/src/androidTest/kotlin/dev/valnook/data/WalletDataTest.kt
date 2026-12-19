@@ -16,6 +16,7 @@ import dev.valnook.domain.repository.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -171,6 +172,9 @@ class WalletDataTest {
             manifest.put("dataSchemaVersion",6)
             val old=manifest.getJSONArray("requiredFeatures")
             manifest.put("requiredFeatures",JSONArray((0 until old.length()).map{old.getString(it)}.filter{it!="wallet-face-style-v1"}))
+            files["preferences/appearance.json"]=JSONObject(files.getValue("preferences/appearance.json")
+                .toString(Charsets.UTF_8)).apply{listOf("theme","liquidGlass","pageGlow","classicOnPowerSave",
+                "glassStrength","customGlass").forEach{remove(it)}}.toString().toByteArray()
         }
     }
     // Enough same-millisecond rows for several pages; the card limit has its own test.

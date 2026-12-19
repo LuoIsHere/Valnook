@@ -2,6 +2,7 @@ package dev.valnook.app
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -21,6 +22,24 @@ class StatisticsNavigationUiTest {
         rule.onNodeWithTag("navigation-expand").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("navigation-expand").fetchSemanticsNodes().isEmpty() }
         rule.waitForIdle()
+    }
+
+    private fun openSettings() {
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("nav-settings").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun clickSetting(matcher: SemanticsMatcher) {
+        val list = rule.onNodeWithTag("settings-list")
+        list.performScrollToNode(matcher)
+        val entry = rule.onNode(matcher)
+        val bars = rule.onAllNodesWithTag("navigation-capsule").fetchSemanticsNodes()
+        if (bars.isNotEmpty()) {
+            val under = entry.fetchSemanticsNode().boundsInRoot.bottom - bars.first().boundsInRoot.top
+            if (under > 0f) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, under + 16f) }
+        }
+        entry.performClick()
     }
     @Test fun defaultNavigationOpensThreeIndependentChartsAndSettingsEditor() {
         rule.waitUntil(5_000) {
@@ -74,22 +93,17 @@ class StatisticsNavigationUiTest {
         rule.onNodeWithTag("statistics-list").performScrollToNode(hasTestTag("statistics-investment_value"))
         rule.onNodeWithTag("statistics-investment_value").assertExists()
         openNavigation()
-        rule.onNodeWithTag("nav-settings").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodesWithText(rule.activity.getString(dev.valnook.feature.settings.R.string.settings_navigation))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText(rule.activity.getString(dev.valnook.feature.settings.R.string.settings_navigation))
-            .performScrollTo().performClick()
+        openSettings()
+        clickSetting(hasText(rule.activity.getString(dev.valnook.feature.settings.R.string.settings_navigation)))
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("navigation-row-statistics").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("navigation-row-statistics").assertExists()
         rule.onNodeWithTag("navigation-visible-settings").assertIsNotEnabled()
     }
 
     @Test fun backup_page_exposes_real_actions_and_demo_only_excel() {
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("nav-settings").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-backup-export").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("settings-backup-export").performScrollTo().performClick()
+        openSettings()
+        clickSetting(hasTestTag("settings-backup-export"))
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("backup-create").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("backup-create").assertExists()
         rule.onNodeWithTag("backup-restore").assertExists()
         rule.onNodeWithTag("backup-export-excel").assertExists()
@@ -97,16 +111,15 @@ class StatisticsNavigationUiTest {
         rule.onNodeWithTag("cloud-title-icon", useUnmergedTree = true).assertExists()
         rule.activity.onBackPressedDispatcher.onBackPressed()
         // The switch is further down the settings list, which only builds what is on screen.
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-backup-export").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("settings-demo-switch"))
-        rule.onNodeWithTag("settings-demo-switch").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() }
+        clickSetting(hasTestTag("settings-demo-switch"))
         rule.waitUntil(10_000) {
             rule.onAllNodesWithText(rule.activity.getString(dev.valnook.feature.settings.R.string.settings_demo_banner))
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("nav-settings").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-backup-export").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("settings-backup-export").performScrollTo().performClick()
+        openSettings()
+        clickSetting(hasTestTag("settings-backup-export"))
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("backup-export-excel").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("backup-export-excel").assertExists()
         rule.onNodeWithTag("backup-create").assertDoesNotExist()
         rule.onNodeWithTag("backup-restore").assertDoesNotExist()

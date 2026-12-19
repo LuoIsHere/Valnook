@@ -1,5 +1,6 @@
 package dev.valnook.app
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -31,12 +32,24 @@ class UnsavedLeaveUiTest {
     private fun openSettings() {
         rule.waitUntil(15_000) { rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("nav-settings").performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-backup-export").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun clickSetting(matcher: SemanticsMatcher) {
+        val list = rule.onNodeWithTag("settings-list")
+        list.performScrollToNode(matcher)
+        val entry = rule.onNode(matcher)
+        val bars = rule.onAllNodesWithTag("navigation-capsule").fetchSemanticsNodes()
+        if (bars.isNotEmpty()) {
+            val under = entry.fetchSemanticsNode().boundsInRoot.bottom - bars.first().boundsInRoot.top
+            if (under > 0f) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, under + 16f) }
+        }
+        entry.performClick()
     }
 
     private fun openNavigationPage() {
         openSettings()
-        rule.onNodeWithText(text(dev.valnook.feature.settings.R.string.settings_navigation)).performScrollTo().performClick()
+        clickSetting(hasText(text(dev.valnook.feature.settings.R.string.settings_navigation)))
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("navigation-row-statistics").fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -46,14 +59,14 @@ class UnsavedLeaveUiTest {
                 listOf(FxRate(Currency.of("USD"), Currency.of("CNY"), BigDecimal("6.66")))))
         }
         openSettings()
-        rule.onNodeWithText(text(dev.valnook.feature.settings.R.string.settings_exchange_rates)).performClick()
+        clickSetting(hasText(text(dev.valnook.feature.settings.R.string.settings_exchange_rates)))
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("fx-rate-0").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun toolbarBack() = rule.onNodeWithContentDescription(text(R.string.nav_back)).performClick()
     private fun systemBack() { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
     private fun prompt() = rule.onAllNodesWithTag("leave-discard").fetchSemanticsNodes().isNotEmpty()
-    private fun onSettingsPage() = rule.onAllNodesWithTag("settings-backup-export").fetchSemanticsNodes().isNotEmpty()
+    private fun onSettingsPage() = rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty()
 
     @Test fun navigation_page_asks_keeps_editing_then_discards() {
         openNavigationPage()
@@ -75,7 +88,7 @@ class UnsavedLeaveUiTest {
         assertEquals(before, settings().navigation)
 
         // The draft went with the page: opening it again starts from what is stored.
-        rule.onNodeWithText(text(dev.valnook.feature.settings.R.string.settings_navigation)).performScrollTo().performClick()
+        clickSetting(hasText(text(dev.valnook.feature.settings.R.string.settings_navigation)))
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("navigation-row-statistics").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("navigation-save").assertIsNotEnabled()
     }
@@ -83,8 +96,9 @@ class UnsavedLeaveUiTest {
     @Test fun ai_page_asks_on_leaving_with_changes_and_not_after_saving() {
         openSettings()
         val unchecked = rule.activity.getString(AiR.string.ai_summary_unchecked)
-        rule.onNodeWithTag("settings-ai").performScrollTo().assertTextContains(unchecked, substring = true)
-            .performClick()
+        rule.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-ai"))
+        rule.onNodeWithTag("settings-ai").assertTextContains(unchecked, substring = true)
+        clickSetting(hasTestTag("settings-ai"))
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("ai-base-url").fetchSemanticsNodes().isNotEmpty() }
         // A new setup has nothing filled in: the address and the model.
         rule.onNodeWithTag("ai-base-url").performTextReplacement("https://ai.example.test/v1")
@@ -125,7 +139,7 @@ class UnsavedLeaveUiTest {
         rule.waitUntil(10_000) { onSettingsPage() && !prompt() }
         assertEquals(BigDecimal("6.66"), settings().rates.single().rate)
 
-        rule.onNodeWithText(text(dev.valnook.feature.settings.R.string.settings_exchange_rates)).performClick()
+        clickSetting(hasText(text(dev.valnook.feature.settings.R.string.settings_exchange_rates)))
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("fx-rate-0").fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(field).assert(hasText("6.66"))
         rule.onNode(field).performTextReplacement("7.2")

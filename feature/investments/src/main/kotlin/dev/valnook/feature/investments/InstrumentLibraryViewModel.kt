@@ -24,5 +24,5 @@ class InstrumentLibraryViewModel(overview: OverviewRepository, investments: Inve
             .filterValues { positions -> positions.none { it.holding_quantity_e8 > 0 } }.keys
         InstrumentLibraryState.Ready(AssetValuation.instrumentSummaries(snapshot), types, soldOut) as InstrumentLibraryState
     }.flowOn(Dispatchers.Default).catch { emit(InstrumentLibraryState.Failed) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), InstrumentLibraryState.Loading)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, InstrumentLibraryState.Loading)
 }

@@ -1,6 +1,7 @@
 package dev.valnook.app
 
 import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.SavedStateHandle
@@ -47,7 +48,7 @@ class KeyboardInsetsUiTest {
                 sources.map { FxRate(it, Currency.of("CNY"), BigDecimal("1.5")) }))
         }
         openSettings()
-        rule.onNodeWithText(text(dev.valnook.feature.settings.R.string.settings_exchange_rates)).performClick()
+        clickSetting(hasText(text(dev.valnook.feature.settings.R.string.settings_exchange_rates)))
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("fx-rate-0").fetchSemanticsNodes().isNotEmpty() }
         val last = rule.onNodeWithTag("fx-rate-${sources.lastIndex}")
         last.performScrollTo().performClick()
@@ -61,9 +62,7 @@ class KeyboardInsetsUiTest {
     @Test fun clear_data_input_and_confirm_stay_above_the_keyboard() {
         openSettings()
         // The settings list is lazy and the danger zone sits below the fold.
-        val clear = text(dev.valnook.feature.settings.R.string.settings_clear_data)
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(clear))
-        rule.onNodeWithText(clear).performClick()
+        clickSetting(hasText(text(dev.valnook.feature.settings.R.string.settings_clear_data)))
         rule.waitUntil(10_000) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         val input = rule.onNode(hasSetTextAction())
         input.performClick()
@@ -95,7 +94,19 @@ class KeyboardInsetsUiTest {
     private fun openSettings() {
         rule.waitUntil(15_000) { rule.onAllNodesWithTag("nav-settings").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("nav-settings").performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-backup-export").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun clickSetting(matcher: SemanticsMatcher) {
+        val list = rule.onNodeWithTag("settings-list")
+        list.performScrollToNode(matcher)
+        val entry = rule.onNode(matcher)
+        val bars = rule.onAllNodesWithTag("navigation-capsule").fetchSemanticsNodes()
+        if (bars.isNotEmpty()) {
+            val under = entry.fetchSemanticsNode().boundsInRoot.bottom - bars.first().boundsInRoot.top
+            if (under > 0f) list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, under + 16f) }
+        }
+        entry.performClick()
     }
 
     private fun text(id: Int) = rule.activity.getString(id)

@@ -55,7 +55,7 @@ class NavigationCollapseUiTest {
 
     private fun openSettings() {
         rule.onNodeWithTag("nav-settings").performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-backup-export").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
     }
 
