@@ -180,9 +180,10 @@ internal fun RootTopBarActions(current: NavKey, walletDetail: Boolean, wallet: W
         }
         WalletKey, HiddenWalletKey -> if (!walletDetail) {
             val addCardDescription = walletAddLabel()
+            val canAdd = wallet?.canAdd != false
             IconButton({ wallet?.add?.invoke() }, Modifier.testTag("wallet-add").semantics {
                 contentDescription = addCardDescription
-            }) { AddIcon() }
+            }, enabled = canAdd) { AddIcon(enabled = canAdd) }
         } else {
             wallet?.flip?.let { flip ->
                 val description=if(wallet?.flipped==true)

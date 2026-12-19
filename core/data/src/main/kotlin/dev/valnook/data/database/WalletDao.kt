@@ -33,6 +33,7 @@ interface WalletDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertImage(image: WalletImageEntity)
     @Query("SELECT id,label,width,height,tint,added_at_ms FROM wallet_card_images ORDER BY added_at_ms DESC,id")
     fun observeFaces(): Flow<List<WalletFaceRow>>
+    @Query("SELECT COUNT(*) FROM wallet_cards") suspend fun cardCount(): Int
     @Query("SELECT COUNT(*) FROM wallet_card_images") suspend fun imageCount(): Int
     @Query("SELECT EXISTS(SELECT 1 FROM wallet_card_images WHERE id=:id)") suspend fun hasImage(id: String): Boolean
     @Query("SELECT COUNT(*) FROM wallet_cards WHERE image_key=:id") suspend fun imageUseCount(id: String): Int

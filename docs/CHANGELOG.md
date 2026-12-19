@@ -51,6 +51,7 @@
 ### Backups, architecture and fixes
 - Full backups now use data format 22 (schema 36). Backups created with 0.0.21 cannot be restored in 0.0.20 or earlier versions.
 - Fixed cloud backup failure and FX banners disappearing behind the app lock screen.
+- Raised the card face library limit to 150 faces, set the Wallet limit to 100 cards, switched the card face picker to lazy loading, and displayed both wallet card and face library counts on the Card face library page.
 - Updated cloud backup failure notices to show the actual reason for failure.
 - Fixed historical daily statistics not recalculating after the device time zone changed.
 - Split automatic exchange rates and the LAN web server out of `core:data` into `core:fx` and `core:webadmin`, and added `core:quote`, `core:update` and `feature:prices`.

@@ -85,7 +85,7 @@ class WalletDataTest {
         assertEquals(setOf(first.key),faces.keys);assertFalse(faces.getValue(first.key).inUse)
         wallet.deleteFace(first.key);assertTrue(wallet.observeFaces().first().isEmpty())
     }
-    @Test fun uploads_are_named_validated_unique_and_capped_at_fifty()=runBlocking {
+    @Test fun uploads_are_named_validated_unique_and_capped_at_limit()=runBlocking {
         val upload=image()
         expectFailure<IllegalArgumentException>{wallet.addFace("   ",upload)}
         expectDomainError(ErrorCode.FORMAT){wallet.addFace("Bad",upload.copy(key="0".repeat(64)))}
@@ -106,6 +106,21 @@ class WalletDataTest {
         val held=wallet.observeFaces().first().first{!it.inUse}.key
         wallet.save(card,1,"Card",null,held)
         assertEquals(WalletRules.MAX_FACES,wallet.observeFaces().first().size)
+    }
+    @Test fun cards_are_capped_at_limit_while_edits_and_deletions_still_work()=runBlocking {
+        repeat(WalletRules.MAX_CARDS){wallet.save(null,null,"Card $it",null,null)}
+        val saved=wallet.observeCards().first()
+        assertEquals(WalletRules.MAX_CARDS,saved.size)
+        val extraFace=image(color=0xff445566.toInt(),start=200)
+        expectDomainError(ErrorCode.WALLET_CARD_LIMIT){wallet.save(null,null,"Overflow",null,extraFace.key,extraFace)}
+        assertTrue(wallet.observeFaces().first().isEmpty())
+        val first=saved.first()
+        wallet.save(first.id,first.revision,"Renamed",null,null)
+        assertEquals("Renamed",wallet.observeCards().first().first{it.id==first.id}.name)
+        val updated=wallet.observeCards().first().first{it.id==first.id}
+        wallet.delete(updated.id,updated.revision)
+        wallet.save(null,null,"Replacement",null,null)
+        assertEquals(WalletRules.MAX_CARDS,wallet.observeCards().first().size)
     }
     @Test fun deleting_bound_account_preserves_cards_without_changing_other_accounts()=runBlocking {
         val account=commands.testAccount("A");commands.execute(SetCashBalance(testOperationId(),account,"USD",100,null))

@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +56,8 @@ sealed interface WalletFaceNotice {
 class WalletFaceLibraryViewModel(private val repository: WalletRepository) : ViewModel() {
     private val mutableFaces=MutableStateFlow<List<WalletFace>?>(null)
     val faces=mutableFaces.asStateFlow()
+    private val mutableCardCount=MutableStateFlow(0)
+    val cardCount=mutableCardCount.asStateFlow()
     val failed=MutableStateFlow(false)
     val busy=MutableStateFlow(false)
     val notice=MutableStateFlow<WalletFaceNotice?>(null)
@@ -65,8 +68,9 @@ class WalletFaceLibraryViewModel(private val repository: WalletRepository) : Vie
 
     init {
         viewModelScope.launch {
-            repository.observeFaces().retryWhen { _, _ -> failed.value=true; delay(1500); true }
-                .collect { mutableFaces.value=it; failed.value=false }
+            combine(repository.observeFaces(),repository.observeCards()) { faces,cards -> faces to cards.size }
+                .retryWhen { _, _ -> failed.value=true; delay(1500); true }
+                .collect { (faces,count) -> mutableCardCount.value=count; mutableFaces.value=faces; failed.value=false }
         }
     }
 
@@ -112,6 +116,7 @@ data class WalletFaceLibraryToolbar(val enabled: Boolean, val add: () -> Unit)
 @Composable fun WalletFaceLibraryScreen(vm: WalletFaceLibraryViewModel, cache: WalletImageCache,
     onToolbarChange: (WalletFaceLibraryToolbar?) -> Unit = {}) {
     val faces by vm.faces.collectAsStateWithLifecycle()
+    val cardCount by vm.cardCount.collectAsStateWithLifecycle()
     val failed by vm.failed.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
@@ -146,8 +151,13 @@ data class WalletFaceLibraryToolbar(val enabled: Boolean, val add: () -> Unit)
         // must meet, so items space themselves (see glassCardItems).
         val gap=Space.sm
         item("hint") {
-            Text(stringResource(R.string.wallet_card_faces_stay_here_after)+" ${list.size} / ${WalletRules.MAX_FACES}",
-                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement=Arrangement.spacedBy(Space.xs)) {
+                Text(stringResource(R.string.wallet_card_faces_stay_here_after),
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.wallet_library_counts,cardCount,WalletRules.MAX_CARDS,list.size,WalletRules.MAX_FACES),
+                    Modifier.testTag("wallet-face-library-counts"),
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         notice?.let { item("notice") { Box(Modifier.padding(top=gap)) { FaceNotice(it) } } }
         if(full) item("full") { Box(Modifier.padding(top=gap)) { HintMessage(faceErrorText(ErrorCode.WALLET_FACE_LIBRARY_FULL)) } }
@@ -237,8 +247,8 @@ data class WalletFaceLibraryToolbar(val enabled: Boolean, val add: () -> Unit)
                 faces==null -> CircularProgressIndicator()
                 faces.isEmpty() -> Text(stringResource(R.string.wallet_no_card_faces_yet_faces),
                     style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                else -> Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())) {
-                    faces.forEach { face->
+                else -> LazyColumn(Modifier.weight(1f,fill=false).testTag("wallet-face-picker-list")) {
+                    items(faces,key={it.key}) { face->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .clickable(role=Role.Button){onPick(face)}.padding(vertical=Space.sm).testTag("wallet-face-pick-${face.key}"),
                             verticalAlignment=Alignment.CenterVertically) {

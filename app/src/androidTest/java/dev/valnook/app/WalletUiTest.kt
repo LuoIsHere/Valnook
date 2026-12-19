@@ -28,6 +28,7 @@ import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.domain.model.WalletFaceBackground
 import dev.valnook.domain.model.WalletFaceGeometry
 import dev.valnook.domain.model.WalletFaceStyle
+import dev.valnook.domain.model.WalletRules
 import dev.valnook.domain.repository.*
 import dev.valnook.feature.wallet.*
 import javax.inject.Inject
@@ -1146,6 +1147,8 @@ class WalletUiTest {
                     Box(Modifier.weight(1f)){WalletFaceLibraryScreen(vm,WalletImageCache(wallet)){toolbar=it}}}
             }}}}
             rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-face-$usedKey").fetchSemanticsNodes().isNotEmpty()}
+            rule.onNodeWithTag("wallet-face-library-counts").assertTextContains("1 / ${WalletRules.MAX_CARDS}",substring=true)
+                .assertTextContains("1 / ${WalletRules.MAX_FACES}",substring=true)
             rule.onNodeWithTag("wallet-face-delete-$usedKey").assertIsNotEnabled()
             rule.onNodeWithTag("wallet-face-add").performClick()
             rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-crop").fetchSemanticsNodes().isNotEmpty()}
@@ -1161,6 +1164,8 @@ class WalletUiTest {
             assertEquals(listOf("Daily card"),runBlocking{wallet.observeFaces().first()}.single{it.key==usedKey}.cardNames)
             rule.waitUntil(10000){rule.onAllNodesWithTag("wallet-face-name").fetchSemanticsNodes().isEmpty()}
             rule.onNodeWithTag("wallet-face-${added.key}").assertExists()
+            rule.onNodeWithTag("wallet-face-library-counts").assertTextContains("1 / ${WalletRules.MAX_CARDS}",substring=true)
+                .assertTextContains("2 / ${WalletRules.MAX_FACES}",substring=true)
             save("wallet-face-library")
             rule.onNodeWithTag("wallet-face-export-${added.key}").performClick()
             rule.waitUntil(10000){exported.length()>0L&&!vm.busy.value}

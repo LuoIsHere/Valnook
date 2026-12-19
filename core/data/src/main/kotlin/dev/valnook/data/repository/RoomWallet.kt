@@ -26,6 +26,7 @@ class RoomWallet(private val db: ValnookDatabase, private val clock: Clock) : Wa
             if (cashAccountId != null && db.cash().cashAccount(cashAccountId) == null) throw DomainException(ErrorCode.NOT_FOUND)
             val old = id?.let { db.wallet().card(it) ?: throw DomainException(ErrorCode.NOT_FOUND) }
             if (old != null && old.revision != expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
+            if (old == null && db.wallet().cardCount() >= WalletRules.MAX_CARDS) throw DomainException(ErrorCode.WALLET_CARD_LIMIT)
             val now = clock.millis()
             // A new face joins the library named after the card; a face already there keeps its name and time.
             if (image != null) {
@@ -53,8 +54,9 @@ class RoomWallet(private val db: ValnookDatabase, private val clock: Clock) : Wa
         check(db.audit().advanceGeneration(clock.millis()) == 1)
     }
     override fun observeFaces() = combine(db.wallet().observeFaces(), db.wallet().observeCards()) { faces, cards ->
-        faces.map { face -> WalletFace(face.id,face.label,face.width,face.height,face.tint,face.added_at_ms,
-            cards.filter { it.image_key == face.id }.map { it.name }) }
+        val byFace = cards.groupBy { it.image_key }
+        faces.map { face -> WalletFace(face.id, face.label, face.width, face.height, face.tint, face.added_at_ms,
+            byFace[face.id].orEmpty().map { it.name }) }
     }
     override suspend fun addFace(label: String, image: WalletImage) {
         val cleanLabel = WalletRules.name(label)

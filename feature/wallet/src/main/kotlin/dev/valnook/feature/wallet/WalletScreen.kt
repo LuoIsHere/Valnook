@@ -61,7 +61,8 @@ import kotlinx.coroutines.CoroutineStart
 data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,val add:()->Unit,val edit:()->Unit,val delete:()->Unit,val enabled:Boolean,val scrolled:Boolean,
     val flip:(()->Unit)?=null,val flipped:Boolean=false,val flipLoading:Boolean=false,
     /** False once the card starts returning, so the navigation bar comes back with it rather than after it. */
-    val navigationHidden:Boolean=detail)
+    val navigationHidden:Boolean=detail,
+    val canAdd:Boolean=true)
 
 @Composable fun WalletScreen(vm:WalletViewModel,onToolbar:(WalletToolbar?)->Unit,
     onEntry:(Long,Long,Long)->Unit,onBalance:(Long,Long)->Unit,cashSlots:WalletCashSlots,
@@ -115,13 +116,13 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
     val toolbarTitle=if(selected!=null) collapsedTitle?:current?.name?:title else title
     val scrolled=if(selected==null||returning)overviewScrolled else detailScrolled
     val latestReturn by rememberUpdatedState(returnToOverview)
-    DisposableEffect(vm,toolbarTitle,selected,current?.revision,busy,scrolled,returning,preparingReturn,motion.ready,
+    DisposableEffect(vm,toolbarTitle,selected,current?.revision,cards?.size,busy,scrolled,returning,preparingReturn,motion.ready,
         privateState.editing,privateState.loading,privateState.desiredBack) {
         onToolbar(WalletToolbar(toolbarTitle,selected!=null,{latestReturn()},{vm.edit()},
             {privateScope.launch { privateState.front();vm.currentCard?.let{vm.edit(it)} }},{deleting=vm.selected.value},
             !busy&&!returning&&!preparingReturn&&motion.ready&&!privateState.editing,scrolled,
             if(privateState.available)privateState::flip else null,privateState.desiredBack,privateState.loading,
-            selected!=null&&!returning))
+            selected!=null&&!returning,canAdd=(cards?.size?:0)<WalletRules.MAX_CARDS))
         onDispose{onToolbar(null)}
     }
     BackHandler(selected!=null && draft==null&&!privateState.editing){returnToOverview()}

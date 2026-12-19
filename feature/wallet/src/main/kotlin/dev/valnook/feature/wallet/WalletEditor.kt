@@ -77,8 +77,11 @@ import kotlinx.coroutines.*
             }
             if(value.boundId!=null&&cards.orEmpty().any{it.id!=value.id&&it.boundCashAccountId==value.boundId})
                 Text(stringResource(R.string.wallet_these_cards_show_all_records),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            if(error) HintMessage(if(failure==ErrorCode.WALLET_FACE_LIBRARY_FULL)faceErrorText(failure)
-                else stringResource(R.string.wallet_could_not_save_your_draft),isError=true)
+            if(error) HintMessage(when(failure) {
+                ErrorCode.WALLET_FACE_LIBRARY_FULL -> faceErrorText(failure)
+                ErrorCode.WALLET_CARD_LIMIT -> stringResource(R.string.wallet_card_limit_reached,WalletRules.MAX_CARDS)
+                else -> stringResource(R.string.wallet_could_not_save_your_draft)
+            },isError=true)
         } }
     }
     if(choosing)AnimatedGlassDialog(true,{choosing=false}) {

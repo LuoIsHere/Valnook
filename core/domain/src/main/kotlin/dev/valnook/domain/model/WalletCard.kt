@@ -22,8 +22,10 @@ object WalletRules {
     const val MAX_INPUT_BYTES = 20 * 1024 * 1024
     const val MAX_PIXELS = 40_000_000L
     const val MAX_EDGE = 1600
+    /** Cards the wallet holds; only adding a new card is refused at the limit. */
+    const val MAX_CARDS = 100
     /** Faces the library holds; only adding a new face is refused at the limit. */
-    const val MAX_FACES = 50
+    const val MAX_FACES = 150
     fun name(value: String): String = value.trim().also {
         require(it.codePointCount(0, it.length) in 1..40)
     }
