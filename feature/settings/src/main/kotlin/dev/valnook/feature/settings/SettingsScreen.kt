@@ -137,6 +137,8 @@ fun SettingsHome(
     /** Settings → Recurring bills; null hides the entry (no bills in this data). */
     onRecurringBills: (() -> Unit)? = null,
     recurringBillsSummary: String = "",
+    /** Settings → Reminders; null hides the entry. */
+    onReminders: (() -> Unit)? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var appearancePicker by rememberSaveable { mutableStateOf<String?>(null) }
@@ -208,6 +210,11 @@ fun SettingsHome(
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
                 SettingEntry(stringResource(R.string.settings_recurring_bills), recurringBillsSummary,
                     onRecurringBills, Modifier.testTag("settings-recurring-bills"))
+            }
+            if (onReminders != null) {
+                HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
+                SettingEntry(stringResource(R.string.settings_reminders), "",
+                    onReminders, Modifier.testTag("settings-reminders"))
             }
             if (onReimbursements != null) {
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))

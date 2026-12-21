@@ -44,4 +44,29 @@
     <string name="calendar_empty_day">Nothing scheduled for this day</string>
     <string name="calendar_load_failed">Could not load calendar data.</string>
     <string name="calendar_today_tag">Today</string>
+    <string name="reminders_enable">Enable reminders</string>
+    <string name="reminders_hide_details">Hide amounts and details in notifications</string>
+    <string name="reminders_daily_time">Daily reminder time</string>
+    <string name="reminders_permission_off">Notification permission is off. Turn it on in system settings.</string>
+    <string name="reminders_open_system_settings">Open system settings</string>
+    <string name="reminders_battery_hint">Power-saving settings on some devices may delay reminders. If they arrive late or do not show, allow background running in system settings.</string>
+    <string name="reminders_app_settings">App settings</string>
+    <string name="reminders_demo_notice">Reminders are off in demo mode.</string>
+    <string name="reminders_credit_due">Credit card due dates</string>
+    <string name="reminders_credit_statement">Credit card statements</string>
+    <string name="reminders_credit_statement_hint">Same day only; skipped when cycle spending is zero.</string>
+    <string name="reminders_credit_temp_limit">Temporary limit expiry</string>
+    <string name="reminders_recurring">Recurring bills</string>
+    <string name="reminders_deposits">Maturing deposits</string>
+    <string name="reminders_skip_paid_off">Skip when paid off</string>
+    <string name="reminders_offset_same_day">Same day</string>
+    <plurals name="reminders_offset_days_before">
+        <item quantity="one">%1$d day before</item>
+        <item quantity="other">%1$d days before</item>
+    </plurals>
+    <plurals name="reminders_preview_masked">
+        <item quantity="one">%1$d credit card due tomorrow</item>
+        <item quantity="other">%1$d credit cards due tomorrow</item>
+    </plurals>
+    <string name="reminders_preview_detailed">Example Card due tomorrow, 1,200.00 remaining</string>
 </resources>

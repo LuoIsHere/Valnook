@@ -168,6 +168,7 @@ fun ValnookRoot(
     launchRequests: LaunchRequests = remember { LaunchRequests() },
     /** The release notes after an update and checking for updates; without it neither is offered (tests of other parts). */
     updates: AppUpdates? = null,
+    onReminderScheduleChanged: () -> Unit = {},
     onExit: () -> Unit = {}
 ) {
     val active by sessions.session.collectAsState()
@@ -203,7 +204,7 @@ fun ValnookRoot(
                         // Pages asked for from outside the session's navigation, such as by a notice below.
                         val pageRequests = remember(active.id) { MutableStateFlow<NavKey?>(null) }
                         SessionRoot(active, loadedSettings, sessions, webAdmin, appearance, onAppearanceChange, launchRequests,
-                            pageRequests, updates, onExit)
+                            pageRequests, updates, onReminderScheduleChanged, onExit)
                         val fxNotice by remember(active.id) { active.graph.fxSync.observeNotice() }
                             .collectAsStateWithLifecycle(null)
                         val quoteNotice by remember(active.id) { active.graph.quoteSync.observeNotice() }
@@ -279,6 +280,7 @@ private fun SessionRoot(
     launchRequests: LaunchRequests,
     pageRequests: MutableStateFlow<NavKey?>,
     updates: AppUpdates?,
+    onReminderScheduleChanged: () -> Unit,
     onExit: () -> Unit
 ) {
     val graph = active.graph
@@ -565,9 +567,16 @@ private fun SessionRoot(
                         { if (walletDetail) walletToolbar?.back?.invoke() else toolbarBack() })
                 }
             }, actions = {
+                val reminderPrefs = remember(appContext) { dev.valnook.app.reminder.DeviceReminderPreferences.of(appContext) }
+                val reminderSettings by reminderPrefs.settings.collectAsStateWithLifecycle()
+                val hasPostNotifications = androidx.core.content.ContextCompat.checkSelfPermission(
+                    appContext, android.Manifest.permission.POST_NOTIFICATIONS,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                val reminderAttention = active.mode != DataMode.DEMO && reminderSettings.enabled && !hasPostNotifications
                 RootTopBarActions(current, walletShowingDetail, walletToolbar, navigationToolbar, fxToolbar, toolbars, open,
                     onDeleteAccount = { account, cash -> deleteTarget = account to cash },
-                    onDeleteInstrument = { instrumentDeleteTarget = it }, reducedMotion = reducedMotion)
+                    onDeleteInstrument = { instrumentDeleteTarget = it }, reducedMotion = reducedMotion,
+                    reminderAttention = reminderAttention)
             }, scrollBehavior = toolbarScrollBehavior)
             }
         }) { padding ->
@@ -655,7 +664,9 @@ private fun SessionRoot(
                             entry<HiddenCalendarKey> { key ->
                                 CalendarRoute(graph, key.initialEpochDay, toolbars.onCalendar, open)
                             }
-                            entry<ReminderSettingsKey> { dev.valnook.designsystem.PageMessage(stringResource(R.string.title_reminders)) }
+                            entry<ReminderSettingsKey> {
+                                ReminderSettingsRoute(active.mode == DataMode.DEMO, onReminderScheduleChanged)
+                            }
                             entry<SettingsKey> {
                                 val vm = pageViewModel {
                                     SettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle(), graph.fxSync)
@@ -729,7 +740,8 @@ private fun SessionRoot(
                                     encryptionSummary = encryptionState?.let { encryptionSummaryText(it) }.orEmpty(),
                                     onLedgerTimeZone = { open(LedgerTimeZoneSettingsKey) },
                                     onRecurringBills = if (bills != null && graph.recurring != null) ({ open(RecurringBillsKey) }) else null,
-                                    recurringBillsSummary = recurringSummary)
+                                    recurringBillsSummary = recurringSummary,
+                                    onReminders = { open(ReminderSettingsKey) })
                             }
                             aiEntries(graph, open, pop, appContext, toolbars, { aiGuideFill }, { aiGuideFill = it },
                                 { aiDirty = it })

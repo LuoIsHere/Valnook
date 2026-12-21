@@ -42,4 +42,27 @@
     <string name="calendar_empty_day">当日无记录或日程</string>
     <string name="calendar_load_failed">日历数据加载失败。</string>
     <string name="calendar_today_tag">今天</string>
+    <string name="reminders_enable">开启提醒通知</string>
+    <string name="reminders_hide_details">隐藏通知中的金额与明细</string>
+    <string name="reminders_daily_time">每日提醒时间</string>
+    <string name="reminders_permission_off">未获得通知权限，请在系统设置中开启。</string>
+    <string name="reminders_open_system_settings">前往系统设置</string>
+    <string name="reminders_battery_hint">部分设备的省电策略可能会延迟提醒。如未按时收到，可在系统设置中允许后台运行。</string>
+    <string name="reminders_app_settings">应用设置</string>
+    <string name="reminders_demo_notice">演示模式不发送通知。</string>
+    <string name="reminders_credit_due">信用卡还款日</string>
+    <string name="reminders_credit_statement">信用卡出账日</string>
+    <string name="reminders_credit_statement_hint">仅当天提醒，本期无消费时跳过。</string>
+    <string name="reminders_credit_temp_limit">信用卡临额到期</string>
+    <string name="reminders_recurring">周期账单到期</string>
+    <string name="reminders_deposits">定期存单到期</string>
+    <string name="reminders_skip_paid_off">已还清不再提醒</string>
+    <string name="reminders_offset_same_day">当天</string>
+    <plurals name="reminders_offset_days_before">
+        <item quantity="other">提前 %1$d 天</item>
+    </plurals>
+    <plurals name="reminders_preview_masked">
+        <item quantity="other">明日有 %1$d 张信用卡到期还款</item>
+    </plurals>
+    <string name="reminders_preview_detailed">示例卡 明日到期还款，待还 1,200.00</string>
 </resources>
