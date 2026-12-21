@@ -63,6 +63,8 @@ internal class BillCommandHandler(
         val entity = resolved.entity.copy(
             id = old?.id ?: 0,
             operation_id = old?.operation_id ?: command.operation_id,
+            recurring_id = old?.recurring_id,
+            recurring_index = old?.recurring_index,
             reimburse_state = BillSettlement.state(resolved.entity.reimbursable,
                 old?.reimburse_state == ReimburseState.WAIVED.name, resolved.entity.amount_minor - resolved.entity.discount_minor,
                 refunded, reimbursed).name,
@@ -92,6 +94,37 @@ internal class BillCommandHandler(
             entity.sub_category_id?.let { dao.rememberAccount(it, entity.cash_account_id) }
         }
         return OperationResult("BILL", id)
+    }
+
+    /** Inserts a bill produced by a recurring bill, tagging its source and moving its cash legs. */
+    suspend fun insertFromRecurring(
+        operationId: String,
+        draft: BillDraft,
+        recurringId: Long,
+        recurringIndex: Int,
+        now: Long,
+    ): Long {
+        val resolved = resolve(draft)
+        val entity = resolved.entity.copy(
+            operation_id = operationId,
+            recurring_id = recurringId,
+            recurring_index = recurringIndex,
+            reimburse_state = BillSettlement.state(
+                resolved.entity.reimbursable,
+                waived = false,
+                resolved.entity.amount_minor - resolved.entity.discount_minor,
+                refundedMinor = 0,
+                reimbursedMinor = 0,
+            ).name,
+            revision = 1,
+            created_at_ms = now,
+            updated_at_ms = now,
+        )
+        val id = dao.insertBill(entity)
+        draft.tagIds?.let { tags.write(entity.copy(id = id), it) }
+        fault(TransactionPoint.AFTER_BUSINESS)
+        syncLegs(id, operationId, operationId, resolved.legs, entity.occurred_at_ms, now, "BILL")
+        return id
     }
 
     private suspend fun delete(command: DeleteBill, now: Long, released: MutableSet<String>): OperationResult {
@@ -498,22 +531,40 @@ internal class BillCommandHandler(
         val column = if (old.parent_id == null) "category_id" else "sub_category_id"
         val sql = db.openHelper.writableDatabase
         val bills = dao.billsOnCategory(old.id)
+        val recurringCount = db.recurring().categoryUsage(old.id)
+        var targetCategoryId: Long? = null
+        var targetSubId: Long? = null
         when {
             command.deleteBills -> {
                 if (command.moveToCategoryId != null) throw DomainException(ErrorCode.FORMAT)
                 val title = BillRules.note(command.billTitle)
                 bills.forEach { retire(it, it.note.ifBlank { title }, now, released) }
             }
-            bills.isNotEmpty() -> {
+            bills.isNotEmpty() || recurringCount > 0 -> {
                 val target = dao.category(command.moveToCategoryId ?: throw DomainException(ErrorCode.FORMAT))
                     ?: throw DomainException(ErrorCode.NOT_FOUND)
                 if (target.kind != old.kind || target.id == old.id) throw DomainException(ErrorCode.FORMAT)
                 val (category, sub) = if (target.parent_id == null) target.id to null else target.parent_id to target.id
-                // Refunds and reimbursements carry their bill's category, so they move with it.
-                sql.execSQL("""UPDATE bill_entries SET category_id=?,sub_category_id=?,revision=revision+1,updated_at_ms=?
-                    WHERE is_deleted=0 AND $column=?""", arrayOf(category, sub, now, old.id))
+                targetCategoryId = category
+                targetSubId = sub
+                if (bills.isNotEmpty()) {
+                    // Refunds and reimbursements carry their bill's category, so they move with it.
+                    sql.execSQL("""UPDATE bill_entries SET category_id=?,sub_category_id=?,revision=revision+1,updated_at_ms=?
+                        WHERE is_deleted=0 AND $column=?""", arrayOf(category, sub, now, old.id))
+                }
             }
             command.moveToCategoryId != null -> throw DomainException(ErrorCode.FORMAT)
+        }
+        if (recurringCount > 0) {
+            RecurringBillCommandHandler.onCategoryDeleted(
+                db = db,
+                oldCategoryId = old.id,
+                oldKind = old.kind,
+                deleteBills = command.deleteBills,
+                targetCategoryId = targetCategoryId,
+                targetSubId = targetSubId,
+                now = now,
+            )
         }
         // Bills deleted before still name the category; they are filed under the kind's catch-all, which always stays.
         if (dao.categoryReferences(old.id) > 0) {

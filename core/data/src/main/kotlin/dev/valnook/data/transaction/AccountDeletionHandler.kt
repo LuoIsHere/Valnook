@@ -23,6 +23,7 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
             ?: throw DomainException(ErrorCode.NOT_FOUND) }
         val transfers = releasedCards(if (cashId == null) db.cash().accountIds(accountId) else listOf(cashId))
             .map { it.second }
+        val cashIds = if (cashId == null) db.cash().accountIds(accountId) else listOf(cashId)
         val value = AccountDeletionPreview(UUID.randomUUID().toString(),
             random.nextInt(1_000_000).toString().padStart(6, '0'), accountId, cashId,
             cash?.name ?: parent.name, cash?.revision ?: parent.revision, cash?.currency_code, cash?.balance_minor,
@@ -30,7 +31,8 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
             if (cashId == null) deletions.accountEntryCount(accountId) else deletions.subAccountEntryCount(cashId),
             if (cashId == null) deletions.accountDepositCount(accountId) else deletions.subAccountDepositCount(cashId),
             if (cashId == null) deletions.accountTradeCount(accountId) else deletions.subAccountTradeCount(cashId), transfers,
-            keptBills(if (cashId == null) db.cash().accountIds(accountId) else listOf(cashId)))
+            keptBills(cashIds),
+            affectedRecurringCount(cashIds))
         pending.entries.removeAll { it.value.expires <= clock.millis() }
         while (pending.size >= 32) pending.remove(pending.keys.first())
         pending[value.ticket] = Pending(value, db.audit().generation(), clock.millis() + 300_000)
@@ -54,6 +56,7 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
             ?: throw DomainException(ErrorCode.NOT_FOUND)
         if (row.revision != command.expectedRevision) throw DomainException(ErrorCode.STALE_BALANCE)
         keepBills(listOf(id), now)
+        pauseAndUnlinkRecurring(listOf(id), now)
         releaseCards(listOf(id), now)
         deletions.touchPositionsTradedFrom(id, now)
         deletions.unlinkTrades(id, now)
@@ -77,9 +80,12 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
         val id = command.accountId
         val parent = db.accounts().account(id) ?: throw DomainException(ErrorCode.NOT_FOUND)
         if (parent.revision != command.expectedRevision) throw DomainException(ErrorCode.STALE_RECORD)
-        keepBills(db.cash().accountIds(id), clock.millis())
+        val cashIds = db.cash().accountIds(id)
+        val now = clock.millis()
+        keepBills(cashIds, now)
+        pauseAndUnlinkRecurring(cashIds, now)
         // Before its profiles go: a card elsewhere sharing one of their limits would otherwise block the deletion.
-        releaseCards(db.cash().accountIds(id), clock.millis())
+        releaseCards(cashIds, now)
         // Keep global instrument/type/price events and events shared with other accounts.
         deletions.deleteAccountEvents(id)
         deletions.deleteAccountEventLinks(id)
@@ -179,5 +185,32 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
             if (next.is_deleted) bills.deleteTagLinks(bill.id)
         }
         bills.forgetAccounts(cashIds)
+    }
+
+    private suspend fun affectedRecurringCount(cashIds: List<Long>): Int = if (cashIds.isEmpty()) 0 else
+        db.recurring().onAccounts(cashIds).count { it.state != RecurringState.ENDED.name }
+
+    /**
+     * Unlinks deleted sub-accounts from all recurring bills (including ENDED, to satisfy FK RESTRICT).
+     * Only ACTIVE and PAUSED items switch to PAUSED / ACCOUNT_DELETED.
+     */
+    private suspend fun pauseAndUnlinkRecurring(cashIds: List<Long>, now: Long) {
+        if (cashIds.isEmpty()) return
+        val recurring = db.recurring()
+        recurring.onAccounts(cashIds).forEach { row ->
+            val fromGone = row.cash_account_id in cashIds
+            val toGone = row.to_cash_account_id in cashIds
+            val ended = row.state == RecurringState.ENDED.name
+            val next = row.copy(
+                cash_account_id = if (fromGone) null else row.cash_account_id,
+                to_cash_account_id = if (toGone) null else row.to_cash_account_id,
+                state = if (ended) row.state else RecurringState.PAUSED.name,
+                pause_reason = if (ended) null else RecurringPauseReason.ACCOUNT_DELETED.name,
+                last_error = null,
+                revision = row.revision + 1,
+                updated_at_ms = now,
+            )
+            check(recurring.update(next) == 1)
+        }
     }
 }

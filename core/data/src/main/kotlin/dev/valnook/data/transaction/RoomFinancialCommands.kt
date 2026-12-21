@@ -26,6 +26,7 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
     private val audit = AuditRecorder(db, clock)
     private val deletion = AccountDeletionHandler(db, clock, fault)
     private val bills = BillCommandHandler(db, cash, fault, images?.let { store -> store::describe })
+    private val recurring = RecurringBillCommandHandler(db, clock, bills, fault)
     override suspend fun previewAccountDeletion(accountId: Long, balanceAccountId: Long?) =
         db.withTransaction { deletion.preview(accountId, balanceAccountId) }
     override suspend fun cancelAccountDeletion(ticket: String) = db.withTransaction { deletion.cancel(ticket) }
@@ -98,6 +99,7 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
                 is DeleteInvestmentTrade -> positions.delete(command, now)
                 is AccountGroupCommand -> groups.execute(command, now)
                 is BillCommand -> bills.execute(command, now, released)
+                is RecurringBillCommand -> recurring.execute(command, now)
             }
             fault(TransactionPoint.BEFORE_RECEIPT)
             invalidatedDay?.let { db.statistics().invalidate(it) }
@@ -124,7 +126,9 @@ class RoomFinancialCommands(private val db: ValnookDatabase, private val clock: 
             // Categories and favourites change no balance.
             // Bills deleted with their category leave their cash where it is.
             is SaveBillCategory, is SetBillCategoryHidden, is ReorderBillCategories, is DeleteBillCategory,
-            is SaveBillFavorites, is BillTagCommand -> null
+            is SaveBillFavorites, is BillTagCommand,
+            is SaveRecurringBill, is SetRecurringBillState, is DeleteRecurringBill -> null
+            is RunRecurringBill -> day(command.billDraft.occurredAtMs).coerceAtLeast(baseline)
             is SaveBill -> {
                 val old = command.billId?.let { db.bills().bill(it) }?.occurred_at_ms?.let(::day)
                 listOfNotNull(old, day(command.draft.occurredAtMs)).min().coerceAtLeast(baseline)

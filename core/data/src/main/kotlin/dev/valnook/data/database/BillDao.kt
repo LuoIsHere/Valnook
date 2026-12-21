@@ -57,8 +57,10 @@ internal const val BILL_ROWS = """SELECT b.*,
         (SELECT COALESCE(SUM(c.amount_minor),0) FROM bill_entries c WHERE c.parent_id=b.id AND c.is_deleted=0 AND c.type='REIMBURSEMENT') AS reimbursed_minor,
         p.note AS parent_note,
         (SELECT COUNT(*) FROM bill_attachments a WHERE a.bill_id=b.id) AS image_count,
-        (SELECT GROUP_CONCAT(l.tag_id) FROM bill_tag_links l WHERE l.bill_id=COALESCE(b.parent_id,b.id)) AS tag_ids
-        FROM bill_entries b LEFT JOIN bill_entries p ON p.id=b.parent_id"""
+        (SELECT GROUP_CONCAT(l.tag_id) FROM bill_tag_links l WHERE l.bill_id=COALESCE(b.parent_id,b.id)) AS tag_ids,
+        r.name AS recurring_name
+        FROM bill_entries b LEFT JOIN bill_entries p ON p.id=b.parent_id
+        LEFT JOIN recurring_bills r ON r.id=b.recurring_id"""
 
 /** A bill with what came back for it so far (in its own currency) and, for a refund or reimbursement, its bill's note. */
 data class BillRow(
@@ -69,6 +71,7 @@ data class BillRow(
     val image_count: Long,
     /** Its tag ids joined by commas in no particular order, or null without any. */
     val tag_ids: String?,
+    val recurring_name: String? = null,
 )
 
 /** How many bills still in place have the tag [tag_id]. */

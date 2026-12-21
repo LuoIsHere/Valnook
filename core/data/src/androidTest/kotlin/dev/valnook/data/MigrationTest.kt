@@ -1202,8 +1202,8 @@ class MigrationTest {
     @Test fun released_installs_reach_the_current_schema_with_manual_rates_unchanged(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val chains = mapOf(
-            17 to arrayOf(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37),
-            18 to arrayOf(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37))
+            17 to arrayOf(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38),
+            18 to arrayOf(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38))
         chains.forEach { (version, migrations) ->
             val name = "migration-fx-v$version-${UUID.randomUUID()}.db"
             try {
@@ -1238,6 +1238,43 @@ class MigrationTest {
                     assertEquals(2L, it.getLong(1))
                     assertEquals("", it.getString(2))
                 }
+                close()
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun v37_to_v38_adds_recurring_bills_and_bill_source_columns(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val name = "migration-recurring-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name, 37).apply {
+                execSQL("INSERT INTO currencies VALUES ('CNY',2)")
+                execSQL("INSERT INTO operations VALUES ('op-bill-1','BILL_SAVE','fp',NULL,NULL,1)")
+                execSQL("""INSERT INTO bill_entries(id,operation_id,type,occurred_at_ms,amount_minor,currency_code,
+                    discount_minor,cash_account_id,account_currency_code,account_amount_minor,rate,rate_source,
+                    transfer_kind,to_cash_account_id,to_currency_code,to_amount_minor,fee_minor,counterparty,
+                    category_id,sub_category_id,count_in_stats,reimbursable,reimburse_state,parent_id,batch_id,note,
+                    revision,is_deleted,created_at_ms,updated_at_ms,account_deleted)
+                    VALUES (1,'op-bill-1','EXPENSE',1000,500,'CNY',0,NULL,'CNY',500,'1','SAME',NULL,NULL,NULL,NULL,
+                    0,'',NULL,NULL,1,0,'NONE',NULL,NULL,'Existing',1,0,1,1,0)""")
+                close()
+            }
+            helper.runMigrationsAndValidate(name, 38, true, MIGRATION_37_38).apply {
+                execSQL("PRAGMA foreign_keys=ON")
+                query("SELECT recurring_id, recurring_index FROM bill_entries WHERE id=1").use {
+                    assertTrue(it.moveToFirst())
+                    assertTrue(it.isNull(0))
+                    assertTrue(it.isNull(1))
+                }
+                execSQL("""INSERT INTO recurring_bills(id,uid,name,type,amount_minor,currency_code,cash_account_id,
+                    to_cash_account_id,transfer_kind,counterparty,category_id,sub_category_id,note,count_in_stats,
+                    reimbursable,repeat_unit,repeat_every,anchor_epoch_day,month_end,time_minutes,end_epoch_day,
+                    end_count,next_index,next_due_epoch_day,state,pause_reason,last_error,revision,created_at_ms,
+                    updated_at_ms) VALUES (10,'uid-1','Sub','EXPENSE',500,'CNY',NULL,NULL,NULL,'',NULL,NULL,'',1,0,
+                    'MONTH',1,20000,0,0,NULL,NULL,1,20031,'ACTIVE',NULL,NULL,1,1,1)""")
+                execSQL("UPDATE bill_entries SET recurring_id=10, recurring_index=0 WHERE id=1")
+                assertTrue(runCatching { execSQL("DELETE FROM recurring_bills WHERE id=10") }.isFailure)
+                query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
                 close()
             }
         } finally { context.deleteDatabase(name) }

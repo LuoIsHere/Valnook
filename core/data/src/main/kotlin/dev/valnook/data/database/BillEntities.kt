@@ -41,13 +41,14 @@ data class BillCategoryEntity(
         ForeignKey(entity = CashEntity::class, parentColumns = ["id"], childColumns = ["to_cash_account_id"], onDelete = ForeignKey.RESTRICT),
         ForeignKey(entity = BillCategoryEntity::class, parentColumns = ["id"], childColumns = ["category_id"], onDelete = ForeignKey.RESTRICT),
         ForeignKey(entity = BillCategoryEntity::class, parentColumns = ["id"], childColumns = ["sub_category_id"], onDelete = ForeignKey.RESTRICT),
-        ForeignKey(entity = BillEntryEntity::class, parentColumns = ["id"], childColumns = ["parent_id"], onDelete = ForeignKey.RESTRICT)
+        ForeignKey(entity = BillEntryEntity::class, parentColumns = ["id"], childColumns = ["parent_id"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(entity = RecurringBillEntity::class, parentColumns = ["id"], childColumns = ["recurring_id"], onDelete = ForeignKey.RESTRICT)
     ],
     indices = [Index(value = ["operation_id"], unique = true),
         Index(value = ["is_deleted", "occurred_at_ms", "id"], orders = [Index.Order.ASC, Index.Order.DESC, Index.Order.DESC]),
         Index("currency_code"), Index("account_currency_code"), Index("to_currency_code"),
         Index("cash_account_id"), Index("to_cash_account_id"), Index("category_id"), Index("sub_category_id"),
-        Index("parent_id")])
+        Index("parent_id"), Index(value = ["recurring_id", "recurring_index"], unique = true)])
 data class BillEntryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val operation_id: String,
@@ -84,6 +85,8 @@ data class BillEntryEntity(
      * whose account is empty without it was recorded on no account at all.
      */
     @ColumnInfo(defaultValue = "0") val account_deleted: Boolean = false,
+    val recurring_id: Long? = null,
+    val recurring_index: Int? = null,
 )
 
 /**

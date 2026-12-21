@@ -135,7 +135,8 @@ internal fun BillCategoryEntity.toModel() = BillCategory(id, BillCategoryKind.va
 
 internal fun BillRow.toModel() = bill.toModel().copy(refundedMinor = refunded_minor, reimbursedMinor = reimbursed_minor,
     parentNote = parent_note, imageCount = image_count.toInt(),
-    tagIds = tag_ids?.split(',')?.mapNotNull { it.trim().toLongOrNull() }?.sorted().orEmpty())
+    tagIds = tag_ids?.split(',')?.mapNotNull { it.trim().toLongOrNull() }?.sorted().orEmpty(),
+    recurringName = recurring_name)
 
 internal fun dev.valnook.data.database.BillTagEntity.toModel() = BillTag(id, name, color_key, sort_order, hidden, revision)
 
@@ -152,4 +153,4 @@ internal fun BillEntryEntity.toModel() = Bill(
     counterparty = counterparty, categoryId = category_id, subCategoryId = sub_category_id,
     countInStats = count_in_stats, reimbursable = reimbursable, reimburseState = ReimburseState.valueOf(reimburse_state),
     parentId = parent_id, note = note, revision = revision, createdAtMs = created_at_ms, updatedAtMs = updated_at_ms,
-    accountDeleted = account_deleted)
+    accountDeleted = account_deleted, recurringId = recurring_id, recurringIndex = recurring_index)

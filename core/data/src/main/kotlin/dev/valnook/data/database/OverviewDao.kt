@@ -82,6 +82,11 @@ abstract class OverviewDao {
         WHERE EXISTS(SELECT 1 FROM demo_labels d WHERE d.entity_kind='BILL' AND d.entity_id=bill_entries.id
         AND d.field_name='COUNTERPARTY' AND bill_entries.counterparty IN (d.zh_hans,d.english))""")
     abstract suspend fun localizeBillCounterparties(english: Boolean)
+    @Query("""UPDATE recurring_bills SET name=(SELECT CASE WHEN :english THEN english ELSE zh_hans END
+        FROM demo_labels d WHERE d.entity_kind='RECURRING_BILL' AND d.entity_id=recurring_bills.id AND d.field_name='NAME')
+        WHERE EXISTS(SELECT 1 FROM demo_labels d WHERE d.entity_kind='RECURRING_BILL' AND d.entity_id=recurring_bills.id
+        AND d.field_name='NAME' AND recurring_bills.name IN (d.zh_hans,d.english))""")
+    abstract suspend fun localizeRecurringBills(english: Boolean)
     @Query("""UPDATE account_groups SET name=(SELECT CASE WHEN :english THEN english ELSE zh_hans END
         FROM demo_labels d WHERE d.entity_kind='GROUP' AND d.entity_id=account_groups.id AND d.field_name='NAME')
         WHERE EXISTS(SELECT 1 FROM demo_labels d WHERE d.entity_kind='GROUP' AND d.entity_id=account_groups.id

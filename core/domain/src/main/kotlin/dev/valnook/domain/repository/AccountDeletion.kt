@@ -9,6 +9,8 @@ data class AccountDeletionPreview(
     val transfers: List<CreditLimitTransfer>,
     /** Bills that stay after the deletion, showing the account as deleted. */
     val billCount: Int = 0,
+    /** Active or paused recurring bills that will be paused because they use a deleted sub-account. */
+    val recurringCount: Int = 0,
 )
 
 /**

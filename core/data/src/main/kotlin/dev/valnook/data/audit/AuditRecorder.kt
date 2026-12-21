@@ -47,7 +47,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
             is UpdateInstrumentPrices -> priceBatchJson(command)
             is SaveAccount -> accountAggregateJson(result.id)
             is DeleteBalanceAccount, is DeleteAccount, is DeleteAssetType, is DeleteInstrument, is DeleteBillCategory,
-            is DeleteTermDeposit, is DeleteBillTag, is MergeBillTag -> null
+            is DeleteTermDeposit, is DeleteBillTag, is MergeBillTag, is DeleteRecurringBill -> null
             is AccountGroupCommand -> groupLayoutJson()
             is SetInstrumentQuoteLink -> instrumentLinkJson(result.id)
             // The closes themselves can be years of days; the event says which span came from where.
@@ -182,6 +182,10 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         is DeleteBillTag -> "bill_tags" to command.tagId
         is MergeBillTag -> "bill_tags" to command.tagId
         is ReorderBillTags -> null
+        is SaveRecurringBill -> command.recurringId?.let { "recurring_bills" to it }
+        is SetRecurringBillState -> "recurring_bills" to command.recurringId
+        is DeleteRecurringBill -> "recurring_bills" to command.recurringId
+        is RunRecurringBill -> "recurring_bills" to command.recurringId
     }
 
     private fun tableForResult(kind: String): String = when (kind) {
@@ -197,6 +201,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         "BILL" -> "bill_entries"
         "BILL_CATEGORY" -> "bill_categories"
         "BILL_TAG" -> "bill_tags"
+        "RECURRING_BILL" -> "recurring_bills"
         else -> throw IllegalStateException("Unknown audited result kind: $kind")
     }
 
@@ -208,11 +213,12 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         is SaveInstrument -> if (command.instrumentId == null) "CREATE" else "UPDATE"
         is CreateInvestmentPosition, is SetCashBalance, is OpenTermDeposit, is RecordInvestmentTrade, is RecordDividend -> "CREATE"
         is DeleteInvestmentTrade, is DeleteBill, is DeleteBillCategory, is DeleteCashEntry, is DeleteTermDeposit,
-        is DeleteBillTag -> "DELETE"
+        is DeleteBillTag, is DeleteRecurringBill -> "DELETE"
         is SaveBill -> if (command.billId == null) "CREATE" else "UPDATE"
         is SettleBill, is SettleBills -> "CREATE"
         is SaveBillCategory -> if (command.categoryId == null) "CREATE" else "UPDATE"
         is SaveBillTag -> if (command.tagId == null) "CREATE" else "UPDATE"
+        is SaveRecurringBill -> if (command.recurringId == null) "CREATE" else "UPDATE"
         else -> "UPDATE"
     }
 
@@ -225,6 +231,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         is SaveBill -> command.draft.occurredAtMs
         is SettleBill -> command.draft.occurredAtMs
         is SettleBills -> command.occurredAtMs
+        is RunRecurringBill -> command.billDraft.occurredAtMs
         else -> null
     }
 
@@ -269,6 +276,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
             is SaveAccountGroup, is DeleteAccountGroup, is ReorderAccountGroups -> Unit
             // A bill's accounts come from the cash it moved, below.
             is BillCommand -> Unit
+            is RecurringBillCommand -> Unit
         }
         db.openHelper.readableDatabase.query(
             "SELECT DISTINCT savings_account_id FROM cash_movements WHERE operation_id=?",

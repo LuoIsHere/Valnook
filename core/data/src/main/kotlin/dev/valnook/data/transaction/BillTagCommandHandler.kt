@@ -17,6 +17,7 @@ import dev.valnook.domain.repository.*
  */
 internal class BillTagCommandHandler(db: ValnookDatabase) {
     private val dao = db.bills()
+    private val recurringDao = db.recurring()
 
     suspend fun execute(command: BillTagCommand, now: Long): OperationResult = when (command) {
         is SaveBillTag -> save(command, now)
@@ -86,6 +87,7 @@ internal class BillTagCommandHandler(db: ValnookDatabase) {
     private suspend fun delete(command: DeleteBillTag): OperationResult {
         val old = current(command.tagId, command.expectedRevision)
         dao.deleteLinksOfTag(old.id)
+        recurringDao.deleteLinksOfTag(old.id)
         if (dao.deleteTag(old.id) != 1) throw DomainException(ErrorCode.STALE_RECORD)
         return OperationResult(KIND, old.id)
     }
@@ -97,6 +99,9 @@ internal class BillTagCommandHandler(db: ValnookDatabase) {
         val into = dao.tag(command.intoTagId) ?: throw DomainException(ErrorCode.NOT_FOUND)
         dao.copyTagLinks(old.id, into.id)
         dao.deleteLinksOfTag(old.id)
+        // Removing old right after inserting into keeps every recurring bill within MAX_PER_BILL.
+        recurringDao.copyTagLinks(old.id, into.id)
+        recurringDao.deleteLinksOfTag(old.id)
         if (dao.deleteTag(old.id) != 1) throw DomainException(ErrorCode.STALE_RECORD)
         return OperationResult(KIND, old.id)
     }

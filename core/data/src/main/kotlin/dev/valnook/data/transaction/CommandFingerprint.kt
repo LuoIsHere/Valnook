@@ -118,6 +118,20 @@ internal object CommandFingerprint {
                 listOf(it.parentId, it.parentRevision, it.amountMinor, it.accountAmountMinor,
                     it.rate.stripTrailingZeros().toPlainString(), it.rateSource.name) }
             is WaiveReimbursement -> listOf("BILL_WAIVE", command.billId, command.expectedRevision, command.waived)
+            is SaveRecurringBill -> command.draft.let { d -> listOf("RECURRING_SAVE", command.recurringId,
+                command.expectedRevision, command.todayEpochDay, d.name.trim(), d.type.name, d.amountMinor,
+                d.currencyCode, d.cashAccountId, d.toCashAccountId, d.transferKind?.name, d.counterparty.trim(),
+                d.categoryId, d.subCategoryId, d.note.trim(), d.countInStats, d.reimbursable,
+                d.rule.unit.name, d.rule.every, d.rule.anchorEpochDay, d.rule.monthEnd, d.rule.timeMinutes,
+                d.rule.endEpochDay, d.rule.endCount, d.backfill, d.startFromBillId) +
+                (d.tagIds?.let { ids -> listOf("TAGS") + ids.sorted() } ?: emptyList()) }
+            is SetRecurringBillState -> listOf("RECURRING_STATE", command.recurringId, command.expectedRevision,
+                command.action.name, command.todayEpochDay)
+            is DeleteRecurringBill -> listOf("RECURRING_DELETE", command.recurringId, command.expectedRevision)
+            is RunRecurringBill -> command.billDraft.let { d -> listOf("RECURRING_RUN", command.recurringId,
+                command.expectedIndex, command.expectedRevision, d.type.name, d.occurredAtMs, d.amountMinor,
+                d.currencyCode, d.cashAccountId, d.accountAmountMinor, d.rate.stripTrailingZeros().toPlainString(),
+                d.rateSource.name, d.transferKind?.name, d.toCashAccountId, d.toAmountMinor) }
         }
         val canonical = fields.joinToString("") { field -> val s=field?.toString() ?: "<null>"
             "${s.length}:$s" }
