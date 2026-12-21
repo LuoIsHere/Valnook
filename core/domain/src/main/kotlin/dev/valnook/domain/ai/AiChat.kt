@@ -51,6 +51,8 @@ data class AiBillDraft(
     val accountCandidates: List<Long> = emptyList(),
     /** Candidate receiving sub-accounts for an ambiguous transfer destination. */
     val toAccountCandidates: List<Long> = emptyList(),
+    /** UTC epoch milliseconds captured when the draft was created or loaded; null for unsaved legacy instances. */
+    val occurredAtMs: Long? = null,
 ) {
     /** An amount was given, paid or (for a transfer between currencies) received. */
     val hasAmount: Boolean get() = amountMinor != null || toAmountMinor != null

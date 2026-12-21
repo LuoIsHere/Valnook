@@ -139,7 +139,7 @@ class RoomAiService(
         val bills = settings.billChat || !settings.query
         val tags = AiPrompt.tagOffer(settings, choices.tags, db.tagLastUse(settings, choices), bills, settings.query)
         val system = AiPrompt.system(settings, choices.categories, choices.accounts,
-            LocalDateTime.now(clock), base, english(), db.aiHabits(settings), bills, settings.query, balances, tags)
+            LocalDateTime.now(clock), base, english(), db.aiHabits(settings), bills, settings.query, balances, tags, clock.zone)
         val placeholder = if (english()) "(what you type or share)" else "（您输入或分享的内容）"
         val body = AiPrompt.chatRequest(system, listOf(AiPrompt.message("user", placeholder)), settings.thinking,
             bills = bills, queries = settings.query, balances = balances, tags = tags)

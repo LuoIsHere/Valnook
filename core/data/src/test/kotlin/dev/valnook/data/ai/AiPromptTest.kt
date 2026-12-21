@@ -79,9 +79,11 @@ class AiPromptTest {
 
     @Test fun the_parts_come_in_a_fixed_order_with_the_time_last() {
         val settings = AiSettings(myRules = "Coffee shops are drinks.", userNickname = "Sam", aiNickname = "Penny")
-        val system = AiPrompt.system(settings, categories, accounts, LocalDateTime.of(2026, 11, 14, 8, 30), "CNY", english = false)
+        val system = AiPrompt.system(settings, categories, accounts, LocalDateTime.of(2026, 11, 14, 8, 30), "CNY",
+            english = false, zone = java.time.ZoneId.of("Asia/Shanghai"))
         val order = listOf("Rules v", "Call the user \"Sam\"", "Your name is \"Penny\"", "Coffee shops are drinks.",
-            "Expense categories", "Accounts (", "Now: 2026-11-14 08:30, Saturday. Base currency: CNY.")
+            "Expense categories", "Accounts (",
+            "Now: 2026-11-14 08:30, Saturday. Time zone: Asia/Shanghai (UTC+08:00); all dates and times here are in this zone. Base currency: CNY.")
         assertEquals(order.map { system.indexOf(it) }.sorted(), order.map { system.indexOf(it) })
         assertTrue(order.all { system.contains(it) })
         assertTrue(system.endsWith("Base currency: CNY."))
@@ -92,7 +94,7 @@ class AiPromptTest {
 
     @Test fun accounts_are_matched_by_group_and_both_parts_of_their_names() {
         val rules = AiPrompt.fixedRules(AiSettings(), english = true)
-        assertTrue(rules.contains("Rules v15:"))
+        assertTrue(rules.contains("Rules v16:"))
         assertTrue(rules.contains("custom Group name"))
         assertTrue(rules.contains("account_candidates"))
         assertTrue(rules.contains("to_account_candidates"))
@@ -194,8 +196,8 @@ class AiPromptTest {
             balances = true)
         assertFalse(noQueries.contains("call query_balances"))
         assertTrue(noQueries.contains("Never give investment or financial advice."))
-        assertEquals(on.substringAfter("Rules v13:").lines().size,
-            AiPrompt.system(AiSettings(query = true), categories, accounts, at, "CNY", english = true).substringAfter("Rules v13:").lines().size + 6)
+        assertEquals(on.substringAfter("Rules v16:").lines().size,
+            AiPrompt.system(AiSettings(query = true), categories, accounts, at, "CNY", english = true).substringAfter("Rules v16:").lines().size + 6)
     }
 
     private fun tag(id: Long, name: String, hidden: Boolean = false, order: Long = id) = BillTag(id, name, "blue", order, hidden, 1)
@@ -255,6 +257,6 @@ class AiPromptTest {
         val none = request(AiSettings(query = true), emptyList(), queries = true)
         assertFalse(none.contains("TAG"))
         assertFalse(none.contains("\"tags\""))
-        assertEquals(15, AiPrompt.RULES_VERSION)
+        assertEquals(16, AiPrompt.RULES_VERSION)
     }
 }

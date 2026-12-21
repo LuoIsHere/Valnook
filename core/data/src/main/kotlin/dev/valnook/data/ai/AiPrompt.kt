@@ -9,6 +9,8 @@ import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillTag
 import kotlinx.serialization.json.*
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -31,7 +33,7 @@ data class AiTagOffer(val sent: List<BillTag> = emptyList(), val queries: Boolea
 
 object AiPrompt {
     /** Raised whenever the fixed rules change. */
-    const val RULES_VERSION = 15
+    const val RULES_VERSION = 16
 
     /** The most accounts a request lists; past it the frequent and the most recently used are kept. */
     const val ACCOUNT_LIMIT = 100
@@ -91,7 +93,7 @@ object AiPrompt {
                     "to_account_candidates" to JsonObject(mapOf("type" to JsonPrimitive("array"),
                         "items" to prop("integer", null),
                         "description" to JsonPrimitive("Candidate transfer destination ids when several fit"))),
-                    "occurred_at" to prop("string", "Local YYYY-MM-DDTHH:MM, or YYYY-MM-DD without a time"),
+                    "occurred_at" to prop("string", "YYYY-MM-DDTHH:MM in the time zone above, or YYYY-MM-DD without a time"),
                     "note" to prop("string", null),
                     "counterparty" to prop("string", "Who pays back, or the other side of a transfer"),
                     "reimbursable" to prop("boolean", "Someone is to pay all of this expense back"),
@@ -111,7 +113,7 @@ object AiPrompt {
     fun system(settings: AiSettings, categories: List<BillCategory>, accounts: List<AiAccountChoice>,
         now: LocalDateTime, baseCurrency: String?, english: Boolean, habits: List<AiHabit> = emptyList(),
         bills: Boolean = settings.billChat || !settings.query, queries: Boolean = settings.query,
-        balances: Boolean = false, tags: AiTagOffer = AiTagOffer()): String = buildString {
+        balances: Boolean = false, tags: AiTagOffer = AiTagOffer(), zone: ZoneId = ZoneOffset.UTC): String = buildString {
         append(fixedRules(settings, english, bills, queries, balances && queries, tags))
         personal(settings)?.let { append("\n\n").append(it) }
         append("\n\n").append(categoryList(categories, english))
@@ -119,7 +121,7 @@ object AiPrompt {
         if (tags.drafts) append("\n\n").append(tagList(tags.sent))
         if (settings.sendHabits && habits.isNotEmpty()) append("\n\n").append(habitList(habits,
             if (tags.drafts) tags.sent.map { it.id }.toSet() else emptySet()))
-        append("\n\n").append(time(now, baseCurrency))
+        append("\n\n").append(time(now, baseCurrency, zone))
     }
 
     /**
@@ -208,7 +210,9 @@ object AiPrompt {
         "- When the user gives an exchange rate, set rate (1 unit of currency = rate units of the account's currency; for a transfer, of to_account_id's). When they say what the account was actually charged or credited in its own currency, set account_amount; for a transfer, account_amount is what arrived. Never look up or guess a rate, and do not put it in note.",
         "- A transfer's amount is what left account_id, in its currency; if the user only says what arrived in to_account_id's currency, give that amount with that currency.",
         "- Do not record a refund of a purchase or money paid back for an expense, and do not make a draft for the purchase they belong to, which is usually recorded already: tell the user to open that bill in the app to record the refund or the payment back. Money coming back from savings, investments or loans is not a refund: record it, such as a transfer into the account.",
-        "- occurred_at: local \"YYYY-MM-DDTHH:MM\"; only \"YYYY-MM-DD\" when a day but no time was said; leave it out when nothing about time was said. A part of the day counts as a time: morning (早上, 上午) 08:00, noon (中午) 12:00, afternoon (下午) 15:00, evening (晚上) 19:00, late night (深夜, 半夜) 22:00.",
+        "- occurred_at: \"YYYY-MM-DDTHH:MM\" in the time zone above; only \"YYYY-MM-DD\" when a day but no time was said; " +
+            "leave it out when nothing about time was said. A part of the day counts as a time: morning (早上, 上午) 08:00, " +
+            "noon (中午) 12:00, afternoon (下午) 15:00, evening (晚上) 19:00, late night (深夜, 半夜) 22:00.",
         if (bills && tags.drafts) "- tag_ids: tags from the Tags list that clearly fit the bill; leave it out when none does. " +
             "Tags group bills across categories, such as a trip, a project or a person. Choose at most 3 yourself, and do " +
             "not add one only because it resembles the category. When the user names a tag, look it up in the Tags list and " +
@@ -345,10 +349,14 @@ object AiPrompt {
         return header + "\n" + lines.joinToString("\n")
     }
 
-    internal fun time(now: LocalDateTime, baseCurrency: String?): String =
-        "Now: ${now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}, " +
-            now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + "." +
+    internal fun time(now: LocalDateTime, baseCurrency: String?, zone: ZoneId): String {
+        val offset = zone.rules.getOffset(now)
+        val offsetText = if (offset == ZoneOffset.UTC) "+00:00" else offset.id
+        return "Now: ${now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}, " +
+            now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH) +
+            ". Time zone: ${zone.id} (UTC$offsetText); all dates and times here are in this zone." +
             (baseCurrency?.let { " Base currency: $it." } ?: "")
+    }
 
     private fun tool(name: String, description: String, properties: JsonObject, required: List<String>) = JsonObject(mapOf(
         "type" to JsonPrimitive("function"),

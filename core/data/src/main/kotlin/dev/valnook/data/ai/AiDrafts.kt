@@ -18,6 +18,8 @@ import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
 /** What one create_bill_drafts call asked for: its message, and each draft with the label of a draft it replaces. */
@@ -42,6 +44,8 @@ class AiDraftReader(
     private val currencyExpected: Boolean = false,
     /** The tags the request listed for drafts; any other tag id is dropped, and with none listed every one is. */
     private val tagIds: Set<Long> = emptySet(),
+    /** The ledger time zone in which parsed local timestamps are converted to UTC epoch milliseconds. */
+    private val zone: ZoneId = ZoneOffset.UTC,
 ) {
     private val shown = categories.filter { !it.hidden }
     private val byId = categories.associateBy { it.id }
@@ -81,6 +85,7 @@ class AiDraftReader(
         val (toAccountId, toCandidates) = resolveAccount(rawToAccountId,
             accountIds(item, "to_account_candidates").filter { it != accountId })
         val time = time(item, flags)
+        val timeMs = time.atZone(zone).toInstant().toEpochMilli()
         val note = text(item, "note")?.trim()?.take(BillRules.MAX_NOTE_LENGTH).orEmpty()
         val counterparty = text(item, "counterparty")?.let(BillRules::counterpartyOrTruncated).orEmpty()
         val tags = tags(item)
@@ -101,7 +106,7 @@ class AiDraftReader(
                 if (received == null) flags += AiDraftFlag.AMOUNT
                 return label to AiBillDraft(type, null, currency, 0, null, null, accountId, toAccountId, time, note,
                     counterparty, false, flags, toAmountMinor = received, rate = rate(item), tagIds = tags,
-                    accountCandidates = fromCandidates, toAccountCandidates = toCandidates)
+                    accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs)
             }
             val amount = amount(item, "amount", currency).takeIf { it != null && it > 0 }
             if (amount == null) flags += AiDraftFlag.AMOUNT
@@ -110,7 +115,7 @@ class AiDraftReader(
             return label to AiBillDraft(type, amount, currency, 0, null, null, accountId, toAccountId, time, note,
                 counterparty, false, flags, toAmountMinor = received,
                 rate = if (crossing && received == null) rate(item) else null, tagIds = tags,
-                accountCandidates = fromCandidates, toAccountCandidates = toCandidates)
+                accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs)
         }
 
         val kind = if (type == BillType.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
@@ -140,7 +145,7 @@ class AiDraftReader(
         val charged = if (crossing && amount != null) amount(item, "account_amount", accountCurrency!!)?.takeIf { it > 0 } else null
         return label to AiBillDraft(type, amount, currency, discount, category, sub, account, null, time, note,
             counterparty, reimbursable, flags, rate = if (crossing && charged == null) rate(item) else null,
-            accountAmountMinor = charged, tagIds = tags, accountCandidates = fromCandidates)
+            accountAmountMinor = charged, tagIds = tags, accountCandidates = fromCandidates, occurredAtMs = timeMs)
     }
 
     /** Adopts a valid explicit id, promotes a lone candidate, or retains 2..6 candidates for user selection. */

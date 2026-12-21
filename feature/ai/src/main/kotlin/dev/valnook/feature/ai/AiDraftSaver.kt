@@ -49,7 +49,9 @@ class AiDraftSaver(
         val library = images
         val kept = if (library == null) emptyList()
             else pictures.filter { runCatching { library.place(it.key) }.getOrNull() == BillImagePlace.DEVICE }
-        return BillPrefillFields(draft.type, draft.amountMinor, draft.currencyCode, draft.occurredAt,
+        val occurredAt = draft.occurredAtMs?.let { java.time.Instant.ofEpochMilli(it).atZone(clock.zone).toLocalDateTime() }
+            ?: draft.occurredAt
+        return BillPrefillFields(draft.type, draft.amountMinor, draft.currencyCode, occurredAt,
             draft.discountMinor, draft.cashAccountId, draft.toCashAccountId, draft.categoryId, draft.subCategoryId,
             draft.note, draft.counterparty, draft.reimbursable, kept, draft.toAmountMinor, draft.rate,
             draft.accountAmountMinor, draft.tagIds)
@@ -61,8 +63,10 @@ class AiDraftSaver(
      */
     suspend fun money(draft: AiBillDraft): AiDraftMoney? = runCatching {
         val appSettings = settings.first()
+        val occurredDate = (draft.occurredAtMs?.let { java.time.Instant.ofEpochMilli(it).atZone(clock.zone).toLocalDateTime() }
+            ?: draft.occurredAt).toLocalDate()
         val dayRates = appSettings.baseCurrency?.let { base ->
-            runCatching { bills.storedRatesOn(base.code, draft.occurredAt.toLocalDate()) }.getOrDefault(emptyMap())
+            runCatching { bills.storedRatesOn(base.code, occurredDate) }.getOrDefault(emptyMap())
         }.orEmpty()
         val preview = prefiller.figures(fields(draft, emptyList()), bills.observeAccountChoices().first(), appSettings,
             fx.first(), dayRates)
@@ -96,8 +100,10 @@ class AiDraftSaver(
             if (draft.needsAccountPick) {
                 return AiSaveOutcome.Open(prefiller.encode(fields, accounts, appSettings.baseCurrency?.code))
             }
+            val occurredDate = (draft.occurredAtMs?.let { java.time.Instant.ofEpochMilli(it).atZone(clock.zone).toLocalDateTime() }
+                ?: draft.occurredAt).toLocalDate()
             val dayRates = appSettings.baseCurrency?.let { base ->
-                runCatching { bills.storedRatesOn(base.code, draft.occurredAt.toLocalDate()) }.getOrDefault(emptyMap())
+                runCatching { bills.storedRatesOn(base.code, occurredDate) }.getOrDefault(emptyMap())
             }.orEmpty()
             val bill = prefiller.draft(fields, accounts, appSettings, fx.first(), dayRates, clock.zone)
             if (bill == null) AiSaveOutcome.Open(prefiller.encode(fields, accounts, appSettings.baseCurrency?.code))
@@ -124,7 +130,8 @@ class AiDraftSaver(
             bill.subCategoryId, bill.cashAccountId, bill.toCashAccountId,
             java.time.Instant.ofEpochMilli(bill.occurredAtMs).atZone(clock.zone).toLocalDateTime(), bill.note,
             bill.counterparty, bill.reimbursable, toAmountMinor = bill.toAmountMinor?.takeIf { transferCross },
-            accountAmountMinor = bill.accountAmountMinor.takeIf { cross }, tagIds = bill.tagIds)
+            accountAmountMinor = bill.accountAmountMinor.takeIf { cross }, tagIds = bill.tagIds,
+            occurredAtMs = bill.occurredAtMs)
         return AiSavedBill(draft, bills.observeImages(billId).first())
     }
 

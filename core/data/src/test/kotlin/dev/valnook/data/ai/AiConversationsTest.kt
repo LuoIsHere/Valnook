@@ -83,8 +83,10 @@ class AiConversationsTest {
     }
 
     @Test fun drafts_and_pictures_survive_being_stored() {
-        val draft = AiBillDraft(BillType.TRANSFER, 1200, "USD", 0, null, null, null, 7, LocalDateTime.of(2026, 11, 1, 9, 0),
-            "Rent", "Landlord", false, setOf(AiDraftFlag.TIME, AiDraftFlag.ACCOUNT))
+        val time = LocalDateTime.of(2026, 11, 1, 9, 0)
+        val draft = AiBillDraft(BillType.TRANSFER, 1200, "USD", 0, null, null, null, 7, time,
+            "Rent", "Landlord", false, setOf(AiDraftFlag.TIME, AiDraftFlag.ACCOUNT),
+            occurredAtMs = time.toInstant(java.time.ZoneOffset.UTC).toEpochMilli())
         assertEquals(draft, AiConversations.decodeDraft(AiConversations.encodeDraft(draft)))
         val missing = draft.copy(type = BillType.EXPENSE, amountMinor = null, categoryId = 3, subCategoryId = 31, flags = emptySet())
         assertEquals(missing, AiConversations.decodeDraft(AiConversations.encodeDraft(missing)))
@@ -140,11 +142,26 @@ class AiConversationsTest {
     @Test fun tags_survive_storing_and_a_waiting_draft_tells_the_model_which_it_has_now() {
         val draft = AiBillDraft(BillType.EXPENSE, 1200, "CNY", occurredAt = LocalDateTime.of(2026, 11, 1, 9, 0),
             tagIds = listOf(5, 3))
-        assertEquals(draft, AiConversations.decodeDraft(AiConversations.encodeDraft(draft)))
+        val utc = java.time.ZoneOffset.UTC
+        val shanghai = java.time.ZoneId.of("Asia/Shanghai")
+        val ny = java.time.ZoneId.of("America/New_York")
+        val expectedMs = draft.occurredAt.atZone(shanghai).toInstant().toEpochMilli()
+        val encoded = AiConversations.encodeDraft(draft, shanghai)
+        assertTrue(encoded.contains("\"at_ms\":$expectedMs"))
+        assertEquals(draft.copy(occurredAtMs = expectedMs), AiConversations.decodeDraft(encoded, shanghai))
+        // Reading the same draft in another zone preserves the UTC instant and converts the local wall time.
+        val inNy = AiConversations.decodeDraft(encoded, ny)!!
+        assertEquals(expectedMs, inNy.occurredAtMs)
+        assertEquals(java.time.Instant.ofEpochMilli(expectedMs).atZone(ny).toLocalDateTime(), inNy.occurredAt)
+        // Legacy JSON without at_ms falls back to parsing the time string in the current zone.
+        val legacyJson = encoded.replace(Regex("\"at_ms\":-?\\d+,"), "")
+        val decodedLegacyTime = AiConversations.decodeDraft(legacyJson, shanghai)!!
+        assertEquals(expectedMs, decodedLegacyTime.occurredAtMs)
+        assertEquals(draft.occurredAt, decodedLegacyTime.occurredAt)
         // A draft stored before tags has none.
-        assertEquals(emptyList<Long>(), AiConversations.decodeDraft(AiConversations.encodeDraft(draft.copy(tagIds = emptyList())))!!.tagIds)
-        val waiting = draft(1, "d1", "PENDING").copy(payload = AiConversations.encodeDraft(draft))
-        val bare = draft(1, "d2", "PENDING").copy(payload = AiConversations.encodeDraft(draft.copy(tagIds = emptyList())))
+        assertEquals(emptyList<Long>(), AiConversations.decodeDraft(AiConversations.encodeDraft(draft.copy(tagIds = emptyList()), utc))!!.tagIds)
+        val waiting = draft(1, "d1", "PENDING").copy(payload = AiConversations.encodeDraft(draft, shanghai))
+        val bare = draft(1, "d2", "PENDING").copy(payload = AiConversations.encodeDraft(draft.copy(tagIds = emptyList()), shanghai))
         assertEquals("Drafts d1 waiting for the user to confirm; tags now: 5, 3; pass its draft_id to change it; " +
             "d2 waiting for the user to confirm; tags now: none; pass its draft_id to change it.",
             AiConversations.status(listOf(waiting, bare), tags = true))
@@ -159,7 +176,8 @@ class AiConversationsTest {
     @Test fun account_candidates_survive_storing_and_appear_in_waiting_draft_status() {
         val draft = AiBillDraft(BillType.TRANSFER, 500, "CNY", occurredAt = LocalDateTime.of(2026, 11, 1, 9, 0),
             accountCandidates = listOf(12L, 13L), toAccountCandidates = listOf(21L, 22L))
-        assertEquals(draft, AiConversations.decodeDraft(AiConversations.encodeDraft(draft)))
+        val expectedMs = draft.occurredAt.toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        assertEquals(draft.copy(occurredAtMs = expectedMs), AiConversations.decodeDraft(AiConversations.encodeDraft(draft)))
         // Legacy JSON without candidate keys decodes cleanly with empty lists.
         val legacy = AiConversations.encodeDraft(draft.copy(accountCandidates = emptyList(), toAccountCandidates = emptyList()))
         assertFalse(legacy.contains("account_candidates"))

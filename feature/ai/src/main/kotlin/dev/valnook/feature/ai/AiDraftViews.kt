@@ -229,7 +229,10 @@ private fun DraftDetails(draft: AiBillDraft, accounts: Map<Long, BillAccountChoi
         val to = draft.toCashAccountId?.let(accounts::get)?.labelWithGroup() ?: if (draft.cashAccountId != null) outside else none
         "$from → $to"
     } else draft.cashAccountId?.let(accounts::get)?.labelWithGroup() ?: none
-    val time = draft.occurredAt.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale))
+    val ledgerZone = dev.valnook.designsystem.LocalLedgerZone.current
+    val localTime = draft.occurredAtMs?.let { java.time.Instant.ofEpochMilli(it).atZone(ledgerZone).toLocalDateTime() }
+        ?: draft.occurredAt
+    val time = localTime.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale))
     // The currency paid, by name and code, first: a share's currency is read off it and worth checking.
     val currency = runCatching { Currency.of(draft.currencyCode) }.getOrNull()
         ?.let { "${it.display_name(locale.language)} ${it.code}" } ?: draft.currencyCode

@@ -195,7 +195,7 @@ class RoomAiAssistant(
         val balances = asks && context.features.balances
         val tags = context.tags(bills, asks)
         val history = AiConversations.history(messages.filter { it.id < user.id }, drafts, counts, dao.querySteps(conversationId),
-            tags = tags.drafts)
+            tags = tags.drafts, zone = clock.zone)
         val words = (if (shared) AiPrompt.SHARE_INTRO + "\n\n" else "") + AiConversations.userText(user.text, jpegs.size, earlier = false)
         val sent = (history + AiConversations.userMessage(words, jpegs)).toMutableList()
         val system = context.system(english(), bills, asks, balances, tags)
@@ -358,14 +358,14 @@ class RoomAiAssistant(
                 val keeps = if (ownPictures.isEmpty() && old?.state == AiDraftState.PENDING.name) old.keep_images else keepImages
                 val waiting = old?.takeIf { it.state == AiDraftState.PENDING.name }
                 val stored = if (tagsSet || waiting == null) draft
-                    else draft.copy(tagIds = AiConversations.decodeDraft(waiting.payload)?.tagIds.orEmpty())
+                    else draft.copy(tagIds = AiConversations.decodeDraft(waiting.payload, clock.zone)?.tagIds.orEmpty())
                 val newLabel = if (old?.state == AiDraftState.PENDING.name) {
                     dao.setDraftState(old.id, AiDraftState.REPLACED.name, null, old.operation_id)
                     released += oldPictures.map { it.key }
                     old.label
                 } else AiConversations.nextLabel(before, fresh++)
                 dao.insertDraft(AiDraftEntity(conversation_id = conversationId, message_id = messageId, label = newLabel,
-                    payload = AiConversations.encodeDraft(stored), state = AiDraftState.PENDING.name, bill_id = null,
+                    payload = AiConversations.encodeDraft(stored, clock.zone), state = AiDraftState.PENDING.name, bill_id = null,
                     operation_id = UUID.randomUUID().toString(), images = AiConversations.encodeImages(cardPictures),
                     keep_images = keeps))
                 pinned += cardPictures.map { it.key }
@@ -421,27 +421,28 @@ class RoomAiAssistant(
     override suspend fun setDraftTags(cardId: Long, tagIds: List<Long>) {
         val card = dao.draft(cardId) ?: return
         if (card.state != AiDraftState.PENDING.name) return
-        val draft = AiConversations.decodeDraft(card.payload) ?: return
-        dao.setDraftContent(cardId, AiConversations.encodeDraft(draft.copy(tagIds = tagIds.distinct())), card.images)
+        val draft = AiConversations.decodeDraft(card.payload, clock.zone) ?: return
+        dao.setDraftContent(cardId, AiConversations.encodeDraft(draft.copy(tagIds = tagIds.distinct()), clock.zone), card.images)
     }
 
     override suspend fun setDraftAccounts(cardId: Long, cashAccountId: Long?, toCashAccountId: Long?) {
         val card = dao.draft(cardId) ?: return
         if (card.state != AiDraftState.PENDING.name) return
-        val draft = AiConversations.decodeDraft(card.payload) ?: return
+        val draft = AiConversations.decodeDraft(card.payload, clock.zone) ?: return
         if (draft.type == BillType.TRANSFER && cashAccountId != null && cashAccountId == toCashAccountId) return
         val updatedBase = draft.copy(cashAccountId = cashAccountId, toCashAccountId = toCashAccountId)
         val flags = if (updatedBase.needsAccountPick) updatedBase.flags + AiDraftFlag.ACCOUNT
             else updatedBase.flags - AiDraftFlag.ACCOUNT
         val updated = updatedBase.copy(flags = flags)
-        dao.setDraftContent(cardId, AiConversations.encodeDraft(updated), card.images)
+        dao.setDraftContent(cardId, AiConversations.encodeDraft(updated, clock.zone), card.images)
     }
 
     override suspend fun matchBill(cardId: Long, draft: AiBillDraft, images: List<BillImage>?) {
         val card = dao.draft(cardId) ?: return
         if (card.state != AiDraftState.CONFIRMED.name) return
         // A saved card holds no pins (its bill holds its pictures), so its pictures change without pinning.
-        dao.setDraftContent(cardId, AiConversations.encodeDraft(draft), images?.let(AiConversations::encodeImages) ?: card.images)
+        dao.setDraftContent(cardId, AiConversations.encodeDraft(draft, clock.zone),
+            images?.let(AiConversations::encodeImages) ?: card.images)
     }
 
     override suspend fun deleteConversation(id: Long) {
@@ -476,7 +477,7 @@ class RoomAiAssistant(
     /** Forgets every conversation and the usage, for clearing all data. */
     suspend fun clearAll() = withContext(Dispatchers.IO) { chatDb.clearAllTables() }
 
-    private fun AiDraftEntity.card(): AiDraftCard? = AiConversations.decodeDraft(payload)?.let { draft ->
+    private fun AiDraftEntity.card(): AiDraftCard? = AiConversations.decodeDraft(payload, clock.zone)?.let { draft ->
         AiDraftCard(id, label, draft, AiDraftState.valueOf(state), bill_id, operation_id,
             AiConversations.decodeImages(images), keep_images)
     }
@@ -496,22 +497,22 @@ class RoomAiAssistant(
         val choices = db.withAccountUse(service.observeChoices().first())
         return Context(settings, service.observeFeatures().first(), choices, db.overview().settings()?.base_currency,
             db.aiHabits(settings), db.tagLastUse(settings, choices),
-            Instant.ofEpochMilli(sentAtMs).atZone(clock.zone).toLocalDateTime().withSecond(0).withNano(0))
+            Instant.ofEpochMilli(sentAtMs).atZone(clock.zone).toLocalDateTime().withSecond(0).withNano(0), clock.zone)
     }
 
     /** Everything one request is built from, read once so the prompt and the checks of its reply agree. */
     private class Context(val settings: AiSettings, val features: AiFeatures, val choices: AiChoices, val base: String?,
-        val habits: List<AiHabit>, val tagUse: Map<Long, Long>, val now: LocalDateTime) {
+        val habits: List<AiHabit>, val tagUse: Map<Long, Long>, val now: LocalDateTime, val zone: java.time.ZoneId) {
         fun tags(bills: Boolean, queries: Boolean) = AiPrompt.tagOffer(settings, choices.tags, tagUse, bills, queries)
         fun system(english: Boolean, bills: Boolean, queries: Boolean, balances: Boolean, tags: AiTagOffer) =
             AiPrompt.system(settings, choices.categories, choices.accounts, now, base, english, habits, bills, queries, balances,
-                tags)
+                tags, zone)
         fun queryReader() = AiQueryReader(choices.categories, AiPrompt.sentAccounts(choices.accounts), now.toLocalDate(),
             features.balances, base, choices.tags)
         fun queryRunner(english: Boolean) =
             AiQueryRunner(choices.categories, AiPrompt.sentAccounts(choices.accounts), english, features.balances, choices.tags)
         fun reader(currencyExpected: Boolean, tags: AiTagOffer) = AiDraftReader(settings, choices.categories,
-            AiPrompt.sentAccounts(choices.accounts), choices.accounts, now, base, currencyExpected, tags.sent.map { it.id }.toSet())
+            AiPrompt.sentAccounts(choices.accounts), choices.accounts, now, base, currencyExpected, tags.sent.map { it.id }.toSet(), zone)
     }
 
     /** Tokens and calls of one round so far. */

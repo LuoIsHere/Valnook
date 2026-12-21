@@ -12,8 +12,11 @@ import dev.valnook.domain.ai.AiRules
 import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillType
 import kotlinx.serialization.json.*
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Base64
 
 /**
@@ -34,7 +37,7 @@ internal object AiConversations {
      * sent again.
      */
     fun history(messages: List<AiMessageEntity>, drafts: List<AiDraftEntity>, pictureCounts: Map<Long, Int>,
-        steps: List<AiQueryStepEntity> = emptyList(), tags: Boolean = false): List<JsonObject> {
+        steps: List<AiQueryStepEntity> = emptyList(), tags: Boolean = false, zone: ZoneId = ZoneOffset.UTC): List<JsonObject> {
         val starts = messages.withIndex().filter { it.value.kind == AiMessageKind.USER.name }.map { it.index }
         val from = starts.takeLast(AiRules.CONTEXT_TURNS).firstOrNull() ?: return emptyList()
         val byMessage = drafts.groupBy { it.message_id }
@@ -46,7 +49,7 @@ internal object AiConversations {
                         userText(message.text, pictureCounts[message.id] ?: 0, earlier = true)))
                 AiMessageKind.ASSISTANT.name -> {
                     val raw = parse(message.raw) ?: return@flatMap emptyList()
-                    val status = status(byMessage[message.id].orEmpty(), tags)
+                    val status = status(byMessage[message.id].orEmpty(), tags, zone)
                     var told = false
                     // The first bill call hears what became of the drafts; a query its summary.
                     fun results(reply: JsonObject, stored: Map<String, String>) = toolCalls(reply).map { (id, name) ->
@@ -164,7 +167,7 @@ internal object AiConversations {
      * What became of a reply's drafts, for the model. With [tags] (drafts may take tags) a waiting draft says which
      * it has now, so a draft sent again does not bring back a tag the user took off.
      */
-    fun status(drafts: List<AiDraftEntity>, tags: Boolean = false): String {
+    fun status(drafts: List<AiDraftEntity>, tags: Boolean = false, zone: ZoneId = ZoneOffset.UTC): String {
         if (drafts.isEmpty()) return "No drafts were made."
         return "Drafts " + drafts.joinToString("; ") { draft ->
             draft.label + " " + when (draft.state) {
@@ -172,7 +175,7 @@ internal object AiConversations {
                 AiDraftState.DISCARDED.name -> "discarded by the user"
                 AiDraftState.REPLACED.name -> "replaced by a later draft"
                 else -> {
-                    val decoded = decodeDraft(draft.payload)
+                    val decoded = decodeDraft(draft.payload, zone)
                     val tagInfo = if (tags) "tags now: " +
                         decoded?.tagIds.orEmpty().joinToString(", ").ifEmpty { "none" } + "; " else ""
                     val accountInfo = buildString {
@@ -232,7 +235,7 @@ internal object AiConversations {
     fun replyText(content: String, messages: List<String>): String =
         (listOf(content.trim()) + messages.map { it.trim() }).filter { it.isNotEmpty() }.distinct().joinToString("\n")
 
-    fun encodeDraft(draft: AiBillDraft): String = JsonObject(buildMap {
+    fun encodeDraft(draft: AiBillDraft, zone: ZoneId = ZoneOffset.UTC): String = JsonObject(buildMap {
         put("type", JsonPrimitive(draft.type.name))
         draft.amountMinor?.let { put("amount", JsonPrimitive(it)) }
         put("currency", JsonPrimitive(draft.currencyCode))
@@ -241,6 +244,8 @@ internal object AiConversations {
         draft.subCategoryId?.let { put("sub", JsonPrimitive(it)) }
         draft.cashAccountId?.let { put("account", JsonPrimitive(it)) }
         draft.toCashAccountId?.let { put("to", JsonPrimitive(it)) }
+        val atMs = draft.occurredAtMs ?: draft.occurredAt.atZone(zone).toInstant().toEpochMilli()
+        put("at_ms", JsonPrimitive(atMs))
         put("time", JsonPrimitive(draft.occurredAt.toString()))
         put("note", JsonPrimitive(draft.note))
         put("counterparty", JsonPrimitive(draft.counterparty))
@@ -256,19 +261,23 @@ internal object AiConversations {
             put("to_account_candidates", JsonArray(draft.toAccountCandidates.map(::JsonPrimitive)))
     }).toString()
 
-    fun decodeDraft(text: String): AiBillDraft? = runCatching {
+    fun decodeDraft(text: String, zone: ZoneId = ZoneOffset.UTC): AiBillDraft? = runCatching {
         val o = AiJson.format.parseToJsonElement(text).jsonObject
         fun long(key: String) = (o[key] as? JsonPrimitive)?.longOrNull
         fun string(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull
         fun longList(key: String) = (o[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.longOrNull }
+        val storedMs = long("at_ms")
+        val occurredAt = if (storedMs != null) Instant.ofEpochMilli(storedMs).atZone(zone).toLocalDateTime()
+            else LocalDateTime.parse(string("time")!!)
+        val occurredAtMs = storedMs ?: occurredAt.atZone(zone).toInstant().toEpochMilli()
         AiBillDraft(BillType.valueOf(string("type")!!), long("amount"), string("currency")!!, long("discount") ?: 0,
-            long("category"), long("sub"), long("account"), long("to"), LocalDateTime.parse(string("time")!!),
+            long("category"), long("sub"), long("account"), long("to"), occurredAt,
             string("note").orEmpty(), string("counterparty").orEmpty(), (o["reimbursable"] as? JsonPrimitive)?.booleanOrNull ?: false,
             (o["flags"] as? JsonArray).orEmpty().mapNotNull { flag ->
                 (flag as? JsonPrimitive)?.contentOrNull?.let { name -> AiDraftFlag.entries.firstOrNull { it.name == name } }
             }.toSet(), long("toAmount"), string("rate")?.toBigDecimalOrNull(), long("accountAmount"),
             // Drafts stored before tags or account candidates read as having none.
-            longList("tags"), longList("account_candidates"), longList("to_account_candidates"))
+            longList("tags"), longList("account_candidates"), longList("to_account_candidates"), occurredAtMs)
     }.getOrNull()
 
     fun encodeImages(images: List<BillImage>): String = JsonArray(images.map(::encodeImage)).toString()
