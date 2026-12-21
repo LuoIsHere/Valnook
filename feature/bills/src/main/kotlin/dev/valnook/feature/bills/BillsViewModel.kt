@@ -131,6 +131,7 @@ data class BillsState(
     /** The card's cycle that holds today, and its cycles to choose from, newest first. */
     val currentCycle: CreditCycle? = null,
     val cycles: List<CreditCycle> = emptyList(),
+    val showAccountGroup: Boolean = false,
 )
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

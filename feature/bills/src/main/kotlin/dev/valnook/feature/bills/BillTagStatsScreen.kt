@@ -119,7 +119,8 @@ enum class TagScopeKind { MONTH, YEAR, ALL }
     val tag = state.tag ?: return
     val locale = LocalConfiguration.current.locales[0]
     val rows = BillsState((state.scope as? BillSearchScope.Month)?.month ?: YearMonth.now(), "", BillFilter(),
-        categories = state.categories, accounts = state.accounts, tags = state.tags, base = state.base, loaded = true)
+        categories = state.categories, accounts = state.accounts, tags = state.tags, base = state.base, loaded = true,
+        showAccountGroup = showAccountGroup)
     LazyColumn(Modifier.fillMaxSize().testTag("bill-tag-stats"), contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item("header") { TagStatsHeader(tag, state, vm) }

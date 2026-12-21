@@ -91,7 +91,7 @@ fun BillStatsCategoryScreen(vm: BillStatsCategoryViewModel, onOpen: (Long) -> Un
     val locale = LocalConfiguration.current.locales[0]
     // The bill rows read names and accounts from the list's own state.
     val rows = BillsState(state.month, "", BillFilter(), categories = state.categories, accounts = state.accounts,
-        tags = state.tags, base = state.base, loaded = state.loaded)
+        tags = state.tags, base = state.base, loaded = state.loaded, showAccountGroup = showAccountGroup)
     LazyColumn(Modifier.fillMaxSize().testTag("bill-stats-category"), contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item("header") {

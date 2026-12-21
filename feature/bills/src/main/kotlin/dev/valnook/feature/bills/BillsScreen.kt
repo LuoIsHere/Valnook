@@ -118,7 +118,8 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
                         DayHeader(day, locale, state.base?.code)
                         GlassCard {
                             day.bills.forEachIndexed { index, bill ->
-                                BillRow(bill, state, { onOpen(bill.id) }, { onCopy(bill.id) }, showDivider = index < day.bills.lastIndex)
+                                BillRow(bill, state.copy(showAccountGroup = showAccountGroup), { onOpen(bill.id) },
+                                    { onCopy(bill.id) }, showDivider = index < day.bills.lastIndex)
                             }
                         }
                     }
@@ -346,18 +347,22 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
     val sub = bill.subCategoryId?.let(state.categories::get)
     val shownCategory = sub ?: category
     val transfer = bill.type == BillType.TRANSFER
-    val kind = if (transfer) transferTitle(bill, state.accounts)
+    val kind = if (transfer) transferTitle(bill, state.accounts, state.showAccountGroup)
         else if (category != null && sub != null) categoryName(category) + "-" + categoryName(sub) else categoryName(shownCategory)
     val note = bill.note.takeIf { it.isNotBlank() }
     // A refund or reimbursement is named after its bill: "Refund · that bill's note", or its category without one.
     val title = if (bill.isSettlement) stringResource(R.string.bill_settlement_title, stringResource(typeLabel(bill.type)),
         bill.parentNote?.takeIf { it.isNotBlank() } ?: kind) else note ?: kind
     val time = Instant.ofEpochMilli(bill.occurredAtMs).atZone(ZoneId.systemDefault())
-    // The time leads, so a long account name cannot push it out of the row.
+    // Keep the account on its own line so long names and group prefixes never crowd out time or category.
     val details = listOfNotNull(
         time.toLocalTime().format(rememberClockFormatter()),
-        if (note != null && !bill.isSettlement) kind else null,
-        if (transfer) null else sideName(bill.cashAccountId, state.accounts, false, "", bill.accountDeleted))
+        if (!transfer && note != null && !bill.isSettlement) kind else null)
+    val accountLine = when {
+        !transfer -> sideName(bill.cashAccountId, state.accounts, false, "", bill.accountDeleted, showGroup = state.showAccountGroup)
+        note != null -> kind
+        else -> null
+    }
     val colors = MaterialTheme.colorScheme
     // Refunds and reimbursements are neither income nor expense; what they take off their bill shows on it.
     val counted = transfer || bill.isSettlement || bill.counted
@@ -383,9 +388,12 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
                                 tint = colors.onSurfaceVariant)
                             Text("${bill.imageCount}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                         }
-                    }))
+                    }),
+                    maxTitleLines = if (transfer && note == null) 2 else 1)
                 Text(details.joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                if (accountLine != null) Text(accountLine, Modifier.testTag("bill-row-account-${bill.id}"), maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val amount = if (transfer && bill.transferKind == TransferKind.INTERNAL) plainAmount(bill.shownMinor, bill.shownFractionDigits)
@@ -440,9 +448,9 @@ internal fun billTags(bill: Bill, tags: Map<Long, BillTag>): List<BillTag> =
  * is always whole. No tags leave the line as it was without them.
  */
 @Composable private fun TitleLine(title: String, tags: List<TagPillItem>, modifier: Modifier,
-    images: (@Composable () -> Unit)?) {
+    images: (@Composable () -> Unit)?, maxTitleLines: Int = 1) {
     androidx.compose.ui.layout.Layout(content = {
-        Text(title, Modifier.layoutId("title"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.layoutId("title"), maxLines = maxTitleLines, overflow = TextOverflow.Ellipsis)
         if (tags.isNotEmpty()) TagPillRow(tags, null, Modifier.layoutId("tags"))
         if (images != null) Box(Modifier.layoutId("images")) { images() }
     }, modifier) { measurables, constraints ->

@@ -120,7 +120,7 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
     var undoing by remember { mutableStateOf<Bill?>(null) }
     val rows = detailRows(bill, state)
     val title = when {
-        bill.type == BillType.TRANSFER -> transferTitle(bill, state.accounts)
+        bill.type == BillType.TRANSFER -> transferTitle(bill, state.accounts, showGroup = true)
         bill.isSettlement -> stringResource(R.string.bill_settlement_title, stringResource(typeLabel(bill.type)),
             state.parent?.let { billName(it, state.categories) } ?: bill.parentNote.orEmpty())
         else -> categoryName((bill.subCategoryId ?: bill.categoryId)?.let(state.categories::get))
@@ -205,7 +205,7 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
                         Text(stringResource(typeLabel(child.type)) + " " + plainAmount(child.amountMinor, child.currency.fraction_digits) +
                             " " + child.currency.code)
                         Text(listOf(time.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE) + " " + time.toLocalTime().format(rememberClockFormatter()),
-                            sideName(child.cashAccountId, state.accounts, false, "", child.accountDeleted)).joinToString(" · "),
+                            sideName(child.cashAccountId, state.accounts, false, "", child.accountDeleted, showGroup = true)).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                     TextButton({ onUndo(child) }, Modifier.testTag("bill-undo-${child.id}"), enabled = !state.deleting) {
@@ -225,10 +225,13 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
     if (bill.isSettlement) {
         state.parent?.let { rows += stringResource(R.string.bill_parent) to billName(it, state.categories) }
         rows += stringResource(R.string.bill_amount) to money(bill.amountMinor, bill.currency)
-        rows += stringResource(R.string.bill_settle_account) to sideName(bill.cashAccountId, state.accounts, false, "", bill.accountDeleted)
+        rows += stringResource(R.string.bill_settle_account) to sideName(bill.cashAccountId, state.accounts, false, "", bill.accountDeleted,
+            showGroup = true)
     } else if (bill.type == BillType.TRANSFER) {
-        val from = sideName(bill.cashAccountId, state.accounts, bill.transferKind == TransferKind.FROM_EXTERNAL, bill.counterparty)
-        val to = sideName(bill.toCashAccountId, state.accounts, bill.transferKind == TransferKind.TO_EXTERNAL, bill.counterparty)
+        val from = sideName(bill.cashAccountId, state.accounts, bill.transferKind == TransferKind.FROM_EXTERNAL, bill.counterparty,
+            showGroup = true)
+        val to = sideName(bill.toCashAccountId, state.accounts, bill.transferKind == TransferKind.TO_EXTERNAL, bill.counterparty,
+            showGroup = true)
         rows += stringResource(R.string.bill_transfer_from) to from
         rows += stringResource(R.string.bill_transfer_to) to to
         if (bill.transferKind == TransferKind.FROM_EXTERNAL) rows += stringResource(R.string.bill_amount) to money(bill.toAmountMinor ?: bill.amountMinor, bill.toCurrency ?: bill.currency)
@@ -248,7 +251,8 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
             rows += stringResource(R.string.bill_discount) to money(bill.discountMinor, bill.currency)
             rows += stringResource(R.string.bill_paid) to money(bill.paidMinor, bill.currency)
         }
-        rows += stringResource(R.string.bill_account) to sideName(bill.cashAccountId, state.accounts, false, "", bill.accountDeleted)
+        rows += stringResource(R.string.bill_account) to sideName(bill.cashAccountId, state.accounts, false, "", bill.accountDeleted,
+            showGroup = true)
         val category = bill.categoryId?.let(state.categories::get)
         val sub = bill.subCategoryId?.let(state.categories::get)
         rows += stringResource(R.string.bill_category) to (categoryName(category) + (sub?.let { " › " + categoryName(it) } ?: ""))

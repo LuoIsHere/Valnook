@@ -41,15 +41,18 @@ val Bill.shownCurrencyCode: String get() =
  * ([deleted]) or none at all.
  */
 @Composable internal fun sideName(cashAccountId: Long?, accounts: Map<Long, BillAccountChoice>, external: Boolean,
-    counterparty: String, deleted: Boolean = true): String = when {
+    counterparty: String, deleted: Boolean = true, showGroup: Boolean = false): String = when {
     external -> counterparty.ifBlank { stringResource(R.string.bill_external_account) }
     cashAccountId == null -> stringResource(if (deleted) R.string.bill_deleted_account else R.string.bill_no_account)
-    else -> accounts[cashAccountId]?.label() ?: stringResource(R.string.bill_deleted_account)
+    else -> accounts[cashAccountId]?.let { if (showGroup) it.labelWithGroup() else it.label() }
+        ?: stringResource(R.string.bill_deleted_account)
 }
 
 /** A transfer as "from → to". */
-@Composable internal fun transferTitle(bill: Bill, accounts: Map<Long, BillAccountChoice>): String {
-    val from = sideName(bill.cashAccountId, accounts, bill.transferKind == TransferKind.FROM_EXTERNAL, bill.counterparty)
-    val to = sideName(bill.toCashAccountId, accounts, bill.transferKind == TransferKind.TO_EXTERNAL, bill.counterparty)
+@Composable internal fun transferTitle(bill: Bill, accounts: Map<Long, BillAccountChoice>, showGroup: Boolean = false): String {
+    val from = sideName(bill.cashAccountId, accounts, bill.transferKind == TransferKind.FROM_EXTERNAL, bill.counterparty,
+        showGroup = showGroup)
+    val to = sideName(bill.toCashAccountId, accounts, bill.transferKind == TransferKind.TO_EXTERNAL, bill.counterparty,
+        showGroup = showGroup)
     return "$from → $to"
 }

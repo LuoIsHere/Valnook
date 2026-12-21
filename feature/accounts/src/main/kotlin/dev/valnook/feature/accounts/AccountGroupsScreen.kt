@@ -77,8 +77,15 @@ fun AccountGroupsScreen(vm: AccountGroupsViewModel, onToolbarChange: (AccountGro
                 contentPadding = PaddingValues(top = if (state.saveFailed) 0.dp else page.calculateTopPadding(),
                     bottom = page.calculateBottomPadding()),
                 listHeader = {
-                    Text(stringResource(R.string.account_groups_hint), Modifier.padding(bottom = Space.sm),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.padding(bottom = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        GlassCard {
+                            SwitchRow(stringResource(R.string.account_groups_show_in_bills), showAccountGroupInBills,
+                                onShowAccountGroupInBillsChange, Modifier.testTag("account-groups-show-in-bills"),
+                                summary = stringResource(R.string.account_groups_show_in_bills_hint))
+                        }
+                        Text(stringResource(R.string.account_groups_hint),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 },
                 leadingContent = { item ->
                     val icon = state.sections.firstNotNullOf { section -> section.items.firstOrNull { accountKey(it.id) == item.key } }.icon
