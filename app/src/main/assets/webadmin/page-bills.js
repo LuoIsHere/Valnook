@@ -110,8 +110,9 @@ function query(ym) {
   return `/api/v1/bills?${p}`;
 }
 
-/** Routes: #/bills, #/bills/<month>, #/bills/<month>/<id>, and #/bills/<id>, which opens a bill in its own month. */
+/** Routes: #/bills, #/bills/recurring, #/bills/recurring/<id>, #/bills/<month>, #/bills/<month>/<id>, and #/bills/<id>. */
 export async function billsPage(r) {
+  if (r.a === "recurring") return recurringPage(r.b ? Number(r.b) : null);
   let ym = /^\d{4}-\d{2}$/.test(r.a || "") ? r.a : state.bills.month || ymNow(), id = r.b ? Number(r.b) : null, detail = null;
   if (/^\d+$/.test(r.a || "") && !r.b) {
     id = Number(r.a);
@@ -123,7 +124,8 @@ export async function billsPage(r) {
   state.billsData = data;
   const accounts = new Map(data.cashAccounts.map(c => [c.id, c]));
   const head = pageHead(t("bills"), [`${ymLabel(ym)} · ${tn("billCount", data.monthCount)} · ${t("viewOnly")}`],
-    [monthSwitcher(ym, m => `bills/${m}`, { first: data.firstMonth, last: data.lastMonth })], "Bills");
+    [btn(t("recurringBills"), () => go("bills/recurring"), "tonal", "repeat"),
+      monthSwitcher(ym, m => `bills/${m}`, { first: data.firstMonth, last: data.lastMonth })], "Bills");
   head.querySelector(".head-actions").classList.add("with-month");
   const main = el("div", {}, kpis(ym, data), el("div", { id: "bills-totals-notes" }, totalsNotes(data)),
     el("div", { class: "reveal spaced-l" }, filterBar(ym, data), el("div", { id: "bill-list", class: "slide" }, billList(ym, data, id, accounts))));
@@ -256,7 +258,8 @@ function billRow(b, selected, ym, accounts) {
   const month = ymOf(b.occurredAtMs);
   return rowKeys(el("div", { class: `row cols-records ${spent ? "spent" : ""}`, role: "option", "data-key": String(b.id), "aria-selected": String(b.id === selected) },
     catIcon(ic.icon, ic.color),
-    el("div", { class: "min0" }, el("div", { class: "rec-title" }, el("strong", { text: billTitle(b) }), rowTags(b),
+    el("div", { class: "min0" }, el("div", { class: "rec-title" }, el("strong", { text: billTitle(b) }),
+      b.recurringId != null ? el("span", { class: "clip", title: b.recurringName || t("recurringBill") }, sym("repeat", "sm")) : null, rowTags(b),
       b.imageCount ? el("span", { class: "clip", title: tn("imageCount", b.imageCount) }, sym("paperclip", "sm"), String(b.imageCount)) : null),
       el("div", { class: "rec-sub", text: details.join(" · ") })),
     el("div", { class: "rec-amt" }, el("strong", { class: `mask ${amountTone(b)}`, text: signed(b) }),
@@ -278,6 +281,13 @@ function billDetail(data, accounts) {
   const b = data.bill, ic = billIcon(b), ym = ymOf(b.occurredAtMs), tg = tags(b);
   const link = (id, deleted) => (accounts.get(id) ? el("a", { href: `#/accounts/${accounts.get(id).accountId}`, class: "link-btn", text: subLabel(accounts, id) }) : subLabel(accounts, id, deleted));
   const rows = [[t("time"), when(b.occurredAtMs)]];
+  if (b.recurringId != null) {
+    const idx = b.recurringIndex != null ? b.recurringIndex + 1 : null;
+    const src = idx != null && b.recurringName
+      ? t("recurringSource").replace("{name}", b.recurringName).replace("{n}", idx)
+      : b.recurringName || t("recurringBill");
+    rows.push([t("recurringBill"), el("a", { href: `#/bills/recurring/${b.recurringId}`, class: "link-btn", text: src })]);
+  }
   if (b.type === "TRANSFER") {
     rows.push([t("transferOut"), b.transferKind === "FROM_EXTERNAL" ? `${t("externalAccount")} · ${b.counterparty || t("notFilled")}` : link(b.cashAccountId, b.accountDeleted)]);
     rows.push([t("transferIn"), b.transferKind === "TO_EXTERNAL" ? `${t("externalAccount")} · ${b.counterparty || t("notFilled")}` : link(b.toCashAccountId, false)]);
@@ -318,4 +328,93 @@ function billDetail(data, accounts) {
     total: el("div", {}, el("div", { class: `big mask ${amountTone(b)}`, text: signed(b) }), tg.length ? el("div", { class: "tag-row" }, tg.map(x => el("span", { class: "tag" }, tagText(b, x)))) : null),
     body: el("div", {}, kv(rows), ...sections, actions.length ? el("div", { class: "actions-row" }, actions) : null,
       el("p", { class: "phone-note" }, sym("phone", "sm"), t("billOnPhone"))) });
+}
+
+/* ---------- Recurring bills (read-only) ---------- */
+function repeatText(rule) {
+  const zh = state.locale.startsWith("zh");
+  const weekday = formatCivilDate(rule.anchorDate, { weekday: zh ? "short" : "long" });
+  const monthLabel = formatCivilDate(rule.anchorDate, { month: "long" });
+  const monthDay = formatCivilDate(rule.anchorDate, { month: "short", day: "numeric" });
+  if (rule.unit === "DAY") return rule.every === 1 ? t("recurringDaily") : tn("recurringEveryDays", rule.every);
+  if (rule.unit === "WEEK") return (rule.every === 1 ? t("recurringWeekly") : tn("recurringEveryWeeks", rule.every)).replace("{day}", weekday);
+  if (rule.unit === "MONTH") {
+    if (rule.monthEnd) return rule.every === 1 ? t("recurringMonthlyLast") : tn("recurringEveryMonthsLast", rule.every);
+    return (rule.every === 1 ? t("recurringMonthlyDay") : tn("recurringEveryMonthsDay", rule.every)).replace("{d}", rule.dayOfMonth);
+  }
+  if (rule.monthEnd) return (rule.every === 1 ? t("recurringYearlyLast") : tn("recurringEveryYearsLast", rule.every)).replace("{m}", monthLabel);
+  return (rule.every === 1 ? t("recurringYearlyDay") : tn("recurringEveryYearsDay", rule.every)).replace("{md}", monthDay);
+}
+function repeatEndText(rule) {
+  if (rule.endDate) return t("recurringEndDate").replace("{date}", rule.endDate);
+  if (rule.endCount != null) return tn("recurringEndCount", rule.endCount);
+  return t("recurringEndNever");
+}
+function pauseReasonText(item) {
+  if (item.state === "ENDED") return t("recurringEnded");
+  if (item.state === "PAUSED") {
+    return ({ ACCOUNT_DELETED: t("recurringPauseAccount"), CATEGORY_DELETED: t("recurringPauseCategory"), FAILED: t("recurringPauseFailed") })[item.pauseReason] || t("recurringPauseUser");
+  }
+  if (item.waitingCount > 0) return tn("recurringWaitingRate", item.waitingCount);
+  return "";
+}
+async function recurringPage(selectedId) {
+  const data = await api("/api/v1/recurring-bills");
+  const accounts = new Map(data.cashAccounts.map(c => [c.id, c]));
+  const selected = selectedId ? data.items.find(x => x.id === selectedId) : null;
+  const head = pageHead(t("recurringBills"), [t("viewOnly")], [btn(t("recurringBackToBills"), () => go(`bills/${state.bills.month || ymNow()}`), "ghost", "chevron_left")], "Recurring bills");
+  const summary = el("div", { class: "kpis slide" },
+    el("div", { class: "tile kpi" }, el("div", { class: "k", text: `${t("recurringPerMonth")} · ${t("expense")}` }),
+      el("div", { class: "v" }, money(data.monthly.expense, data.baseCurrency || undefined))),
+    el("div", { class: "tile kpi" }, el("div", { class: "k", text: `${t("recurringPerMonth")} · ${t("income")}` }),
+      el("div", { class: "v" }, money(data.monthly.income, data.baseCurrency || undefined))));
+  const notes = [el("p", { class: "faint small", text: t("recurringPerMonthHint") }),
+    data.monthly.partial ? el("p", { class: "incomplete-note", text: t("ratesMissingLeftOut") }) : null].filter(Boolean);
+  const groups = [["ACTIVE", t("recurringActive")], ["PAUSED", t("recurringPaused")], ["ENDED", t("recurringEnded")]];
+  const list = el("div", { class: "list", role: "listbox", "aria-label": t("recurringBills") });
+  if (!data.items.length) list.append(emptyState("repeat", t("recurringEmpty")));
+  for (const [st, label] of groups) {
+    const items = data.items.filter(x => x.state === st);
+    if (!items.length) continue;
+    list.append(el("div", { class: "day-head" }, el("span", { text: label }), el("span", { class: "faint small", text: String(items.length) })));
+    for (const item of items) {
+      const cat = category(item.subCategoryId) || category(item.categoryId);
+      const ic = item.type === "TRANSFER" ? { icon: "repeat", color: "grey" } : { icon: cat?.icon || "circle-question", color: category(item.categoryId)?.color || "grey" };
+      const reason = pauseReasonText(item);
+      const rightSub = reason || (item.nextDueDate ? t("recurringNext").replace("{date}", item.nextDueDate) : "");
+      list.append(rowKeys(el("div", { class: "row cols-records", role: "option", "data-key": String(item.id), "aria-selected": String(item.id === selectedId) },
+        catIcon(ic.icon, ic.color),
+        el("div", { class: "min0" }, el("div", { class: "rec-title" }, el("strong", { text: item.name }),
+          el("span", { class: "faint small", text: repeatText(item.rule) })),
+        el("div", { class: "rec-sub", text: [where(item, accounts), rightSub].filter(Boolean).join(" · ") })),
+        el("div", { class: "rec-amt" }, el("strong", { class: `mask ${item.type === "INCOME" ? "gain" : item.type === "EXPENSE" ? "loss" : ""}`, text: fmt(item.type === "EXPENSE" ? `-${item.amount}` : item.amount, item.currencyCode, { sign: item.type === "INCOME" }) }))),
+      () => go(item.id === selectedId ? "bills/recurring" : `bills/recurring/${item.id}`)));
+    }
+  }
+  const detail = selected ? recurringDetail(selected, accounts) : null;
+  const main = el("div", {}, summary, ...notes, el("div", { class: "reveal spaced-l" }, list));
+  return [head, el("div", { class: "page" }, split(main, detail))];
+}
+function recurringDetail(item, accounts) {
+  const cat = category(item.subCategoryId) || category(item.categoryId);
+  const ic = item.type === "TRANSFER" ? { icon: "repeat", color: "grey" } : { icon: cat?.icon || "circle-question", color: category(item.categoryId)?.color || "grey" };
+  const reason = pauseReasonText(item);
+  const rows = [
+    [t("recurringRepeat"), repeatText(item.rule)],
+    [t("recurringEnd"), repeatEndText(item.rule)],
+    [t("recurringFirstDate"), item.rule.anchorDate],
+    [t("recurringTime"), item.rule.time],
+    [t("status"), reason || t("recurringActive")],
+    [t("account"), where(item, accounts)],
+  ];
+  if (item.nextDueDate && item.state === "ACTIVE") rows.push([t("recurringNext").replace(" {date}", ""), item.nextDueDate]);
+  if (item.type !== "TRANSFER") rows.push([t("category"), catTitle(item) || t("uncategorized")]);
+  rows.push([t("recurringRecorded").replace(" {n}", ""), String(item.recordedCount)]);
+  const itemTags = tagsOf(item.tagIds);
+  if (itemTags.length) rows.push([t("tags"), el("span", { class: "tag-row" }, itemTags.map(x => tagPill(x)))]);
+  if (item.note) rows.push([t("note"), item.note, true]);
+  return detailPanel({ back: "bills/recurring", avatar: catIcon(ic.icon, ic.color, "lg"), title: item.name,
+    sub: TYPE()[item.type] || item.type,
+    total: el("div", { class: `big mask ${item.type === "INCOME" ? "gain" : item.type === "EXPENSE" ? "loss" : ""}`, text: fmt(item.type === "EXPENSE" ? `-${item.amount}` : item.amount, item.currencyCode, { sign: item.type === "INCOME" }) }),
+    body: el("div", {}, kv(rows), el("p", { class: "phone-note" }, sym("phone", "sm"), t("recurringOnPhone"))) });
 }

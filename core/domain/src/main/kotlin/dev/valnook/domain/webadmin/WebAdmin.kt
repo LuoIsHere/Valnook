@@ -10,7 +10,7 @@ import dev.valnook.domain.model.OperationResult
 import kotlinx.coroutines.flow.StateFlow
 
 const val WEB_API_VERSION = 1
-const val WEB_ASSET_VERSION = 5
+const val WEB_ASSET_VERSION = 6
 const val WEB_DEFAULT_PORT = 8765
 
 enum class WebAdminPhase { CLOSED, WAITING, ACTIVE }
@@ -67,7 +67,8 @@ enum class WebRecordKind { CASH, DEPOSIT, TRADE, BILL }
  * [tagIds] are the bill's tags, a refund's or reimbursement's being its expense's, in no particular order.
  */
 data class WebRecordBill(val type: String, val note: String, val categoryId: Long?, val subCategoryId: Long?,
-    val transferKind: String?, val counterparty: String, val parentNote: String?, val tagIds: List<Long> = emptyList())
+    val transferKind: String?, val counterparty: String, val parentNote: String?, val tagIds: List<Long> = emptyList(),
+    val recurringId: Long? = null, val recurringName: String? = null, val recurringIndex: Int? = null)
 
 data class WebRecord(
     val kind: WebRecordKind,

@@ -73,6 +73,7 @@ internal class WebAdminApiRouter(
                 put("ticket", p.ticket); put("code", p.code); put("name", p.name); put("revision", p.revision)
                 put("dataGeneration", reads.generation()); put("cashCount", p.cashCount); put("entryCount", p.entryCount)
                 put("depositCount", p.depositCount); put("tradeCount", p.tradeCount); put("billCount", p.billCount)
+                put("recurringCount", p.recurringCount)
                 put("balance", p.balanceMinor?.let { DecimalRules.format_units(it, Currency.of(requireNotNull(p.currencyCode)).fraction_digits) })
                 put("currencyCode", p.currencyCode)
                 put("transfers", buildJsonArray { p.transfers.forEach { value -> add(buildJsonObject {
@@ -720,6 +721,7 @@ internal class WebAdminApiRouter(
             put("type", b.type); put("note", b.note); put("categoryId", b.categoryId); put("subCategoryId", b.subCategoryId)
             put("transferKind", b.transferKind); put("counterparty", b.counterparty); put("parentNote", b.parentNote)
             put("tagIds", buildJsonArray { b.tagIds.forEach { add(it) } })
+            put("recurringId", b.recurringId); put("recurringName", b.recurringName); put("recurringIndex", b.recurringIndex)
         } } ?: JsonNull)
     }
 

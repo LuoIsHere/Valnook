@@ -174,6 +174,13 @@ function recordDetail(r) {
       if (dep) depositDialog(detail, dep);
     }, "primary", "deposit"));
   } else if (isBill(r)) {
+    if (r.bill?.recurringId != null) {
+      const idx = r.bill.recurringIndex != null ? r.bill.recurringIndex + 1 : null;
+      const src = idx != null && r.bill.recurringName
+        ? t("recurringSource").replace("{name}", r.bill.recurringName).replace("{n}", idx)
+        : r.bill.recurringName || t("recurringBill");
+      rows.push([t("recurringBill"), el("a", { href: `#/bills/recurring/${r.bill.recurringId}`, class: "link-btn", text: src })]);
+    }
     const billTags = tagsOf(r.bill?.tagIds);
     if (billTags.length) rows.push([t("tags"), el("span", { class: "tag-row" }, billTags.map(x => tagPill(x)))]);
     if (r.action !== "BILL_REMOVED" && r.sourceId) actions.push(btn(t("viewBill"), () => go(`bills/${r.sourceId}`), "primary", "bills"));

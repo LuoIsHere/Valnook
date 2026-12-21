@@ -1,15 +1,20 @@
 package dev.valnook.app.webadmin
 
+import dev.valnook.domain.fx.FxRateResolver
 import dev.valnook.domain.model.Bill
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryPresets
 import dev.valnook.domain.model.BillCounting
 import dev.valnook.domain.model.BillTotals
 import dev.valnook.domain.model.BillType
+import dev.valnook.domain.model.RecurringBill
+import dev.valnook.domain.model.RecurringSchedule
+import dev.valnook.domain.model.RecurringState
 import dev.valnook.domain.money.DecimalRules
 import dev.valnook.domain.repository.BillCounter
 import dev.valnook.domain.repository.BillRepository
 import dev.valnook.domain.repository.OverviewRepository
+import dev.valnook.domain.repository.RecurringBillRepository
 import dev.valnook.domain.repository.SettingsRepository
 import dev.valnook.feature.bills.ReimbursementsViewModel
 import dev.valnook.feature.bills.listedType
@@ -29,7 +34,8 @@ import java.time.YearMonth
 
 /** What the bill pages read, from the database the web session uses (real or demo). */
 internal class WebBillSource(val bills: BillRepository, val overview: OverviewRepository,
-    val settings: SettingsRepository, val clock: Clock)
+    val settings: SettingsRepository, val clock: Clock,
+    val recurring: RecurringBillRepository? = null)
 
 /** Which bills a list shows; each part narrows it, null meaning no limit. The same rules as the app's bill list. */
 internal data class WebBillFilter(
@@ -70,6 +76,7 @@ internal class WebBillRoutes(private val source: () -> WebBillSource) {
             path == "/api/v1/bill-categories" -> categories(s)
             path == "/api/v1/bill-tags" -> tags(s)
             path == "/api/v1/bills" -> list(s, query)
+            path == "/api/v1/recurring-bills" -> recurringList(s)
             path == "/api/v1/statistics/bills" -> statistics(s, month(s, query))
             else -> BILL.matchEntire(path)?.let { detail(s, it.groupValues[1].toLong()) }
         }
@@ -268,10 +275,80 @@ internal class WebBillRoutes(private val source: () -> WebBillSource) {
         put("parentId", value.parentId); put("parentNote", value.parentNote)
         put("note", value.note); put("imageCount", value.imageCount)
         put("tagIds", buildJsonArray { value.tagIds.forEach { add(it) } })
+        put("recurringId", value.recurringId); put("recurringName", value.recurringName); put("recurringIndex", value.recurringIndex)
         // What it adds to income or expense in the base currency; null for transfers and settlements, and when no
         // rate is known.
         put("value", if (!counting.counts(value)) null else counting.valueOf(value)
             ?.setScale(counting.base?.fraction_digits ?: 2, RoundingMode.HALF_UP)?.let(::decimal))
+    }
+
+    private suspend fun recurringList(s: WebBillSource): JsonObject {
+        val items = s.recurring?.all().orEmpty()
+        val settings = s.settings.observeSettings().first()
+        val fx = s.overview.observeFxContext().first()
+        val base = settings.baseCurrency
+        val rates = FxRateResolver(settings, fx)
+        val today = LocalDate.now(s.clock).toEpochDay()
+        var monthlyExp = BigDecimal.ZERO
+        var monthlyInc = BigDecimal.ZERO
+        var partial = false
+        if (base != null) {
+            items.filter { it.state == RecurringState.ACTIVE }.forEach { item ->
+                if (item.type != BillType.EXPENSE && item.type != BillType.INCOME) return@forEach
+                val r = rates.today(item.currency.code)
+                if (r == null) {
+                    partial = true
+                    return@forEach
+                }
+                val (num, den) = RecurringSchedule.monthlyRatio(item.rule)
+                val monthly = BigDecimal.valueOf(item.amountMinor, item.currency.fraction_digits)
+                    .multiply(r)
+                    .multiply(BigDecimal.valueOf(num))
+                    .divide(BigDecimal.valueOf(den), base.fraction_digits + 6, RoundingMode.HALF_UP)
+                if (item.type == BillType.EXPENSE) monthlyExp += monthly else monthlyInc += monthly
+            }
+        }
+        val digits = base?.fraction_digits ?: 2
+        return buildJsonObject {
+            put("baseCurrency", base?.code)
+            put("monthly", buildJsonObject {
+                put("expense", decimal(monthlyExp.setScale(digits, RoundingMode.HALF_UP)))
+                put("income", decimal(monthlyInc.setScale(digits, RoundingMode.HALF_UP)))
+                put("partial", partial || (base == null && items.any { it.state == RecurringState.ACTIVE }))
+            })
+            put("items", buildJsonArray { items.forEach { add(recurringJson(it, today)) } })
+            put("cashAccounts", buildJsonArray { s.bills.observeAccountChoices().first().forEach { add(buildJsonObject {
+                put("id", it.cashAccountId); put("accountId", it.accountId); put("accountName", it.accountName)
+                put("name", it.cashAccountName); put("currencyCode", it.currency.code)
+            }) } })
+        }
+    }
+
+    private fun recurringJson(item: RecurringBill, todayEpochDay: Long) = buildJsonObject {
+        val rule = item.rule
+        val anchor = LocalDate.ofEpochDay(rule.anchorEpochDay)
+        val hh = (rule.timeMinutes / 60).toString().padStart(2, '0')
+        val mm = (rule.timeMinutes % 60).toString().padStart(2, '0')
+        put("id", item.id); put("name", item.name); put("state", item.state.name)
+        put("pauseReason", item.pauseReason?.name)
+        put("type", item.type.name)
+        put("amount", DecimalRules.format_units(item.amountMinor, item.currency.fraction_digits))
+        put("currencyCode", item.currency.code)
+        put("cashAccountId", item.cashAccountId); put("toCashAccountId", item.toCashAccountId)
+        put("transferKind", item.transferKind?.name); put("counterparty", item.counterparty)
+        put("categoryId", item.categoryId); put("subCategoryId", item.subCategoryId)
+        put("note", item.note); put("countInStats", item.countInStats); put("reimbursable", item.reimbursable)
+        put("tagIds", buildJsonArray { item.tagIds.forEach { add(it) } })
+        put("recordedCount", item.recordedCount); put("waitingCount", item.waitingCount(todayEpochDay))
+        put("nextDueDate", item.nextDueEpochDay?.let { LocalDate.ofEpochDay(it).toString() })
+        put("rule", buildJsonObject {
+            put("unit", rule.unit.name); put("every", rule.every)
+            put("anchorDate", anchor.toString()); put("monthEnd", rule.monthEnd)
+            put("time", "$hh:$mm"); put("dayOfWeek", anchor.dayOfWeek.value)
+            put("monthValue", anchor.monthValue); put("dayOfMonth", anchor.dayOfMonth)
+            put("endDate", rule.endEpochDay?.let { LocalDate.ofEpochDay(it).toString() })
+            put("endCount", rule.endCount)
+        })
     }
 
     private fun decimal(value: BigDecimal): String = value.toPlainString()

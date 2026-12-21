@@ -440,6 +440,7 @@ export async function deleteDialog(accountId, balanceAccountId) {
     el("div", { class: "impact" }, [[t("subaccounts"), p.cashCount], [t("cashEntries"), p.entryCount], [t("deposits"), p.depositCount], [t("trades"), p.tradeCount]]
       .map(([k, v]) => el("div", {}, el("b", { text: String(v) }), el("span", { text: k })))),
     p.billCount > 0 ? el("div", { class: "callout neu" }, sym("bills", "sm"), el("div", { text: tn("billsKept", p.billCount) })) : null,
+    p.recurringCount > 0 ? el("div", { class: "callout neu" }, sym("repeat", "sm"), el("div", { text: tn("recurringPausedByDelete", p.recurringCount) })) : null,
     el("div", { class: "callout neg" }, sym("alert", "sm"), el("div", { text: t(balanceAccountId == null ? "deleteParentScope" : "deleteChildScope") })),
     p.transfers?.length ? el("div", { class: "callout" }, sym("info", "sm"), el("div", {}, el("div", { text: t("deleteLimitNotice") }),
       ...p.transfers.map(v => el("div", { class: "small", text: t("transferTo").replace("{name}", v.name).replace("{amount}", fmt(v.limit, v.currencyCode)) })))) : null,

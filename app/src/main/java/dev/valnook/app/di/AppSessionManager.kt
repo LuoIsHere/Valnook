@@ -532,7 +532,7 @@ class AppSessionManager @Inject internal constructor(
 
     /** Bills of the database the web session uses, read-only. */
     internal fun webAdminBills(): WebBillSource =
-        webAdminGraph().let { WebBillSource(it.bills, it.overview, it.settings, it.clock) }
+        webAdminGraph().let { WebBillSource(it.bills, it.overview, it.settings, it.clock, it.recurring) }
 
     /**
      * A credit sub-account's current cycle and last statement, counted as its page in the app counts them, in the
