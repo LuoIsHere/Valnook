@@ -171,4 +171,39 @@ interface StatisticsDao {
 
     @Query("DELETE FROM instrument_price_history")
     suspend fun clearPrices()
+
+    /** Service closes for [instrumentIds] inside [fromDay]..[toDay], ordered by trading day. */
+    @Query("""SELECT * FROM instrument_price_history
+        WHERE is_deleted=0 AND instrument_id IN (:instrumentIds)
+        AND source IN ('FINNHUB','EODHD') AND close_day BETWEEN :fromDay AND :toDay
+        ORDER BY instrument_id, close_day, id""")
+    suspend fun serviceClosesInRange(instrumentIds: List<Long>, fromDay: Long, toDay: Long): List<InstrumentPriceEntity>
+
+    /** Each instrument's latest service close strictly before [beforeDay], for the previous-close baseline. */
+    @Query("""SELECT h.* FROM instruments s JOIN instrument_price_history h ON h.id=(
+        SELECT p.id FROM instrument_price_history p
+        WHERE p.instrument_id=s.id AND p.is_deleted=0
+        AND p.source IN ('FINNHUB','EODHD') AND p.close_day IS NOT NULL AND p.close_day<:beforeDay
+        ORDER BY p.close_day DESC, p.id DESC LIMIT 1)
+        WHERE s.id IN (:instrumentIds)
+        ORDER BY h.instrument_id""")
+    suspend fun latestServiceClosesBefore(instrumentIds: List<Long>, beforeDay: Long): List<InstrumentPriceEntity>
+
+    /** Non-deleted trades across all accounts for [instrumentIds] occurring before [endMsExclusive]. */
+    @Query("""SELECT p.instrument_id, t.direction, t.quantity_e8, t.execution_price_e8, t.amount_minor,
+        t.fee_minor, t.occurred_at_ms
+        FROM investment_trades t JOIN investments p ON p.id=t.investment_id
+        WHERE t.is_deleted=0 AND p.instrument_id IN (:instrumentIds) AND t.occurred_at_ms<:endMsExclusive
+        ORDER BY p.instrument_id, t.occurred_at_ms, t.id""")
+    suspend fun tradesForInstrumentsUpTo(instrumentIds: List<Long>, endMsExclusive: Long): List<CalendarTradeRow>
 }
+
+data class CalendarTradeRow(
+    val instrument_id: Long,
+    val direction: String,
+    val quantity_e8: Long,
+    val execution_price_e8: Long,
+    val amount_minor: Long,
+    val fee_minor: Long,
+    val occurred_at_ms: Long,
+)

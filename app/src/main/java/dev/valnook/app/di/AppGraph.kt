@@ -163,6 +163,7 @@ internal data class DatabaseGraph(
     val walletPrivate: LocalWalletPrivateRepository,
     val bills: dev.valnook.domain.repository.BillRepository,
     val recurring: RecurringBillRepository,
+    val calendar: dev.valnook.domain.calendar.CalendarRepository,
     val images: BillImageStore,
     val billImages: BillImageLibrary,
     val imageStorage: BillImageStorage,
@@ -216,6 +217,7 @@ internal fun createDatabaseGraph(
     val aiPictures = StoreAiPictures(images)
     val bills = RoomBills(database) { java.time.LocalDate.now(clock).toEpochDay() }
     val recurring = RoomRecurringBills(database)
+    val calendar = dev.valnook.data.calendar.RoomCalendarRepository(database, cash, clock)
     // Questions about bills count them as statistics do, at each bill's own day's rate; how assets are spread is
     // worked out from today's snapshot as the statistics page does, less the subaccounts hidden from the Accounts page;
     // billing cycles as a credit card's page counts them.
@@ -255,6 +257,7 @@ internal fun createDatabaseGraph(
         walletPrivate = walletPrivate,
         bills = bills,
         recurring = recurring,
+        calendar = calendar,
         images = images,
         billImages = LocalBillImageLibrary(images,
             CoroutineScope(SupervisorJob() + Dispatchers.IO)),

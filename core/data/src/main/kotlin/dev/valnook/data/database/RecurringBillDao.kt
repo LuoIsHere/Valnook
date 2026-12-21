@@ -135,6 +135,17 @@ interface RecurringBillDao {
 
     @Query("SELECT * FROM bill_entries WHERE recurring_id IS NOT NULL OR recurring_index IS NOT NULL")
     suspend fun billsWithRecurringSource(): List<BillEntryEntity>
+    @Query(
+        """SELECT id, recurring_id, recurring_index FROM bill_entries
+        WHERE is_deleted=0 AND recurring_id IS NOT NULL AND recurring_index IS NOT NULL""",
+    )
+    suspend fun recordedOccurrences(): List<RecordedRecurringRow>
 }
+
+data class RecordedRecurringRow(
+    val id: Long,
+    val recurring_id: Long,
+    val recurring_index: Int,
+)
 
 data class RecurringTagNameRow(val recurring_id: Long, val name: String)
