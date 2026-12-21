@@ -375,13 +375,25 @@
         <item quantity="other">Every %1$d weeks on %2$s</item>
     </plurals>
     <string name="ai_repeat_monthly_day">Monthly on day %1$d</string>
-    <string name="ai_repeat_every_months_day">Every %1$d months on day %2$d</string>
+    <plurals name="ai_repeat_every_months_day">
+        <item quantity="one">Every %1$d month on day %2$d</item>
+        <item quantity="other">Every %1$d months on day %2$d</item>
+    </plurals>
     <string name="ai_repeat_monthly_last">Monthly on the last day</string>
-    <string name="ai_repeat_every_months_last">Every %1$d months on the last day</string>
+    <plurals name="ai_repeat_every_months_last">
+        <item quantity="one">Every %1$d month on the last day</item>
+        <item quantity="other">Every %1$d months on the last day</item>
+    </plurals>
     <string name="ai_repeat_yearly_day">Yearly on %1$s</string>
-    <string name="ai_repeat_every_years_day">Every %1$d years on %2$s</string>
+    <plurals name="ai_repeat_every_years_day">
+        <item quantity="one">Every %1$d year on %2$s</item>
+        <item quantity="other">Every %1$d years on %2$s</item>
+    </plurals>
     <string name="ai_repeat_yearly_last">Yearly on the last day of %1$s</string>
-    <string name="ai_repeat_every_years_last">Every %1$d years on the last day of %2$s</string>
+    <plurals name="ai_repeat_every_years_last">
+        <item quantity="one">Every %1$d year on the last day of %2$s</item>
+        <item quantity="other">Every %1$d years on the last day of %2$s</item>
+    </plurals>
     <string name="ai_repeat_until">Until %1$s</string>
     <plurals name="ai_repeat_count">
         <item quantity="one">%1$d time</item>

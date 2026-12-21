@@ -380,15 +380,15 @@ private fun aiRepeatRuleText(repeat: AiRepeatDraft, anchor: java.time.LocalDate,
             else pluralStringResource(R.plurals.ai_repeat_every_weeks, repeat.every, repeat.every, weekday)
         RepeatUnit.MONTH -> when {
             repeat.monthEnd && repeat.every == 1 -> stringResource(R.string.ai_repeat_monthly_last)
-            repeat.monthEnd -> stringResource(R.string.ai_repeat_every_months_last, repeat.every)
+            repeat.monthEnd -> pluralStringResource(R.plurals.ai_repeat_every_months_last, repeat.every, repeat.every)
             repeat.every == 1 -> stringResource(R.string.ai_repeat_monthly_day, anchor.dayOfMonth)
-            else -> stringResource(R.string.ai_repeat_every_months_day, repeat.every, anchor.dayOfMonth)
+            else -> pluralStringResource(R.plurals.ai_repeat_every_months_day, repeat.every, repeat.every, anchor.dayOfMonth)
         }
         RepeatUnit.YEAR -> when {
             repeat.monthEnd && repeat.every == 1 -> stringResource(R.string.ai_repeat_yearly_last, monthLabel)
-            repeat.monthEnd -> stringResource(R.string.ai_repeat_every_years_last, repeat.every, monthLabel)
+            repeat.monthEnd -> pluralStringResource(R.plurals.ai_repeat_every_years_last, repeat.every, repeat.every, monthLabel)
             repeat.every == 1 -> stringResource(R.string.ai_repeat_yearly_day, monthDay)
-            else -> stringResource(R.string.ai_repeat_every_years_day, repeat.every, monthDay)
+            else -> pluralStringResource(R.plurals.ai_repeat_every_years_day, repeat.every, repeat.every, monthDay)
         }
     }
     val end = when {

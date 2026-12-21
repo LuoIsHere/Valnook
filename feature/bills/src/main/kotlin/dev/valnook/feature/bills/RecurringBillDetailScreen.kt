@@ -246,7 +246,13 @@ private fun DetailInfoCard(
                     Text(formatRecurringDate(item.nextDueEpochDay!!, locale))
                 }
             }
-            DetailRow(stringResource(R.string.recurring_recorded_count, item.recordedCount)) {
+            DetailRow(
+                pluralStringResource(
+                    R.plurals.recurring_recorded_count,
+                    item.recordedCount,
+                    item.recordedCount,
+                ),
+            ) {
                 Text(
                     if (item.rule.endCount != null) {
                         stringResource(R.string.recurring_progress, item.nextIndex.coerceAtMost(item.rule.endCount!!), item.rule.endCount!!)

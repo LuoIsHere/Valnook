@@ -43,9 +43,9 @@ fun repeatRuleText(rule: RepeatRule, locale: Locale): String {
         else pluralStringResource(R.plurals.recurring_every_weeks, rule.every, rule.every, weekday)
         RepeatUnit.MONTH -> when {
             rule.monthEnd && rule.every == 1 -> stringResource(R.string.recurring_monthly_last)
-            rule.monthEnd -> stringResource(R.string.recurring_every_months_last, rule.every)
+            rule.monthEnd -> pluralStringResource(R.plurals.recurring_every_months_last, rule.every, rule.every)
             rule.every == 1 -> stringResource(R.string.recurring_monthly_day, anchor.dayOfMonth)
-            else -> stringResource(R.string.recurring_every_months_day, rule.every, anchor.dayOfMonth)
+            else -> pluralStringResource(R.plurals.recurring_every_months_day, rule.every, rule.every, anchor.dayOfMonth)
         }
         RepeatUnit.YEAR -> when {
             rule.monthEnd && rule.every == 1 -> {
@@ -54,10 +54,10 @@ fun repeatRuleText(rule: RepeatRule, locale: Locale): String {
             }
             rule.monthEnd -> {
                 val label = if (locale.language == "zh") "${anchor.monthValue} 月" else monthName
-                stringResource(R.string.recurring_every_years_last, rule.every, label)
+                pluralStringResource(R.plurals.recurring_every_years_last, rule.every, rule.every, label)
             }
             rule.every == 1 -> stringResource(R.string.recurring_yearly_day, monthDay)
-            else -> stringResource(R.string.recurring_every_years_day, rule.every, monthDay)
+            else -> pluralStringResource(R.plurals.recurring_every_years_day, rule.every, rule.every, monthDay)
         }
     }
 }

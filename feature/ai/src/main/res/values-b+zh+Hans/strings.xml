@@ -368,13 +368,21 @@
         <item quantity="other">每 %1$d 周的%2$s</item>
     </plurals>
     <string name="ai_repeat_monthly_day">每月 %1$d 日</string>
-    <string name="ai_repeat_every_months_day">每 %1$d 个月的 %2$d 日</string>
+    <plurals name="ai_repeat_every_months_day">
+        <item quantity="other">每 %1$d 个月的 %2$d 日</item>
+    </plurals>
     <string name="ai_repeat_monthly_last">每月最后一天</string>
-    <string name="ai_repeat_every_months_last">每 %1$d 个月的最后一天</string>
+    <plurals name="ai_repeat_every_months_last">
+        <item quantity="other">每 %1$d 个月的最后一天</item>
+    </plurals>
     <string name="ai_repeat_yearly_day">每年 %1$s</string>
-    <string name="ai_repeat_every_years_day">每 %1$d 年的 %2$s</string>
+    <plurals name="ai_repeat_every_years_day">
+        <item quantity="other">每 %1$d 年的 %2$s</item>
+    </plurals>
     <string name="ai_repeat_yearly_last">每年 %1$s最后一天</string>
-    <string name="ai_repeat_every_years_last">每 %1$d 年的 %2$s最后一天</string>
+    <plurals name="ai_repeat_every_years_last">
+        <item quantity="other">每 %1$d 年的 %2$s最后一天</item>
+    </plurals>
     <string name="ai_repeat_until">到 %1$s 为止</string>
     <plurals name="ai_repeat_count">
         <item quantity="other">共 %1$d 次</item>

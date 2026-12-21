@@ -292,13 +292,21 @@
         <item quantity="other">每 %1$d 周的%2$s</item>
     </plurals>
     <string name="recurring_monthly_day">每月 %1$d 日</string>
-    <string name="recurring_every_months_day">每 %1$d 个月的 %2$d 日</string>
+    <plurals name="recurring_every_months_day">
+        <item quantity="other">每 %1$d 个月的 %2$d 日</item>
+    </plurals>
     <string name="recurring_monthly_last">每月最后一天</string>
-    <string name="recurring_every_months_last">每 %1$d 个月的最后一天</string>
+    <plurals name="recurring_every_months_last">
+        <item quantity="other">每 %1$d 个月的最后一天</item>
+    </plurals>
     <string name="recurring_yearly_day">每年 %1$s</string>
-    <string name="recurring_every_years_day">每 %1$d 年的 %2$s</string>
+    <plurals name="recurring_every_years_day">
+        <item quantity="other">每 %1$d 年的 %2$s</item>
+    </plurals>
     <string name="recurring_yearly_last">每年 %1$s最后一天</string>
-    <string name="recurring_every_years_last">每 %1$d 年的 %2$s最后一天</string>
+    <plurals name="recurring_every_years_last">
+        <item quantity="other">每 %1$d 年的 %2$s最后一天</item>
+    </plurals>
     <string name="recurring_month_end_hint">没有 %1$d 日的月份，记在当月最后一天。</string>
     <string name="recurring_end_never">不结束</string>
     <string name="recurring_end_date">到 %1$s 为止</string>
@@ -335,7 +343,9 @@
     <string name="recurring_end_count_label">次数</string>
     <string name="recurring_coming_up">接下来</string>
     <string name="recurring_no_more">按当前设置，不会再记账。</string>
-    <string name="recurring_backfill">补记今天之前的 %1$d 笔</string>
+    <plurals name="recurring_backfill">
+        <item quantity="other">补记今天之前的 %1$d 笔</item>
+    </plurals>
     <string name="recurring_backfill_hint">开启后，保存时立即记录首次日期至昨天的各次。已手动记录的会重复。</string>
     <string name="recurring_edit_notice">修改只影响以后记录的账单，已记录的账单不变。</string>
     <string name="recurring_err_name">请输入名称。</string>
@@ -346,7 +356,9 @@
     <string name="recurring_err_amount">请输入大于 0 的金额。</string>
     <string name="recurring_err_account">请选择账户。</string>
     <string name="recurring_err_category">请选择分类。</string>
-    <string name="recurring_recorded_count">已记录 %1$d 笔</string>
+    <plurals name="recurring_recorded_count">
+        <item quantity="other">已记录 %1$d 笔</item>
+    </plurals>
     <string name="recurring_recorded_bills">已记录的账单</string>
     <string name="recurring_no_bills">尚未记录账单。</string>
     <string name="recurring_pause">暂停</string>

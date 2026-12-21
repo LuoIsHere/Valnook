@@ -304,13 +304,25 @@
         <item quantity="other">Every %1$d weeks on %2$s</item>
     </plurals>
     <string name="recurring_monthly_day">Monthly on day %1$d</string>
-    <string name="recurring_every_months_day">Every %1$d months on day %2$d</string>
+    <plurals name="recurring_every_months_day">
+        <item quantity="one">Every %1$d month on day %2$d</item>
+        <item quantity="other">Every %1$d months on day %2$d</item>
+    </plurals>
     <string name="recurring_monthly_last">Monthly on the last day</string>
-    <string name="recurring_every_months_last">Every %1$d months on the last day</string>
+    <plurals name="recurring_every_months_last">
+        <item quantity="one">Every %1$d month on the last day</item>
+        <item quantity="other">Every %1$d months on the last day</item>
+    </plurals>
     <string name="recurring_yearly_day">Yearly on %1$s</string>
-    <string name="recurring_every_years_day">Every %1$d years on %2$s</string>
+    <plurals name="recurring_every_years_day">
+        <item quantity="one">Every %1$d year on %2$s</item>
+        <item quantity="other">Every %1$d years on %2$s</item>
+    </plurals>
     <string name="recurring_yearly_last">Yearly on the last day of %1$s</string>
-    <string name="recurring_every_years_last">Every %1$d years on the last day of %2$s</string>
+    <plurals name="recurring_every_years_last">
+        <item quantity="one">Every %1$d year on the last day of %2$s</item>
+        <item quantity="other">Every %1$d years on the last day of %2$s</item>
+    </plurals>
     <string name="recurring_month_end_hint">In months without day %1$d, it is recorded on the last day.</string>
     <string name="recurring_end_never">No end</string>
     <string name="recurring_end_date">Until %1$s</string>
@@ -348,7 +360,10 @@
     <string name="recurring_end_count_label">Times</string>
     <string name="recurring_coming_up">Coming up</string>
     <string name="recurring_no_more">With these settings, no more bills will be recorded.</string>
-    <string name="recurring_backfill">Record the %1$d before today</string>
+    <plurals name="recurring_backfill">
+        <item quantity="one">Record the %1$d bill before today</item>
+        <item quantity="other">Record the %1$d bills before today</item>
+    </plurals>
     <string name="recurring_backfill_hint">When on, every time from the first date to yesterday is recorded on saving. Any you already recorded by hand will be recorded twice.</string>
     <string name="recurring_edit_notice">Changes apply only to bills recorded from now on.</string>
     <string name="recurring_err_name">Enter a name.</string>
@@ -359,7 +374,10 @@
     <string name="recurring_err_amount">Enter an amount greater than 0.</string>
     <string name="recurring_err_account">Choose an account.</string>
     <string name="recurring_err_category">Choose a category.</string>
-    <string name="recurring_recorded_count">%1$d recorded</string>
+    <plurals name="recurring_recorded_count">
+        <item quantity="one">%1$d recorded</item>
+        <item quantity="other">%1$d recorded</item>
+    </plurals>
     <string name="recurring_recorded_bills">Bills recorded</string>
     <string name="recurring_no_bills">No bills recorded yet.</string>
     <string name="recurring_pause">Pause</string>

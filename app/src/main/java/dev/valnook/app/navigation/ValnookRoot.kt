@@ -668,7 +668,11 @@ private fun SessionRoot(
                                     } ?: flowOf(0)
                                 }.collectAsStateWithLifecycle(0)
                                 val recurringSummary = if (recurringActive > 0) {
-                                    stringResource(dev.valnook.feature.settings.R.string.settings_recurring_active, recurringActive)
+                                    androidx.compose.ui.res.pluralStringResource(
+                                        dev.valnook.feature.settings.R.plurals.settings_recurring_active,
+                                        recurringActive,
+                                        recurringActive,
+                                    )
                                 } else {
                                     stringResource(dev.valnook.feature.settings.R.string.settings_recurring_none)
                                 }

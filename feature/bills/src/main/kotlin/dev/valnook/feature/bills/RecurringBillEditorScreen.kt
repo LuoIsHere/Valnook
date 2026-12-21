@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -395,8 +396,11 @@ private fun EndAndPreviewSection(
     if (!state.editing && f.anchorEpochDay < state.todayEpochDay) {
         val count = vm.previewBackfillCount()
         if (count > 0) {
-            SwitchRow(stringResource(R.string.recurring_backfill, count), f.backfill,
-                { vm.updateForm { copy(backfill = it) } })
+            SwitchRow(
+                pluralStringResource(R.plurals.recurring_backfill, count, count),
+                f.backfill,
+                { vm.updateForm { copy(backfill = it) } },
+            )
             Text(
                 stringResource(R.string.recurring_backfill_hint),
                 style = MaterialTheme.typography.bodySmall,
