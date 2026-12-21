@@ -58,7 +58,7 @@ object AiNotices {
      * The AI notice's version, raised when what it says changes: "Don't show again" holds for the version it was
      * ticked on, so the changed notice shows again. Version 1 was kept as a flag under "enable_skip".
      */
-    private const val ENABLE_VERSION = 3
+    private const val ENABLE_VERSION = 4
     private const val ENABLE_SKIPPED = "enable_skipped_version"
     private const val ENABLE_SKIP_V1 = "enable_skip"
 

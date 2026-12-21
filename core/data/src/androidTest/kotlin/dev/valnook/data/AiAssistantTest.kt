@@ -431,4 +431,35 @@ class AiAssistantTest {
         assistant.setDraftTags(last.id, emptyList())
         assertEquals(listOf(client), messages(id).last().drafts.single().draft.tagIds)
     }
+
+    @Test fun picking_candidate_account_updates_draft_and_clears_account_flag() = runBlocking {
+        val commands = dev.valnook.data.transaction.RoomFinancialCommands(db, clock)
+        val bank = commands.execute(dev.valnook.domain.repository.SaveAccount(java.util.UUID.randomUUID().toString(),
+            null, null, "Synthetic bank", "",
+            listOf(dev.valnook.domain.repository.CashBalanceChange("CNY", 50_000, null, name = "Card A"),
+                dev.valnook.domain.repository.CashBalanceChange("CNY", 50_000, null, name = "Card B")))).id
+        val ids = db.cash().accountIds(bank).sorted()
+        val cardA = ids[0]
+        val cardB = ids[1]
+        service.saveConnection(AiConnection(null, "https://ai.example.test", "synthetic-model"), "synthetic-key")
+        checks.save(AiCheckReport(service.observeSettings().first().connection.fingerprint, 0,
+            mapOf(AiCheckItem.CONNECT to AiCheck(AiCheckState.PASSED), AiCheckItem.TOOLS to AiCheck(AiCheckState.PASSED))))
+        service.setEnabled(true)
+
+        replies += toolReply("""{"bills":[{"type":"EXPENSE","amount":"15","account_candidates":[$cardA,$cardB]}]}""", id = "c-cand")
+        val id = assistant.send(null, "Synthetic bank 15", emptyList())
+        val card = messages(id).last().drafts.single()
+        assertNull(card.draft.cashAccountId)
+        assertEquals(listOf(cardA, cardB), card.draft.accountCandidates)
+        assertTrue(dev.valnook.domain.ai.AiDraftFlag.ACCOUNT in card.draft.flags)
+
+        assistant.setDraftAccounts(card.id, cardA, null)
+        val picked = messages(id).last().drafts.single()
+        assertEquals(cardA, picked.draft.cashAccountId)
+        assertEquals(listOf(cardA, cardB), picked.draft.accountCandidates)
+        assertTrue(dev.valnook.domain.ai.AiDraftFlag.ACCOUNT !in picked.draft.flags)
+
+        assistant.setDraftAccounts(card.id, cardB, null)
+        assertEquals(cardB, messages(id).last().drafts.single().draft.cashAccountId)
+    }
 }

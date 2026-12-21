@@ -595,4 +595,35 @@ class AiChatUiTest {
             "WHERE b.note='合成午饭'").use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) } }
         assertEquals(listOf(client), saved)
     }
+
+    @Test fun ambiguous_group_draft_requires_picking_a_candidate_before_confirming() {
+        val bank = runBlocking {
+            val groupId = graph.accountGroupWriter!!.create("合成兴业")
+            graph.commands.execute(SaveAccount(UUID.randomUUID().toString(), null, null, "合成信用卡", "",
+                listOf(CashBalanceChange("CNY", 50_000, null, name = "卡A"),
+                    CashBalanceChange("CNY", 50_000, null, name = "卡B")), groupId = groupId)).id
+        }
+        val ids = runBlocking { db.cash().accountIds(bank).sorted() }
+        val cardA = ids[0]
+        val cardB = ids[1]
+        openChat()
+        waitTag("ai-chat-examples")
+        val food = category("food")
+        drafts("请选择账户", """{"type":"EXPENSE","amount":"5","category_id":$food,"account_candidates":[$cardA,$cardB],"note":"合成咖啡"}""")
+        send("合成兴业花5元")
+        waitTag("ai-draft-d1-pending")
+        val cardId = runBlocking {
+            graph.assistant!!.observeMessages(graph.assistant!!.observeConversations().first().first().id).first()
+                .flatMap { it.drafts }.single().id
+        }
+        rule.onNodeWithTag("ai-draft-d1-confirm").assertIsNotEnabled()
+        rule.onNodeWithTag("ai-draft-pick-account-$cardId-$cardA").performClick()
+        rule.waitUntil(8_000) {
+            runCatching { rule.onNodeWithTag("ai-draft-d1-confirm").assertIsEnabled() }.isSuccess
+        }
+        rule.onNodeWithTag("ai-draft-pick-account-$cardId-$cardB").performClick()
+        rule.onNodeWithTag("ai-draft-d1-confirm").performClick()
+        waitTag("ai-draft-d1-confirmed")
+        assertEquals(50_000L - 500L, runBlocking { db.cash().cashAccount(cardB)!!.balance_minor })
+    }
 }

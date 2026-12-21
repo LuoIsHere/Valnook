@@ -92,6 +92,10 @@ class AiDraftSaver(
             val fields = fields(draft.copy(tagIds = draft.tagIds.filter { it in live }), pictures)
             val accounts = bills.observeAccountChoices().first()
             val appSettings = settings.first()
+            // Never save a draft with unresolved candidate accounts as a no-account bill.
+            if (draft.needsAccountPick) {
+                return AiSaveOutcome.Open(prefiller.encode(fields, accounts, appSettings.baseCurrency?.code))
+            }
             val dayRates = appSettings.baseCurrency?.let { base ->
                 runCatching { bills.storedRatesOn(base.code, draft.occurredAt.toLocalDate()) }.getOrDefault(emptyMap())
             }.orEmpty()

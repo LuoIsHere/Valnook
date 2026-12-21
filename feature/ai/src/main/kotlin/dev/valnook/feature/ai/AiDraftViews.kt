@@ -28,6 +28,7 @@ import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.BillImageThumb
 import dev.valnook.designsystem.BillImageViewer
 import dev.valnook.designsystem.CategoryIcon
+import dev.valnook.designsystem.ChoicePill
 import dev.valnook.designsystem.RemovableTagPill
 import dev.valnook.designsystem.TagPill
 import dev.valnook.designsystem.categoryName
@@ -62,6 +63,8 @@ class AiDraftActions(
     val onEditBill: ((AiDraftCard) -> Unit)? = null,
     /** Takes a tag off a waiting card. */
     val onRemoveTag: (AiDraftCard, Long) -> Unit = { _, _ -> },
+    /** Picks a candidate account on a waiting card; [isDestination] is true for transfer destination. */
+    val onPickAccount: (AiDraftCard, Long, Boolean) -> Unit = { _, _, _ -> },
 )
 
 /**
@@ -84,6 +87,7 @@ fun AiDraftCardView(card: AiDraftCard, categories: Map<Long, BillCategory>, acco
             DraftHeadline(draft, categories, accounts, money)
             if (card.state == AiDraftState.PENDING) Conversion(card, money, actions)
             DraftDetails(draft, accounts)
+            if (card.state == AiDraftState.PENDING) AccountCandidates(card, accounts, busy, actions)
             NoteAndTags(card, tags, busy, actions)
             DraftFlags(draft)
             // A discarded or replaced card let its pictures go; the message it came from still shows them.
@@ -221,10 +225,10 @@ private fun DraftDetails(draft: AiBillDraft, accounts: Map<Long, BillAccountChoi
     val none = stringResource(R.string.ai_draft_no_account)
     val outside = stringResource(R.string.ai_draft_outside)
     val account = if (draft.type == BillType.TRANSFER) {
-        val from = draft.cashAccountId?.let(accounts::get)?.label() ?: if (draft.toCashAccountId != null) outside else none
-        val to = draft.toCashAccountId?.let(accounts::get)?.label() ?: if (draft.cashAccountId != null) outside else none
+        val from = draft.cashAccountId?.let(accounts::get)?.labelWithGroup() ?: if (draft.toCashAccountId != null) outside else none
+        val to = draft.toCashAccountId?.let(accounts::get)?.labelWithGroup() ?: if (draft.cashAccountId != null) outside else none
         "$from → $to"
-    } else draft.cashAccountId?.let(accounts::get)?.label() ?: none
+    } else draft.cashAccountId?.let(accounts::get)?.labelWithGroup() ?: none
     val time = draft.occurredAt.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale))
     // The currency paid, by name and code, first: a share's currency is read off it and worth checking.
     val currency = runCatching { Currency.of(draft.currencyCode) }.getOrNull()
@@ -241,6 +245,64 @@ private fun DraftDetails(draft: AiBillDraft, accounts: Map<Long, BillAccountChoi
     }
     Text(extras.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag("ai-draft-details"))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountCandidates(card: AiDraftCard, accounts: Map<Long, BillAccountChoice>, busy: Boolean, actions: AiDraftActions) {
+    val draft = card.draft
+    val fromOptions = draft.accountCandidates.mapNotNull(accounts::get)
+    val toOptions = if (draft.type == BillType.TRANSFER) draft.toAccountCandidates.mapNotNull(accounts::get) else emptyList()
+    val showFrom = fromOptions.size >= 2
+    val showTo = toOptions.size >= 2
+    if (!showFrom && !showTo) return
+    val transferLabels = draft.type == BillType.TRANSFER
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        if (showFrom) {
+            CandidateGroup(
+                card = card,
+                title = stringResource(if (transferLabels) R.string.ai_draft_pick_from_account else R.string.ai_draft_pick_account),
+                options = fromOptions,
+                selectedId = draft.cashAccountId,
+                isDestination = false,
+                busy = busy,
+                actions = actions,
+            )
+        }
+        if (showTo) {
+            CandidateGroup(
+                card = card,
+                title = stringResource(R.string.ai_draft_pick_to_account),
+                options = toOptions,
+                selectedId = draft.toCashAccountId,
+                isDestination = true,
+                busy = busy,
+                actions = actions,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CandidateGroup(card: AiDraftCard, title: String, options: List<BillAccountChoice>,
+    selectedId: Long?, isDestination: Boolean, busy: Boolean, actions: AiDraftActions) {
+    val sameGroup = options.map { it.groupId }.distinct().size == 1
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            options.forEach { choice ->
+                val tag = if (isDestination) "ai-draft-pick-to-account-${card.id}-${choice.cashAccountId}"
+                    else "ai-draft-pick-account-${card.id}-${choice.cashAccountId}"
+                ChoicePill(
+                    text = if (sameGroup) choice.label() else choice.labelWithGroup(),
+                    selected = choice.cashAccountId == selectedId,
+                    onClick = { if (!busy) actions.onPickAccount(card, choice.cashAccountId, isDestination) },
+                    modifier = Modifier.testTag(tag),
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -320,12 +382,13 @@ private fun PendingButtons(card: AiDraftCard, busy: Boolean, actions: AiDraftAct
         SecondaryButton(stringResource(R.string.ai_draft_edit), { actions.onEdit(card) },
             Modifier.testTag("ai-draft-${card.label}-edit"), enabled = !busy)
         val missing = !card.draft.hasAmount
+        val needsAccount = card.draft.needsAccountPick
         // Without an amount or a rate the bill page finishes it; a rate typed there is for this bill only.
         PrimaryButton(stringResource(when {
             missing -> R.string.ai_draft_add_amount
             missingRate -> R.string.ai_draft_add_rate
             else -> R.string.ai_draft_confirm
         }), { if (missing || missingRate) actions.onEdit(card) else actions.onConfirm(card) },
-            Modifier.testTag("ai-draft-${card.label}-confirm"), enabled = !busy)
+            Modifier.testTag("ai-draft-${card.label}-confirm"), enabled = !busy && (missing || missingRate || !needsAccount))
     }
 }

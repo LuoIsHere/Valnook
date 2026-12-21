@@ -400,7 +400,7 @@ class AiChatViewModel(
     /** Saves every waiting card of a reply that can be saved as it is; the rest stay. */
     fun confirmAll(cards: List<AiDraftCard>) {
         val waiting = cards.filter { it.state == AiDraftState.PENDING && it.id !in local.value.busyCards && it.draft.hasAmount &&
-            local.value.money[it.id]?.missingRate != true }
+            !it.draft.needsAccountPick && local.value.money[it.id]?.missingRate != true }
         if (waiting.isEmpty()) return
         viewModelScope.launch {
             waiting.forEach { card ->
@@ -443,6 +443,19 @@ class AiChatViewModel(
     /** Takes [tagId] off a waiting card; the model hears it with the drafts' state, so it does not put it back. */
     fun removeTag(card: AiDraftCard, tagId: Long) {
         viewModelScope.launch { runCatching { assistant.setDraftTags(card.id, card.draft.tagIds - tagId) } }
+    }
+
+    /** Picks a candidate account on a waiting card; switching keeps candidates so the user can revise. */
+    fun pickAccount(card: AiDraftCard, accountId: Long, isDestination: Boolean) {
+        if (card.state != AiDraftState.PENDING || card.id in local.value.busyCards) return
+        val transfer = card.draft.type == dev.valnook.domain.model.BillType.TRANSFER
+        val newFrom = if (isDestination) {
+            if (transfer && card.draft.cashAccountId == accountId) null else card.draft.cashAccountId
+        } else accountId
+        val newTo = if (isDestination) accountId else {
+            if (transfer && card.draft.toCashAccountId == accountId) null else card.draft.toCashAccountId
+        }
+        viewModelScope.launch { runCatching { assistant.setDraftAccounts(card.id, newFrom, newTo) } }
     }
 
     fun setKeepImages(card: AiDraftCard, keep: Boolean) {
