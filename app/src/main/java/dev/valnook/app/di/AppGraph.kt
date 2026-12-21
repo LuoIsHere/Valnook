@@ -128,6 +128,7 @@ class AppGraph(
     val bills: BillRepository? = null,
     /** Reads only; recurring bills are written through [commands]. */
     val recurring: RecurringBillRepository? = null,
+    val calendar: dev.valnook.domain.calendar.CalendarRepository? = null,
     val unreadRecurringRecorded: kotlinx.coroutines.flow.StateFlow<Int> = kotlinx.coroutines.flow.MutableStateFlow(0),
     val consumeUnreadRecurring: () -> Unit = {},
     val requestRecurringRun: () -> Unit = {},

@@ -622,6 +622,7 @@ class AppSessionManager @Inject internal constructor(
             else UnavailableQuoteSync,
         bills = source.bills,
         recurring = source.recurring,
+        calendar = source.calendar,
         unreadRecurringRecorded = if (mode == DataMode.REAL) recurringPrefs.unreadRecorded else demoUnreadRecurring.asStateFlow(),
         consumeUnreadRecurring = {
             if (mode == DataMode.REAL) recurringPrefs.consumeUnread() else demoUnreadRecurring.value = 0

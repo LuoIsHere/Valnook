@@ -649,8 +649,12 @@ private fun SessionRoot(
                             }
                             entry<StatisticsKey> { statisticsPage(StatisticsKey) }
                             entry<HiddenStatisticsKey> { statisticsPage(HiddenStatisticsKey) }
-                            entry<CalendarKey> { dev.valnook.designsystem.PageMessage(stringResource(R.string.nav_calendar)) }
-                            entry<HiddenCalendarKey> { dev.valnook.designsystem.PageMessage(stringResource(R.string.nav_calendar)) }
+                            entry<CalendarKey> { key ->
+                                CalendarRoute(graph, key.initialEpochDay, toolbars.onCalendar, open)
+                            }
+                            entry<HiddenCalendarKey> { key ->
+                                CalendarRoute(graph, key.initialEpochDay, toolbars.onCalendar, open)
+                            }
                             entry<ReminderSettingsKey> { dev.valnook.designsystem.PageMessage(stringResource(R.string.title_reminders)) }
                             entry<SettingsKey> {
                                 val vm = pageViewModel {

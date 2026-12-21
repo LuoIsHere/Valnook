@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calendar_today">Today</string>
+    <string name="calendar_filter_title">Show</string>
+    <string name="calendar_filter_all">All</string>
+    <string name="calendar_filter_returns">Returns only</string>
+    <string name="calendar_filter_events">Events only</string>
+    <string name="calendar_reminders">Reminders</string>
+    <string name="calendar_expand">Expand month</string>
+    <string name="calendar_collapse">Collapse to week</string>
+    <string name="calendar_month_return">Month return %1$s</string>
+    <string name="calendar_month_return_empty">No auto-updated returns</string>
+    <string name="calendar_month_incomplete">Missing closes or rates on some days</string>
+    <plurals name="calendar_remaining_due">
+        <item quantity="one">%1$d due this month</item>
+        <item quantity="other">%1$d due this month</item>
+    </plurals>
+    <string name="calendar_section_returns">Investment returns</string>
+    <string name="calendar_returns_scope">Auto-updated holdings only</string>
+    <string name="calendar_close_missing">Close missing; left out</string>
+    <string name="calendar_rate_missing">Rate missing; left out</string>
+    <string name="calendar_section_credit">Credit cards</string>
+    <string name="calendar_credit_statement">Statement day</string>
+    <string name="calendar_credit_due">Due date</string>
+    <string name="calendar_credit_cycle_spending">Cycle spending %1$s</string>
+    <string name="calendar_credit_no_spending">No spending this cycle</string>
+    <string name="calendar_credit_due_remaining">%1$s due</string>
+    <string name="calendar_credit_paid_off">Paid off</string>
+    <string name="calendar_credit_not_billed">Not billed yet</string>
+    <string name="calendar_credit_temp_limit_end">Temporary limit ends</string>
+    <string name="calendar_credit_temp_limit_restore">Returns to %1$s fixed limit</string>
+    <string name="calendar_section_recurring">Recurring bills</string>
+    <string name="calendar_recurring_planned">Scheduled</string>
+    <string name="calendar_recurring_recorded">Recorded</string>
+    <string name="calendar_recurring_missing_rate">Missing rate</string>
+    <string name="calendar_recurring_paused">Paused</string>
+    <string name="calendar_section_deposits">Deposits maturing</string>
+    <string name="calendar_deposit_detail">Principal %1$s · Est. interest %2$s</string>
+    <plurals name="calendar_bills_summary">
+        <item quantity="one">Bills: %1$d</item>
+        <item quantity="other">Bills: %1$d</item>
+    </plurals>
+    <string name="calendar_bills_amounts">Expense %1$s · Income %2$s</string>
+    <string name="calendar_empty_day">Nothing scheduled for this day</string>
+    <string name="calendar_load_failed">Could not load calendar data.</string>
+    <string name="calendar_today_tag">Today</string>
+</resources>

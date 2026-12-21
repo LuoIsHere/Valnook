@@ -46,4 +46,6 @@ internal class RootToolbars {
     val onAiChat: (dev.valnook.feature.ai.AiChatToolbarState?) -> Unit = { aiChat = it }
     var walletFaces by mutableStateOf<WalletFaceLibraryToolbar?>(null); private set
     val onWalletFaces: (WalletFaceLibraryToolbar?) -> Unit = { walletFaces = it }
+    var calendar by mutableStateOf<dev.valnook.feature.calendar.CalendarToolbarState?>(null); private set
+    val onCalendar: (dev.valnook.feature.calendar.CalendarToolbarState?) -> Unit = { calendar = it }
 }

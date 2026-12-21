@@ -9,8 +9,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -136,7 +144,8 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
 internal fun RootTopBarActions(current: NavKey, walletShowingDetail: Boolean, wallet: WalletToolbar?,
     navigation: NavigationToolbarState?, fx: FxToolbarState?, toolbars: RootToolbars,
     open: (NavKey) -> Unit, onDeleteAccount: (accountId: Long, cashId: Long?) -> Unit,
-    onDeleteInstrument: (Long) -> Unit, reducedMotion: Boolean = false) {
+    onDeleteInstrument: (Long) -> Unit, reducedMotion: Boolean = false,
+    reminderAttention: Boolean = false) {
     val addAccountDescription = stringResource(R.string.nav_add_account)
     val instrumentLibraryDescription = stringResource(R.string.nav_instrument_library)
     val accountGroupsDescription = stringResource(dev.valnook.feature.accounts.R.string.account_groups_title)
@@ -160,6 +169,9 @@ internal fun RootTopBarActions(current: NavKey, walletShowingDetail: Boolean, wa
                 .semantics { contentDescription = recurringLabel }) {
                 FaIcon(FaIcons.repeat, null, Modifier.size(20.dp))
             }
+        }
+        is CalendarKey, is HiddenCalendarKey -> CalendarTopBarActions(toolbars.calendar, reminderAttention) {
+            open(ReminderSettingsKey)
         }
         AiChatKey -> toolbars.aiChat?.let { chat ->
             val newLabel = stringResource(dev.valnook.feature.ai.R.string.ai_chat_new)
@@ -277,5 +289,53 @@ internal fun RootTopBarActions(current: NavKey, walletShowingDetail: Boolean, wa
             AccountEditSaveAction(toolbars.accountEdit)
         }
         else -> Unit
+    }
+}
+
+@Composable
+private fun CalendarTopBarActions(
+    calendar: dev.valnook.feature.calendar.CalendarToolbarState?,
+    reminderAttention: Boolean,
+    onReminders: () -> Unit,
+) {
+    var filterMenuOpen by remember { mutableStateOf(false) }
+    if (calendar?.showToday == true) {
+        TextButton(calendar.onToday, Modifier.testTag("calendar-today")) {
+            Text(stringResource(dev.valnook.feature.calendar.R.string.calendar_today))
+        }
+    }
+    val filterLabel = stringResource(dev.valnook.feature.calendar.R.string.calendar_filter_title)
+    IconButton({ filterMenuOpen = true }, Modifier.testTag("calendar-filter")
+        .semantics { contentDescription = filterLabel }) {
+        FaIcon(FaIcons.sliders, null, Modifier.size(20.dp))
+        DropdownMenu(filterMenuOpen, { filterMenuOpen = false }) {
+            val options = listOf(
+                dev.valnook.domain.calendar.CalendarLayerFilter.ALL to
+                    dev.valnook.feature.calendar.R.string.calendar_filter_all,
+                dev.valnook.domain.calendar.CalendarLayerFilter.RETURNS to
+                    dev.valnook.feature.calendar.R.string.calendar_filter_returns,
+                dev.valnook.domain.calendar.CalendarLayerFilter.EVENTS to
+                    dev.valnook.feature.calendar.R.string.calendar_filter_events,
+            )
+            options.forEach { (filter, labelRes) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(labelRes)) },
+                    onClick = {
+                        calendar?.onFilter?.invoke(filter)
+                        filterMenuOpen = false
+                    },
+                    trailingIcon = {
+                        if (calendar?.filter == filter) FaIcon(FaIcons.check, null, Modifier.size(16.dp))
+                    },
+                )
+            }
+        }
+    }
+    val reminderLabel = stringResource(dev.valnook.feature.calendar.R.string.calendar_reminders)
+    IconButton(onReminders, Modifier.testTag("calendar-reminders-open")
+        .semantics { contentDescription = reminderLabel }) {
+        BadgedBox({ if (reminderAttention) Badge(Modifier.testTag("calendar-reminders-dot")) }) {
+            FaIcon(FaIcons.bell, null, Modifier.size(20.dp))
+        }
     }
 }

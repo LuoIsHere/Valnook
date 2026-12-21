@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calendar_today">今天</string>
+    <string name="calendar_filter_title">显示内容</string>
+    <string name="calendar_filter_all">全部</string>
+    <string name="calendar_filter_returns">仅收益</string>
+    <string name="calendar_filter_events">仅日程</string>
+    <string name="calendar_reminders">提醒通知</string>
+    <string name="calendar_expand">展开整月</string>
+    <string name="calendar_collapse">收起为单周</string>
+    <string name="calendar_month_return">本月收益 %1$s</string>
+    <string name="calendar_month_return_empty">暂无自动更新收益</string>
+    <string name="calendar_month_incomplete">部分日期缺收盘价或汇率</string>
+    <plurals name="calendar_remaining_due">
+        <item quantity="other">本月还有 %1$d 项待到期</item>
+    </plurals>
+    <string name="calendar_section_returns">投资收益</string>
+    <string name="calendar_returns_scope">仅计自动更新标的</string>
+    <string name="calendar_close_missing">缺少收盘价，暂未计入</string>
+    <string name="calendar_rate_missing">缺少汇率，暂未计入</string>
+    <string name="calendar_section_credit">信用卡</string>
+    <string name="calendar_credit_statement">出账日</string>
+    <string name="calendar_credit_due">还款日</string>
+    <string name="calendar_credit_cycle_spending">本期消费 %1$s</string>
+    <string name="calendar_credit_no_spending">本期无消费</string>
+    <string name="calendar_credit_due_remaining">待还 %1$s</string>
+    <string name="calendar_credit_paid_off">已还清</string>
+    <string name="calendar_credit_not_billed">未出账</string>
+    <string name="calendar_credit_temp_limit_end">临时额度到期</string>
+    <string name="calendar_credit_temp_limit_restore">到期后恢复固定额度 %1$s</string>
+    <string name="calendar_section_recurring">周期账单</string>
+    <string name="calendar_recurring_planned">计划扣款</string>
+    <string name="calendar_recurring_recorded">已自动记录</string>
+    <string name="calendar_recurring_missing_rate">缺汇率</string>
+    <string name="calendar_recurring_paused">已暂停</string>
+    <string name="calendar_section_deposits">定期存单到期</string>
+    <string name="calendar_deposit_detail">本金 %1$s · 预计利息 %2$s</string>
+    <plurals name="calendar_bills_summary">
+        <item quantity="other">当日记账：%1$d 笔</item>
+    </plurals>
+    <string name="calendar_bills_amounts">支出 %1$s · 收入 %2$s</string>
+    <string name="calendar_empty_day">当日无记录或日程</string>
+    <string name="calendar_load_failed">日历数据加载失败。</string>
+    <string name="calendar_today_tag">今天</string>
+</resources>

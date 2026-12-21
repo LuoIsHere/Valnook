@@ -121,6 +121,7 @@ dependencies {
     implementation(project(":feature:cash"))
     implementation(project(":feature:bills"))
     implementation(project(":feature:ai"))
+    implementation(project(":feature:calendar"))
     implementation(project(":feature:deposits"))
     implementation(project(":feature:investments"))
     implementation(project(":feature:settings"))
