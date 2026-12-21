@@ -4,7 +4,18 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import dev.valnook.feature.bills.RecurringBillDetailScreen
+import dev.valnook.feature.bills.RecurringBillDetailViewModel
+import dev.valnook.feature.bills.RecurringBillEditorScreen
+import dev.valnook.feature.bills.RecurringBillEditorViewModel
+import dev.valnook.feature.bills.RecurringBillsScreen
+import dev.valnook.feature.bills.RecurringBillsViewModel
+import java.time.Instant
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.GlassBackdrop
@@ -50,13 +61,26 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
     // Opened at [day] from the statistics page, on that day's month; or on [month] with [filter] set.
     val billsPage = @androidx.compose.runtime.Composable { key: NavKey, day: LocalDate?, month: YearMonth?, filter: BillFilter ->
         val headerCallback = remember(key, onTopHeader) { { slot: (@Composable () -> Unit)? -> onTopHeader(key, slot) } }
+        val unreadRecurring by graph.unreadRecurringRecorded.collectAsStateWithLifecycle()
+        val recurringIssues by remember(graph.recurring, graph.ledgerZone) {
+            val repo = graph.recurring
+            if (repo == null) flowOf(0)
+            else repo.observeAll().map { items ->
+                val today = Instant.ofEpochMilli(graph.clock.millis()).atZone(graph.ledgerZone.value).toLocalDate().toEpochDay()
+                dev.valnook.data.recurring.RecurringBillRunner.issueCount(items, today)
+            }
+        }.collectAsStateWithLifecycle(0)
         ProvideGlassTopHeader(glassTopBackdrop, headerCallback, headerHeight = topHeaderHeight) {
             BillsScreen(pageViewModel {
                 BillsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
                     graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), month ?: day?.let(YearMonth::from),
                     filter, graph.ledgerZone)
             }, { open(BillDetailKey(it)) }, { open(BillEditorKey(copyFromId = it)) }, onBillsToolbar, day,
-                showAccountGroup = showAccountGroup())
+                showAccountGroup = showAccountGroup(),
+                unreadRecurringRecorded = unreadRecurring,
+                recurringIssues = recurringIssues,
+                onViewRecurring = { open(RecurringBillsKey) },
+                onConsumeUnreadRecurring = graph.consumeUnreadRecurring)
         }
     }
     entry<BillsKey> { billsPage(BillsKey, null, null, BillFilter()) }
@@ -105,7 +129,9 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
                     graph.overview.observeFxContext()) { graph.clock.zone })
         }, { open(BillEditorKey(billId = it)) }, { open(BillEditorKey(copyFromId = it)) }, onDeleted = pop,
             onOpen = { open(BillDetailKey(it)) }, onSettle = { id, type -> open(BillSettleKey(id, type.name)) },
-            onTag = { open(BillTagStatsKey(it)) })
+            onTag = { open(BillTagStatsKey(it)) },
+            onOpenRecurring = { open(RecurringBillDetailKey(it)) },
+            onMakeRecurring = { open(RecurringBillEditorKey(fromBillId = it)) })
     }
     entry<ReimbursementsKey> {
         ReimbursementsScreen(pageViewModel {
@@ -122,11 +148,33 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
     }
     entry<BillCategoriesKey> {
         BillCategoriesScreen(pageViewModel {
-            BillCategoriesViewModel(requireNotNull(graph.bills), graph.commands, createSavedStateHandle())
+            BillCategoriesViewModel(requireNotNull(graph.bills), graph.commands, createSavedStateHandle(), graph.recurring)
         }, onCategoriesToolbar)
     }
     entry<BillTagsKey> {
         BillTagsScreen(pageViewModel { BillTagsViewModel(requireNotNull(graph.bills), graph.commands) }, onTagsToolbar,
             onViewBills = { open(BillTagStatsKey(it)) })
+    }
+    recurringBillEntries(graph, open, pop)
+}
+
+private fun EntryProviderScope<NavKey>.recurringBillEntries(graph: AppGraph, open: (NavKey) -> Unit, pop: () -> Unit) {
+    entry<RecurringBillsKey> {
+        RecurringBillsScreen(pageViewModel {
+            RecurringBillsViewModel(requireNotNull(graph.recurring), requireNotNull(graph.bills),
+                graph.settings.observeSettings(), graph.overview.observeFxContext(), graph.clock, graph.ledgerZone)
+        }, onOpen = { open(RecurringBillDetailKey(it)) }, onNew = { open(RecurringBillEditorKey()) })
+    }
+    entry<RecurringBillEditorKey> { route ->
+        RecurringBillEditorScreen(pageViewModel {
+            RecurringBillEditorViewModel(route.recurringId, route.fromBillId, requireNotNull(graph.recurring),
+                requireNotNull(graph.bills), graph.commands, graph.clock, graph.ledgerZone)
+        }, onDone = pop, onManageCategories = { open(BillCategoriesKey) }, onManageTags = { open(BillTagsKey) })
+    }
+    entry<RecurringBillDetailKey> { route ->
+        RecurringBillDetailScreen(pageViewModel {
+            RecurringBillDetailViewModel(route.id, requireNotNull(graph.recurring), requireNotNull(graph.bills),
+                graph.commands, graph.clock, graph.ledgerZone)
+        }, onEdit = { open(RecurringBillEditorKey(recurringId = it)) }, onOpenBill = { open(BillDetailKey(it)) }, onDeleted = pop)
     }
 }

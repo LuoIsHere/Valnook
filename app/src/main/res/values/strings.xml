@@ -86,4 +86,8 @@
     <string name="nav_add_bill_tag">New tag</string>
     <string name="title_bill_tag_stats">Tag details</string>
     <string name="title_ledger_time_zone">Ledger time zone</string>
+    <string name="nav_recurring_bills">Recurring bills</string>
+    <string name="title_recurring_new">New recurring bill</string>
+    <string name="title_recurring_edit">Edit recurring bill</string>
+    <string name="title_recurring_detail">Recurring bill</string>
 </resources>

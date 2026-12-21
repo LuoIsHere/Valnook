@@ -278,4 +278,7 @@
     <string name="tz_confirm_cancel">取消</string>
     <string name="tz_unrecognized_notice">无法识别已保存的记账时区，已改用设备当前时区：%1$s。</string>
     <string name="onboarding_tz_hint">账单的日期和时间按记账时区计算，之后可在设置中修改。</string>
+    <string name="settings_recurring_bills">周期账单</string>
+    <string name="settings_recurring_active">%1$d 项进行中</string>
+    <string name="settings_recurring_none">未设置</string>
 </resources>

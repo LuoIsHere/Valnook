@@ -13,10 +13,11 @@ internal fun EntryProviderScope<NavKey>.ledgerEntries(graph: AppGraph, open: (Na
     onTitleReserve: (NavKey, Int) -> Unit, onDepositToolbar: (DepositToolbarState?) -> Unit) {
     entry<CashKey> { route ->
         val vm = pageViewModel { CashViewModel(route.accountId, graph.cash, graph.cashPages,
-            createSavedStateHandle(), graph.overview, graph.clock, graph.ledgerZone) }
+            createSavedStateHandle(), graph.overview, graph.clock, graph.ledgerZone, graph.recurring) }
         CashDetail(vm, route.cashAccountId,
             { open(CashBalanceEditKey(route.accountId, route.cashAccountId)) },
-            { open(CashEntryKey(route.accountId, route.cashAccountId, it)) }, { onTitleReserve(route, it) })
+            { open(CashEntryKey(route.accountId, route.cashAccountId, it)) }, { onTitleReserve(route, it) },
+            onOpenRecurring = { open(RecurringBillDetailKey(it)) })
     }
     entry<CashBalanceEditKey> { route ->
         val billNote = androidx.compose.ui.res.stringResource(dev.valnook.feature.cash.R.string.cash_balance_bill_note)

@@ -36,6 +36,7 @@ object FaIcons {
     val palette = R.drawable.fa_palette
     val pen = R.drawable.fa_pen
     val plusMinus = R.drawable.fa_plus_minus
+    val repeat = R.drawable.fa_repeat
     val rotate = R.drawable.fa_rotate
     val trash = R.drawable.fa_trash_can
     val image = R.drawable.fa_image

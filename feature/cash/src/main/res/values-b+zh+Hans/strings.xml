@@ -72,4 +72,8 @@
     <string name="cash_view_cycle">按账期</string>
     <string name="cash_view_month">按月</string>
     <string name="cash_statement_day_value_next">每月 %1$d 日，当天计入下期</string>
+    <string name="cash_recurring_bills">周期账单</string>
+    <string name="cash_recurring_paused">已暂停</string>
+    <string name="cash_recurring_ended">已结束</string>
+    <string name="cash_recurring_next">下次 %1$s</string>
 </resources>

@@ -86,4 +86,8 @@
     <string name="nav_add_bill_tag">新建标签</string>
     <string name="title_bill_tag_stats">标签明细</string>
     <string name="title_ledger_time_zone">记账时区</string>
+    <string name="nav_recurring_bills">周期账单</string>
+    <string name="title_recurring_new">新建周期账单</string>
+    <string name="title_recurring_edit">编辑周期账单</string>
+    <string name="title_recurring_detail">周期账单</string>
 </resources>

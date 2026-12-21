@@ -1,7 +1,10 @@
 package dev.valnook.feature.cash
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import dev.valnook.domain.money.DecimalRules
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -70,11 +73,12 @@ import java.time.*
  * account page. [onTitleReserve] tells the bar how much room the arriving balance needs.
  */
 @Composable fun CashDetail(vm:CashViewModel,cashAccountId:Long,on_form:()->Unit,on_entry:(Long)->Unit,
-    onTitleReserve:(Int)->Unit={}) {
+    onTitleReserve:(Int)->Unit={}, onOpenRecurring:(Long)->Unit={}) {
     val ledgerState by vm.entries.collectAsStateWithLifecycle()
     val trends by vm.trends.collectAsStateWithLifecycle()
     val cycleSummary by vm.cycleSummary.collectAsStateWithLifecycle()
     val cycleTotals by vm.shownCycleTotals.collectAsStateWithLifecycle()
+    val recurringItems by vm.recurringBills.collectAsStateWithLifecycle()
     LaunchedEffect(cashAccountId){vm.watchCashAccount(cashAccountId)}
     if (ledgerState == CashLedgerState.Failed) {
         Text(stringResource(CashR.string.cash_history_load_failed))
@@ -95,7 +99,7 @@ import java.time.*
     var revealPeriod by remember { mutableStateOf<String?>(null) }
     val profile = balance.creditProfile
     val summary = cycleSummary?.takeIf { profile != null && it.current == ledger.currentCycle }
-    val headerIndex = if (summary != null) 2 else 1
+    val headerIndex = 1 + (if (summary != null) 1 else 0) + (if (recurringItems.isNotEmpty()) 1 else 0)
     LaunchedEffect(shownPeriod, revealPeriod) {
         val reveal = revealPeriod == shownPeriod
         if (displayedMonth != shownPeriod) {
@@ -112,6 +116,36 @@ import java.time.*
         LazyColumn(Modifier.fillMaxWidth().weight(1f).pageBackground(rememberPageBackground()).testTag("cash-detail-list"),state=listState,
             contentPadding=pageContentPadding(),verticalArrangement=Arrangement.spacedBy(0.dp)) {
             item(key="info") { CashDetailInfo(balance,ledger.allAccounts,ledger.creditSourceLabels,Modifier.padding(bottom=Space.md)) }
+            if (recurringItems.isNotEmpty()) item(key = "recurring") {
+                GlassCard(Modifier.fillMaxWidth().padding(bottom = Space.md).testTag("cash-recurring-card")) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        Text(stringResource(CashR.string.cash_recurring_bills), style = MaterialTheme.typography.titleSmall)
+                        recurringItems.forEachIndexed { idx, rec ->
+                            if (idx > 0) FormDivider()
+                            Row(Modifier.fillMaxWidth().clickable { onOpenRecurring(rec.id) }.padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(rec.name, maxLines = 1)
+                                    val sub = when (rec.state) {
+                                        dev.valnook.domain.model.RecurringState.PAUSED ->
+                                            stringResource(CashR.string.cash_recurring_paused)
+                                        dev.valnook.domain.model.RecurringState.ENDED ->
+                                            stringResource(CashR.string.cash_recurring_ended)
+                                        else -> rec.nextDueEpochDay?.let {
+                                            stringResource(CashR.string.cash_recurring_next,
+                                                java.time.LocalDate.ofEpochDay(it).toString())
+                                        }.orEmpty()
+                                    }
+                                    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("${DecimalRules.format_display(rec.amountMinor, rec.currency.fraction_digits)} ${rec.currency.code}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                            }
+                        }
+                    }
+                }
+            }
             if(summary!=null)item(key="cycle"){
                 CreditCycleCard(summary,balance,{ month -> revealPeriod="cycle-$month"; vm.selectCycle(month) },Modifier.padding(bottom=Space.md),ledger.today)
             }

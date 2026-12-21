@@ -68,6 +68,9 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
     is BillSettleKey -> stringResource(if (current.type == "REFUND") R.string.title_bill_refund else R.string.title_bill_reimbursement)
     BillCategoriesKey -> stringResource(R.string.title_bill_categories)
     BillTagsKey -> stringResource(dev.valnook.feature.settings.R.string.settings_bill_tags)
+    RecurringBillsKey -> stringResource(R.string.nav_recurring_bills)
+    is RecurringBillEditorKey -> stringResource(if (current.recurringId != null) R.string.title_recurring_edit else R.string.title_recurring_new)
+    is RecurringBillDetailKey -> stringResource(R.string.title_recurring_detail)
     ReimbursementsKey -> stringResource(R.string.title_reimbursements)
     BillImagesKey -> stringResource(R.string.title_bill_images)
     AiSettingsKey -> stringResource(dev.valnook.feature.ai.R.string.ai_title)
@@ -149,6 +152,11 @@ internal fun RootTopBarActions(current: NavKey, walletShowingDetail: Boolean, wa
             IconButton({ open(BillCategoriesKey) }, Modifier.testTag("bills-categories")
                 .semantics { contentDescription = categoriesLabel }) {
                 FaIcon(FaIcons.tags, null, Modifier.size(20.dp))
+            }
+            val recurringLabel = stringResource(R.string.nav_recurring_bills)
+            IconButton({ open(RecurringBillsKey) }, Modifier.testTag("bills-recurring")
+                .semantics { contentDescription = recurringLabel }) {
+                FaIcon(FaIcons.repeat, null, Modifier.size(20.dp))
             }
         }
         AiChatKey -> toolbars.aiChat?.let { chat ->

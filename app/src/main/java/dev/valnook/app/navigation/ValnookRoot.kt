@@ -662,6 +662,16 @@ private fun SessionRoot(
                                 val reimbursementText = reimbursementSummaryText(reimbursements)
                                 val tagCount by remember(bills) { bills?.observeTags()?.map { it.size } ?: flowOf(null) }
                                     .collectAsStateWithLifecycle(null)
+                                val recurringActive by remember(graph.recurring) {
+                                    graph.recurring?.observeAll()?.map { items ->
+                                        items.count { it.state == dev.valnook.domain.model.RecurringState.ACTIVE }
+                                    } ?: flowOf(0)
+                                }.collectAsStateWithLifecycle(0)
+                                val recurringSummary = if (recurringActive > 0) {
+                                    stringResource(dev.valnook.feature.settings.R.string.settings_recurring_active, recurringActive)
+                                } else {
+                                    stringResource(dev.valnook.feature.settings.R.string.settings_recurring_none)
+                                }
                                 val ai = graph.ai
                                 val aiSummary by remember(ai) {
                                     ai?.let { dev.valnook.feature.ai.aiSummary(it) } ?: flowOf(null)
@@ -706,7 +716,9 @@ private fun SessionRoot(
                                     billTagsSummary = dev.valnook.feature.settings.billTagsSummary(tagCount),
                                     onEncryption = if (encryption.available) ({ open(EncryptionKey) }) else null,
                                     encryptionSummary = encryptionState?.let { encryptionSummaryText(it) }.orEmpty(),
-                                    onLedgerTimeZone = { open(LedgerTimeZoneSettingsKey) })
+                                    onLedgerTimeZone = { open(LedgerTimeZoneSettingsKey) },
+                                    onRecurringBills = if (bills != null && graph.recurring != null) ({ open(RecurringBillsKey) }) else null,
+                                    recurringBillsSummary = recurringSummary)
                             }
                             aiEntries(graph, open, pop, appContext, toolbars, { aiGuideFill }, { aiGuideFill = it },
                                 { aiDirty = it })

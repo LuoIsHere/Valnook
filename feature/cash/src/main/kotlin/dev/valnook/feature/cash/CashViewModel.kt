@@ -73,7 +73,8 @@ class CashViewModel(
     private val pages: PagedCashRepository,
     private val saved: SavedStateHandle,
     private val overview: OverviewRepository? = null, private val clock: Clock,
-    private val ledgerZone: StateFlow<java.time.ZoneId> = MutableStateFlow(clock.zone)
+    private val ledgerZone: StateFlow<java.time.ZoneId> = MutableStateFlow(clock.zone),
+    private val recurring: dev.valnook.domain.repository.RecurringBillRepository? = null,
 ) : ViewModel() {
     // Refresh time boundaries while visible and whenever the ledger time zone changes.
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -177,6 +178,13 @@ class CashViewModel(
         }
     }.catch { emit(null) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val recurringBills: StateFlow<List<dev.valnook.domain.model.RecurringBill>> = selected.flatMapLatest { cashId ->
+        if (cashId == 0L || recurring == null) flowOf(emptyList())
+        else recurring.observeForAccount(cashId)
+    }.catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), emptyList())
 
     fun watchCashAccount(cashAccountId: Long) {
         // Another sub-account starts from its own default, not the cycle picked on the last one.

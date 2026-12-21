@@ -80,6 +80,9 @@ import java.time.format.DateTimeFormatter
     val accounts = remember(state.accounts) { state.accounts.associateBy { it.cashAccountId } }
     val pictures = rememberPicturePicker(state, vm)
     BillPageLayout("bill-editor", form = {
+        state.recurringName?.let { recName ->
+            HintMessage(stringResource(R.string.bill_edit_recurring_notice, recName))
+        }
         if (!state.editing || f.tab != BillTab.TRANSFER) CapsuleChoiceRow(
             // An edit stays the kind of bill it is between expense and income; a transfer stays a transfer.
             if (state.editing) BillTab.entries.filter { (it == BillTab.TRANSFER) == (f.tab == BillTab.TRANSFER) } else BillTab.entries,
@@ -119,8 +122,17 @@ import java.time.format.DateTimeFormatter
             }, onFavorites = vm::saveFavorites, onDismiss = { picking = null }, balances = balances)
     }
     if (timeOpen) TimeDialog(f.occurredAt, onDaysAgo = vm::setDaysAgo, onChange = vm::setTime, onDismiss = { timeOpen = false })
-    if (tagsOpen) BillTagSheet(state, vm, onManageTags?.let { open -> { tagsOpen = false; open() } },
-        onDismiss = { tagsOpen = false; vm.clearTagError() })
+    if (tagsOpen) BillTagSheet(
+        tags = state.tags,
+        selectedTags = state.selectedTags,
+        tagBusy = state.tagBusy,
+        tagError = state.tagError,
+        onToggle = vm::toggleTag,
+        onCreate = { vm.createTag(it) },
+        onClearError = vm::clearTagError,
+        onManageTags = onManageTags?.let { open -> { tagsOpen = false; open() } },
+        onDismiss = { tagsOpen = false; vm.clearTagError() },
+    )
 }
 
 enum class AccountPickTarget { OWN, FROM, TO }
@@ -196,7 +208,8 @@ internal fun amountText(e: BillExpression, digits: Int): String =
             Modifier.weight(1f), tag = "bill-discount", leading = {})
     }
     if (p.crossCurrency) ConversionBar(state, vm)
-    CategoryGrid(state, vm, onManageCategories)
+    val kind = if (f.tab == BillTab.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
+    CategoryGrid(state.categories, kind, f.categoryId, f.subCategoryId, vm::chooseCategory, onManageCategories)
 }
 
 /** "1 USD = 7.1234 CNY" and the amount the account moved; either can be typed for this bill. */
@@ -235,12 +248,19 @@ internal fun amountText(e: BillExpression, digits: Int): String =
  * own row, between that row and the next.
  */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun CategoryGrid(state: BillEditorState, vm: BillEditorViewModel, onManageCategories: (() -> Unit)?) {
-    val f = state.form
-    val kind = if (f.tab == BillTab.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
+@Composable internal fun CategoryGrid(
+    categories: List<BillCategory>,
+    kind: BillCategoryKind,
+    selectedCategoryId: Long?,
+    selectedSubCategoryId: Long?,
+    onSelect: (categoryId: Long, subCategoryId: Long?) -> Unit,
+    onManageCategories: (() -> Unit)? = null,
+) {
     // A hidden category is offered only while the bill already uses it.
-    val tops = state.categories.filter { it.kind == kind && it.parentId == null && (!it.hidden || it.id == f.categoryId) }
-    val subs = state.categories.filter { it.parentId == f.categoryId && f.categoryId != null && (!it.hidden || it.id == f.subCategoryId) }
+    val tops = categories.filter { it.kind == kind && it.parentId == null && (!it.hidden || it.id == selectedCategoryId) }
+    val subs = categories.filter {
+        it.parentId == selectedCategoryId && selectedCategoryId != null && (!it.hidden || it.id == selectedSubCategoryId)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         // A last tile (null) opens the categories page, where there is one to open.
         val tiles = tops.map<BillCategory, BillCategory?> { it } + if (onManageCategories != null) listOf(null) else emptyList()
@@ -248,19 +268,19 @@ internal fun amountText(e: BillExpression, digits: Int): String =
             TileRow(row) { category ->
                 if (category == null) CategoryTile(stringResource(R.string.bill_manage_categories), "ellipsis", "grey",
                     false, onManageCategories ?: {}, "bill-manage-categories")
-                else CategoryTile(categoryName(category), category.iconKey, category.colorKey, category.id == f.categoryId,
-                    { vm.chooseCategory(category.id, null) }, "bill-category-${category.builtinKey ?: category.id}")
+                else CategoryTile(categoryName(category), category.iconKey, category.colorKey, category.id == selectedCategoryId,
+                    { onSelect(category.id, null) }, "bill-category-${category.builtinKey ?: category.id}")
             }
-            if (subs.isNotEmpty() && row.any { it != null && it.id == f.categoryId }) {
+            if (subs.isNotEmpty() && row.any { it != null && it.id == selectedCategoryId }) {
                 // The subcategories in the same grid as their parents, in a box right under the parent's row.
                 GlassSurface(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("bill-subcategories"),
                     shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(vertical = 4.dp)) {
                         subs.chunked(CATEGORY_COLUMNS).forEach { line ->
                             TileRow(line) { sub ->
-                                val selected = sub.id == f.subCategoryId
+                                val selected = sub.id == selectedSubCategoryId
                                 CategoryTile(categoryName(sub), sub.iconKey, sub.colorKey, selected,
-                                    { vm.chooseCategory(f.categoryId!!, if (selected) null else sub.id) },
+                                    { onSelect(selectedCategoryId!!, if (selected) null else sub.id) },
                                     "bill-sub-${sub.builtinKey ?: sub.id}")
                             }
                         }
@@ -384,7 +404,17 @@ private const val CATEGORY_COLUMNS = 5
                 NoteBox(f.payer, vm::setPayer, stringResource(R.string.bill_payer), "bill-payer", Modifier.width(120.dp))
         }
         // Room for the tags and notes used before, so the box does not jump when they appear.
-        NoteSuggestionRow(state, vm, onOpenTags = onTags)
+        NoteSuggestionRow(
+            note = state.form.note,
+            tags = state.tags,
+            selectedTags = state.selectedTags,
+            recentNotes = state.recentNotes,
+            tagError = state.tagError,
+            onPickTagFromNote = vm::pickTagFromNote,
+            onCreateTagFromNote = { vm.createTag(it, fromNote = true) },
+            onSelectRecentNote = vm::setNote,
+            onOpenTags = onTags,
+        )
     }
 }
 

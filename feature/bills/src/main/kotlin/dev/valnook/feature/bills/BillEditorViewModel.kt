@@ -133,6 +133,7 @@ data class BillEditorState(
     /** Why the last tag could not be made; cleared by the next try. */
     val tagError: ErrorCode? = null,
     val tagBusy: Boolean = false,
+    val recurringName: String? = null,
 ) {
     /** The form's tags that still exist, in the tags' own order. */
     val selectedTags: List<BillTag> get() = tags.filter { it.id in form.tagIds }
@@ -176,7 +177,7 @@ class BillEditorViewModel(
     private data class Meta(val loaded: Boolean, val revision: Long?, val failed: Boolean = false,
         val phase: BillSavePhase = BillSavePhase.IDLE, val error: ErrorCode? = null, val savedCount: Int = 0,
         val attempted: Boolean = false, val imagesWorking: Int = 0, val imageFailed: Boolean = false,
-        val tagError: ErrorCode? = null, val tagBusy: Boolean = false)
+        val tagError: ErrorCode? = null, val tagBusy: Boolean = false, val recurringName: String? = null)
 
     private val categories = bills.observeCategories().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val accounts = bills.observeAccountChoices().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -196,7 +197,7 @@ class BillEditorViewModel(
         @Suppress("UNCHECKED_CAST") val n = parts[4] as List<String>
         BillEditorState(m.loaded, m.failed, billId != null, f, preview(f, a, settingsValue, fxValue, day), c, a, n,
             settingsValue?.baseCurrency, fxValue.autoEnabled, m.phase, m.error, m.savedCount, m.attempted,
-            m.imagesWorking, m.imageFailed, tagList.orEmpty(), m.tagError, m.tagBusy)
+            m.imagesWorking, m.imageFailed, tagList.orEmpty(), m.tagError, m.tagBusy, m.recurringName)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, BillEditorState(form = form.value,
         preview = preview(form.value, emptyList(), null, FxContext(), emptyMap())))
 
@@ -226,7 +227,8 @@ class BillEditorViewModel(
             // A copy starts without pictures: a receipt belongs to one purchase.
             val held = if (copy) emptyList() else bills.observeImages(bill.id).first()
             setForm(formOf(bill, copy).copy(images = held, savedImages = held.map { it.key }))
-            setMeta(meta.value.copy(loaded = true, revision = if (copy) null else bill.revision))
+            setMeta(meta.value.copy(loaded = true, revision = if (copy) null else bill.revision,
+                recurringName = if (copy) null else bill.recurringName))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { setMeta(meta.value.copy(failed = true)) }
     }

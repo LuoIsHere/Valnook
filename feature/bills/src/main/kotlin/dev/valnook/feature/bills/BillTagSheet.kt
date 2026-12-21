@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.BillTag
 import dev.valnook.domain.model.BillTagRules
+import dev.valnook.domain.model.ErrorCode
 import java.text.Normalizer
 import java.util.Locale
 
@@ -70,29 +71,39 @@ internal fun canCreateTag(tags: List<BillTag>, query: String): Boolean =
  * that name, making it. Otherwise the bill's tags first (a tap opens the sheet, so none is taken off by mistake), then
  * the notes used before.
  */
-@Composable internal fun NoteSuggestionRow(state: BillEditorState, vm: BillEditorViewModel, onOpenTags: () -> Unit) {
-    val f = state.form
-    val query = tagQuery(f.note)
+@Composable internal fun NoteSuggestionRow(
+    note: String,
+    tags: List<BillTag>,
+    selectedTags: List<BillTag>,
+    recentNotes: List<String>,
+    tagError: ErrorCode?,
+    onPickTagFromNote: (BillTag) -> Unit,
+    onCreateTagFromNote: (String) -> Unit,
+    onSelectRecentNote: (String) -> Unit,
+    onOpenTags: () -> Unit,
+) {
+    val query = tagQuery(note)
     Row(Modifier.fillMaxWidth().height(22.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .testTag("bill-note-suggestions"),
         horizontalArrangement = Arrangement.spacedBy(Space.md), verticalAlignment = Alignment.CenterVertically) {
         if (query != null) {
-            val selected = state.selectedTags.map { it.id }.toSet()
-            matchingTags(state.tags, query).filter { it.id !in selected }.forEach { tag ->
-                TagPill(tag.name, tag.colorKey, Modifier.testTag("bill-note-tag-${tag.id}"), onClick = { vm.pickTagFromNote(tag) })
+            val selected = selectedTags.map { it.id }.toSet()
+            matchingTags(tags, query).filter { it.id !in selected }.forEach { tag ->
+                TagPill(tag.name, tag.colorKey, Modifier.testTag("bill-note-tag-${tag.id}"),
+                    onClick = { onPickTagFromNote(tag) })
             }
-            if (query.isNotEmpty() && canCreateTag(state.tags, query) && selected.size < BillTagRules.MAX_PER_BILL)
+            if (query.isNotEmpty() && canCreateTag(tags, query) && selected.size < BillTagRules.MAX_PER_BILL)
                 SuggestionText(stringResource(R.string.bill_tag_create, query.trim()), "bill-note-tag-create") {
-                    vm.createTag(query.trim(), fromNote = true)
+                    onCreateTagFromNote(query.trim())
                 }
-            state.tagError?.let { Text(tagErrorText(it), style = MaterialTheme.typography.labelSmall,
+            tagError?.let { Text(tagErrorText(it), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error, maxLines = 1) }
         } else {
-            state.selectedTags.forEach { tag ->
+            selectedTags.forEach { tag ->
                 TagPill(tag.name, tag.colorKey, Modifier.testTag("bill-selected-tag-${tag.id}"), onClick = onOpenTags)
             }
-            state.recentNotes.filter { it != f.note }.forEach { note ->
-                SuggestionText(note, "bill-recent-note") { vm.setNote(note) }
+            recentNotes.filter { it != note }.forEach { recent ->
+                SuggestionText(recent, "bill-recent-note") { onSelectRecentNote(recent) }
             }
         }
     }
@@ -111,10 +122,19 @@ internal fun canCreateTag(tags: List<BillTag>, query: String): Boolean =
  * cannot open other pages).
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-@Composable internal fun BillTagSheet(state: BillEditorState, vm: BillEditorViewModel, onManageTags: (() -> Unit)?,
-    onDismiss: () -> Unit) {
+@Composable internal fun BillTagSheet(
+    tags: List<BillTag>,
+    selectedTags: List<BillTag>,
+    tagBusy: Boolean,
+    tagError: ErrorCode?,
+    onToggle: (Long) -> Unit,
+    onCreate: (String) -> Unit,
+    onClearError: () -> Unit,
+    onManageTags: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
     var query by rememberSaveable { mutableStateOf("") }
-    val selected = state.selectedTags.map { it.id }.toSet()
+    val selected = selectedTags.map { it.id }.toSet()
     val full = selected.size >= BillTagRules.MAX_PER_BILL
     ValnookBottomSheet(onDismiss, Modifier.testTag("bill-tag-sheet")) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
@@ -123,27 +143,30 @@ internal fun canCreateTag(tags: List<BillTag>, query: String): Boolean =
                 Text(stringResource(R.string.bill_tags), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton(onDismiss, Modifier.testTag("bill-tag-sheet-done")) { Text(stringResource(R.string.bill_done)) }
             }
-            GlassTextField(query, { query = it.take(BillTagRules.MAX_NAME_LENGTH * 2); vm.clearTagError() },
+            GlassTextField(query, { query = it.take(BillTagRules.MAX_NAME_LENGTH * 2); onClearError() },
                 stringResource(R.string.bill_tags_search), Modifier.fillMaxWidth().testTag("bill-tag-query"))
-            if (state.tags.isEmpty()) Text(stringResource(R.string.bill_tags_intro), style = MaterialTheme.typography.bodySmall,
+            if (tags.isEmpty()) Text(stringResource(R.string.bill_tags_intro), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val shown = matchingTags(state.tags, query, withHidden = true).filter { !it.hidden || it.id in selected }
+            val shown = matchingTags(tags, query, withHidden = true).filter { !it.hidden || it.id in selected }
             // A long list scrolls inside the sheet instead of pushing the rest out of it.
-            FlowRow(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            FlowRow(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 shown.forEach { tag ->
                     val on = tag.id in selected
-                    FilterChip(on, { vm.toggleTag(tag.id) }, { Text("#" + tag.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    FilterChip(on, { onToggle(tag.id) }, { Text("#" + tag.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         Modifier.testTag("bill-tag-chip-${tag.id}"), enabled = on || (!full && !tag.hidden),
                         leadingIcon = { TagColorDot(tag.colorKey, Modifier.size(10.dp)) })
                 }
-                if (query.isNotBlank() && canCreateTag(state.tags, query) && !full)
-                    AssistChip({ vm.createTag(query.trim()); query = "" }, { Text(stringResource(R.string.bill_tag_create, query.trim()),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.testTag("bill-tag-create"),
-                        enabled = !state.tagBusy, leadingIcon = { FaIcon(FaIcons.plus, null, Modifier.size(12.dp)) })
+                if (query.isNotBlank() && canCreateTag(tags, query) && !full)
+                    AssistChip({ onCreate(query.trim()); query = "" },
+                        { Text(stringResource(R.string.bill_tag_create, query.trim()),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        Modifier.testTag("bill-tag-create"),
+                        enabled = !tagBusy, leadingIcon = { FaIcon(FaIcons.plus, null, Modifier.size(12.dp)) })
             }
             if (full) Text(stringResource(R.string.bill_tags_full), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            state.tagError?.let { HintMessage(tagErrorText(it), isError = true) }
+            tagError?.let { HintMessage(tagErrorText(it), isError = true) }
             if (onManageTags != null) TextButton(onManageTags, Modifier.testTag("bill-tags-manage")) {
                 Text(stringResource(R.string.bill_tags_manage))
             }

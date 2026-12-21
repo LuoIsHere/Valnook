@@ -62,7 +62,9 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
 /** The bills page: one month of bills by day, with the month's and each day's expense and income. */
 /** The bill list; with [scrollTo], opened at that day once its bills are there (from the statistics page). */
 @Composable fun BillsScreen(vm: BillsViewModel, onOpen: (Long) -> Unit, onCopy: (Long) -> Unit,
-    onToolbar: (BillsToolbarState?) -> Unit = {}, scrollTo: LocalDate? = null, showAccountGroup: Boolean = false) {
+    onToolbar: (BillsToolbarState?) -> Unit = {}, scrollTo: LocalDate? = null, showAccountGroup: Boolean = false,
+    unreadRecurringRecorded: Int = 0, recurringIssues: Int = 0,
+    onViewRecurring: () -> Unit = {}, onConsumeUnreadRecurring: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var scrolled by rememberSaveable { mutableStateOf(scrollTo == null) }
@@ -97,7 +99,10 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
                             Modifier.padding(horizontal = 4.dp).testTag("bills-search-capped"),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FilterSummary(state, vm)
-                    } else MonthHeader(state, vm)
+                    } else {
+                        RecurringNotices(recurringIssues, unreadRecurringRecorded, onViewRecurring, onConsumeUnreadRecurring)
+                        MonthHeader(state, vm)
+                    }
                 }
             }
             if (state.loaded && state.days.isEmpty()) item(key = "empty") {
@@ -163,6 +168,42 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
 
 /** The bottom sheets the filter bar opens. */
 private enum class FilterSheet { CATEGORY, ACCOUNT, TAGS }
+
+@Composable
+private fun RecurringNotices(
+    recurringIssues: Int,
+    unreadRecurringRecorded: Int,
+    onViewRecurring: () -> Unit,
+    onConsumeUnreadRecurring: () -> Unit,
+) {
+    if (recurringIssues > 0) {
+        GlassCard(Modifier.fillMaxWidth().testTag("bills-recurring-issues")) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    pluralStringResource(R.plurals.recurring_notice_issues, recurringIssues, recurringIssues),
+                    Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onViewRecurring) { Text(stringResource(R.string.recurring_notice_view)) }
+            }
+        }
+    }
+    if (unreadRecurringRecorded > 0) {
+        GlassCard(Modifier.fillMaxWidth().testTag("bills-recurring-recorded")) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    pluralStringResource(R.plurals.recurring_notice_recorded, unreadRecurringRecorded, unreadRecurringRecorded),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton({ onConsumeUnreadRecurring(); onViewRecurring() }) {
+                    Text(stringResource(R.string.recurring_notice_view))
+                }
+            }
+        }
+    }
+}
 
 /** The month's expense large, its income and balance small under it, and the month switcher below. */
 /** Where the search looks: the month on screen, one chosen month or year, or everywhere. */
@@ -382,12 +423,21 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // Tags and the number of pictures follow the title, which gives way first when space runs out.
                 TitleLine(title, tags.map { TagPillItem(it.name, it.colorKey) }, Modifier.testTag("bill-row-title-${bill.id}"),
-                    images = if (bill.imageCount == 0) null else ({
-                        Row(Modifier.testTag("bill-row-images-${bill.id}"),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            FaIcon(dev.valnook.designsystem.BillIcons.resource("paperclip"), null, Modifier.size(11.dp),
-                                tint = colors.onSurfaceVariant)
-                            Text("${bill.imageCount}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    images = if (bill.imageCount == 0 && bill.recurringId == null) null else ({
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (bill.recurringId != null) {
+                                FaIcon(FaIcons.repeat, stringResource(R.string.recurring_icon_desc),
+                                    Modifier.size(11.dp).testTag("bill-row-recurring-${bill.id}"),
+                                    tint = colors.onSurfaceVariant)
+                            }
+                            if (bill.imageCount > 0) {
+                                Row(Modifier.testTag("bill-row-images-${bill.id}"),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    FaIcon(dev.valnook.designsystem.BillIcons.resource("paperclip"), null, Modifier.size(11.dp),
+                                        tint = colors.onSurfaceVariant)
+                                    Text("${bill.imageCount}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                }
+                            }
                         }
                     }),
                     maxTitleLines = if (transfer && note == null) 2 else 1)

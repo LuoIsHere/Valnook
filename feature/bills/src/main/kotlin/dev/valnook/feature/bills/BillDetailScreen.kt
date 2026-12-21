@@ -110,7 +110,8 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
 /** [onTag] opens a tag's page from the bill's tags; null leaves them as they are. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun BillDetailScreen(vm: BillDetailViewModel, onEdit: (Long) -> Unit, onCopy: (Long) -> Unit, onDeleted: () -> Unit,
-    onOpen: (Long) -> Unit = {}, onSettle: (Long, BillType) -> Unit = { _, _ -> }, onTag: ((Long) -> Unit)? = null) {
+    onOpen: (Long) -> Unit = {}, onSettle: (Long, BillType) -> Unit = { _, _ -> }, onTag: ((Long) -> Unit)? = null,
+    onOpenRecurring: (Long) -> Unit = {}, onMakeRecurring: (Long) -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
     if (!state.loaded) { PageLoading(); return }
@@ -126,18 +127,33 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
         else -> categoryName((bill.subCategoryId ?: bill.categoryId)?.let(state.categories::get))
     }
     val owed = bill.reimburseState == ReimburseState.PENDING || bill.reimburseState == ReimburseState.PARTIAL
-    // Under the note, the tags as pills, wrapping when they do not fit; none, no row.
-    val tagRow: (@Composable () -> Unit)? = if (state.tags.isEmpty()) null else ({
-        DetailRow(stringResource(R.string.bill_tags), Modifier.testTag("bill-detail-tags")) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                state.tags.forEach { tag ->
-                    TagPill(tag.name, tag.colorKey, Modifier.testTag("bill-detail-tag-${tag.id}"),
-                        onClick = onTag?.let { open -> { open(tag.id) } })
+    // Merge the recurring source row (if any) and tag row inside RecordDetailLayout's single extra slot.
+    val recId = bill.recurringId
+    val recName = bill.recurringName
+    val recIndex = bill.recurringIndex
+    val hasSource = recId != null && recName != null && recIndex != null
+    val extraSlot: (@Composable () -> Unit)? = if (!hasSource && state.tags.isEmpty()) null else ({
+        Column {
+            if (hasSource) {
+                DetailRow(stringResource(R.string.recurring_title),
+                    Modifier.clickable { onOpenRecurring(recId!!) }.testTag("bill-detail-recurring")) {
+                    Text(stringResource(R.string.bill_recurring_source, recName!!, recIndex!! + 1),
+                        color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            if (state.tags.isNotEmpty()) {
+                DetailRow(stringResource(R.string.bill_tags), Modifier.testTag("bill-detail-tags")) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        state.tags.forEach { tag ->
+                            TagPill(tag.name, tag.colorKey, Modifier.testTag("bill-detail-tag-${tag.id}"),
+                                onClick = onTag?.let { open -> { open(tag.id) } })
+                        }
+                    }
                 }
             }
         }
     })
-    RecordDetailLayout(title, rows, tagRow) {
+    RecordDetailLayout(title, rows, extraSlot) {
         if (state.images.isNotEmpty()) BillImageStrip(state.images.map { it.key }, Modifier.fillMaxWidth())
         if (state.children.isNotEmpty()) SettlementList(state.children, state, onOpen) { undoing = it }
         ErrorMessage(state.error?.name)
@@ -158,6 +174,10 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
             if (bill.reimburseState == ReimburseState.WAIVED) SecondaryButton(stringResource(R.string.bill_unwaive), { vm.waive(false) },
                 Modifier.fillMaxWidth().testTag("bill-unwaive"), enabled = !state.deleting)
             SecondaryButton(stringResource(R.string.bill_copy), { onCopy(bill.id) }, Modifier.fillMaxWidth().testTag("bill-copy"))
+            if (bill.recurringId == null) {
+                SecondaryButton(stringResource(R.string.bill_make_recurring), { onMakeRecurring(bill.id) },
+                    Modifier.fillMaxWidth().testTag("bill-make-recurring"))
+            }
             DangerButton(stringResource(R.string.bill_delete), { confirming = true }, Modifier.fillMaxWidth().testTag("bill-delete"),
                 enabled = !state.deleting)
         }
@@ -169,7 +189,11 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
         title = { Text(stringResource(if (bill.isSettlement) R.string.bill_undo_title else R.string.bill_delete_title)) },
         text = { Text(when {
             bill.isSettlement -> stringResource(R.string.bill_undo_message)
-            state.children.isNotEmpty() -> pluralStringResource(R.plurals.bill_delete_with_children, state.children.size, state.children.size)
+            state.children.isNotEmpty() && bill.recurringId != null ->
+                pluralStringResource(R.plurals.bill_delete_recurring_with_children, state.children.size, state.children.size)
+            state.children.isNotEmpty() ->
+                pluralStringResource(R.plurals.bill_delete_with_children, state.children.size, state.children.size)
+            bill.recurringId != null -> stringResource(R.string.bill_delete_recurring_message)
             else -> stringResource(R.string.bill_delete_message)
         }) })
     undoing?.let { child ->

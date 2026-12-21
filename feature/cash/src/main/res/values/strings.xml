@@ -72,4 +72,8 @@
     <string name="cash_view_cycle">By cycle</string>
     <string name="cash_view_month">By month</string>
     <string name="cash_statement_day_value_next">Day %1$d of each month; that day counts toward the next cycle</string>
+    <string name="cash_recurring_bills">Recurring bills</string>
+    <string name="cash_recurring_paused">Paused</string>
+    <string name="cash_recurring_ended">Ended</string>
+    <string name="cash_recurring_next">Next %1$s</string>
 </resources>

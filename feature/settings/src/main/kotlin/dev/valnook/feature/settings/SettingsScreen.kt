@@ -134,6 +134,9 @@ fun SettingsHome(
     encryptionSummary: String = "",
     /** Settings → Ledger time zone; null hides the entry. */
     onLedgerTimeZone: (() -> Unit)? = null,
+    /** Settings → Recurring bills; null hides the entry (no bills in this data). */
+    onRecurringBills: (() -> Unit)? = null,
+    recurringBillsSummary: String = "",
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var appearancePicker by rememberSaveable { mutableStateOf<String?>(null) }
@@ -200,6 +203,11 @@ fun SettingsHome(
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
                 SettingEntry(stringResource(R.string.settings_prices), pricesSummary, onPrices,
                     Modifier.testTag("settings-prices"))
+            }
+            if (onRecurringBills != null) {
+                HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
+                SettingEntry(stringResource(R.string.settings_recurring_bills), recurringBillsSummary,
+                    onRecurringBills, Modifier.testTag("settings-recurring-bills"))
             }
             if (onReimbursements != null) {
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))

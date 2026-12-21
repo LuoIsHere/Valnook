@@ -289,4 +289,7 @@
     <string name="tz_confirm_cancel">Cancel</string>
     <string name="tz_unrecognized_notice">The saved ledger time zone is not recognized. The current device time zone is used instead: %1$s.</string>
     <string name="onboarding_tz_hint">Dates and times of bills are calculated in the ledger time zone. You can change it later in Settings.</string>
+    <string name="settings_recurring_bills">Recurring bills</string>
+    <string name="settings_recurring_active">%1$d active</string>
+    <string name="settings_recurring_none">None</string>
 </resources>
