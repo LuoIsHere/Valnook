@@ -102,6 +102,7 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         is SaveLanguage -> "LANGUAGE"
         is SaveGainLossColors -> "GAIN_LOSS_COLORS"
         is SaveNavigationConfiguration -> "NAVIGATION"
+        is SaveLedgerTimeZone -> "LEDGER_TIME_ZONE"
     }, beforeJson, afterJson, recordedAtMs, "USER")
 
     /** Rates replaced by automatic exchange rates, not by the user. */

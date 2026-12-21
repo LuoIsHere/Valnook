@@ -30,6 +30,8 @@ abstract class OverviewDao {
     abstract suspend fun clearRates()
     @Query("UPDATE app_settings SET base_currency=NULL,revision=revision+1 WHERE id=1")
     abstract suspend fun clearFinancialSettings(): Int
+    @Query("UPDATE app_settings SET ledger_time_zone=:zone WHERE id=1 AND ledger_time_zone=''")
+    abstract suspend fun backfillLedgerTimeZone(zone: String): Int
     @Insert abstract suspend fun insertRates(values: List<FxRateEntity>)
     @Query("""UPDATE savings_accounts SET name=(SELECT CASE WHEN :english THEN english ELSE zh_hans END
         FROM demo_labels d WHERE d.entity_kind='ACCOUNT' AND d.entity_id=savings_accounts.id AND d.field_name='NAME')

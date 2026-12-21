@@ -73,6 +73,16 @@ class RoomSettings(private val db: ValnookDatabase, private val clock: Clock,
                 is SaveLanguage -> current.copy(language = change.language)
                 is SaveGainLossColors -> current.copy(gainLossColors = change.colors)
                 is SaveNavigationConfiguration -> current.copy(navigation = change.configuration)
+                is SaveLedgerTimeZone -> {
+                    val raw = change.ledgerTimeZone.trim()
+                    val canonical = try {
+                        if (raw.isEmpty()) throw DomainException(ErrorCode.FORMAT)
+                        dev.valnook.data.time.canonicalZoneId(java.time.ZoneId.of(raw).id)
+                    } catch (_: java.time.DateTimeException) {
+                        throw DomainException(ErrorCode.FORMAT)
+                    }
+                    current.copy(ledgerTimeZone = canonical)
+                }
             }
             settings.baseCurrency?.let { Currency.of(it.code) }
             if (settings.rates.distinctBy { it.sourceCurrency.code to it.targetCurrency.code }.size != settings.rates.size) {
@@ -85,11 +95,15 @@ class RoomSettings(private val db: ValnookDatabase, private val clock: Clock,
                 if (it.rate.stripTrailingZeros().scale() > 12) throw DomainException(ErrorCode.PRECISION)
                 if (it.rate.precision() > 40) throw DomainException(ErrorCode.OVERFLOW)
             }
+            val zone = settings.ledgerTimeZone.ifBlank {
+                if (previous == null) dev.valnook.data.time.canonicalDeviceZoneId() else previous.ledger_time_zone
+            }
             val value = SettingsEntity(base_currency = settings.baseCurrency?.code,
                 revision = dev.valnook.domain.money.DecimalRules.add(change.expectedRevision, 1),
                 language = settings.language.name, gain_loss_scheme = settings.gainLossColors.name,
                 navigation_order = settings.navigation.order.joinToString(",") { it.name },
-                navigation_visible = settings.navigation.visibleInOrder.joinToString(",") { it.name })
+                navigation_visible = settings.navigation.visibleInOrder.joinToString(",") { it.name },
+                ledger_time_zone = zone)
             if (previous == null) dao.insertSettings(value) else if (dao.updateSettings(value) != 1)
                 throw DomainException(ErrorCode.STALE_RECORD)
             if (change is SaveLanguage) {
@@ -126,7 +140,7 @@ class RoomSettings(private val db: ValnookDatabase, private val clock: Clock,
                 }
             }
             audit.recordSetting(change, auditBefore, audit.settingsJson(), clock.millis())
-            settings.copy(revision = value.revision)
+            settings.copy(revision = value.revision, ledgerTimeZone = zone)
         }
     }
 }

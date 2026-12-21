@@ -144,7 +144,10 @@ class AppSessionManager @Inject internal constructor(
         fxEngine.attach(::backgroundWrite)
         quoteEngine.attach(::backgroundWrite)
         val zoneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        zoneScope.launch { alignCloses() }
+        zoneScope.launch {
+            syncLedgerZone(realDatabaseGraph)
+            alignCloses()
+        }
         ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 zoneScope.launch { alignCloses() }
@@ -214,12 +217,26 @@ class AppSessionManager @Inject internal constructor(
         }
     }
 
+    private suspend fun syncLedgerZone(target: DatabaseGraph) {
+        runCatching {
+            val dao = target.database.overview()
+            val row = dao.settings()
+            if (row != null && row.ledger_time_zone.isBlank()) {
+                val device = dev.valnook.data.time.canonicalDeviceZoneId()
+                dao.backfillLedgerTimeZone(device)
+                target.ledgerZone.update(dev.valnook.data.time.resolveZoneId(device).first)
+            } else {
+                target.ledgerZone.update(dev.valnook.data.time.resolveZoneId(row?.ledger_time_zone).first)
+            }
+        }
+    }
+
     /**
-     * Closes are dated, and daily statistics kept, by the device's time zone, which may have changed while the app was
+     * Closes are dated, and daily statistics kept, by the ledger time zone, which may have changed while the app was
      * not running, or just now.
      */
     private suspend fun alignCloses() {
-        runCatching { writeMutex.withLock { CloseDates.align(realDatabaseGraph.database, clock.zone, clock.millis()) } }
+        runCatching { writeMutex.withLock { CloseDates.align(realDatabaseGraph.database, realDatabaseGraph.ledgerZone.current, clock.millis()) } }
     }
 
     fun observeCloudState() = cloudCoordinator.observeState()

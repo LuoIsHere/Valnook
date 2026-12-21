@@ -55,6 +55,7 @@ data class SaveGainLossColors(override val expectedRevision: Long,
     val colors: GainLossColorScheme) : SettingsChange
 data class SaveNavigationConfiguration(override val expectedRevision: Long,
     val configuration: NavigationConfiguration) : SettingsChange
+data class SaveLedgerTimeZone(override val expectedRevision: Long, val ledgerTimeZone: String) : SettingsChange
 
 data class BalanceAccountChange(val currencyCode: String, val balanceMinor: Long, val expectedRevision: Long?,
     val cashAccountId: Long? = null, val name: String = currencyCode, val note: String = "",

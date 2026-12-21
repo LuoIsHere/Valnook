@@ -81,6 +81,9 @@ abstract class CheckCodeRules : DefaultTask() {
         Rule("string-format", emptyList(), Regex("""String\.format\(|"\.format\("""), "use the shared formatters"),
         Rule("date-time-formatter", emptyList(), Regex("""\bDateTimeFormatter\b"""), "use the shared formatters"),
         Rule("hardcoded-text", listOf("app/", "feature/"), Regex("""\bText\(\s*"[A-Za-z]"""), "put the text in string resources"),
+        Rule("system-time-zone", emptyList(),
+            Regex("""\bZoneId\.systemDefault\(\)|\bClock\.systemDefaultZone\(\)|\bTimeZone\.getDefault\(\)|\b(LocalDate|LocalDateTime|LocalTime|YearMonth|ZonedDateTime)\.now\(\)"""),
+            "use the injected ledger Clock for record dates/times, or the device zone helper for operation times"),
     )
 
     @TaskAction fun check() {

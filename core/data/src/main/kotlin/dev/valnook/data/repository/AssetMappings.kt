@@ -56,7 +56,8 @@ internal fun settingsModel(settings: SettingsEntity?, rates: List<FxRateEntity>)
     }, settings?.revision ?: 0,
     settings?.language?.let(AppLanguage::valueOf) ?: AppLanguage.SYSTEM,
     settings?.gain_loss_scheme?.let(GainLossColorScheme::valueOf) ?: GainLossColorScheme.GREEN_GAIN,
-    parseNavigation(settings)
+    parseNavigation(settings),
+    settings?.ledger_time_zone.orEmpty()
 )
 
 private fun parseNavigation(settings: SettingsEntity?): NavigationConfiguration =

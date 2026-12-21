@@ -84,7 +84,11 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
+import javax.inject.Qualifier
 import javax.inject.Singleton
+import dev.valnook.data.time.LedgerClock
+import dev.valnook.data.time.LedgerZone
+import dev.valnook.data.time.deviceZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -164,6 +168,7 @@ internal data class DatabaseGraph(
     val assistant: RoomAiAssistant,
     /** The price data services' keys; on this device only unless carried by an encrypted backup, cleared with all data. */
     val quoteKeys: QuoteKeyStore,
+    val ledgerZone: LedgerZone = LedgerZone(clock.zone),
 )
 
 internal fun createDatabaseGraph(
@@ -173,7 +178,8 @@ internal fun createDatabaseGraph(
     buildInfo: AppBuildInfo,
     persistentPrivateCards: Boolean = true,
     /** Where AI requests go; tests script it. */
-    aiTransport: AiTransport = UrlConnectionAiTransport()
+    aiTransport: AiTransport = UrlConnectionAiTransport(),
+    ledgerZone: LedgerZone = LedgerZone(clock.zone),
 ): DatabaseGraph {
     val cash = RoomCash(database.cash())
     val deposits = RoomDeposits(database.deposits())
@@ -252,6 +258,7 @@ internal fun createDatabaseGraph(
         assistant = RoomAiAssistant(database, chat, ai, aiKeys, clock, english, aiPictures, aiPictures, aiClient,
             aiQueries),
         quoteKeys = quoteKeys,
+        ledgerZone = ledgerZone,
     )
 }
 
@@ -302,6 +309,10 @@ internal object EncryptionModule {
     }
 }
 
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class DeviceZone
+
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
@@ -325,26 +336,25 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun clock(): Clock = DeviceClock
+    fun ledgerZone(): LedgerZone = LedgerZone()
 
-    /**
-     * The system clock in the device's current time zone, read on each use: after travelling, months and days follow
-     * the new zone without restarting, as the dates shown with [java.time.ZoneId.systemDefault] already do.
-     */
-    private object DeviceClock : Clock() {
-        override fun getZone(): ZoneId = ZoneId.systemDefault()
-        override fun withZone(zone: ZoneId): Clock = system(zone)
-        override fun instant(): Instant = Instant.now()
-        override fun millis(): Long = System.currentTimeMillis()
-    }
+    @Provides
+    @Singleton
+    fun clock(ledgerZone: LedgerZone): Clock = LedgerClock({ ledgerZone.current })
+
+    @Provides
+    @Singleton
+    @DeviceZone
+    fun deviceClock(): Clock = LedgerClock(::deviceZoneId)
 
     @Provides
     @Singleton
     internal fun databaseGraph(
         @ApplicationContext context: Context,
         database: ValnookDatabase,
-        clock: Clock
-    ): DatabaseGraph = createDatabaseGraph(context, database, clock, currentBuildInfo())
+        clock: Clock,
+        ledgerZone: LedgerZone,
+    ): DatabaseGraph = createDatabaseGraph(context, database, clock, currentBuildInfo(), ledgerZone = ledgerZone)
 
     @Provides
     @Singleton

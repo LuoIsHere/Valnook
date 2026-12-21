@@ -65,11 +65,16 @@ object TestModule {
                     // Tests find controls by their Chinese text. With "follow the system" the root would reset the
                     // app language to the device's, so the fixture chooses Simplified Chinese (see HiltTestRunner).
                     db.execSQL("INSERT INTO app_settings(id,base_currency,revision,language,gain_loss_scheme,navigation_order," +
-                        "navigation_visible) VALUES(1,NULL,0,'ZH_HANS','GREEN_GAIN','BILLS,ACCOUNTS,WALLET,INVESTMENTS,STATISTICS,SETTINGS'," +
-                        "'ACCOUNTS,WALLET,INVESTMENTS,STATISTICS,SETTINGS')")
+                        "navigation_visible,ledger_time_zone) VALUES(1,NULL,0,'ZH_HANS','GREEN_GAIN'," +
+                        "'BILLS,ACCOUNTS,WALLET,INVESTMENTS,STATISTICS,SETTINGS'," +
+                        "'ACCOUNTS,WALLET,INVESTMENTS,STATISTICS,SETTINGS','Asia/Hong_Kong')")
                 }
             })
             .build()
+
+    @Provides
+    @Singleton
+    fun ledgerZone(): dev.valnook.data.time.LedgerZone = dev.valnook.data.time.LedgerZone(ZoneId.of("Asia/Hong_Kong"))
 
     @Provides
     @Singleton
@@ -80,9 +85,15 @@ object TestModule {
 
     @Provides
     @Singleton
-    internal fun databaseGraph(@ApplicationContext context: Context, database: ValnookDatabase, clock: Clock): DatabaseGraph =
+    @dev.valnook.app.di.DeviceZone
+    fun deviceClock(clock: Clock): Clock = clock
+
+    @Provides
+    @Singleton
+    internal fun databaseGraph(@ApplicationContext context: Context, database: ValnookDatabase, clock: Clock,
+        ledgerZone: dev.valnook.data.time.LedgerZone): DatabaseGraph =
         createDatabaseGraph(context, database, clock, currentBuildInfo(), persistentPrivateCards = false,
-            aiTransport = ScriptedAiTransport).also { TestGraphs.real = it }
+            aiTransport = ScriptedAiTransport, ledgerZone = ledgerZone).also { TestGraphs.real = it }
 
     @Provides @Singleton fun cloudAccessProvider(): CloudAccessProvider = CloudAccessProvider { CloudAccessResult.Unavailable }
     @Provides @Singleton fun backupScheduler(): BackupScheduler = object : BackupScheduler {

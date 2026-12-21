@@ -72,7 +72,8 @@ data class NavigationConfiguration(
 data class AppSettings(val baseCurrency: Currency? = null, val rates: List<FxRate> = emptyList(), val revision: Long = 0,
     val language: AppLanguage = AppLanguage.SYSTEM,
     val gainLossColors: GainLossColorScheme = GainLossColorScheme.GREEN_GAIN,
-    val navigation: NavigationConfiguration = NavigationConfiguration())
+    val navigation: NavigationConfiguration = NavigationConfiguration(),
+    val ledgerTimeZone: String = "")
 
 /** One transactional snapshot. Totals include all accounts, independently of visible pages. */
 data class AssetSnapshot(val accounts: List<SavingsAccount>, val cash: List<CashAccount>,

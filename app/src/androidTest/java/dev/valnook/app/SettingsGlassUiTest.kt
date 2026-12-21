@@ -44,6 +44,7 @@ class SettingsGlassUiTest {
                 is SaveGainLossColors -> value.value.copy(gainLossColors = change.colors)
                 is SaveFinancialSettings -> value.value.copy(baseCurrency = change.baseCurrency, rates = change.rates)
                 is SaveNavigationConfiguration -> value.value.copy(navigation = change.configuration)
+                is SaveLedgerTimeZone -> value.value.copy(ledgerTimeZone = change.ledgerTimeZone)
             }.copy(revision = value.value.revision + 1).also { value.value = it }
         }
     }
