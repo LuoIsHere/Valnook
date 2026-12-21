@@ -33,7 +33,7 @@ data class AiTagOffer(val sent: List<BillTag> = emptyList(), val queries: Boolea
 
 object AiPrompt {
     /** Raised whenever the fixed rules change. */
-    const val RULES_VERSION = 16
+    const val RULES_VERSION = 17
 
     /** The most accounts a request lists; past it the frequent and the most recently used are kept. */
     const val ACCOUNT_LIMIT = 100
@@ -97,6 +97,20 @@ object AiPrompt {
                     "note" to prop("string", null),
                     "counterparty" to prop("string", "Who pays back, or the other side of a transfer"),
                     "reimbursable" to prop("boolean", "Someone is to pay all of this expense back"),
+                    "repeat" to JsonObject(mapOf(
+                        "type" to JsonPrimitive("object"),
+                        "description" to JsonPrimitive("Only for a bill the user says recurs on a schedule. occurred_at is then the first time."),
+                        "properties" to obj(
+                            "unit" to JsonObject(mapOf("type" to JsonPrimitive("string"),
+                                "enum" to JsonArray(listOf("DAY", "WEEK", "MONTH", "YEAR").map(::JsonPrimitive)))),
+                            "every" to prop("integer", "1-99, default 1; WEEK with 2 is every other week"),
+                            "last_day_of_month" to prop("boolean", "MONTH or YEAR only; on the last day of the month"),
+                            "until" to prop("string", "YYYY-MM-DD, the last date it may fall on"),
+                            "count" to prop("integer", "1-999, how many times in all, this one included"),
+                            "name" to prop("string", "Short name such as the service, up to 30 characters"),
+                        ),
+                        "required" to JsonArray(listOf(JsonPrimitive("unit"))),
+                    )),
                     *(if (tags) arrayOf("tag_ids" to JsonObject(mapOf("type" to JsonPrimitive("array"),
                         "items" to prop("integer", null), "description" to JsonPrimitive("Ids from the Tags list"))))
                     else emptyArray()),
@@ -113,8 +127,9 @@ object AiPrompt {
     fun system(settings: AiSettings, categories: List<BillCategory>, accounts: List<AiAccountChoice>,
         now: LocalDateTime, baseCurrency: String?, english: Boolean, habits: List<AiHabit> = emptyList(),
         bills: Boolean = settings.billChat || !settings.query, queries: Boolean = settings.query,
-        balances: Boolean = false, tags: AiTagOffer = AiTagOffer(), zone: ZoneId = ZoneOffset.UTC): String = buildString {
-        append(fixedRules(settings, english, bills, queries, balances && queries, tags))
+        balances: Boolean = false, tags: AiTagOffer = AiTagOffer(), zone: ZoneId = ZoneOffset.UTC,
+        recurring: Boolean = false): String = buildString {
+        append(fixedRules(settings, english, bills, queries, balances && queries, tags, recurring))
         personal(settings)?.let { append("\n\n").append(it) }
         append("\n\n").append(categoryList(categories, english))
         append("\n\n").append(accountList(accounts))
@@ -161,7 +176,7 @@ object AiPrompt {
      */
     fun chatRequest(system: String, conversation: List<JsonObject>, thinking: Boolean, bills: Boolean, queries: Boolean,
         forceTool: Boolean = false, toolsOff: Boolean = false, afterQuery: Boolean = false,
-        balances: Boolean = false, tags: AiTagOffer = AiTagOffer()): JsonObject = JsonObject(buildMap {
+        balances: Boolean = false, tags: AiTagOffer = AiTagOffer(), recurring: Boolean = false): JsonObject = JsonObject(buildMap {
         put("messages", JsonArray(listOf(message("system", system)) + conversation))
         val tools = buildList {
             if (bills) add(billTool(tags.drafts))
@@ -169,6 +184,7 @@ object AiPrompt {
                 add(AiQueryTools.summaryTool(tags.queries)); add(AiQueryTools.billsTool(tags.queries))
                 add(if (balances) AiQueryTools.cyclesToolWithBalances else AiQueryTools.cyclesTool)
                 add(AiQueryTools.distributionTool)
+                if (recurring) add(AiRecurringTools.recurringTool)
                 if (balances) { add(AiBalanceTools.balancesTool); add(AiBalanceTools.cashPlanTool); add(AiBalanceTools.changesTool) }
             }
         }
@@ -187,7 +203,7 @@ object AiPrompt {
     fun message(role: String, content: String) = JsonObject(mapOf("role" to JsonPrimitive(role), "content" to JsonPrimitive(content)))
 
     internal fun fixedRules(settings: AiSettings, english: Boolean, bills: Boolean = true, queries: Boolean = false,
-        balances: Boolean = false, tags: AiTagOffer = AiTagOffer()): String = listOfNotNull(
+        balances: Boolean = false, tags: AiTagOffer = AiTagOffer(), recurring: Boolean = false): String = listOfNotNull(
         "You are the bookkeeping assistant in Valnook, a personal finance app. Rules v$RULES_VERSION:",
         if (bills) "- Turn what the user says or shows into bill drafts by calling create_bill_drafts. You never save anything; the user confirms every draft in the app."
         else "- Recording bills here is turned off. If asked to record one, say that turning on \"${if (english) "AI bookkeeping" else "AI 记账"}\" in Settings lets you.",
@@ -213,6 +229,13 @@ object AiPrompt {
         "- occurred_at: \"YYYY-MM-DDTHH:MM\" in the time zone above; only \"YYYY-MM-DD\" when a day but no time was said; " +
             "leave it out when nothing about time was said. A part of the day counts as a time: morning (早上, 上午) 08:00, " +
             "noon (中午) 12:00, afternoon (下午) 15:00, evening (晚上) 19:00, late night (深夜, 半夜) 22:00.",
+        if (bills) "- repeat: add it only when the user says a bill recurs on a schedule, such as a subscription, rent, " +
+            "salary or installments; never only because a bill looks routine. occurred_at is this bill's time: when it is " +
+            "not later than now, this bill is recorded now as the first one; when the user wants only later ones, give " +
+            "the first future time. Never set occurred_at more than one period before now. Give until or count only when " +
+            "the user says when it ends." else null,
+        "- You cannot change, pause or delete recurring bills. When asked to, say that this is done on the " +
+            "\"${if (english) "Recurring bills" else "周期账单"}\" page in the app.",
         if (bills && tags.drafts) "- tag_ids: tags from the Tags list that clearly fit the bill; leave it out when none does. " +
             "Tags group bills across categories, such as a trip, a project or a person. Choose at most 3 yourself, and do " +
             "not add one only because it resembles the category. When the user names a tag, look it up in the Tags list and " +
@@ -236,6 +259,10 @@ object AiPrompt {
                 "it gives shares in percent only." + if (balances) "" else " Balances, what a card owes and credit limits can be " +
                 "looked up once \"${balancesSwitch(english)}\" is turned on in Settings: say so when asked. Net worth, holdings and " +
                 "investments cannot be looked up: say so.",
+            if (recurring) "- For subscriptions, fixed costs or anything set to repeat, call query_recurring; pass " +
+                "days for what falls due soon. Bills that recurring bills recorded are ordinary bills and are already " +
+                "counted by query_summary and query_bills; never add the two together. Give per-month totals as the " +
+                "result states them." else null,
             *(if (balances) BALANCE_RULES else emptyArray()),
             if (tags.queries) "- Bills may have tags that the user made, such as a trip or a project. When a question names " +
                 "one, pass its name in tags; to compare them, group by TAG. A bill can have several tags, so never add tag " +
@@ -264,7 +291,7 @@ object AiPrompt {
             "on a past day, call query_balances with on; for how or why balances changed over time, call query_balance_changes; for past " +
             "statements, call query_credit_cycles with last. When the user says what their bank shows, pass it as actual_balance. Give the totals " +
             "and differences exactly as the results state them; lead with the totals, and list single accounts only when few match or the user " +
-            "asks.",
+            "asks. query_cash_plan already includes recurring bills due within days.",
         "- You may set out repayments by due date, say which listed accounts cover them and what is left or short, and work out a planned " +
             "purchase the user names. State figures and leave the decision to the user: never say whether to buy something, and never recommend " +
             "investments, loans, installments, cash advances, higher limits, insurance or any financial product.",

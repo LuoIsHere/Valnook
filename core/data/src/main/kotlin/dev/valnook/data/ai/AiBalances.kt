@@ -368,7 +368,7 @@ object AiCashPlanText {
      */
     fun format(call: AiQueryCall, snapshot: AssetSnapshot, sent: List<AiAccountChoice>,
         owed: Map<Long, AiBalanceText.CardOwed>, monthly: AiMonthlyTotals?, reimbursements: AiReimbursements?,
-        now: LocalDateTime): AiQueryResult {
+        now: LocalDateTime, recurringSection: String? = null): AiQueryResult {
         val days = call.cashPlanDays ?: AiRules.CASH_PLAN_DEFAULT_DAYS
         val today = now.toLocalDate()
         val end = today.plusDays(days.toLong())
@@ -418,6 +418,7 @@ object AiCashPlanText {
             sums, base, rates::today, available, due) }
         if (base != null) lines += monthly(monthly, base, available)
         lines += reimbursed(reimbursements, base, available, due)
+        recurringSection?.let(lines::add)
         AiBalanceText.leftOut(snapshot, sent)?.let(lines::add)
         return AiQueryResult(lines.joinToString("\n"), sums.size + shown.size)
     }

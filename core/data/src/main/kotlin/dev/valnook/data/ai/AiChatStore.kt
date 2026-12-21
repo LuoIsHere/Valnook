@@ -8,11 +8,13 @@ import kotlinx.coroutines.flow.Flow
  * Conversations live in a database of their own: the main database's version and backups never see them, and losing
  * them loses nothing that was saved. Versions move on by automatic migrations; one that cannot starts over ([open]
  * drops old tables). Version 2: messages remember whether they were shared from another app. Version 3: the bill
- * queries an answer ran. Version 4: the base URL a conversation looked up balances through.
+ * queries an answer ran. Version 4: the base URL a conversation looked up balances through. Version 5: the recurring
+ * bill a confirmed draft created.
  */
 @Database(entities = [AiConversationEntity::class, AiMessageEntity::class, AiPictureEntity::class,
-    AiDraftEntity::class, AiUsageEntity::class, AiQueryStepEntity::class], version = 4, exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)])
+    AiDraftEntity::class, AiUsageEntity::class, AiQueryStepEntity::class], version = 5, exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5)])
 abstract class AiChatDatabase : RoomDatabase() {
     abstract fun chat(): AiChatDao
 
@@ -97,6 +99,7 @@ data class AiDraftEntity(
     val operation_id: String,
     val images: String,
     val keep_images: Boolean,
+    @ColumnInfo(defaultValue = "NULL") val recurring_id: Long? = null,
 )
 
 /**
@@ -205,8 +208,8 @@ interface AiChatDao {
     @Insert
     suspend fun insertDraft(value: AiDraftEntity): Long
 
-    @Query("UPDATE drafts SET state=:state, bill_id=:billId, operation_id=:operationId WHERE id=:id")
-    suspend fun setDraftState(id: Long, state: String, billId: Long?, operationId: String)
+    @Query("UPDATE drafts SET state=:state, bill_id=:billId, recurring_id=:recurringId, operation_id=:operationId WHERE id=:id")
+    suspend fun setDraftState(id: Long, state: String, billId: Long?, recurringId: Long?, operationId: String)
 
     @Query("UPDATE drafts SET keep_images=:keep WHERE id=:id")
     suspend fun setKeepImages(id: Long, keep: Boolean)

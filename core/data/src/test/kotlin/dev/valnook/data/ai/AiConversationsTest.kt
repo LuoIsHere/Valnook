@@ -190,4 +190,30 @@ class AiConversationsTest {
         assertTrue(status, status.contains("account: unpicked (candidates: 12, 13);"))
         assertTrue(status, status.contains("to_account: unpicked (candidates: 21, 22);"))
     }
+
+    @Test fun repeat_and_query_recurring_survive_storing_and_report_removal_in_status() {
+        val repeat = dev.valnook.domain.ai.AiRepeatDraft(
+            unit = dev.valnook.domain.model.RepeatUnit.MONTH,
+            every = 3,
+            monthEnd = true,
+            endCount = 4,
+            name = "Cloud",
+        )
+        val draft = AiBillDraft(BillType.EXPENSE, 3000, "CNY", occurredAt = LocalDateTime.of(2026, 11, 1, 9, 0),
+            repeat = repeat)
+        val expectedMs = draft.occurredAt.toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        val encoded = AiConversations.encodeDraft(draft)
+        assertEquals(draft.copy(occurredAtMs = expectedMs), AiConversations.decodeDraft(encoded))
+        assertTrue(AiConversations.status(listOf(draft(1, "d1", "PENDING").copy(payload = encoded)))
+            .contains("repeat: MONTH every 3;"))
+
+        val cleared = AiConversations.encodeDraft(draft.copy(repeat = null), repeatCleared = true)
+        assertTrue(AiConversations.isRepeatCleared(cleared))
+        assertTrue(AiConversations.status(listOf(draft(1, "d1", "PENDING").copy(payload = cleared)))
+            .contains("repeat: removed by the user;"))
+
+        val call = AiQueryCall(true, null, LocalDate.parse("2026-11-20"), LocalDate.parse("2026-12-20"),
+            recurring = true, recurringDays = 30, recurringIncludeStopped = true)
+        assertEquals(call, AiConversations.decodeQuery(AiConversations.encodeQuery(call)))
+    }
 }

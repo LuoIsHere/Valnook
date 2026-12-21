@@ -168,7 +168,8 @@ private fun EntryProviderScope<NavKey>.recurringBillEntries(graph: AppGraph, ope
     entry<RecurringBillEditorKey> { route ->
         RecurringBillEditorScreen(pageViewModel {
             RecurringBillEditorViewModel(route.recurringId, route.fromBillId, requireNotNull(graph.recurring),
-                requireNotNull(graph.bills), graph.commands, graph.clock, graph.ledgerZone)
+                requireNotNull(graph.bills), graph.commands, graph.clock, graph.ledgerZone,
+                prefill = route.prefill, operationId = route.operation)
         }, onDone = pop, onManageCategories = { open(BillCategoriesKey) }, onManageTags = { open(BillTagsKey) })
     }
     entry<RecurringBillDetailKey> { route ->

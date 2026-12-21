@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -118,6 +119,8 @@ class RecurringBillEditorViewModel(
     private val commands: FinancialCommands,
     private val clock: Clock,
     private val ledgerZone: StateFlow<ZoneId> = MutableStateFlow(clock.zone),
+    private val prefill: String? = null,
+    private val operationId: String? = null,
 ) : ViewModel() {
     private var expectedRevision: Long? = null
     private val mutable = MutableStateFlow(RecurringEditorState(editing = recurringId != null))
@@ -174,6 +177,8 @@ class RecurringBillEditorViewModel(
                             .let { it.hour * 60 + it.minute },
                     )
                 }
+            } else if (!prefill.isNullOrBlank()) {
+                applyPrefill(prefill, form)?.let { form = it }
             }
             mutable.value = RecurringEditorState(
                 loaded = true,
@@ -284,7 +289,7 @@ class RecurringBillEditorViewModel(
             try {
                 commands.execute(
                     SaveRecurringBill(
-                        operation_id = UUID.randomUUID().toString(),
+                        operation_id = operationId ?: UUID.randomUUID().toString(),
                         recurringId = recurringId,
                         expectedRevision = expectedRevision,
                         draft = draft,
@@ -303,17 +308,72 @@ class RecurringBillEditorViewModel(
         }
     }
 
-    private fun dev.valnook.domain.model.RecurringBill.toForm(): RecurringEditorForm {
-        val preset = when {
-            rule.unit == RepeatUnit.DAY && rule.every == 1 -> FrequencyPreset.DAILY
-            rule.unit == RepeatUnit.WEEK && rule.every == 1 -> FrequencyPreset.WEEKLY
-            rule.unit == RepeatUnit.WEEK && rule.every == 2 -> FrequencyPreset.BIWEEKLY
-            rule.unit == RepeatUnit.MONTH && rule.every == 1 -> FrequencyPreset.MONTHLY
-            rule.unit == RepeatUnit.MONTH && rule.every == 3 -> FrequencyPreset.QUARTERLY
-            rule.unit == RepeatUnit.MONTH && rule.every == 6 -> FrequencyPreset.HALF_YEARLY
-            rule.unit == RepeatUnit.YEAR && rule.every == 1 -> FrequencyPreset.YEARLY
-            else -> FrequencyPreset.CUSTOM
+    private fun applyPrefill(raw: String, base: RecurringEditorForm): RecurringEditorForm? = runCatching {
+        val o = JSONObject(raw)
+        fun str(key: String): String? = if (o.has(key) && !o.isNull(key)) o.getString(key) else null
+        fun lng(key: String): Long? = if (o.has(key) && !o.isNull(key)) o.getLong(key) else null
+        fun int(key: String): Int? = if (o.has(key) && !o.isNull(key)) o.getInt(key) else null
+        fun bool(key: String): Boolean? = if (o.has(key) && !o.isNull(key)) o.getBoolean(key) else null
+        val type = str("type")?.let { BillType.valueOf(it) } ?: base.type
+        val code = str("currencyCode") ?: base.currencyCode
+        val currency = runCatching { Currency.of(code) }.getOrNull() ?: Currency.of(base.currencyCode)
+        val amountMinor = lng("amountMinor")
+        val unit = str("unit")?.let { RepeatUnit.entries.firstOrNull { u -> u.name == it } } ?: RepeatUnit.MONTH
+        val every = int("every")?.coerceIn(1, RecurringBillRules.MAX_EVERY) ?: 1
+        val preset = presetOf(unit, every)
+        val endEpochDay = lng("endEpochDay")
+        val endCount = int("endCount")
+        val endMode = when {
+            endEpochDay != null -> EndMode.ON_DATE
+            endCount != null -> EndMode.AFTER_COUNT
+            else -> EndMode.NEVER
         }
+        val tagArray = o.optJSONArray("tagIds")
+        val tagIds = if (tagArray == null) emptyList() else (0 until tagArray.length()).map { tagArray.getLong(it) }
+        val transferKind = str("transferKind")?.let { TransferKind.entries.firstOrNull { k -> k.name == it } }
+            ?: base.transferKind
+        base.copy(
+            name = str("name")?.let(RecurringBillRules::truncateName) ?: base.name,
+            type = type,
+            amountText = amountMinor?.takeIf { it > 0 }
+                ?.let { DecimalRules.format_display(it, currency.fraction_digits).replace(",", "") } ?: "",
+            currencyCode = currency.code,
+            cashAccountId = if (o.has("cashAccountId")) lng("cashAccountId") else base.cashAccountId,
+            toCashAccountId = if (o.has("toCashAccountId")) lng("toCashAccountId") else base.toCashAccountId,
+            transferKind = transferKind,
+            counterparty = str("counterparty").orEmpty(),
+            categoryId = if (o.has("categoryId")) lng("categoryId") else base.categoryId,
+            subCategoryId = if (o.has("subCategoryId")) lng("subCategoryId") else base.subCategoryId,
+            note = str("note").orEmpty(),
+            countInStats = bool("countInStats") ?: (type != BillType.TRANSFER),
+            reimbursable = bool("reimbursable") ?: false,
+            tagIds = tagIds,
+            preset = preset,
+            customUnit = unit,
+            customEveryText = every.toString(),
+            anchorEpochDay = lng("anchorEpochDay") ?: base.anchorEpochDay,
+            monthEnd = bool("monthEnd") ?: false,
+            timeMinutes = int("timeMinutes")?.coerceIn(0, RecurringBillRules.MAX_TIME_MINUTES) ?: base.timeMinutes,
+            endMode = endMode,
+            endEpochDay = endEpochDay,
+            endCountText = endCount?.toString() ?: base.endCountText,
+            backfill = bool("backfill") ?: false,
+        )
+    }.getOrNull()
+
+    private fun presetOf(unit: RepeatUnit, every: Int): FrequencyPreset = when {
+        unit == RepeatUnit.DAY && every == 1 -> FrequencyPreset.DAILY
+        unit == RepeatUnit.WEEK && every == 1 -> FrequencyPreset.WEEKLY
+        unit == RepeatUnit.WEEK && every == 2 -> FrequencyPreset.BIWEEKLY
+        unit == RepeatUnit.MONTH && every == 1 -> FrequencyPreset.MONTHLY
+        unit == RepeatUnit.MONTH && every == 3 -> FrequencyPreset.QUARTERLY
+        unit == RepeatUnit.MONTH && every == 6 -> FrequencyPreset.HALF_YEARLY
+        unit == RepeatUnit.YEAR && every == 1 -> FrequencyPreset.YEARLY
+        else -> FrequencyPreset.CUSTOM
+    }
+
+    private fun dev.valnook.domain.model.RecurringBill.toForm(): RecurringEditorForm {
+        val preset = presetOf(rule.unit, rule.every)
         val endMode = when {
             rule.endEpochDay != null -> EndMode.ON_DATE
             rule.endCount != null -> EndMode.AFTER_COUNT

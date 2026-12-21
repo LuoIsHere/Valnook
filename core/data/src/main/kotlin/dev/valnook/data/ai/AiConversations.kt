@@ -133,6 +133,9 @@ internal object AiConversations {
         if (call.tags.isNotEmpty()) put("tags", JsonArray(call.tags.map { tag ->
             JsonObject(mapOf("id" to JsonPrimitive(tag.id), "name" to JsonPrimitive(tag.name)))
         }))
+        if (call.recurring) put("recurring", JsonPrimitive(true))
+        call.recurringDays?.let { put("recurringDays", JsonPrimitive(it)) }
+        if (call.recurringIncludeStopped) put("recurringIncludeStopped", JsonPrimitive(true))
     })
 
     /** A stored query; one stored with a single "account" reads as that one id. */
@@ -157,7 +160,10 @@ internal object AiConversations {
                 val fields = tag as? JsonObject ?: return@mapNotNull null
                 val id = (fields["id"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
                 dev.valnook.domain.ai.AiQueryTag(id, (fields["name"] as? JsonPrimitive)?.contentOrNull.orEmpty())
-            })
+            },
+            (o["recurring"] as? JsonPrimitive)?.booleanOrNull ?: false,
+            (o["recurringDays"] as? JsonPrimitive)?.intOrNull,
+            (o["recurringIncludeStopped"] as? JsonPrimitive)?.booleanOrNull ?: false)
     }.getOrNull()
 
     fun toolResult(callId: String, content: String) = JsonObject(mapOf("role" to JsonPrimitive("tool"),
@@ -186,6 +192,12 @@ internal object AiConversations {
                         if (decoded != null && decoded.toAccountCandidates.isNotEmpty()) {
                             append("to_account: ${decoded.toCashAccountId ?: "unpicked"} ")
                             append("(candidates: ${decoded.toAccountCandidates.joinToString(", ")}); ")
+                        }
+                        if (decoded?.repeat != null) {
+                            val r = decoded.repeat!!
+                            append("repeat: ${r.unit.name} every ${r.every}; ")
+                        } else if (isRepeatCleared(draft.payload)) {
+                            append("repeat: removed by the user; ")
                         }
                     }
                     "waiting for the user to confirm; $tagInfo${accountInfo}pass its draft_id to change it"
@@ -235,7 +247,7 @@ internal object AiConversations {
     fun replyText(content: String, messages: List<String>): String =
         (listOf(content.trim()) + messages.map { it.trim() }).filter { it.isNotEmpty() }.distinct().joinToString("\n")
 
-    fun encodeDraft(draft: AiBillDraft, zone: ZoneId = ZoneOffset.UTC): String = JsonObject(buildMap {
+    fun encodeDraft(draft: AiBillDraft, zone: ZoneId = ZoneOffset.UTC, repeatCleared: Boolean = false): String = JsonObject(buildMap {
         put("type", JsonPrimitive(draft.type.name))
         draft.amountMinor?.let { put("amount", JsonPrimitive(it)) }
         put("currency", JsonPrimitive(draft.currencyCode))
@@ -259,7 +271,22 @@ internal object AiConversations {
             put("account_candidates", JsonArray(draft.accountCandidates.map(::JsonPrimitive)))
         if (draft.toAccountCandidates.isNotEmpty())
             put("to_account_candidates", JsonArray(draft.toAccountCandidates.map(::JsonPrimitive)))
+        draft.repeat?.let { r ->
+            put("repeat", JsonObject(buildMap {
+                put("unit", JsonPrimitive(r.unit.name))
+                put("every", JsonPrimitive(r.every))
+                if (r.monthEnd) put("month_end", JsonPrimitive(true))
+                r.endEpochDay?.let { put("end_epoch_day", JsonPrimitive(it)) }
+                r.endCount?.let { put("end_count", JsonPrimitive(it)) }
+                if (r.name.isNotEmpty()) put("name", JsonPrimitive(r.name))
+            }))
+        }
+        if (repeatCleared) put("repeat_cleared", JsonPrimitive(true))
     }).toString()
+
+    fun isRepeatCleared(text: String): Boolean = runCatching {
+        (AiJson.format.parseToJsonElement(text).jsonObject["repeat_cleared"] as? JsonPrimitive)?.booleanOrNull == true
+    }.getOrDefault(false)
 
     fun decodeDraft(text: String, zone: ZoneId = ZoneOffset.UTC): AiBillDraft? = runCatching {
         val o = AiJson.format.parseToJsonElement(text).jsonObject
@@ -270,14 +297,26 @@ internal object AiConversations {
         val occurredAt = if (storedMs != null) Instant.ofEpochMilli(storedMs).atZone(zone).toLocalDateTime()
             else LocalDateTime.parse(string("time")!!)
         val occurredAtMs = storedMs ?: occurredAt.atZone(zone).toInstant().toEpochMilli()
+        val repeat = (o["repeat"] as? JsonObject)?.let { r ->
+            val unitName = (r["unit"] as? JsonPrimitive)?.contentOrNull ?: return@let null
+            val unit = dev.valnook.domain.model.RepeatUnit.entries.firstOrNull { it.name == unitName } ?: return@let null
+            dev.valnook.domain.ai.AiRepeatDraft(
+                unit = unit,
+                every = (r["every"] as? JsonPrimitive)?.intOrNull ?: 1,
+                monthEnd = (r["month_end"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                endEpochDay = (r["end_epoch_day"] as? JsonPrimitive)?.longOrNull,
+                endCount = (r["end_count"] as? JsonPrimitive)?.intOrNull,
+                name = (r["name"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+            )
+        }
         AiBillDraft(BillType.valueOf(string("type")!!), long("amount"), string("currency")!!, long("discount") ?: 0,
             long("category"), long("sub"), long("account"), long("to"), occurredAt,
             string("note").orEmpty(), string("counterparty").orEmpty(), (o["reimbursable"] as? JsonPrimitive)?.booleanOrNull ?: false,
             (o["flags"] as? JsonArray).orEmpty().mapNotNull { flag ->
                 (flag as? JsonPrimitive)?.contentOrNull?.let { name -> AiDraftFlag.entries.firstOrNull { it.name == name } }
             }.toSet(), long("toAmount"), string("rate")?.toBigDecimalOrNull(), long("accountAmount"),
-            // Drafts stored before tags or account candidates read as having none.
-            longList("tags"), longList("account_candidates"), longList("to_account_candidates"), occurredAtMs)
+            // Drafts stored before tags, account candidates, or repeat read as having none.
+            longList("tags"), longList("account_candidates"), longList("to_account_candidates"), occurredAtMs, repeat)
     }.getOrNull()
 
     fun encodeImages(images: List<BillImage>): String = JsonArray(images.map(::encodeImage)).toString()

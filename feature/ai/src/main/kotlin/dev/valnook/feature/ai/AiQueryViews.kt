@@ -65,8 +65,8 @@ fun aiStatsTarget(records: List<AiQueryRecord>, categories: Map<Long, BillCatego
 
 private fun statsTarget(call: AiQueryCall, categories: Map<Long, BillCategory>): AiStatsTarget? {
     if (call.distribution != null) return AiStatsTarget.Assets
-    // Billing cycles are on a card's own page, not in the statistics; balances and cash plans have no page there.
-    if (call.cycles || call.balances || call.balanceChanges || call.cashPlanDays != null) return null
+    // Billing cycles are on a card's own page, not in the statistics; balances, cash plans and recurring have no page there.
+    if (call.cycles || call.balances || call.balanceChanges || call.cashPlanDays != null || call.recurring) return null
     val month = YearMonth.from(call.from)
     // One tag's bills are on that tag's page, which goes by month too.
     if (YearMonth.from(call.to) == month) call.tags.singleOrNull()?.let { return AiStatsTarget.Tag(it.id, month) }
@@ -119,6 +119,11 @@ fun aiQueryAccounts(ids: List<Long>, accounts: Map<Long, BillAccountChoice>, eng
  */
 @Composable
 fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts: Map<Long, BillAccountChoice>): String {
+    if (call.recurring) {
+        val days = call.recurringDays
+        return if (days != null) pluralStringResource(R.plurals.ai_query_recurring_days, days, days)
+        else stringResource(R.string.ai_query_recurring)
+    }
     if (call.cycles) {
         val english = LocalConfiguration.current.locales[0].language != "zh"
         val today = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)

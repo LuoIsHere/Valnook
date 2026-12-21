@@ -52,7 +52,8 @@ object AiQueryTools {
     const val BILLS = "query_bills"
     const val CYCLES = "query_credit_cycles"
     const val DISTRIBUTION = "query_distribution"
-    val names = setOf(SUMMARY, BILLS, CYCLES, DISTRIBUTION, AiBalanceTools.BALANCES, AiBalanceTools.CASH_PLAN, AiBalanceTools.CHANGES)
+    val names = setOf(SUMMARY, BILLS, CYCLES, DISTRIBUTION, AiRecurringTools.RECURRING,
+        AiBalanceTools.BALANCES, AiBalanceTools.CASH_PLAN, AiBalanceTools.CHANGES)
 
     internal fun prop(type: String, description: String? = null, values: List<String>? = null) = JsonObject(buildMap {
         put("type", JsonPrimitive(type))
@@ -176,6 +177,17 @@ class AiQueryReader(private val categories: List<BillCategory>, accounts: List<A
         return AiQueryCall(true, null, from, to, group, accountIds = ids, shortened = shortened, balanceChanges = true)
     }
 
+    private fun readRecurring(text: (String) -> String?): AiQueryCall {
+        val days = text("days")?.let { value ->
+            (value.toIntOrNull() ?: value.toDoubleOrNull()?.takeIf { it % 1.0 == 0.0 }?.toInt())
+                ?.takeIf { it in 1..AiRecurringTools.MAX_DAYS }
+                ?: throw AiQueryError("days must be a whole number from 1 to ${AiRecurringTools.MAX_DAYS}.")
+        }
+        val includeStopped = text("include_stopped")?.equals("true", ignoreCase = true) ?: false
+        return AiQueryCall(true, null, today, days?.let { today.plusDays(it.toLong()) } ?: today,
+            recurring = true, recurringDays = days, recurringIncludeStopped = includeStopped)
+    }
+
     fun read(name: String, arguments: String): AiQueryCall {
         val root = runCatching { AiJson.format.parseToJsonElement(arguments.ifBlank { "{}" }) }.getOrNull() as? JsonObject
             ?: throw AiQueryError("Arguments are not a JSON object.")
@@ -191,6 +203,7 @@ class AiQueryReader(private val categories: List<BillCategory>, accounts: List<A
         }
         if (name == AiQueryTools.DISTRIBUTION) return AiQueryCall(true, null, today, today,
             distribution = choice("by", AiDistributionBy.entries.toTypedArray()) ?: AiDistributionBy.ALL)
+        if (name == AiRecurringTools.RECURRING) return readRecurring(::text)
         if (name == AiQueryTools.CYCLES) {
             val card = id("account_id")?.also { id ->
                 if (id !in sentCards) throw AiQueryError("account_id $id is not a listed credit account.")
@@ -426,8 +439,9 @@ class AiQueryRunner(categories: List<BillCategory>, val accounts: List<AiAccount
             " (${if (call.sort == AiQuerySort.AMOUNT_DESC) "largest" else "newest"} first)."
         if (shown.isEmpty()) return AiQueryResult((listOf(head, "No bills match.") + notes).joinToString("\n"), 0)
         val tagged = tagById.isNotEmpty()
+        val hasSource = shown.any { it.recurringName != null }
         val lines = mutableListOf(head, "time | type | category | account id | amount paid | in $base, net of refunds | " +
-            (if (tagged) "tags | " else "") + "note")
+            (if (tagged) "tags | " else "") + (if (hasSource) "source | " else "") + "note")
         shown.forEach { bill ->
             val time = Instant.ofEpochMilli(bill.occurredAtMs).atZone(counting.zone).toLocalDateTime().format(TIME)
             val paid = BigDecimal.valueOf(bill.paidMinor, bill.currency.fraction_digits).toPlainString() + " " + bill.currency.code
@@ -441,7 +455,8 @@ class AiQueryRunner(categories: List<BillCategory>, val accounts: List<AiAccount
             }
             val tags = if (tagged) bill.tagIds.mapNotNull(tagById::get).sortedWith(compareBy<BillTag> { it.sortOrder }
                 .thenBy { it.id }).joinToString(", ") { it.name }.ifEmpty { "none" } + " | " else ""
-            lines += "$time | ${bill.type} | ${categoryText(bill)} | $account | $paid | $value | $tags$note"
+            val source = if (hasSource) (bill.recurringName ?: "-") + " | " else ""
+            lines += "$time | ${bill.type} | ${categoryText(bill)} | $account | $paid | $value | $tags$source$note"
         }
         return AiQueryResult((lines + notes).joinToString("\n"), shown.size)
     }
@@ -566,15 +581,22 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
     private val assets: (suspend () -> AssetSnapshot)? = null, private val cycles: AiCycleSource? = null,
     private val clock: Clock = Clock.system(zoneProvider()),
     private val reimbursements: (suspend () -> AiReimbursements)? = null,
-    private val history: AiHistorySource? = null) {
+    private val history: AiHistorySource? = null,
+    private val recurring: (suspend () -> List<dev.valnook.domain.model.RecurringBill>)? = null) {
     constructor(bills: BillRepository, counter: BillCounter, zone: ZoneId,
         assets: (suspend () -> AssetSnapshot)? = null, cycles: AiCycleSource? = null,
         clock: Clock = Clock.system(zone), reimbursements: (suspend () -> AiReimbursements)? = null,
-        history: AiHistorySource? = null) :
-        this(bills, counter, { zone }, assets, cycles, clock, reimbursements, history)
+        history: AiHistorySource? = null,
+        recurring: (suspend () -> List<dev.valnook.domain.model.RecurringBill>)? = null) :
+        this(bills, counter, { zone }, assets, cycles, clock, reimbursements, history, recurring)
 
     suspend fun run(call: AiQueryCall, runner: AiQueryRunner): AiQueryResult {
         val zone = zoneProvider()
+        if (call.recurring) {
+            val snapshot = assets?.invoke() ?: return AiQueryResult("Not available here.", 0)
+            val items = recurring?.invoke().orEmpty()
+            return AiRecurringText.format(call, items, snapshot, runner.accounts, LocalDate.now(clock))
+        }
         call.distribution?.let { by ->
             val source = assets ?: return AiQueryResult("Not available here.", 0)
             return AiDistributionText.format(source(), by, runner.english)
@@ -606,13 +628,21 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
             return AiHistoryText.changes(call, data, runner.accounts, from, to, today, zone, LocalDateTime.now(clock), rateOn)
         }
         if (call.cycles && call.cycleLast != null) return statements(call, runner)
-        if (call.cashPlanDays != null) {
+        val cashPlanDays = call.cashPlanDays
+        if (cashPlanDays != null) {
             val snapshot = assets?.invoke() ?: return AiQueryResult("Not available here.", 0)
             val today = LocalDate.now(clock)
             val sent = runner.accounts.map { it.id }.toSet()
             val owed = cycles?.let { source -> owed(source, snapshot.cash.filter { it.creditProfile != null && it.id in sent }, today) }
+            val recurringSection = recurring?.invoke()?.takeIf { it.isNotEmpty() }?.let { items ->
+                val rates = FxRateResolver(snapshot.settings, snapshot.fx)
+                val cardIds = runner.accounts.filter { it.credit }.map { it.id }.toSet()
+                AiRecurringText.cashPlanSection(items, cashPlanDays, snapshot.settings.baseCurrency,
+                    rates::today, cardIds, today)
+            }
             return AiCashPlanText.format(call, snapshot, runner.accounts, owed.orEmpty(),
-                monthly(today, snapshot.settings.baseCurrency), reimbursements?.invoke(), LocalDateTime.now(clock))
+                monthly(today, snapshot.settings.baseCurrency), reimbursements?.invoke(), LocalDateTime.now(clock),
+                recurringSection)
         }
         if (call.cycles) {
             val source = cycles ?: return AiQueryResult("Not available here.", 0)

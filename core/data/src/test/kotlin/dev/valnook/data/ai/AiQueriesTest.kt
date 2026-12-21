@@ -327,4 +327,70 @@ class AiQueriesTest {
         assertEquals("The user has no tags; leave tags out.", error(reader, """"tags":["Trip"]"""))
         assertEquals("group_by TAG: the user has no tags.", error(reader, """"group_by":"TAG""""))
     }
+
+    @Test fun recurring_queries_separate_card_spending_and_bills_show_source_column() {
+        val today = LocalDate.of(2026, 11, 1)
+        val snapshot = AssetSnapshot(
+            settings = AppSettings(cny, listOf(FxRate(usd, cny, BigDecimal("7.0")))),
+            fx = FxContext(),
+            accounts = emptyList(),
+            cash = emptyList(),
+            deposits = emptyList(),
+            positions = emptyList(),
+            instruments = emptyList(),
+        )
+        val items = listOf(
+            RecurringBill(
+                id = 1, uid = "u1", name = "Streaming", type = BillType.EXPENSE, amountMinor = 2500, currency = cny,
+                cashAccountId = 8, toCashAccountId = null, transferKind = null, counterparty = "",
+                categoryId = 1, subCategoryId = null, note = "Private note", countInStats = true, reimbursable = false,
+                rule = RepeatRule(RepeatUnit.MONTH, 1, today.plusDays(2).toEpochDay()),
+                nextIndex = 0, nextDueEpochDay = today.plusDays(2).toEpochDay(), state = RecurringState.ACTIVE,
+                pauseReason = null, lastError = null, revision = 1, createdAtMs = 0, updatedAtMs = 0,
+            ),
+            RecurringBill(
+                id = 2, uid = "u2", name = "Rent", type = BillType.EXPENSE, amountMinor = 300_000, currency = cny,
+                cashAccountId = 7, toCashAccountId = null, transferKind = null, counterparty = "",
+                categoryId = 2, subCategoryId = null, note = "Landlord", countInStats = true, reimbursable = false,
+                rule = RepeatRule(RepeatUnit.MONTH, 1, today.plusDays(5).toEpochDay()),
+                nextIndex = 0, nextDueEpochDay = today.plusDays(5).toEpochDay(), state = RecurringState.ACTIVE,
+                pauseReason = null, lastError = null, revision = 1, createdAtMs = 0, updatedAtMs = 0,
+            ),
+            RecurringBill(
+                id = 3, uid = "u3", name = "Old Gym", type = BillType.EXPENSE, amountMinor = 10_000, currency = cny,
+                cashAccountId = 7, toCashAccountId = null, transferKind = null, counterparty = "",
+                categoryId = 2, subCategoryId = null, note = "", countInStats = true, reimbursable = false,
+                rule = RepeatRule(RepeatUnit.MONTH, 1, today.toEpochDay()),
+                nextIndex = 0, nextDueEpochDay = today.toEpochDay(), state = RecurringState.PAUSED,
+                pauseReason = RecurringPauseReason.USER, lastError = null, revision = 1, createdAtMs = 0, updatedAtMs = 0,
+            ),
+        )
+        val sentPool = listOf(
+            AiAccountChoice(7, "Bank", "CNY", true, credit = false),
+            AiAccountChoice(8, "Card", "CNY", false, credit = true),
+        )
+        val r = AiQueryReader(categories, sentPool, today)
+        val tplCall = r.read(AiRecurringTools.RECURRING, "{}")
+        val tplResult = AiRecurringText.format(tplCall, items, snapshot, sentPool, today)
+        assertTrue(tplResult.text, tplResult.text.contains("Streaming"))
+        assertTrue(tplResult.text, tplResult.text.contains("expenses 3025.00"))
+        assertFalse(tplResult.text.contains("Old Gym"))
+        assertFalse(tplResult.text.contains("Private note"))
+
+        val upcomingCall = r.read(AiRecurringTools.RECURRING, """{"days":10}""")
+        val upcoming = AiRecurringText.format(upcomingCall, items, snapshot, sentPool, today)
+        assertTrue(upcoming.text, upcoming.text.contains("non-card expenses 3000.00, credit card expenses 25.00"))
+        assertTrue(upcoming.text, upcoming.text.contains("(credit card)"))
+
+        val cashSection = AiRecurringText.cashPlanSection(items, 10, cny, { BigDecimal.ONE }, setOf(8L), today)
+        assertNotNull(cashSection)
+        assertTrue(cashSection!!, cashSection.contains("non-card expenses 3000.00, credit card expenses 25.00"))
+
+        val withSource = BillCounting(listOf(
+            bill(BillType.EXPENSE, 2500, "2026-11-03", 1, note = "Auto").copy(recurringId = 1, recurringIndex = 0, recurringName = "Streaming"),
+        ), rates, zone)
+        val list = runner.run(AiQueryCall(false, BillType.EXPENSE, from, to), withSource).text
+        assertTrue(list, list.contains("| source | note"))
+        assertTrue(list, list.contains("| Streaming | Auto"))
+    }
 }

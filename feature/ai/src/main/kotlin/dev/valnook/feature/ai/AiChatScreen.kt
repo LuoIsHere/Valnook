@@ -60,7 +60,9 @@ data class AiChatToolbarState(val title: String?, val onNew: () -> Unit, val onH
 fun AiChatScreen(vm: AiChatViewModel, onEdit: (prefill: String, operation: String) -> Unit, onOpenBill: ((Long) -> Unit)?,
     onManual: (prefill: String) -> Unit, onToolbar: (AiChatToolbarState?) -> Unit = {}, onRates: (() -> Unit)? = null,
     onEditBill: ((billId: Long) -> Unit)? = null, onOpenStats: ((AiStatsTarget) -> Unit)? = null,
-    onOpenSettings: (() -> Unit)? = null) {
+    onOpenSettings: (() -> Unit)? = null,
+    onEditRecurring: ((prefill: String, operation: String) -> Unit)? = null,
+    onOpenRecurring: ((Long) -> Unit)? = null) {
     val ui by vm.state.collectAsStateWithLifecycle()
     var history by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) { vm.refresh(); onPauseOrDispose { } }
@@ -73,11 +75,14 @@ fun AiChatScreen(vm: AiChatViewModel, onEdit: (prefill: String, operation: Strin
     DisposableEffect(Unit) { onDispose { onToolbar(null) } }
     if (!ui.loaded) return
     val avatars = rememberAvatars()
-    val actions = remember(vm) {
-        AiDraftActions(onConfirm = { vm.confirm(it, onEdit) }, onEdit = { vm.edit(it, onEdit) }, onDiscard = vm::discard,
+    val english = LocalConfiguration.current.locales[0].language != "zh"
+    val actions = remember(vm, english, onEditRecurring, onOpenRecurring) {
+        AiDraftActions(onConfirm = { vm.confirm(it, onEdit, onEditRecurring) },
+            onEdit = { vm.edit(it, onEdit, onEditRecurring, english) }, onDiscard = vm::discard,
             onUndo = vm::undo, onOpenBill = onOpenBill, onKeepImages = vm::setKeepImages, onRates = onRates,
             onEditBill = onEditBill?.let { open -> { card: AiDraftCard -> vm.editBill(card, open) } },
-            onRemoveTag = vm::removeTag, onPickAccount = vm::pickAccount)
+            onRemoveTag = vm::removeTag, onPickAccount = vm::pickAccount,
+            onRemoveRepeat = vm::removeRepeat, onOpenRecurring = onOpenRecurring)
     }
     val list = rememberLazyListState()
     // New messages, and the working line, scroll into view.

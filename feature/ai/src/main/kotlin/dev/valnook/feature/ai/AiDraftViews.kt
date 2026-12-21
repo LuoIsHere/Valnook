@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,6 +30,8 @@ import dev.valnook.designsystem.BillImageThumb
 import dev.valnook.designsystem.BillImageViewer
 import dev.valnook.designsystem.CategoryIcon
 import dev.valnook.designsystem.ChoicePill
+import dev.valnook.designsystem.FaIcon
+import dev.valnook.designsystem.FaIcons
 import dev.valnook.designsystem.RemovableTagPill
 import dev.valnook.designsystem.TagPill
 import dev.valnook.designsystem.categoryName
@@ -36,17 +39,24 @@ import dev.valnook.domain.ai.AiBillDraft
 import dev.valnook.domain.ai.AiDraftCard
 import dev.valnook.domain.ai.AiDraftFlag
 import dev.valnook.domain.ai.AiDraftState
+import dev.valnook.domain.ai.AiRepeatDraft
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillImage
 import dev.valnook.domain.model.BillRateSource
 import dev.valnook.domain.model.BillTag
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
+import dev.valnook.domain.model.RecurringSchedule
+import dev.valnook.domain.model.RepeatRule
+import dev.valnook.domain.model.RepeatUnit
 import dev.valnook.domain.model.shortRate
 import dev.valnook.domain.money.DecimalRules
 import dev.valnook.domain.repository.BillAccountChoice
+import java.time.Instant
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
 
 /** What a draft card can do; the share page and the chat page each wire their own. */
 class AiDraftActions(
@@ -65,6 +75,10 @@ class AiDraftActions(
     val onRemoveTag: (AiDraftCard, Long) -> Unit = { _, _ -> },
     /** Picks a candidate account on a waiting card; [isDestination] is true for transfer destination. */
     val onPickAccount: (AiDraftCard, Long, Boolean) -> Unit = { _, _, _ -> },
+    /** Removes the repeat rule from a waiting card so it saves only this bill. */
+    val onRemoveRepeat: (AiDraftCard) -> Unit = {},
+    /** Opens a created recurring bill detail page. */
+    val onOpenRecurring: ((Long) -> Unit)? = null,
 )
 
 /**
@@ -87,6 +101,7 @@ fun AiDraftCardView(card: AiDraftCard, categories: Map<Long, BillCategory>, acco
             DraftHeadline(draft, categories, accounts, money)
             if (card.state == AiDraftState.PENDING) Conversion(card, money, actions)
             DraftDetails(draft, accounts)
+            if (draft.repeat != null) DraftRepeatRow(card, draft.repeat!!, busy, actions)
             if (card.state == AiDraftState.PENDING) AccountCandidates(card, accounts, busy, actions)
             NoteAndTags(card, tags, busy, actions)
             DraftFlags(draft)
@@ -96,7 +111,15 @@ fun AiDraftCardView(card: AiDraftCard, categories: Map<Long, BillCategory>, acco
             when (card.state) {
                 AiDraftState.PENDING -> PendingButtons(card, busy, actions, money?.missingRate == true)
                 AiDraftState.CONFIRMED -> {
-                    Text(stringResource(R.string.ai_draft_saved), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                    val savedText = when {
+                        card.recurringId != null && card.billId != null -> stringResource(R.string.ai_draft_saved_recurring)
+                        card.recurringId != null -> stringResource(
+                            R.string.ai_draft_saved_recurring_future,
+                            draft.occurredAt.toLocalDate().toString(),
+                        )
+                        else -> stringResource(R.string.ai_draft_saved)
+                    }
+                    Text(savedText, color = colors.primary, style = MaterialTheme.typography.labelLarge)
                     // On a line of their own, so three buttons never squeeze the words on a narrow screen.
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -106,6 +129,11 @@ fun AiDraftCardView(card: AiDraftCard, categories: Map<Long, BillCategory>, acco
                         val open = actions.onOpenBill
                         if (open != null) card.billId?.let { id -> SecondaryButton(stringResource(R.string.ai_chat_view_bill), { open(id) },
                             Modifier.testTag("ai-draft-${card.label}-view")) }
+                        val openRecurring = actions.onOpenRecurring
+                        if (openRecurring != null && card.billId == null) card.recurringId?.let { id ->
+                            SecondaryButton(stringResource(R.string.ai_chat_view_bill), { openRecurring(id) },
+                                Modifier.testTag("ai-draft-${card.label}-view-recurring"))
+                        }
                         SecondaryButton(stringResource(R.string.ai_draft_undo), { actions.onUndo(card) },
                             Modifier.testTag("ai-draft-${card.label}-undo"), enabled = !busy)
                     }
@@ -308,12 +336,76 @@ private fun CandidateGroup(card: AiDraftCard, title: String, options: List<BillA
     }
 }
 
+@Composable
+private fun DraftRepeatRow(card: AiDraftCard, repeat: AiRepeatDraft, busy: Boolean, actions: AiDraftActions) {
+    val locale = LocalConfiguration.current.locales[0]
+    val zone = dev.valnook.designsystem.LocalLedgerZone.current
+    val localTime = card.draft.occurredAtMs?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }
+        ?: card.draft.occurredAt
+    val anchor = localTime.toLocalDate()
+    val rule = RepeatRule(repeat.unit, repeat.every, anchor.toEpochDay(), repeat.monthEnd,
+        localTime.hour * 60 + localTime.minute, repeat.endEpochDay, repeat.endCount)
+    val nowMs = System.currentTimeMillis()
+    val occurredMs = card.draft.occurredAtMs ?: localTime.atZone(zone).toInstant().toEpochMilli()
+    val nextOcc = RecurringSchedule.occurrenceAt(rule, if (occurredMs > nowMs) 0 else 1)
+    val label = stringResource(R.string.ai_draft_repeat, aiRepeatRuleText(repeat, anchor, locale))
+    val nextText = nextOcc?.let { stringResource(R.string.ai_draft_repeat_next, LocalDate.ofEpochDay(it.epochDay).toString()) }
+    Row(Modifier.fillMaxWidth().testTag("ai-draft-${card.label}-repeat"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        FaIcon(FaIcons.repeat, null, Modifier.size(12.dp), MaterialTheme.colorScheme.primary)
+        Text(listOfNotNull(label, nextText).joinToString(" · "), Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (card.state == AiDraftState.PENDING && !busy) {
+            IconButton(onClick = { actions.onRemoveRepeat(card) },
+                modifier = Modifier.size(28.dp).testTag("ai-draft-${card.label}-repeat-remove")) {
+                FaIcon(FaIcons.xmark,
+                    contentDescription = stringResource(R.string.ai_draft_repeat_remove),
+                    modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun aiRepeatRuleText(repeat: AiRepeatDraft, anchor: java.time.LocalDate, locale: java.util.Locale): String {
+    val zh = locale.language == "zh"
+    val weekday = anchor.dayOfWeek.getDisplayName(if (zh) TextStyle.SHORT else TextStyle.FULL, locale)
+    val monthLabel = if (zh) "${anchor.monthValue} 月" else anchor.month.getDisplayName(TextStyle.FULL, locale)
+    val monthDay = if (zh) "${anchor.monthValue} 月 ${anchor.dayOfMonth} 日"
+        else "${anchor.month.getDisplayName(TextStyle.SHORT, locale)} ${anchor.dayOfMonth}"
+    val base = when (repeat.unit) {
+        RepeatUnit.DAY -> if (repeat.every == 1) stringResource(R.string.ai_repeat_daily)
+            else pluralStringResource(R.plurals.ai_repeat_every_days, repeat.every, repeat.every)
+        RepeatUnit.WEEK -> if (repeat.every == 1) stringResource(R.string.ai_repeat_weekly, weekday)
+            else pluralStringResource(R.plurals.ai_repeat_every_weeks, repeat.every, repeat.every, weekday)
+        RepeatUnit.MONTH -> when {
+            repeat.monthEnd && repeat.every == 1 -> stringResource(R.string.ai_repeat_monthly_last)
+            repeat.monthEnd -> stringResource(R.string.ai_repeat_every_months_last, repeat.every)
+            repeat.every == 1 -> stringResource(R.string.ai_repeat_monthly_day, anchor.dayOfMonth)
+            else -> stringResource(R.string.ai_repeat_every_months_day, repeat.every, anchor.dayOfMonth)
+        }
+        RepeatUnit.YEAR -> when {
+            repeat.monthEnd && repeat.every == 1 -> stringResource(R.string.ai_repeat_yearly_last, monthLabel)
+            repeat.monthEnd -> stringResource(R.string.ai_repeat_every_years_last, repeat.every, monthLabel)
+            repeat.every == 1 -> stringResource(R.string.ai_repeat_yearly_day, monthDay)
+            else -> stringResource(R.string.ai_repeat_every_years_day, repeat.every, monthDay)
+        }
+    }
+    val end = when {
+        repeat.endEpochDay != null -> stringResource(R.string.ai_repeat_until, LocalDate.ofEpochDay(repeat.endEpochDay!!).toString())
+        repeat.endCount != null -> pluralStringResource(R.plurals.ai_repeat_count, repeat.endCount!!, repeat.endCount!!)
+        else -> null
+    }
+    return listOfNotNull(base, end).joinToString(" · ")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DraftFlags(draft: AiBillDraft) {
     if (draft.flags.isEmpty()) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        listOf(AiDraftFlag.AMOUNT, AiDraftFlag.CURRENCY, AiDraftFlag.CATEGORY, AiDraftFlag.ACCOUNT, AiDraftFlag.TIME)
+        listOf(AiDraftFlag.AMOUNT, AiDraftFlag.CURRENCY, AiDraftFlag.CATEGORY, AiDraftFlag.ACCOUNT,
+            AiDraftFlag.TIME, AiDraftFlag.REPEAT, AiDraftFlag.REPEAT_EARLY)
             .filter { it in draft.flags }.forEach { flag ->
             Surface(shape = RoundedCornerShape(8.dp), color = if (flag == AiDraftFlag.AMOUNT) MaterialTheme.colorScheme.errorContainer
                 else MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.testTag("ai-draft-flag-${flag.name.lowercase()}")) {
@@ -323,6 +415,8 @@ private fun DraftFlags(draft: AiBillDraft) {
                     AiDraftFlag.ACCOUNT -> R.string.ai_draft_flag_account
                     AiDraftFlag.TIME -> R.string.ai_draft_flag_time
                     AiDraftFlag.CURRENCY -> R.string.ai_draft_flag_currency
+                    AiDraftFlag.REPEAT -> R.string.ai_draft_flag_repeat
+                    AiDraftFlag.REPEAT_EARLY -> R.string.ai_draft_flag_repeat_early
                 }), Modifier.padding(horizontal = Space.sm, vertical = 2.dp), style = MaterialTheme.typography.labelSmall,
                     color = if (flag == AiDraftFlag.AMOUNT) MaterialTheme.colorScheme.onErrorContainer
                     else MaterialTheme.colorScheme.onTertiaryContainer)

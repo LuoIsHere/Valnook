@@ -215,7 +215,7 @@ class RoomAiAssistant(
                 // Queries used up: one more request without tools, to answer from what was found.
                 val toolsOff = asks && steps.size >= AiRules.QUERY_STEPS
                 fun body() = AiPrompt.chatRequest(system, sent, thinking, bills, asks, force, toolsOff,
-                    afterQuery = steps.isNotEmpty(), balances = balances, tags = tags)
+                    afterQuery = steps.isNotEmpty(), balances = balances, tags = tags, recurring = context.hasRecurring)
                 // Pictures and shares are read for the currency they show.
                 val (next, calls) = askForDrafts(context, round, currencyExpected = shared || jpegs.isNotEmpty(), tags) { key ->
                     try { client.chat(context.settings.connection, key, body(), thinking, timeout) }
@@ -360,7 +360,7 @@ class RoomAiAssistant(
                 val stored = if (tagsSet || waiting == null) draft
                     else draft.copy(tagIds = AiConversations.decodeDraft(waiting.payload, clock.zone)?.tagIds.orEmpty())
                 val newLabel = if (old?.state == AiDraftState.PENDING.name) {
-                    dao.setDraftState(old.id, AiDraftState.REPLACED.name, null, old.operation_id)
+                    dao.setDraftState(old.id, AiDraftState.REPLACED.name, null, null, old.operation_id)
                     released += oldPictures.map { it.key }
                     old.label
                 } else AiConversations.nextLabel(before, fresh++)
@@ -396,22 +396,23 @@ class RoomAiAssistant(
             calls = round.calls))
     }
 
-    override suspend fun confirmed(cardId: Long, billId: Long) = changeState(cardId, AiDraftState.CONFIRMED, billId)
+    override suspend fun confirmed(cardId: Long, billId: Long?, recurringId: Long?) =
+        changeState(cardId, AiDraftState.CONFIRMED, billId, recurringId)
 
-    override suspend fun discard(cardId: Long) = changeState(cardId, AiDraftState.DISCARDED, null)
+    override suspend fun discard(cardId: Long) = changeState(cardId, AiDraftState.DISCARDED, null, null)
 
     override suspend fun undone(cardId: Long) {
         val card = dao.draft(cardId) ?: return
         if (card.state != AiDraftState.CONFIRMED.name) return
         // Held again before the bill goes, which would otherwise delete the pictures no one else holds.
         pins.pin(AiConversations.decodeImages(card.images).map { it.key })
-        dao.setDraftState(cardId, AiDraftState.PENDING.name, null, UUID.randomUUID().toString())
+        dao.setDraftState(cardId, AiDraftState.PENDING.name, null, null, UUID.randomUUID().toString())
     }
 
-    private suspend fun changeState(cardId: Long, state: AiDraftState, billId: Long?) {
+    private suspend fun changeState(cardId: Long, state: AiDraftState, billId: Long?, recurringId: Long?) {
         val card = dao.draft(cardId) ?: return
         if (card.state != AiDraftState.PENDING.name) return
-        dao.setDraftState(cardId, state.name, billId, card.operation_id)
+        dao.setDraftState(cardId, state.name, billId, recurringId, card.operation_id)
         // A saved bill holds the pictures it kept; the rest are let go.
         pins.release(AiConversations.decodeImages(card.images).map { it.key })
     }
@@ -422,7 +423,16 @@ class RoomAiAssistant(
         val card = dao.draft(cardId) ?: return
         if (card.state != AiDraftState.PENDING.name) return
         val draft = AiConversations.decodeDraft(card.payload, clock.zone) ?: return
-        dao.setDraftContent(cardId, AiConversations.encodeDraft(draft.copy(tagIds = tagIds.distinct()), clock.zone), card.images)
+        dao.setDraftContent(cardId, AiConversations.encodeDraft(draft.copy(tagIds = tagIds.distinct()), clock.zone,
+            repeatCleared = AiConversations.isRepeatCleared(card.payload)), card.images)
+    }
+
+    override suspend fun clearDraftRepeat(cardId: Long) {
+        val card = dao.draft(cardId) ?: return
+        if (card.state != AiDraftState.PENDING.name) return
+        val draft = AiConversations.decodeDraft(card.payload, clock.zone) ?: return
+        val updated = draft.copy(repeat = null, flags = draft.flags - AiDraftFlag.REPEAT_EARLY)
+        dao.setDraftContent(cardId, AiConversations.encodeDraft(updated, clock.zone, repeatCleared = true), card.images)
     }
 
     override suspend fun setDraftAccounts(cardId: Long, cashAccountId: Long?, toCashAccountId: Long?) {
@@ -479,7 +489,7 @@ class RoomAiAssistant(
 
     private fun AiDraftEntity.card(): AiDraftCard? = AiConversations.decodeDraft(payload, clock.zone)?.let { draft ->
         AiDraftCard(id, label, draft, AiDraftState.valueOf(state), bill_id, operation_id,
-            AiConversations.decodeImages(images), keep_images)
+            AiConversations.decodeImages(images), keep_images, recurring_id)
     }
 
     private fun message(conversationId: Long, kind: AiMessageKind, text: String, at: Long) = AiMessageEntity(
@@ -495,18 +505,21 @@ class RoomAiAssistant(
     private suspend fun context(sentAtMs: Long): Context {
         val settings = service.observeSettings().first()
         val choices = db.withAccountUse(service.observeChoices().first())
+        val hasRecurring = db.recurring().count() > 0
         return Context(settings, service.observeFeatures().first(), choices, db.overview().settings()?.base_currency,
             db.aiHabits(settings), db.tagLastUse(settings, choices),
-            Instant.ofEpochMilli(sentAtMs).atZone(clock.zone).toLocalDateTime().withSecond(0).withNano(0), clock.zone)
+            Instant.ofEpochMilli(sentAtMs).atZone(clock.zone).toLocalDateTime().withSecond(0).withNano(0), clock.zone,
+            hasRecurring)
     }
 
     /** Everything one request is built from, read once so the prompt and the checks of its reply agree. */
     private class Context(val settings: AiSettings, val features: AiFeatures, val choices: AiChoices, val base: String?,
-        val habits: List<AiHabit>, val tagUse: Map<Long, Long>, val now: LocalDateTime, val zone: java.time.ZoneId) {
+        val habits: List<AiHabit>, val tagUse: Map<Long, Long>, val now: LocalDateTime, val zone: java.time.ZoneId,
+        val hasRecurring: Boolean = false) {
         fun tags(bills: Boolean, queries: Boolean) = AiPrompt.tagOffer(settings, choices.tags, tagUse, bills, queries)
         fun system(english: Boolean, bills: Boolean, queries: Boolean, balances: Boolean, tags: AiTagOffer) =
             AiPrompt.system(settings, choices.categories, choices.accounts, now, base, english, habits, bills, queries, balances,
-                tags, zone)
+                tags, zone, recurring = hasRecurring)
         fun queryReader() = AiQueryReader(choices.categories, AiPrompt.sentAccounts(choices.accounts), now.toLocalDate(),
             features.balances, base, choices.tags)
         fun queryRunner(english: Boolean) =

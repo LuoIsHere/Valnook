@@ -68,7 +68,7 @@ object AiRules {
      * The version of the notice shown when sending balances is turned on. A consent given to an older one no longer
      * counts: raise it whenever more is sent, so everyone reads the notice again.
      */
-    const val BALANCE_NOTICE = 1
+    const val BALANCE_NOTICE = 2
 }
 
 /**

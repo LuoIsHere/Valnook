@@ -3,6 +3,7 @@ package dev.valnook.data.ai
 import dev.valnook.domain.ai.AiAccountChoice
 import dev.valnook.domain.ai.AiBillDraft
 import dev.valnook.domain.ai.AiDraftFlag
+import dev.valnook.domain.ai.AiRepeatDraft
 import dev.valnook.domain.ai.AiRules
 import dev.valnook.domain.ai.AiSettings
 import dev.valnook.domain.model.BillCategory
@@ -12,6 +13,10 @@ import dev.valnook.domain.model.BillRules
 import dev.valnook.domain.model.BillTagRules
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
+import dev.valnook.domain.model.RecurringBillRules
+import dev.valnook.domain.model.RecurringSchedule
+import dev.valnook.domain.model.RepeatRule
+import dev.valnook.domain.model.RepeatUnit
 import kotlinx.serialization.json.*
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -89,6 +94,7 @@ class AiDraftReader(
         val note = text(item, "note")?.trim()?.take(BillRules.MAX_NOTE_LENGTH).orEmpty()
         val counterparty = text(item, "counterparty")?.let(BillRules::counterpartyOrTruncated).orEmpty()
         val tags = tags(item)
+        val repeat = parseRepeat(item, time, flags)
 
         if (type == BillType.TRANSFER) {
             if (fromCandidates.size >= 2 || toCandidates.size >= 2 || (accountId == null && toAccountId == null)) {
@@ -106,7 +112,8 @@ class AiDraftReader(
                 if (received == null) flags += AiDraftFlag.AMOUNT
                 return label to AiBillDraft(type, null, currency, 0, null, null, accountId, toAccountId, time, note,
                     counterparty, false, flags, toAmountMinor = received, rate = rate(item), tagIds = tags,
-                    accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs)
+                    accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs,
+                    repeat = repeat)
             }
             val amount = amount(item, "amount", currency).takeIf { it != null && it > 0 }
             if (amount == null) flags += AiDraftFlag.AMOUNT
@@ -115,7 +122,8 @@ class AiDraftReader(
             return label to AiBillDraft(type, amount, currency, 0, null, null, accountId, toAccountId, time, note,
                 counterparty, false, flags, toAmountMinor = received,
                 rate = if (crossing && received == null) rate(item) else null, tagIds = tags,
-                accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs)
+                accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs,
+                repeat = repeat)
         }
 
         val kind = if (type == BillType.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
@@ -145,7 +153,51 @@ class AiDraftReader(
         val charged = if (crossing && amount != null) amount(item, "account_amount", accountCurrency!!)?.takeIf { it > 0 } else null
         return label to AiBillDraft(type, amount, currency, discount, category, sub, account, null, time, note,
             counterparty, reimbursable, flags, rate = if (crossing && charged == null) rate(item) else null,
-            accountAmountMinor = charged, tagIds = tags, accountCandidates = fromCandidates, occurredAtMs = timeMs)
+            accountAmountMinor = charged, tagIds = tags, accountCandidates = fromCandidates, occurredAtMs = timeMs,
+            repeat = repeat)
+    }
+
+    /** Parses an optional repeat object; invalid shapes drop the rule and raise [AiDraftFlag.REPEAT]. */
+    private fun parseRepeat(item: JsonObject, occurredAt: LocalDateTime, flags: MutableSet<AiDraftFlag>): AiRepeatDraft? {
+        val raw = item["repeat"] ?: return null
+        if (raw is JsonNull) return null
+        val obj = raw as? JsonObject ?: run { flags += AiDraftFlag.REPEAT; return null }
+        val unit = text(obj, "unit")?.uppercase()?.let { name -> RepeatUnit.entries.firstOrNull { it.name == name } }
+            ?: run { flags += AiDraftFlag.REPEAT; return null }
+        val every = if (obj["every"] == null || obj["every"] is JsonNull) 1
+        else id(obj, "every")?.takeIf { it in 1..RecurringBillRules.MAX_EVERY.toLong() }?.toInt()
+            ?: run { flags += AiDraftFlag.REPEAT; return null }
+        val monthEnd = bool(obj, "last_day_of_month")
+        if (monthEnd && unit != RepeatUnit.MONTH && unit != RepeatUnit.YEAR) {
+            flags += AiDraftFlag.REPEAT
+            return null
+        }
+        val anchorDay = occurredAt.toLocalDate().toEpochDay()
+        val hasUntil = obj["until"] != null && obj["until"] !is JsonNull
+        val hasCount = obj["count"] != null && obj["count"] !is JsonNull
+        if (hasUntil && hasCount) {
+            flags += AiDraftFlag.REPEAT
+            return null
+        }
+        val endEpochDay = if (hasUntil) {
+            val date = text(obj, "until")?.trim()?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                ?.toEpochDay()
+            if (date == null || date < anchorDay) {
+                flags += AiDraftFlag.REPEAT
+                return null
+            }
+            date
+        } else null
+        val endCount = if (hasCount) {
+            id(obj, "count")?.takeIf { it in 1..RecurringBillRules.MAX_END_COUNT.toLong() }?.toInt()
+                ?: run { flags += AiDraftFlag.REPEAT; return null }
+        } else null
+        val repeatName = text(obj, "name")?.let(RecurringBillRules::truncateName).orEmpty()
+        val rule = RepeatRule(unit, every, anchorDay, monthEnd, 0, endEpochDay, endCount)
+        if (RecurringSchedule.dateAt(rule, 1) < now.toLocalDate().toEpochDay()) {
+            flags += AiDraftFlag.REPEAT_EARLY
+        }
+        return AiRepeatDraft(unit, every, monthEnd, endEpochDay, endCount, repeatName)
     }
 
     /** Adopts a valid explicit id, promotes a lone candidate, or retains 2..6 candidates for user selection. */

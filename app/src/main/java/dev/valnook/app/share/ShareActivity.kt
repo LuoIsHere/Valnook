@@ -276,7 +276,7 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
         }
         val saver = remember(graph.sessionId) {
             AiDraftSaver(bills, graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(), graph.clock,
-                graph.billImages, BillPrefill)
+                graph.billImages, BillPrefill, graph.recurring)
         }
         // Accounts with a picture of their own show it in the account picker, as in the app.
         val accountImages = remember(graph.sessionId) { AccountImageLoader(graph.overview::accountIconImage) }

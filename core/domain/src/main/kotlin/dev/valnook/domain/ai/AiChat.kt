@@ -17,7 +17,21 @@ enum class AiDraftFlag {
     AMOUNT,
     /** A screenshot or share showed no currency the model could read: the account's (or base) currency is used. */
     CURRENCY,
+    /** The repeat rule could not be read: only this bill will be recorded. */
+    REPEAT,
+    /** The first date is more than one repeat period before now: ask the user to confirm it. */
+    REPEAT_EARLY,
 }
+
+/** A repeat rule proposed on an AI bill draft, anchored at the draft's occurred_at date in the ledger zone. */
+data class AiRepeatDraft(
+    val unit: dev.valnook.domain.model.RepeatUnit,
+    val every: Int = 1,
+    val monthEnd: Boolean = false,
+    val endEpochDay: Long? = null,
+    val endCount: Int? = null,
+    val name: String = "",
+)
 
 /**
  * A bill the model proposed, checked against the lists it was sent: every id in it exists. A transfer with no
@@ -53,6 +67,8 @@ data class AiBillDraft(
     val toAccountCandidates: List<Long> = emptyList(),
     /** UTC epoch milliseconds captured when the draft was created or loaded; null for unsaved legacy instances. */
     val occurredAtMs: Long? = null,
+    /** Optional repeat rule making this draft also create a recurring bill when confirmed. */
+    val repeat: AiRepeatDraft? = null,
 ) {
     /** An amount was given, paid or (for a transfer between currencies) received. */
     val hasAmount: Boolean get() = amountMinor != null || toAmountMinor != null
@@ -85,6 +101,8 @@ data class AiDraftCard(
     val operationId: String,
     val images: List<BillImage>,
     val keepImages: Boolean,
+    /** Set when confirming this draft created a recurring bill (with or without an immediate bill). */
+    val recurringId: Long? = null,
 )
 
 /**
@@ -152,6 +170,12 @@ data class AiQueryCall(
     val cycleLast: Int? = null,
     /** Bills with any of these tags (every bill when empty); a refund goes with its bill's tags. */
     val tags: List<AiQueryTag> = emptyList(),
+    /** Set for a query of recurring bills (templates, or upcoming occurrences when [recurringDays] is set). */
+    val recurring: Boolean = false,
+    /** Optional lookahead in days (1..90) for [recurring]. */
+    val recurringDays: Int? = null,
+    /** Whether [recurring] includes paused and ended items. */
+    val recurringIncludeStopped: Boolean = false,
 ) {
     /**
      * Whether running it sends balances, amounts owed or limits, so the conversation is marked for them;
@@ -281,13 +305,15 @@ interface AiAssistant {
      */
     suspend fun sendShared(conversationId: Long?, text: String, pictures: List<BillImage>,
         onStored: (conversationId: Long, messageId: Long) -> Unit = { _, _ -> }): Long
-    suspend fun confirmed(cardId: Long, billId: Long)
+    suspend fun confirmed(cardId: Long, billId: Long?, recurringId: Long? = null)
     suspend fun discard(cardId: Long)
     /** The saved bill was deleted again: the card waits once more. */
     suspend fun undone(cardId: Long)
     suspend fun setKeepImages(cardId: Long, keep: Boolean)
     /** A waiting card's tags are now [tagIds]; a card that is not waiting stays as it is. */
     suspend fun setDraftTags(cardId: Long, tagIds: List<Long>)
+    /** Clears the repeat rule on a waiting draft card so it records only this bill. */
+    suspend fun clearDraftRepeat(cardId: Long) {}
     /** Sets a waiting card's chosen accounts; a card that is not waiting stays as it is. */
     suspend fun setDraftAccounts(cardId: Long, cashAccountId: Long?, toCashAccountId: Long?) {}
     /**

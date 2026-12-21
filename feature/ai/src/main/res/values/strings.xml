@@ -217,7 +217,7 @@
     <string name="ai_model_hint">Enter a model name or choose one from the list</string>
     <string name="ai_notice_provider">Provider: AI features are provided by the service at the address you enter on this page. Valnook provides no AI service and neither handles nor keeps what passes between you and that service.</string>
     <string name="ai_notice_when">When it connects: the app sends requests to that address only when you use AI bookkeeping or AI queries, read a share, run the checks or get the model list.</string>
-    <string name="ai_notice_sent">Data sent: the text and pictures you enter or share, and the earlier text of the same conversation (earlier pictures are not sent again); the current date, time, ledger time zone and base currency; the names of bill categories that are not hidden; with \"Add tags automatically\" on, the names of tags that are not hidden (up to 100); the names, currencies and types of the subaccounts shown on the Accounts page (up to 100), whether each is a favorite, and the names of their main accounts and custom account groups; My rules and both nicknames; with \"Send recent bills as hints\" on, the last 20 different notes and their categories (with their tags when \"Add tags automatically\" is also on); with \"AI queries\" on and when you ask, the results of up to 12 queries per question: expense and income totals, the date, category (hidden ones included), account, amount, tags and note of up to 20 bills per query, the names of tags that are not hidden (up to 100) when a query names a tag you do not have, the dates of credit card billing cycles with what was spent, refunded and repaid in each, and the shares of your assets by account, asset type and currency (percentages only; by account, with the names of main accounts, leaving out subaccounts not shown on the Accounts page); with \"Send balances and credit limits\" on, also the balances, amounts owed and credit limits listed in that feature\'s notice. The API key is sent in a request header.</string>
+    <string name="ai_notice_sent">Data sent: the text and pictures you enter or share, and the earlier text of the same conversation (earlier pictures are not sent again); the current date, time, ledger time zone and base currency; the names of bill categories that are not hidden; with \"Add tags automatically\" on, the names of tags that are not hidden (up to 100); the names, currencies and types of the subaccounts shown on the Accounts page (up to 100), whether each is a favorite, and the names of their main accounts and custom account groups; My rules and both nicknames; with \"Send recent bills as hints\" on, the last 20 different notes and their categories (with their tags when \"Add tags automatically\" is also on); with \"AI queries\" on and when you ask, the results of up to 12 queries per question: expense and income totals, the date, category (hidden ones included), account, amount, tags and note of up to 20 bills per query, the name, type, amount, account, category, repeat rule, end and state of recurring bills, with their next and upcoming dates (not their notes or tags), the names of tags that are not hidden (up to 100) when a query names a tag you do not have, the dates of credit card billing cycles with what was spent, refunded and repaid in each, and the shares of your assets by account, asset type and currency (percentages only; by account, with the names of main accounts, leaving out subaccounts not shown on the Accounts page); with \"Send balances and credit limits\" on, also the balances, amounts owed and credit limits listed in that feature\'s notice. The API key is sent in a request header.</string>
     <string name="ai_notice_not_sent">Data not sent: net worth, term deposit and investment amounts, wallet contents, investment holdings and trades, avatars, and device information; account balances and credit limits are not sent either unless \"Send balances and credit limits\" is on.</string>
     <string name="ai_notice_storage">API key storage: the API key is encrypted on this device, with keys managed by Android Keystore and content encrypted with AES-GCM. It is never uploaded to Valnook (which has no server). It is not included in local or OneDrive backups unless you turn on Include the AI API key in Settings › Encryption; it is never in file exports, and Web administration cannot access it. After uninstalling, clearing app data, clearing all data or moving to a new device, enter it again, or restore an encrypted backup that included it.</string>
     <string name="ai_notice_cost">Costs: charges for using AI features are billed by the provider and are yours to pay, and the provider\'s bill is what counts; Valnook does not charge for AI features. One question or one read of shared content may send several requests, and checks, retries, and cancelled or failed requests may be charged too; the usage shown in the app is for reference only. The provider may change its prices or billing; its official information prevails.</string>
@@ -287,7 +287,7 @@
     <string name="ai_guide_filled_key">Example values entered. Enter your API key, then tap \"Save and check\".</string>
     <string name="ai_guide_filled">Example values entered. If the saved key is not for this service, enter a new API key here, then tap \"Save and check\".</string>
     <string name="ai_feature_query">AI queries</string>
-    <string name="ai_feature_query_summary">When on, the AI can look up your bills, credit card billing cycles and how your assets are spread to answer questions. The amounts, categories, tags and notes of the bills it finds, what was spent, refunded and repaid in each billing cycle, and the shares of your accounts, asset types and currencies are sent to the model. Balances and credit limits are sent only when \"Send balances and credit limits\" is on; term deposit and investment amounts are not sent.</string>
+    <string name="ai_feature_query_summary">When on, the AI can look up your bills, recurring bills, credit card billing cycles and how your assets are spread to answer questions. The amounts, categories, tags and notes of the bills it finds, the names, amounts and repeat rules of recurring bills, what was spent, refunded and repaid in each billing cycle, and the shares of your accounts, asset types and currencies are sent to the model. Balances and credit limits are sent only when \"Send balances and credit limits\" is on; term deposit and investment amounts are not sent.</string>
     <string name="ai_chat_example_query">How much did food cost this month</string>
     <string name="ai_chat_querying">Looking up: %1$s</string>
     <plurals name="ai_query_process"><item quantity="one">Lookup · %1$d</item><item quantity="other">Lookups · %1$d</item></plurals>
@@ -326,7 +326,7 @@
     <string name="ai_feature_balances_address">The base URL has changed, so \"Send balances and credit limits\" was turned off. Turn it on again to keep using it.</string>
     <string name="ai_balances_notice_title">About sending balances and credit limits</string>
     <string name="ai_balances_notice_purpose">Purpose: when on, the AI can use the records in the app to help you work out credit card repayments, limit use, available cash, the effect of planned spending, and balance changes.</string>
-    <string name="ai_balances_notice_sent">Data sent: the current balances of the subaccounts shown on the Accounts page (up to 100) and whether each counts as available cash; what credit cards owe or their credit balance, the amount owed at the statement, what has been paid since and what is left to pay, due dates, and total, used and available limits; past balances for the day or period you ask about (opening, closing, month-end, highest and lowest), with totals of each kind of change, the dates those subaccounts were added, and how often and when balances were edited by hand; totals of available cash, amounts left to pay and expenses waiting to be reimbursed; and average monthly income and expenses over the last three months. These are sent to the base URL you configured.</string>
+    <string name="ai_balances_notice_sent">Data sent: the current balances of the subaccounts shown on the Accounts page (up to 100) and whether each counts as available cash; what credit cards owe or their credit balance, the amount owed at the statement, what has been paid since and what is left to pay, due dates, and total, used and available limits; past balances for the day or period you ask about (opening, closing, month-end, highest and lowest), with totals of each kind of change, the dates those subaccounts were added, and how often and when balances were edited by hand; totals of available cash, amounts left to pay, expenses waiting to be reimbursed and recurring bills due within the days asked about; and average monthly income and expenses over the last three months. These are sent to the base URL you configured.</string>
     <string name="ai_balances_notice_not_sent">Data not sent: the names and balances of subaccounts not shown on the Accounts page; day-by-day balances; term deposit and investment amounts, holdings and trades; card numbers and wallet contents. The totals that are sent leave out subaccounts not shown on the Accounts page, so they may differ from the available cash shown in the app; the used part of a shared limit, however, is the total for the whole group and may include credit cards that are not shown.</string>
     <string name="ai_balances_notice_when">When it is sent: only when you ask a question and the AI needs to look something up, never automatically or on a schedule.</string>
     <string name="ai_balances_notice_inferred">What can be worked out: together with the asset shares that \"AI queries\" provides, the provider may be able to work out amounts that are not sent directly, such as your total assets and your term deposit and investment amounts.</string>
@@ -352,4 +352,39 @@
     <string name="ai_draft_remove_tag">Remove tag \"%1$s\"</string>
     <string name="ai_query_by_tag">by tag</string>
     <string name="ai_query_tag">tag \"%1$s\"</string>
+    <string name="ai_draft_repeat">Repeats: %1$s</string>
+    <string name="ai_draft_repeat_next">Next %1$s</string>
+    <string name="ai_draft_repeat_remove">Don\'t repeat; record this bill only</string>
+    <string name="ai_draft_saved_recurring">Recorded and set to repeat</string>
+    <string name="ai_draft_saved_recurring_future">Set to repeat; first on %1$s</string>
+    <string name="ai_draft_flag_repeat">The repeat rule was not understood; only this bill will be recorded</string>
+    <string name="ai_draft_flag_repeat_early">Check the first date</string>
+    <string name="ai_query_recurring">Recurring bills</string>
+    <plurals name="ai_query_recurring_days">
+        <item quantity="one">Recurring bills · next %1$d day</item>
+        <item quantity="other">Recurring bills · next %1$d days</item>
+    </plurals>
+    <string name="ai_repeat_daily">Daily</string>
+    <plurals name="ai_repeat_every_days">
+        <item quantity="one">Every %1$d day</item>
+        <item quantity="other">Every %1$d days</item>
+    </plurals>
+    <string name="ai_repeat_weekly">Weekly on %1$s</string>
+    <plurals name="ai_repeat_every_weeks">
+        <item quantity="one">Every %1$d week on %2$s</item>
+        <item quantity="other">Every %1$d weeks on %2$s</item>
+    </plurals>
+    <string name="ai_repeat_monthly_day">Monthly on day %1$d</string>
+    <string name="ai_repeat_every_months_day">Every %1$d months on day %2$d</string>
+    <string name="ai_repeat_monthly_last">Monthly on the last day</string>
+    <string name="ai_repeat_every_months_last">Every %1$d months on the last day</string>
+    <string name="ai_repeat_yearly_day">Yearly on %1$s</string>
+    <string name="ai_repeat_every_years_day">Every %1$d years on %2$s</string>
+    <string name="ai_repeat_yearly_last">Yearly on the last day of %1$s</string>
+    <string name="ai_repeat_every_years_last">Every %1$d years on the last day of %2$s</string>
+    <string name="ai_repeat_until">Until %1$s</string>
+    <plurals name="ai_repeat_count">
+        <item quantity="one">%1$d time</item>
+        <item quantity="other">%1$d times</item>
+    </plurals>
 </resources>

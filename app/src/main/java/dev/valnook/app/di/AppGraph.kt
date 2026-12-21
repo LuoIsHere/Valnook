@@ -215,6 +215,7 @@ internal fun createDatabaseGraph(
         else AiChatDatabase.inMemory(context)
     val aiPictures = StoreAiPictures(images)
     val bills = RoomBills(database)
+    val recurring = RoomRecurringBills(database)
     // Questions about bills count them as statistics do, at each bill's own day's rate; how assets are spread is
     // worked out from today's snapshot as the statistics page does, less the subaccounts hidden from the Accounts page;
     // billing cycles as a credit card's page counts them.
@@ -227,7 +228,7 @@ internal fun createDatabaseGraph(
             val summary = ReimbursementsViewModel.summary(bills.observeReimbursable().first(), settings.observeSettings().first(),
                 RoomOverview(database).observeFxContext().first())
             AiReimbursements(summary.count, summary.pending.takeIf { !summary.partial }, summary.byCurrency)
-        }, history = RoomAiHistory(database, clock))
+        }, history = RoomAiHistory(database, clock), recurring = { recurring.all() })
     val walletPrivate = LocalWalletPrivateRepository(context, database, persistentPrivateCards, copyKeys = backupKeys)
     return DatabaseGraph(
         database = database,
@@ -253,7 +254,7 @@ internal fun createDatabaseGraph(
             deposits, RoomInvestments(database)),
         walletPrivate = walletPrivate,
         bills = bills,
-        recurring = RoomRecurringBills(database),
+        recurring = recurring,
         images = images,
         billImages = LocalBillImageLibrary(images,
             CoroutineScope(SupervisorJob() + Dispatchers.IO)),

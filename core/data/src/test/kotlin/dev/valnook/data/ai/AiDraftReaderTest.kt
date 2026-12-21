@@ -285,4 +285,36 @@ class AiDraftReaderTest {
         assertEquals(emptyList<Long>(), fixedFrom.toAccountCandidates)
         assertFalse(fixedFrom.needsAccountPick)
     }
+
+    @Test fun repeat_rules_are_parsed_validated_and_flagged_when_invalid_or_early() {
+        val valid = one("""{"type":"EXPENSE","amount":"25","category_id":1,"account_id":7,"occurred_at":"2026-11-15",
+            "repeat":{"unit":"MONTH","every":1,"last_day_of_month":false,"count":12,"name":"Streaming"}}""")
+        assertNotNull(valid.repeat)
+        assertEquals(dev.valnook.domain.model.RepeatUnit.MONTH, valid.repeat!!.unit)
+        assertEquals(1, valid.repeat!!.every)
+        assertEquals(12, valid.repeat!!.endCount)
+        assertEquals("Streaming", valid.repeat!!.name)
+        assertFalse(AiDraftFlag.REPEAT in valid.flags)
+        assertFalse(AiDraftFlag.REPEAT_EARLY in valid.flags)
+
+        // Invalid rules drop repeat and raise AiDraftFlag.REPEAT.
+        for (badRepeat in listOf(
+            """{"unit":"CENTURY"}""",
+            """{"unit":"DAY","last_day_of_month":true}""",
+            """{"unit":"MONTH","every":100}""",
+            """{"unit":"MONTH","until":"2026-11-01","count":5}""",
+            """{"unit":"MONTH","until":"2026-11-01"}""",
+            """{"unit":"MONTH","count":1000}""",
+            """"monthly"""",
+        )) {
+            val d = one("""{"type":"EXPENSE","amount":"25","occurred_at":"2026-11-14","repeat":$badRepeat}""")
+            assertNull(badRepeat, d.repeat)
+            assertTrue(badRepeat, AiDraftFlag.REPEAT in d.flags)
+        }
+
+        // First date more than one period before now raises REPEAT_EARLY.
+        val early = one("""{"type":"EXPENSE","amount":"25","occurred_at":"2026-10-01","repeat":{"unit":"MONTH"}}""")
+        assertNotNull(early.repeat)
+        assertTrue(AiDraftFlag.REPEAT_EARLY in early.flags)
+    }
 }

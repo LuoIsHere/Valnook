@@ -40,7 +40,7 @@ internal fun EntryProviderScope<NavKey>.aiEntries(graph: AppGraph, open: (NavKey
         if (ai != null && assistant != null && bills != null) AiChatScreen(pageViewModel {
             AiChatViewModel(assistant, ai, bills,
                 AiDraftSaver(bills, graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(),
-                    graph.clock, graph.billImages, BillPrefill),
+                    graph.clock, graph.billImages, BillPrefill, graph.recurring),
                 graph.billImages, createSavedStateHandle(), clock = graph.clock)
         }, onEdit = { prefill, operation -> open(BillEditorKey(prefill = prefill, operation = operation)) },
             onOpenBill = { open(BillDetailKey(it)) },
@@ -55,7 +55,9 @@ internal fun EntryProviderScope<NavKey>.aiEntries(graph: AppGraph, open: (NavKey
                     // A page of its own, which opens on the assets tab.
                     AiStatsTarget.Assets -> HiddenStatisticsKey
                 })
-            }, onOpenSettings = { open(AiSettingsKey) })
+            }, onOpenSettings = { open(AiSettingsKey) },
+            onEditRecurring = { prefill, operation -> open(RecurringBillEditorKey(prefill = prefill, operation = operation)) },
+            onOpenRecurring = { open(RecurringBillDetailKey(it)) })
     }
     entry<AiPromptKey> {
         graph.ai?.let { AiPromptScreen(it) }

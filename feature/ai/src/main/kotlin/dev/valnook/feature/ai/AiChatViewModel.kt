@@ -387,12 +387,15 @@ class AiChatViewModel(
     }
 
     /** Saves [card]; [onOpen] gets the bill page's form when it cannot be saved as it is. */
-    fun confirm(card: AiDraftCard, onOpen: (prefill: String, operation: String) -> Unit) {
+    fun confirm(card: AiDraftCard, onOpen: (prefill: String, operation: String) -> Unit,
+        onOpenRecurring: ((prefill: String, operation: String) -> Unit)? = null) {
         if (card.state != AiDraftState.PENDING || card.id in local.value.busyCards) return
         busy(card.id) {
             when (val outcome = saver.save(card.draft, if (card.keepImages) card.images else emptyList(), card.operationId)) {
-                is AiSaveOutcome.Saved -> assistant.confirmed(card.id, outcome.billId)
+                is AiSaveOutcome.Saved -> assistant.confirmed(card.id, outcome.billId, outcome.recurringId)
                 is AiSaveOutcome.Open -> onOpen(outcome.prefill, card.operationId)
+                is AiSaveOutcome.OpenRecurring -> onOpenRecurring?.invoke(outcome.prefill, card.operationId)
+                    ?: onOpen(saver.prefill(card.draft, if (card.keepImages) card.images else emptyList()), card.operationId)
                 is AiSaveOutcome.Failed -> updateLocal { it.copy(cardError = outcome.code, cardFailed = true) }
             }
         }
@@ -408,7 +411,7 @@ class AiChatViewModel(
                 setBusy(card.id, true)
                 try {
                     val outcome = saver.save(card.draft, if (card.keepImages) card.images else emptyList(), card.operationId)
-                    if (outcome is AiSaveOutcome.Saved) assistant.confirmed(card.id, outcome.billId)
+                    if (outcome is AiSaveOutcome.Saved) assistant.confirmed(card.id, outcome.billId, outcome.recurringId)
                     else if (outcome is AiSaveOutcome.Failed) updateLocal { it.copy(cardError = outcome.code, cardFailed = true) }
                 } finally { setBusy(card.id, false) }
             }
@@ -421,24 +424,36 @@ class AiChatViewModel(
         card.billId?.let(onOpen)
     }
 
-    /** The bill page's form for [card], saved under the card's operation so the page's save is found afterwards. */
-    fun edit(card: AiDraftCard, onOpen: (prefill: String, operation: String) -> Unit) {
+    /** The bill or recurring bill editor form for [card], saved under the card's operation so save is found afterwards. */
+    fun edit(card: AiDraftCard, onOpen: (prefill: String, operation: String) -> Unit,
+        onOpenRecurring: ((prefill: String, operation: String) -> Unit)? = null, english: Boolean = false) {
         if (card.state != AiDraftState.PENDING) return
-        busy(card.id) { onOpen(saver.prefill(card.draft, if (card.keepImages) card.images else emptyList()), card.operationId) }
+        busy(card.id) {
+            if (card.draft.repeat != null && onOpenRecurring != null) {
+                onOpenRecurring(saver.recurringPrefill(card.draft, state.value.categories, english), card.operationId)
+            } else {
+                onOpen(saver.prefill(card.draft, if (card.keepImages) card.images else emptyList()), card.operationId)
+            }
+        }
     }
 
     fun discard(card: AiDraftCard) = busy(card.id) { assistant.discard(card.id) }
 
-    /** Deletes the saved bill again; the card waits once more. */
+    /** Deletes the saved bill and/or recurring bill again; the card waits once more. */
     fun undo(card: AiDraftCard) {
-        val billId = card.billId ?: return
+        if (card.billId == null && card.recurringId == null) return
         busy(card.id) {
             assistant.undone(card.id)
-            if (!saver.delete(billId)) {
-                assistant.confirmed(card.id, billId)
+            if (!saver.delete(card.billId, card.recurringId)) {
+                assistant.confirmed(card.id, card.billId, card.recurringId)
                 updateLocal { it.copy(cardFailed = true) }
             }
         }
+    }
+
+    /** Removes the repeat rule from a waiting card so it records only this bill. */
+    fun removeRepeat(card: AiDraftCard) {
+        viewModelScope.launch { runCatching { assistant.clearDraftRepeat(card.id) } }
     }
 
     /** Takes [tagId] off a waiting card; the model hears it with the drafts' state, so it does not put it back. */
@@ -496,9 +511,9 @@ class AiChatViewModel(
             val cards = state.value.messages.flatMap { it.drafts }
             val waiting = cards.filter { it.state == AiDraftState.PENDING }
             val savedNow = waiting.mapNotNull { card ->
-                saver.savedAs(card.operationId)?.let { billId ->
-                    runCatching { assistant.confirmed(card.id, billId) }
-                    card.copy(state = AiDraftState.CONFIRMED, billId = billId)
+                saver.savedAs(card.operationId)?.let { ids ->
+                    runCatching { assistant.confirmed(card.id, ids.billId, ids.recurringId) }
+                    card.copy(state = AiDraftState.CONFIRMED, billId = ids.billId, recurringId = ids.recurringId)
                 }
             }
             matchSaved(cards.filter { it.state == AiDraftState.CONFIRMED } + savedNow)

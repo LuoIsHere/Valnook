@@ -94,13 +94,15 @@ class AiPromptTest {
 
     @Test fun accounts_are_matched_by_group_and_both_parts_of_their_names() {
         val rules = AiPrompt.fixedRules(AiSettings(), english = true)
-        assertTrue(rules.contains("Rules v16:"))
+        assertTrue(rules.contains("Rules v17:"))
         assertTrue(rules.contains("custom Group name"))
         assertTrue(rules.contains("account_candidates"))
         assertTrue(rules.contains("to_account_candidates"))
         val tool = AiPrompt.billTool.toString()
         assertTrue(tool.contains("account_candidates"))
         assertTrue(tool.contains("to_account_candidates"))
+        assertTrue(tool.contains("\"repeat\""))
+        assertTrue(rules.contains("You cannot change, pause or delete recurring bills"))
         // Questions cover a whole account or account group by listing its sub-accounts.
         val queries = AiPrompt.fixedRules(AiSettings(query = true), english = true, queries = true)
         assertTrue(queries.contains("account or account group"))
@@ -196,8 +198,9 @@ class AiPromptTest {
             balances = true)
         assertFalse(noQueries.contains("call query_balances"))
         assertTrue(noQueries.contains("Never give investment or financial advice."))
-        assertEquals(on.substringAfter("Rules v16:").lines().size,
-            AiPrompt.system(AiSettings(query = true), categories, accounts, at, "CNY", english = true).substringAfter("Rules v16:").lines().size + 6)
+        assertEquals(on.substringAfter("Rules v17:").lines().size,
+            AiPrompt.system(AiSettings(query = true), categories, accounts, at, "CNY", english = true).substringAfter("Rules v17:").lines().size + 6)
+        assertTrue(on.contains("query_cash_plan already includes recurring bills due within days."))
     }
 
     private fun tag(id: Long, name: String, hidden: Boolean = false, order: Long = id) = BillTag(id, name, "blue", order, hidden, 1)
@@ -257,6 +260,19 @@ class AiPromptTest {
         val none = request(AiSettings(query = true), emptyList(), queries = true)
         assertFalse(none.contains("TAG"))
         assertFalse(none.contains("\"tags\""))
-        assertEquals(16, AiPrompt.RULES_VERSION)
+        assertEquals(17, AiPrompt.RULES_VERSION)
+    }
+
+    @Test fun recurring_query_tool_and_rule_appear_only_when_recurring_bills_exist() {
+        fun toolNames(req: JsonObject) = req["tools"]?.jsonArray.orEmpty().map {
+            it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }
+        val without = AiPrompt.chatRequest("s", emptyList(), false, bills = true, queries = true, recurring = false)
+        assertFalse("query_recurring" in toolNames(without))
+        val with = AiPrompt.chatRequest("s", emptyList(), false, bills = true, queries = true, recurring = true)
+        assertTrue("query_recurring" in toolNames(with))
+        val rulesWithout = AiPrompt.fixedRules(AiSettings(query = true), english = true, queries = true, recurring = false)
+        assertFalse(rulesWithout.contains("call query_recurring"))
+        val rulesWith = AiPrompt.fixedRules(AiSettings(query = true), english = true, queries = true, recurring = true)
+        assertTrue(rulesWith.contains("call query_recurring"))
     }
 }

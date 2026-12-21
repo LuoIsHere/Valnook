@@ -30,7 +30,12 @@ import dev.valnook.feature.deposits.DepositFormMode
 @Serializable data object BillCategoriesKey : NavKey
 @Serializable data object BillTagsKey : NavKey
 @Serializable data object RecurringBillsKey : NavKey
-@Serializable data class RecurringBillEditorKey(val recurringId: Long? = null, val fromBillId: Long? = null) : NavKey
+@Serializable data class RecurringBillEditorKey(
+    val recurringId: Long? = null,
+    val fromBillId: Long? = null,
+    val prefill: String? = null,
+    val operation: String? = null,
+) : NavKey
 @Serializable data class RecurringBillDetailKey(val id: Long) : NavKey
 @Serializable data object ReimbursementsKey : NavKey
 @Serializable data object BillImagesKey : NavKey
