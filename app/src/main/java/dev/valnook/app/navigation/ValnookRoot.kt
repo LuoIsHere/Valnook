@@ -649,6 +649,9 @@ private fun SessionRoot(
                             }
                             entry<StatisticsKey> { statisticsPage(StatisticsKey) }
                             entry<HiddenStatisticsKey> { statisticsPage(HiddenStatisticsKey) }
+                            entry<CalendarKey> { dev.valnook.designsystem.PageMessage(stringResource(R.string.nav_calendar)) }
+                            entry<HiddenCalendarKey> { dev.valnook.designsystem.PageMessage(stringResource(R.string.nav_calendar)) }
+                            entry<ReminderSettingsKey> { dev.valnook.designsystem.PageMessage(stringResource(R.string.title_reminders)) }
                             entry<SettingsKey> {
                                 val vm = pageViewModel {
                                     SettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle(), graph.fxSync)
@@ -757,5 +760,6 @@ private fun SessionRoot(
 private fun topHeaderGroup(key: NavKey): String? = when (key) {
     BillsKey, HiddenBillsKey, is BillsDayKey, is BillsUntaggedKey -> "bills"
     StatisticsKey, HiddenStatisticsKey -> "statistics"
+    is CalendarKey, is HiddenCalendarKey -> "calendar"
     else -> null
 }

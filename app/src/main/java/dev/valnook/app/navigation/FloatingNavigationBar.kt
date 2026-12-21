@@ -79,5 +79,6 @@ private fun itemForKey(key: NavKey): NavigationItemId = when (key) {
     AccountsKey -> NavigationItemId.ACCOUNTS
     InvestmentsKey -> NavigationItemId.INVESTMENTS
     StatisticsKey -> NavigationItemId.STATISTICS
+    is CalendarKey -> NavigationItemId.CALENDAR
     else -> NavigationItemId.SETTINGS
 }

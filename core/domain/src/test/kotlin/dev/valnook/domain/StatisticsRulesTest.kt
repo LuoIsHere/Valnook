@@ -42,8 +42,8 @@ class StatisticsRulesTest {
 
     @Test fun navigationConfigurationRequiresStableCompleteOrderAndSettings() {
         val defaults = NavigationConfiguration()
-        // A new install starts with bills first and statistics off the bar.
-        assertEquals(NavigationItemId.entries - NavigationItemId.STATISTICS, defaults.visibleInOrder)
+        // A new install starts with bills first and statistics and calendar off the bar.
+        assertEquals(NavigationItemId.entries - NavigationItemId.STATISTICS - NavigationItemId.CALENDAR, defaults.visibleInOrder)
         assertEquals(NavigationItemId.BILLS, defaults.order.first())
         val onlySettings = NavigationConfiguration(NavigationItemId.entries, setOf(NavigationItemId.SETTINGS))
         assertEquals(listOf(NavigationItemId.SETTINGS), onlySettings.visibleInOrder)
@@ -73,10 +73,12 @@ class StatisticsRulesTest {
             "STATISTICS,ACCOUNTS,INVESTMENTS,SETTINGS")
         assertEquals(listOf(NavigationItemId.BILLS, NavigationItemId.STATISTICS, NavigationItemId.ACCOUNTS,
             NavigationItemId.INVESTMENTS, NavigationItemId.SETTINGS), noWallet.visibleInOrder)
-        // Saved again after the upgrade, bills is no longer new and the user's choice stands.
+        // Saved again after the upgrade, bills is no longer new and the user's choice stands; calendar stays hidden.
         val saved = NavigationConfiguration.restore("BILLS,ACCOUNTS,WALLET,INVESTMENTS,STATISTICS,SETTINGS",
             "ACCOUNTS,STATISTICS,SETTINGS")
         assertEquals(listOf(NavigationItemId.ACCOUNTS, NavigationItemId.STATISTICS, NavigationItemId.SETTINGS), saved.visibleInOrder)
+        assertEquals(NavigationItemId.CALENDAR, saved.order[saved.order.indexOf(NavigationItemId.STATISTICS) + 1])
+        assertFalse(NavigationItemId.CALENDAR in saved.visible)
         assertEquals(NavigationConfiguration(), NavigationConfiguration.restore(null, null))
     }
 

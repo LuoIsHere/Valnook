@@ -150,9 +150,10 @@ class BackupContractTest {
     }
 
     @Test fun bill_tags_back_up_from_version_twenty_two_around_the_bills() {
-        assertEquals(24, BackupContract.DATA_SCHEMA_VERSION)
+        assertEquals(25, BackupContract.DATA_SCHEMA_VERSION)
         assertEquals(23, BackupContract.LEDGER_TIME_ZONE_SINCE)
         assertEquals(24, BackupContract.RECURRING_BILLS_SINCE)
+        assertEquals(25, BackupContract.CALENDAR_AND_TEMP_LIMIT_SINCE)
         assertTrue("bill-tags-v1" in BackupContract.requiredFeatures)
         assertTrue("recurring-bills-v1" in BackupContract.requiredFeatures)
         assertEquals(BackupContract.payloadPathsFor(21) + setOf("data/bill_tags.jsonl", "data/bill_tag_links.jsonl"),
@@ -174,6 +175,10 @@ class BackupContractTest {
         assertTrue(order.indexOf("bill_entries") < order.indexOf("bill_tag_links"))
         assertTrue(order.indexOf("bill_entries") < order.indexOf("recurring_bill_tags"))
         assertEquals(7, BackupContract.REPORT_FORMAT_VERSION)
+        assertFalse("temp_limit_delta_minor" in columns(24, "credit_account_profiles"))
+        assertFalse("temp_limit_end_epoch_day" in columns(24, "credit_account_profiles"))
+        assertTrue("temp_limit_delta_minor" in columns(25, "credit_account_profiles"))
+        assertTrue("temp_limit_end_epoch_day" in columns(25, "credit_account_profiles"))
     }
 
     @Test fun excel_serial_dates_follow_ledger_zone_across_dst_and_quarter_hour_offsets() {

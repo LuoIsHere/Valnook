@@ -43,6 +43,9 @@ object FaIcons {
     val lock = R.drawable.fa_lock
     val sparkles = R.drawable.fa_wand_magic_sparkles
     val xmark = R.drawable.fa_xmark
+    val bell = R.drawable.ic_bell
+    val calendarDays = R.drawable.ic_calendar_days
+    val sliders = R.drawable.ic_sliders
     // Bottom navigation: one per page.
     val buildingColumns = R.drawable.fa_building_columns
     val wallet = R.drawable.fa_wallet

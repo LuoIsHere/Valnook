@@ -12,6 +12,7 @@ fun navigationIcon(item: NavigationItemId): Int = when (item) {
     NavigationItemId.ACCOUNTS -> FaIcons.buildingColumns
     NavigationItemId.INVESTMENTS -> FaIcons.chartLine
     NavigationItemId.STATISTICS -> FaIcons.chartColumn
+    NavigationItemId.CALENDAR -> FaIcons.calendarDays
     NavigationItemId.SETTINGS -> FaIcons.gear
 }
 
@@ -23,5 +24,6 @@ fun navigationLabel(value: NavigationItemId): String = stringResource(when (valu
     NavigationItemId.ACCOUNTS -> R.string.settings_nav_accounts
     NavigationItemId.INVESTMENTS -> R.string.settings_nav_investments
     NavigationItemId.STATISTICS -> R.string.settings_nav_statistics
+    NavigationItemId.CALENDAR -> R.string.settings_nav_calendar
     NavigationItemId.SETTINGS -> R.string.settings_nav_settings
 })

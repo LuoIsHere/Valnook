@@ -83,6 +83,8 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
     AccountsKey, HiddenAccountsKey -> stringResource(R.string.nav_accounts)
     InvestmentsKey, HiddenInvestmentsKey -> stringResource(R.string.nav_investments)
     StatisticsKey, HiddenStatisticsKey -> stringResource(R.string.nav_statistics)
+    is CalendarKey, is HiddenCalendarKey -> stringResource(R.string.nav_calendar)
+    ReminderSettingsKey -> stringResource(R.string.title_reminders)
     SettingsKey -> stringResource(R.string.nav_settings)
     AboutKey -> stringResource(dev.valnook.feature.settings.R.string.settings_about)
     PrivacyPolicyKey -> stringResource(dev.valnook.feature.settings.R.string.settings_privacy_policy)

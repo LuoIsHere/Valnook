@@ -54,6 +54,7 @@ internal object BackupContract {
     const val DATA_SCHEMA_VERSION = dev.valnook.domain.portability.BACKUP_DATA_SCHEMA_VERSION
     const val LEDGER_TIME_ZONE_SINCE = 23
     const val RECURRING_BILLS_SINCE = 24
+    const val CALENDAR_AND_TEMP_LIMIT_SINCE = 25
     // 3: rate rows carry their source (automatic or manual) and data date.
     // 4: a sheet of bills.
     // 5: the bills sheet ends with each bill's tags.
@@ -102,7 +103,8 @@ internal object BackupContract {
         PortableTable("data/credit_account_profiles.jsonl", "credit_account_profiles", listOf(
             long("account_id"), long("credit_limit_minor", true), long("statement_day"),
             text("due_rule_type"), long("due_rule_value"), long("limit_source_account_id", true),
-            bool("statement_day_included"), long("limit_ratio_e8", true)
+            bool("statement_day_included"), long("limit_ratio_e8", true),
+            long("temp_limit_delta_minor", true), long("temp_limit_end_epoch_day", true)
         ), "account_id"),
         PortableTable("data/operation_receipts.jsonl", "operations", listOf(
             text("operation_id"), text("kind"), text("request_fingerprint"), text("result_kind", true),
@@ -280,7 +282,8 @@ internal object BackupContract {
         "close_date" to 20, "eodhd_currency" to 20,
         // Older archives restore with the AI tagging bills switched off, the column's default.
         "auto_tag" to 22,
-        "recurring_id" to 24, "recurring_index" to 24
+        "recurring_id" to 24, "recurring_index" to 24,
+        "temp_limit_delta_minor" to 25, "temp_limit_end_epoch_day" to 25
     )
 
     /**

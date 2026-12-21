@@ -723,6 +723,8 @@ internal class ArchiveReader(
                OR (p.limit_source_account_id IS NOT NULL AND source_account.currency_code!=a.currency_code
                    AND p.limit_ratio_e8 IS NULL)
                OR (p.limit_ratio_e8 IS NOT NULL AND (p.limit_ratio_e8<=0 OR p.limit_source_account_id IS NULL))
+               OR ((p.temp_limit_delta_minor IS NULL) != (p.temp_limit_end_epoch_day IS NULL))
+               OR (p.temp_limit_delta_minor IS NOT NULL AND (p.temp_limit_delta_minor<=0 OR p.limit_source_account_id IS NOT NULL))
             LIMIT 1""").use { if (it.moveToFirst()) relationship() }
         db.query("""SELECT 1 FROM credit_account_profiles root
             JOIN credit_account_profiles child ON child.limit_source_account_id=root.account_id
@@ -880,13 +882,15 @@ internal class ArchiveReader(
         if (result == -1L) relationship()
     }
 
-    /** The pages a backup's navigation lists: the wallet arrived with data schema 6, bills with 11. */
+    /** The pages a backup's navigation lists: the wallet arrived with data schema 6, bills with 11, calendar with 25. */
     private fun validateNavigation(order: String, visible: String) {
         val orderValues = order.split(',')
         val all = setOf("ACCOUNTS", "INVESTMENTS", "STATISTICS", "SETTINGS") +
             (if ("WALLET" in orderValues) setOf("WALLET") else emptySet()) +
-            (if ("BILLS" in orderValues) setOf("BILLS") else emptySet())
+            (if ("BILLS" in orderValues) setOf("BILLS") else emptySet()) +
+            (if ("CALENDAR" in orderValues) setOf("CALENDAR") else emptySet())
         if ("BILLS" in orderValues && "WALLET" !in orderValues) invalid()
+        if ("CALENDAR" in orderValues && "BILLS" !in orderValues) invalid()
         val visibleValues = visible.split(',').filter(String::isNotBlank)
         if (orderValues.toSet() != all || orderValues.size != all.size ||
             visibleValues.any { it !in all } || visibleValues.toSet().size != visibleValues.size ||

@@ -3,6 +3,8 @@
     <string name="nav_accounts">Accounts</string>
     <string name="nav_investments">Investments</string>
     <string name="nav_statistics">Statistics</string>
+    <string name="nav_calendar">Calendar</string>
+    <string name="title_reminders">Reminders</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_back">Back</string>
     <string name="nav_edit">Edit</string>

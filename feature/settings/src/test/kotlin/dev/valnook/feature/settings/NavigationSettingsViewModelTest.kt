@@ -21,8 +21,9 @@ class NavigationSettingsViewModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test fun changesStayInTheDraftUntilSavedAndSettingsCannotBeHidden() = runTest(dispatcher) {
-        // Every page but bills on the bar.
-        val repository = Repository(NavigationConfiguration(visible = NavigationItemId.entries.toSet() - NavigationItemId.BILLS))
+        // Every page but bills and calendar on the bar (five total).
+        val repository = Repository(NavigationConfiguration(
+            visible = NavigationItemId.entries.toSet() - NavigationItemId.BILLS - NavigationItemId.CALENDAR))
         val vm = NavigationSettingsViewModel(repository, repository, SavedStateHandle())
         advanceUntilIdle()
         assertFalse(vm.state.value.dirty)
@@ -33,7 +34,7 @@ class NavigationSettingsViewModelTest {
         advanceUntilIdle()
         assertEquals(0, repository.writes)
         assertTrue(vm.state.value.dirty)
-        assertEquals(listOf(NavigationItemId.BILLS, NavigationItemId.ACCOUNTS), vm.state.value.hidden)
+        assertEquals(listOf(NavigationItemId.BILLS, NavigationItemId.CALENDAR, NavigationItemId.ACCOUNTS), vm.state.value.hidden)
         assertTrue(NavigationItemId.SETTINGS in vm.state.value.draft.visible)
 
         vm.save()
@@ -41,7 +42,8 @@ class NavigationSettingsViewModelTest {
         assertEquals(1, repository.writes)
         assertFalse(vm.state.value.dirty)
         assertEquals(listOf(NavigationItemId.STATISTICS, NavigationItemId.WALLET, NavigationItemId.INVESTMENTS,
-            NavigationItemId.SETTINGS, NavigationItemId.BILLS, NavigationItemId.ACCOUNTS), repository.value.value.navigation.order)
+            NavigationItemId.SETTINGS, NavigationItemId.BILLS, NavigationItemId.CALENDAR, NavigationItemId.ACCOUNTS),
+            repository.value.value.navigation.order)
         assertFalse(NavigationItemId.ACCOUNTS in repository.value.value.navigation.visible)
     }
 
@@ -64,7 +66,8 @@ class NavigationSettingsViewModelTest {
         val repository = Repository()
         val vm = NavigationSettingsViewModel(repository, repository, SavedStateHandle())
         advanceUntilIdle()
-        val elsewhere = NavigationConfiguration(visible = NavigationItemId.entries.toSet() - NavigationItemId.WALLET)
+        val elsewhere = NavigationConfiguration(
+            visible = NavigationItemId.entries.toSet() - NavigationItemId.WALLET - NavigationItemId.CALENDAR)
         repository.value.value = repository.value.value.copy(revision = 5, navigation = elsewhere)
         advanceUntilIdle()
         assertEquals(elsewhere, vm.state.value.draft)

@@ -53,6 +53,7 @@ import dev.valnook.feature.deposits.DepositFormMode
 @Serializable data object WalletFaceLibraryKey : NavKey
 @Serializable data object InvestmentsKey : NavKey
 @Serializable data object StatisticsKey : NavKey
+@Serializable data class CalendarKey(val initialEpochDay: Long? = null) : NavKey
 @Serializable data object SettingsKey : NavKey
 @Serializable data object AboutKey : NavKey
 @Serializable data object PrivacyPolicyKey : NavKey
@@ -64,6 +65,8 @@ import dev.valnook.feature.deposits.DepositFormMode
 @Serializable data object HiddenAccountsKey : NavKey
 @Serializable data object HiddenInvestmentsKey : NavKey
 @Serializable data object HiddenStatisticsKey : NavKey
+@Serializable data class HiddenCalendarKey(val initialEpochDay: Long? = null) : NavKey
+@Serializable data object ReminderSettingsKey : NavKey
 @Serializable data object FxSettingsKey : NavKey
 @Serializable data object LanguageSettingsKey : NavKey
 @Serializable data object LedgerTimeZoneSettingsKey : NavKey
@@ -109,7 +112,7 @@ import dev.valnook.feature.deposits.DepositFormMode
 @Serializable data class DepositFormKey(val accountId: Long, val mode: DepositFormMode, val id: Long? = null) : NavKey
 
 internal fun NavKey.isRoot(): Boolean = this == BillsKey || this == AccountsKey || this == InvestmentsKey ||
-    this == StatisticsKey || this == WalletKey || this == SettingsKey
+    this == StatisticsKey || this is CalendarKey || this == WalletKey || this == SettingsKey
 
 internal fun dev.valnook.domain.model.NavigationItemId.rootKey(): NavKey = when (this) {
     dev.valnook.domain.model.NavigationItemId.BILLS -> BillsKey
@@ -117,6 +120,7 @@ internal fun dev.valnook.domain.model.NavigationItemId.rootKey(): NavKey = when 
     dev.valnook.domain.model.NavigationItemId.ACCOUNTS -> AccountsKey
     dev.valnook.domain.model.NavigationItemId.INVESTMENTS -> InvestmentsKey
     dev.valnook.domain.model.NavigationItemId.STATISTICS -> StatisticsKey
+    dev.valnook.domain.model.NavigationItemId.CALENDAR -> CalendarKey()
     dev.valnook.domain.model.NavigationItemId.SETTINGS -> SettingsKey
 }
 
@@ -126,5 +130,6 @@ internal fun dev.valnook.domain.model.NavigationItemId.hiddenKey(): NavKey = whe
     dev.valnook.domain.model.NavigationItemId.ACCOUNTS -> HiddenAccountsKey
     dev.valnook.domain.model.NavigationItemId.INVESTMENTS -> HiddenInvestmentsKey
     dev.valnook.domain.model.NavigationItemId.STATISTICS -> HiddenStatisticsKey
+    dev.valnook.domain.model.NavigationItemId.CALENDAR -> HiddenCalendarKey()
     dev.valnook.domain.model.NavigationItemId.SETTINGS -> SettingsKey
 }

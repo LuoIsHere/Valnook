@@ -20,12 +20,13 @@ data class Instrument(val id: Long, val name: String, val symbol: String, val ty
 data class FxRate(val sourceCurrency: Currency, val targetCurrency: Currency, val rate: BigDecimal)
 enum class AppLanguage { SYSTEM, ZH_HANS, ENGLISH }
 enum class GainLossColorScheme { GREEN_GAIN, RED_GAIN }
-enum class NavigationItemId { BILLS, ACCOUNTS, WALLET, INVESTMENTS, STATISTICS, SETTINGS }
+enum class NavigationItemId { BILLS, ACCOUNTS, WALLET, INVESTMENTS, STATISTICS, CALENDAR, SETTINGS }
 
 data class NavigationConfiguration(
     val order: List<NavigationItemId> = NavigationItemId.entries,
-    /** A new install leaves statistics off the bar to make room for bills; it stays a tap away in settings. */
-    val visible: Set<NavigationItemId> = NavigationItemId.entries.toSet() - NavigationItemId.STATISTICS
+    /** A new install leaves statistics and calendar off the bar so five pages fit; both stay a tap away in settings. */
+    val visible: Set<NavigationItemId> =
+        NavigationItemId.entries.toSet() - NavigationItemId.STATISTICS - NavigationItemId.CALENDAR
 ) {
     init {
         require(order.size == NavigationItemId.entries.size && order.toSet() == NavigationItemId.entries.toSet())
@@ -59,6 +60,16 @@ data class NavigationConfiguration(
                 order.add(0, NavigationItemId.BILLS)
                 visible.add(NavigationItemId.BILLS)
                 if (visible.size > MAX_VISIBLE) visible.remove(NavigationItemId.STATISTICS)
+            }
+            if (NavigationItemId.CALENDAR !in order) {
+                val statsIndex = order.indexOf(NavigationItemId.STATISTICS)
+                val settingsIndex = order.indexOf(NavigationItemId.SETTINGS)
+                val insertAt = when {
+                    statsIndex >= 0 -> statsIndex + 1
+                    settingsIndex >= 0 -> settingsIndex
+                    else -> order.size
+                }
+                order.add(insertAt, NavigationItemId.CALENDAR)
             }
             NavigationItemId.entries.filterNot(order::contains).forEach(order::add)
             visible.add(NavigationItemId.SETTINGS)
