@@ -62,7 +62,9 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
     val flip:(()->Unit)?=null,val flipped:Boolean=false,val flipLoading:Boolean=false,
     /** False once the card starts returning, so the navigation bar comes back with it rather than after it. */
     val navigationHidden:Boolean=detail,
-    val canAdd:Boolean=true)
+    val canAdd:Boolean=true,
+    /** Visual detail state used by the top bar, false as soon as the card begins returning. */
+    val showingDetail:Boolean=navigationHidden)
 
 @Composable fun WalletScreen(vm:WalletViewModel,onToolbar:(WalletToolbar?)->Unit,
     onEntry:(Long,Long,Long)->Unit,onBalance:(Long,Long)->Unit,cashSlots:WalletCashSlots,
@@ -113,8 +115,9 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
     var collapsedTitle by remember { mutableStateOf<String?>(null) }
     val title=stringResource(R.string.wallet_wallet)
     val current=cards?.firstOrNull{it.id==selected}
-    val toolbarTitle=if(selected!=null) collapsedTitle?:current?.name?:title else title
-    val scrolled=if(selected==null||returning)overviewScrolled else detailScrolled
+    val showingDetail=selected!=null&&!returning
+    val toolbarTitle=if(showingDetail) collapsedTitle?:current?.name?:title else title
+    val scrolled=if(!showingDetail)overviewScrolled else detailScrolled
     val latestReturn by rememberUpdatedState(returnToOverview)
     DisposableEffect(vm,toolbarTitle,selected,current?.revision,cards?.size,busy,scrolled,returning,preparingReturn,motion.ready,
         privateState.editing,privateState.loading,privateState.desiredBack) {
@@ -122,7 +125,7 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
             {privateScope.launch { privateState.front();vm.currentCard?.let{vm.edit(it)} }},{deleting=vm.selected.value},
             !busy&&!returning&&!preparingReturn&&motion.ready&&!privateState.editing,scrolled,
             if(privateState.available)privateState::flip else null,privateState.desiredBack,privateState.loading,
-            selected!=null&&!returning,canAdd=(cards?.size?:0)<WalletRules.MAX_CARDS))
+            showingDetail,canAdd=(cards?.size?:0)<WalletRules.MAX_CARDS,showingDetail=showingDetail))
         onDispose{onToolbar(null)}
     }
     BackHandler(selected!=null && draft==null&&!privateState.editing){returnToOverview()}

@@ -935,6 +935,34 @@ class WalletUiTest {
         // A tap during the return must not leave Wallet.
         rule.onNodeWithTag("wallet-stack").assertExists()
     }
+    @Test fun toolbar_title_returns_with_the_card_detail() {
+        val id = card("Sync title card")
+        val overviewTitle = rule.activity.getString(R.string.nav_wallet)
+        root()
+        rule.onNodeWithTag("nav-wallet").performClick()
+        rule.waitUntil(10000) { rule.onAllNodesWithTag("wallet-stack").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("wallet-card-$id", useUnmergedTree = true).performClick()
+        rule.waitUntil(10000) { rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("wallet-title").assertTextContains("Sync title card", substring = true)
+
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.nav_back)).performClick()
+            repeat(5) { rule.mainClock.advanceTimeByFrame() }
+            // The overview title enters right away while the detail card is still returning.
+            rule.onNodeWithTag("wallet-detail").assertExists()
+            rule.onNodeWithTag("wallet-title").assertTextContains(overviewTitle, substring = true)
+            rule.onNodeWithTag("nav-settings").performClick()
+            rule.mainClock.advanceTimeBy(1500)
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitUntil(10000) { rule.onAllNodesWithTag("wallet-detail").fetchSemanticsNodes().isEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("wallet-title").assertTextContains(overviewTitle, substring = true)
+        rule.onNodeWithTag("wallet-stack").assertExists()
+    }
     @Test fun detail_panel_covers_the_card_with_its_rounded_top_and_no_square_shadow() {
         // One strong colour tells any card pixel from the page at a glance.
         val id=runBlocking{

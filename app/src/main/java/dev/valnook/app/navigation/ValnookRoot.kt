@@ -2,8 +2,11 @@ package dev.valnook.app.navigation
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -111,6 +114,7 @@ import dev.valnook.designsystem.MotionSprings
 import dev.valnook.designsystem.NoticeTone
 import dev.valnook.designsystem.rememberGlassBackdrop
 import dev.valnook.designsystem.rememberPageHeaderBackground
+import dev.valnook.designsystem.rememberReducedMotion
 import dev.valnook.domain.ai.AiFeatures
 import dev.valnook.domain.cloud.CloudBackupError
 import dev.valnook.domain.cloud.CloudBackupRuntimeState
@@ -392,6 +396,8 @@ private fun SessionRoot(
     val walletCurrent = current == WalletKey || current == HiddenWalletKey
     val walletDetail = walletCurrent && walletToolbar?.detail == true
     val walletNavigationHidden = walletCurrent && walletToolbar?.navigationHidden == true
+    val walletShowingDetail = walletCurrent && walletToolbar?.showingDetail == true
+    val reducedMotion = rememberReducedMotion()
     val title = rootTitle(current, walletToolbar?.title, accountName,
         { id -> selectedInstrument?.takeIf { it.id == id }?.name }, { id -> selectedCash?.takeIf { it.id == id }?.name },
         toolbars.aiChat?.title)
@@ -519,11 +525,21 @@ private fun SessionRoot(
                         }
                         // Both titles stay centred while the box eases between their heights, so a one-line title
                         // replacing a two-line one neither starts high nor drops once the old one has gone.
-                        if(walletCurrent) AnimatedContent(title,Modifier.weight(1f).testTag("wallet-title"),
-                            transitionSpec={ (fadeIn(tween(160)) togetherWith fadeOut(tween(160)))
-                                .using(SizeTransform(clip=false){ _, _ -> tween(160) }) },
-                            contentAlignment=Alignment.CenterStart,label="wallet-title") { value ->
-                            Text(value,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        if (walletCurrent) AnimatedContent(walletShowingDetail to title,
+                            Modifier.weight(1f).testTag("wallet-title"),
+                            transitionSpec = {
+                                when {
+                                    reducedMotion -> (EnterTransition.None togetherWith ExitTransition.None)
+                                        .using(SizeTransform(clip = false) { _, _ -> snap() })
+                                    initialState.first != targetState.first ->
+                                        NavigationMotion.walletTitle(entering = targetState.first)
+                                            .using(NavigationMotion.walletTitleSize(entering = targetState.first))
+                                    else -> (fadeIn(tween(160)) togetherWith fadeOut(tween(160)))
+                                        .using(SizeTransform(clip = false) { _, _ -> tween(160) })
+                                }
+                            },
+                            contentAlignment = Alignment.CenterStart, label = "wallet-title") { (_, value) ->
+                            Text(value, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         } else Text(title, Modifier.weight(1f).padding(end =
                             with(density) { (titleReserves[current] ?: 0).toDp() }), maxLines = 2,
                             overflow = TextOverflow.Ellipsis)
@@ -533,12 +549,23 @@ private fun SessionRoot(
                         style = MaterialTheme.typography.bodySmall)
                 }
             }, colors = barColors, expandedHeight = barHeight, navigationIcon = {
-                if (walletDetail) BackButton(stringResource(R.string.nav_back), { walletToolbar?.back?.invoke() })
-                else if (!current.isRoot()) BackButton(stringResource(R.string.nav_back), toolbarBack)
+                if (walletCurrent && current.isRoot()) {
+                    AnimatedVisibility(
+                        visible = walletShowingDetail,
+                        enter = if (reducedMotion) EnterTransition.None else NavigationMotion.walletBackEnter(),
+                        exit = if (reducedMotion) ExitTransition.None else NavigationMotion.walletBackExit(),
+                        label = "wallet-back",
+                    ) {
+                        BackButton(stringResource(R.string.nav_back), { walletToolbar?.back?.invoke() })
+                    }
+                } else if (!current.isRoot()) {
+                    BackButton(stringResource(R.string.nav_back),
+                        { if (walletDetail) walletToolbar?.back?.invoke() else toolbarBack() })
+                }
             }, actions = {
-                RootTopBarActions(current, walletDetail, walletToolbar, navigationToolbar, fxToolbar, toolbars, open,
+                RootTopBarActions(current, walletShowingDetail, walletToolbar, navigationToolbar, fxToolbar, toolbars, open,
                     onDeleteAccount = { account, cash -> deleteTarget = account to cash },
-                    onDeleteInstrument = { instrumentDeleteTarget = it })
+                    onDeleteInstrument = { instrumentDeleteTarget = it }, reducedMotion = reducedMotion)
             }, scrollBehavior = toolbarScrollBehavior)
             }
         }) { padding ->

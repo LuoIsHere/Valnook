@@ -1,11 +1,17 @@
 package dev.valnook.app.navigation
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -121,9 +127,10 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
  * sub-account or an instrument asks the root, which shows the confirmation and leaves the pages about it.
  */
 @Composable
-internal fun RootTopBarActions(current: NavKey, walletDetail: Boolean, wallet: WalletToolbar?,
+internal fun RootTopBarActions(current: NavKey, walletShowingDetail: Boolean, wallet: WalletToolbar?,
     navigation: NavigationToolbarState?, fx: FxToolbarState?, toolbars: RootToolbars,
-    open: (NavKey) -> Unit, onDeleteAccount: (accountId: Long, cashId: Long?) -> Unit, onDeleteInstrument: (Long) -> Unit) {
+    open: (NavKey) -> Unit, onDeleteAccount: (accountId: Long, cashId: Long?) -> Unit,
+    onDeleteInstrument: (Long) -> Unit, reducedMotion: Boolean = false) {
     val addAccountDescription = stringResource(R.string.nav_add_account)
     val instrumentLibraryDescription = stringResource(R.string.nav_instrument_library)
     val accountGroupsDescription = stringResource(dev.valnook.feature.accounts.R.string.account_groups_title)
@@ -178,29 +185,40 @@ internal fun RootTopBarActions(current: NavKey, walletDetail: Boolean, wallet: W
             IconButton({ toolbars.billTags?.add?.invoke() }, Modifier.testTag("bill-add-tag")
                 .semantics { contentDescription = addLabel }) { AddIcon() }
         }
-        WalletKey, HiddenWalletKey -> if (!walletDetail) {
-            val addCardDescription = walletAddLabel()
-            val canAdd = wallet?.canAdd != false
-            IconButton({ wallet?.add?.invoke() }, Modifier.testTag("wallet-add").semantics {
-                contentDescription = addCardDescription
-            }, enabled = canAdd) { AddIcon(enabled = canAdd) }
-        } else {
-            wallet?.flip?.let { flip ->
-                val description=if(wallet?.flipped==true)
-                    walletFlipLabel(false) else walletFlipLabel(true)
-                IconButton(flip,Modifier.testTag("wallet-flip").semantics{contentDescription=description},
-                    enabled=wallet?.enabled==true) {
-                    if(wallet?.flipLoading==true)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)
-                    else WalletFlipIcon()
+        WalletKey, HiddenWalletKey -> AnimatedContent(
+            targetState = walletShowingDetail,
+            transitionSpec = {
+                if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None
+                else NavigationMotion.walletActions(entering = targetState)
+            },
+            contentAlignment = Alignment.CenterEnd,
+            label = "wallet-actions",
+        ) { detail ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!detail) {
+                    val addCardDescription = walletAddLabel()
+                    val canAdd = wallet?.canAdd != false
+                    IconButton({ if (wallet?.detail != true) wallet?.add?.invoke() }, Modifier.testTag("wallet-add").semantics {
+                        contentDescription = addCardDescription
+                    }, enabled = canAdd) { AddIcon(enabled = canAdd) }
+                } else {
+                    wallet?.flip?.let { flip ->
+                        val description = if (wallet.flipped) walletFlipLabel(false) else walletFlipLabel(true)
+                        IconButton(flip, Modifier.testTag("wallet-flip").semantics { contentDescription = description },
+                            enabled = wallet.enabled) {
+                            if (wallet.flipLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            else WalletFlipIcon()
+                        }
+                    }
+                    val editLabel = stringResource(R.string.nav_edit)
+                    IconButton({ wallet?.edit?.invoke() },
+                        Modifier.testTag("wallet-edit").semantics { contentDescription = editLabel }, enabled = wallet?.enabled == true) {
+                        EditIcon()
+                    }
+                    DeleteIconButton(stringResource(R.string.wallet_delete_card),
+                        { wallet?.delete?.invoke() }, Modifier.testTag("wallet-delete"), enabled = wallet?.enabled == true)
                 }
             }
-            val editLabel=stringResource(R.string.nav_edit)
-            IconButton({wallet?.edit?.invoke()},
-                Modifier.testTag("wallet-edit").semantics {contentDescription=editLabel},enabled=wallet?.enabled==true) {
-                EditIcon()
-            }
-            DeleteIconButton(stringResource(R.string.wallet_delete_card),
-                {wallet?.delete?.invoke()},Modifier.testTag("wallet-delete"),enabled=wallet?.enabled==true)
         }
         NavigationSettingsKey -> NavigationSettingsActions(navigation)
         FxSettingsKey -> FxSettingsActions(fx)
