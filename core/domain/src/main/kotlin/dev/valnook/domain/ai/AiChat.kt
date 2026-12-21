@@ -47,9 +47,18 @@ data class AiBillDraft(
     val accountAmountMinor: Long? = null,
     /** Tags from the list the request sent, at most [dev.valnook.domain.model.BillTagRules.MAX_PER_BILL]. */
     val tagIds: List<Long> = emptyList(),
+    /** Candidate sub-accounts when the user named a group or ambiguous account and the model could not pick one. */
+    val accountCandidates: List<Long> = emptyList(),
+    /** Candidate receiving sub-accounts for an ambiguous transfer destination. */
+    val toAccountCandidates: List<Long> = emptyList(),
 ) {
     /** An amount was given, paid or (for a transfer between currencies) received. */
     val hasAmount: Boolean get() = amountMinor != null || toAmountMinor != null
+
+    /** Whether at least one side has multiple candidate accounts waiting for the user to pick. */
+    val needsAccountPick: Boolean
+        get() = (cashAccountId == null && accountCandidates.size >= 2) ||
+            (type == BillType.TRANSFER && toCashAccountId == null && toAccountCandidates.size >= 2)
 }
 
 enum class AiDraftState {
@@ -277,6 +286,8 @@ interface AiAssistant {
     suspend fun setKeepImages(cardId: Long, keep: Boolean)
     /** A waiting card's tags are now [tagIds]; a card that is not waiting stays as it is. */
     suspend fun setDraftTags(cardId: Long, tagIds: List<Long>)
+    /** Sets a waiting card's chosen accounts; a card that is not waiting stays as it is. */
+    suspend fun setDraftAccounts(cardId: Long, cashAccountId: Long?, toCashAccountId: Long?) {}
     /**
      * A saved card's bill as it is now, edited since perhaps: the card shows [draft] and, unless null, [images].
      * Cards that are not saved stay as they are.

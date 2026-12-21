@@ -155,4 +155,21 @@ class AiConversationsTest {
             AiQueryGroup.TAG, tags = listOf(AiQueryTag(5, "Trip")))
         assertEquals(call, AiConversations.decodeQuery(AiConversations.encodeQuery(call)))
     }
+
+    @Test fun account_candidates_survive_storing_and_appear_in_waiting_draft_status() {
+        val draft = AiBillDraft(BillType.TRANSFER, 500, "CNY", occurredAt = LocalDateTime.of(2026, 11, 1, 9, 0),
+            accountCandidates = listOf(12L, 13L), toAccountCandidates = listOf(21L, 22L))
+        assertEquals(draft, AiConversations.decodeDraft(AiConversations.encodeDraft(draft)))
+        // Legacy JSON without candidate keys decodes cleanly with empty lists.
+        val legacy = AiConversations.encodeDraft(draft.copy(accountCandidates = emptyList(), toAccountCandidates = emptyList()))
+        assertFalse(legacy.contains("account_candidates"))
+        val decodedLegacy = AiConversations.decodeDraft(legacy)!!
+        assertEquals(emptyList<Long>(), decodedLegacy.accountCandidates)
+        assertEquals(emptyList<Long>(), decodedLegacy.toAccountCandidates)
+
+        val waiting = draft(1, "d1", "PENDING").copy(payload = AiConversations.encodeDraft(draft))
+        val status = AiConversations.status(listOf(waiting))
+        assertTrue(status, status.contains("account: unpicked (candidates: 12, 13);"))
+        assertTrue(status, status.contains("to_account: unpicked (candidates: 21, 22);"))
+    }
 }

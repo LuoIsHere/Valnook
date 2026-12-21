@@ -75,15 +75,20 @@ class AiDraftReader(
             else -> BillType.EXPENSE
         }
         val label = text(item, "draft_id")?.takeIf { it.isNotBlank() }
-        val accountId = id(item, "account_id")?.takeIf { it in sentAccounts }
-        val toAccountId = id(item, "to_account_id")?.takeIf { it in sentAccounts && it != accountId }
+        val rawAccountId = id(item, "account_id")?.takeIf { it in sentAccounts }
+        val (accountId, fromCandidates) = resolveAccount(rawAccountId, accountIds(item, "account_candidates"))
+        val rawToAccountId = id(item, "to_account_id")?.takeIf { it in sentAccounts && it != accountId }
+        val (toAccountId, toCandidates) = resolveAccount(rawToAccountId,
+            accountIds(item, "to_account_candidates").filter { it != accountId })
         val time = time(item, flags)
         val note = text(item, "note")?.trim()?.take(BillRules.MAX_NOTE_LENGTH).orEmpty()
         val counterparty = text(item, "counterparty")?.let(BillRules::counterpartyOrTruncated).orEmpty()
         val tags = tags(item)
 
         if (type == BillType.TRANSFER) {
-            if (accountId == null && toAccountId == null) flags += AiDraftFlag.ACCOUNT
+            if (fromCandidates.size >= 2 || toCandidates.size >= 2 || (accountId == null && toAccountId == null)) {
+                flags += AiDraftFlag.ACCOUNT
+            }
             // A transfer is counted in the currency of the account it leaves, or of the one it reaches from outside.
             val currency = (accountId ?: toAccountId)?.let { knownAccounts[it]?.currencyCode }
                 ?: currency(text(item, "currency")) ?: baseCurrency ?: DEFAULT_CURRENCY
@@ -95,7 +100,8 @@ class AiDraftReader(
                 val received = amount(item, "amount", said).takeIf { it != null && it > 0 }
                 if (received == null) flags += AiDraftFlag.AMOUNT
                 return label to AiBillDraft(type, null, currency, 0, null, null, accountId, toAccountId, time, note,
-                    counterparty, false, flags, toAmountMinor = received, rate = rate(item), tagIds = tags)
+                    counterparty, false, flags, toAmountMinor = received, rate = rate(item), tagIds = tags,
+                    accountCandidates = fromCandidates, toAccountCandidates = toCandidates)
             }
             val amount = amount(item, "amount", currency).takeIf { it != null && it > 0 }
             if (amount == null) flags += AiDraftFlag.AMOUNT
@@ -103,17 +109,23 @@ class AiDraftReader(
             val received = if (crossing && amount != null) amount(item, "account_amount", toCurrency!!)?.takeIf { it > 0 } else null
             return label to AiBillDraft(type, amount, currency, 0, null, null, accountId, toAccountId, time, note,
                 counterparty, false, flags, toAmountMinor = received,
-                rate = if (crossing && received == null) rate(item) else null, tagIds = tags)
+                rate = if (crossing && received == null) rate(item) else null, tagIds = tags,
+                accountCandidates = fromCandidates, toAccountCandidates = toCandidates)
         }
 
         val kind = if (type == BillType.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
         val (category, sub) = category(item, kind) ?: run { flags += AiDraftFlag.CATEGORY; defaultCategory(kind) }
-        val account = accountId ?: run {
-            if (id(item, "account_id") != null) flags += AiDraftFlag.ACCOUNT
-            // As in the bill form: a subcategory's own last account, or a top-level category's.
-            (if (sub == null) remembered(category) else remembered(sub))
-                ?: settings.defaultCashAccountId?.takeIf { it in knownAccounts }
-                ?.also { flags += AiDraftFlag.ACCOUNT }
+        val account = when {
+            accountId != null -> accountId
+            // Never auto-fallback when multiple candidate accounts remain ambiguous.
+            fromCandidates.size >= 2 -> { flags += AiDraftFlag.ACCOUNT; null }
+            else -> {
+                if (id(item, "account_id") != null) flags += AiDraftFlag.ACCOUNT
+                // As in the bill form: a subcategory's own last account, or a top-level category's.
+                (if (sub == null) remembered(category) else remembered(sub))
+                    ?: settings.defaultCashAccountId?.takeIf { it in knownAccounts }
+                    ?.also { flags += AiDraftFlag.ACCOUNT }
+            }
         }
         val said = currency(text(item, "currency"))
         if (said == null && currencyExpected) flags += AiDraftFlag.CURRENCY
@@ -128,7 +140,33 @@ class AiDraftReader(
         val charged = if (crossing && amount != null) amount(item, "account_amount", accountCurrency!!)?.takeIf { it > 0 } else null
         return label to AiBillDraft(type, amount, currency, discount, category, sub, account, null, time, note,
             counterparty, reimbursable, flags, rate = if (crossing && charged == null) rate(item) else null,
-            accountAmountMinor = charged, tagIds = tags)
+            accountAmountMinor = charged, tagIds = tags, accountCandidates = fromCandidates)
+    }
+
+    /** Adopts a valid explicit id, promotes a lone candidate, or retains 2..6 candidates for user selection. */
+    private fun resolveAccount(explicit: Long?, candidates: List<Long>): Pair<Long?, List<Long>> = when {
+        explicit != null -> explicit to emptyList()
+        candidates.size == 1 -> candidates.single() to emptyList()
+        candidates.size >= 2 -> null to candidates
+        else -> null to emptyList()
+    }
+
+    /** Candidate account ids as models send them, filtered to sent accounts, deduplicated, and capped. */
+    private fun accountIds(item: JsonObject, key: String): List<Long> = parseIdList(item[key])
+        .filter { it in sentAccounts }.distinct().take(MAX_ACCOUNT_CANDIDATES)
+
+    private fun parseIdList(raw: JsonElement?): List<Long> {
+        val values = when (raw) {
+            is JsonArray -> raw
+            is JsonPrimitive -> runCatching { AiJson.format.parseToJsonElement(raw.content) }.getOrNull() as? JsonArray
+                ?: JsonArray(listOf(raw))
+            else -> return emptyList()
+        }
+        return values.mapNotNull { element ->
+            (element as? JsonPrimitive)?.contentOrNull?.trim()?.let {
+                it.toLongOrNull() ?: it.toDoubleOrNull()?.takeIf { d -> d % 1.0 == 0.0 }?.toLong()
+            }
+        }
     }
 
     /** tag_ids as models send them (numbers, numbers as text, or the array as a string), kept to the listed tags. */
@@ -219,6 +257,7 @@ class AiDraftReader(
 
     private companion object {
         const val DEFAULT_CURRENCY = "CNY"
+        const val MAX_ACCOUNT_CANDIDATES = 6
         /** Far above any real bill, so a stray number never overflows the arithmetic after it. */
         val MAX_MINOR: Long = BigDecimal("1e15").toLong()
         val MAX_RATE: BigDecimal = BigDecimal("1e9")

@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import dev.valnook.data.database.ValnookDatabase
 import dev.valnook.domain.ai.*
 import dev.valnook.domain.model.BillImage
+import dev.valnook.domain.model.BillType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -417,6 +418,18 @@ class RoomAiAssistant(
         if (card.state != AiDraftState.PENDING.name) return
         val draft = AiConversations.decodeDraft(card.payload) ?: return
         dao.setDraftContent(cardId, AiConversations.encodeDraft(draft.copy(tagIds = tagIds.distinct())), card.images)
+    }
+
+    override suspend fun setDraftAccounts(cardId: Long, cashAccountId: Long?, toCashAccountId: Long?) {
+        val card = dao.draft(cardId) ?: return
+        if (card.state != AiDraftState.PENDING.name) return
+        val draft = AiConversations.decodeDraft(card.payload) ?: return
+        if (draft.type == BillType.TRANSFER && cashAccountId != null && cashAccountId == toCashAccountId) return
+        val updatedBase = draft.copy(cashAccountId = cashAccountId, toCashAccountId = toCashAccountId)
+        val flags = if (updatedBase.needsAccountPick) updatedBase.flags + AiDraftFlag.ACCOUNT
+            else updatedBase.flags - AiDraftFlag.ACCOUNT
+        val updated = updatedBase.copy(flags = flags)
+        dao.setDraftContent(cardId, AiConversations.encodeDraft(updated), card.images)
     }
 
     override suspend fun matchBill(cardId: Long, draft: AiBillDraft, images: List<BillImage>?) {

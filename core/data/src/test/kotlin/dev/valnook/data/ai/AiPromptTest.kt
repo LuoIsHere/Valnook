@@ -33,11 +33,26 @@ class AiPromptTest {
     }
 
     @Test fun every_shown_account_goes_with_favourites_marked_frequent() {
-        assertEquals("Accounts (id name currency type, then \"frequent\" for the user's frequently used ones). " +
-            "A name is \"account · sub-account\", or just the account when the sub-account has no name of its own:\n" +
+        assertEquals("Accounts (grouped under \"Group: <group>\" when the user put them in a custom group; " +
+            "each line is id name currency type, then \"frequent\" for frequently used ones. " +
+            "A name is \"account · sub-account\", or just the account when the sub-account has no name of its own):\n" +
             "4 Synthetic Bank · Savings CNY cash frequent\n9 Synthetic Bank · Card USD credit", AiPrompt.accountList(accounts))
         assertEquals("Accounts: none.", AiPrompt.accountList(emptyList()))
         assertEquals("Accounts: none.", AiPrompt.accountList(accounts.filter { it.hidden }))
+    }
+
+    @Test fun custom_account_groups_are_grouped_by_id_in_caller_order() {
+        val grouped = listOf(
+            AiAccountChoice(10, "Wallet", "CNY", true),
+            AiAccountChoice(12, "Card A · CNY", "CNY", true, groupId = 2L, groupName = "Bank Alpha"),
+            AiAccountChoice(13, "Card B · USD", "USD", false, credit = true, groupId = 2L, groupName = "Bank Alpha"),
+            AiAccountChoice(14, "Card C", "CNY", false, groupId = 3L, groupName = "Bank Alpha"),
+            AiAccountChoice(15, "Hidden", "CNY", false, hidden = true, groupId = 4L, groupName = "Empty Group"),
+        )
+        val text = AiPrompt.accountList(grouped)
+        assertTrue(text.contains("\n10 Wallet CNY cash frequent\nGroup: Bank Alpha\n  12 Card A · CNY CNY cash frequent\n" +
+            "  13 Card B · USD USD credit\nGroup: Bank Alpha\n  14 Card C CNY cash"))
+        assertFalse(text.contains("Empty Group"))
     }
 
     @Test fun a_long_list_keeps_the_favourites_then_the_most_recently_used() {
@@ -75,16 +90,18 @@ class AiPromptTest {
         assertNull(AiPrompt.personal(AiSettings()))
     }
 
-    @Test fun accounts_are_matched_by_both_parts_of_their_names() {
+    @Test fun accounts_are_matched_by_group_and_both_parts_of_their_names() {
         val rules = AiPrompt.fixedRules(AiSettings(), english = true)
-        assertTrue(rules.contains("Rules v14:"))
-        assertTrue(rules.contains("compare their words with both parts of each name"))
-        assertTrue(rules.contains("several sub-accounts of one account, pick the one in the currency paid, then one marked frequent"))
-        assertTrue(rules.contains("tell them apart by the account part, then prefer frequent"))
-        assertTrue(rules.contains("If still unsure, leave it out"))
-        // Questions cover a whole account by listing its sub-accounts.
+        assertTrue(rules.contains("Rules v15:"))
+        assertTrue(rules.contains("custom Group name"))
+        assertTrue(rules.contains("account_candidates"))
+        assertTrue(rules.contains("to_account_candidates"))
+        val tool = AiPrompt.billTool.toString()
+        assertTrue(tool.contains("account_candidates"))
+        assertTrue(tool.contains("to_account_candidates"))
+        // Questions cover a whole account or account group by listing its sub-accounts.
         val queries = AiPrompt.fixedRules(AiSettings(query = true), english = true, queries = true)
-        assertTrue(queries.contains("give all its sub-accounts in account_ids"))
+        assertTrue(queries.contains("account or account group"))
         assertTrue(queries.contains("call query_bills with the card in account_ids"))
         assertFalse(queries.contains("card's account_id"))
     }
@@ -238,6 +255,6 @@ class AiPromptTest {
         val none = request(AiSettings(query = true), emptyList(), queries = true)
         assertFalse(none.contains("TAG"))
         assertFalse(none.contains("\"tags\""))
-        assertEquals(AiPrompt.RULES_VERSION, 14)
+        assertEquals(15, AiPrompt.RULES_VERSION)
     }
 }

@@ -242,4 +242,47 @@ class AiDraftReaderTest {
         assertEquals(emptyList<Long>(), tagged("""{"amount":"8","tag_ids":[3]}""", emptySet()))
         assertEquals(emptyList<Long>(), one("""{"amount":"8","tag_ids":[3]}""").tagIds)
     }
+
+    @Test fun account_candidates_block_fallback_and_filter_invalid_ids() {
+        val extra = (10L..16L).map { AiAccountChoice(it, "Card $it", "CNY", false) }
+        val pool = all + extra
+        val sentPool = AiPrompt.sentAccounts(pool)
+        val r = AiDraftReader(AiSettings(defaultCashAccountId = 9), categories, sentPool, pool, now, "CNY")
+        // Multiple candidates keep cashAccountId null, skip category/default fallback, and flag ACCOUNT.
+        val ambiguous = r.read("""{"bills":[{"type":"EXPENSE","amount":"10","category_id":1,"sub_category_id":11,
+            "account_candidates":[7,8,9,9,10,11,12,13,14,99]}]}""").drafts.single().second
+        assertNull(ambiguous.cashAccountId)
+        assertEquals(listOf(7L, 9L, 10L, 11L, 12L, 13L), ambiguous.accountCandidates)
+        assertTrue(AiDraftFlag.ACCOUNT in ambiguous.flags)
+        assertTrue(ambiguous.needsAccountPick)
+
+        // Single valid candidate after filtering is adopted directly.
+        val lone = r.read("""{"bills":[{"type":"EXPENSE","amount":"10","account_candidates":[8,7,99]}]}""").drafts.single().second
+        assertEquals(7L, lone.cashAccountId)
+        assertEquals(emptyList<Long>(), lone.accountCandidates)
+        assertFalse(lone.needsAccountPick)
+
+        // Valid explicit account_id clears candidates.
+        val explicit = r.read("""{"bills":[{"type":"EXPENSE","amount":"10","account_id":7,"account_candidates":[9,10]}]}""")
+            .drafts.single().second
+        assertEquals(7L, explicit.cashAccountId)
+        assertEquals(emptyList<Long>(), explicit.accountCandidates)
+
+        // Transfers support candidates on both sides and exclude an explicit source from destination candidates.
+        val transfer = r.read("""{"bills":[{"type":"TRANSFER","amount":"50",
+            "account_candidates":[7,9],"to_account_candidates":[10,11]}]}""").drafts.single().second
+        assertNull(transfer.cashAccountId)
+        assertNull(transfer.toCashAccountId)
+        assertEquals(listOf(7L, 9L), transfer.accountCandidates)
+        assertEquals(listOf(10L, 11L), transfer.toAccountCandidates)
+        assertTrue(AiDraftFlag.ACCOUNT in transfer.flags)
+        assertTrue(transfer.needsAccountPick)
+
+        val fixedFrom = r.read("""{"bills":[{"type":"TRANSFER","amount":"50",
+            "account_id":7,"to_account_candidates":[7,10]}]}""").drafts.single().second
+        assertEquals(7L, fixedFrom.cashAccountId)
+        assertEquals(10L, fixedFrom.toCashAccountId)
+        assertEquals(emptyList<Long>(), fixedFrom.toAccountCandidates)
+        assertFalse(fixedFrom.needsAccountPick)
+    }
 }

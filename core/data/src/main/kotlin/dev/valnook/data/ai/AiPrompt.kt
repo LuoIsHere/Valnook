@@ -3,6 +3,7 @@ package dev.valnook.data.ai
 import dev.valnook.domain.ai.AiAccountChoice
 import dev.valnook.domain.ai.AiRules
 import dev.valnook.domain.ai.AiSettings
+import dev.valnook.domain.model.AccountGroup
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillTag
@@ -30,7 +31,7 @@ data class AiTagOffer(val sent: List<BillTag> = emptyList(), val queries: Boolea
 
 object AiPrompt {
     /** Raised whenever the fixed rules change. */
-    const val RULES_VERSION = 14
+    const val RULES_VERSION = 15
 
     /** The most accounts a request lists; past it the frequent and the most recently used are kept. */
     const val ACCOUNT_LIMIT = 100
@@ -82,7 +83,14 @@ object AiPrompt {
                     "category_id" to prop("integer", null),
                     "sub_category_id" to prop("integer", null),
                     "account_id" to prop("integer", null),
+                    "account_candidates" to JsonObject(mapOf("type" to JsonPrimitive("array"),
+                        "items" to prop("integer", null),
+                        "description" to JsonPrimitive("Candidate account ids when a group or name fits several accounts " +
+                            "and none can be chosen uniquely"))),
                     "to_account_id" to prop("integer", "Transfer destination"),
+                    "to_account_candidates" to JsonObject(mapOf("type" to JsonPrimitive("array"),
+                        "items" to prop("integer", null),
+                        "description" to JsonPrimitive("Candidate transfer destination ids when several fit"))),
                     "occurred_at" to prop("string", "Local YYYY-MM-DDTHH:MM, or YYYY-MM-DD without a time"),
                     "note" to prop("string", null),
                     "counterparty" to prop("string", "Who pays back, or the other side of a transfer"),
@@ -187,7 +195,16 @@ object AiPrompt {
         "- When someone pays back only part of an expense (sharing a bill, paying for others), make two drafts: the user's own share, not reimbursable, and the part to be paid back, reimbursable, with counterparty set. Work the shares out from what the user says, such as an equal split. When all of it is paid back, make one reimbursable draft.",
         "- currency: the ISO code of what was paid, only when the user says or shows it; otherwise leave it out and the account's currency is used. Each account's currency is listed below.",
         "- In screenshots, receipts and shared text, set currency on every bill from what is shown: symbols, codes and words (¥, 元, RMB -> CNY, but 円 or a Japanese context -> JPY; CNH only when it says CNH or offshore RMB (离岸人民币); $ -> USD unless written HK$, S$, NT$, A$, C$ or MOP$; €, £, ₩, ฿ and the like by their currency). Leave it out only when nothing there shows a currency.",
-        "- account_id: the account the user says paid or received, among all accounts listed below. They may name the account, the sub-account, both, a currency or a card's last digits, so compare their words with both parts of each name. When the words fit several sub-accounts of one account, pick the one in the currency paid, then one marked frequent. When a sub-account name is under several accounts, tell them apart by the account part, then prefer frequent. When they do not say which, leave it out unless the message clearly points to one (a card's last digits, a payment app). If still unsure, leave it out and the user picks. Paying in another currency than the account's is fine; the app converts at its own rates.",
+        "- account_id: the account the user says paid or received, among all accounts listed below. " +
+            "Match their words against the custom Group name, main account name, sub-account name, currency, " +
+            "type (credit/cash), and card last digits. When several sub-accounts match, narrow in order by: " +
+            "currency paid, account type (credit vs cash), card name or last digits, then a single frequent marker. " +
+            "If exactly one matches, set account_id. If 2 or more genuinely ambiguous accounts still remain " +
+            "(for example two cards of the same currency in one group with no unique frequent marker), " +
+            "leave account_id out, put 2 to 6 candidate ids in account_candidates, and briefly ask the user to choose " +
+            "on the draft card. For transfers, apply the same rule to to_account_id and to_account_candidates. " +
+            "Only when the user names no account, group, card or payment method at all, leave both account_id and " +
+            "account_candidates out. Paying in another currency than the account's is fine; the app converts at its own rates.",
         "- When the user gives an exchange rate, set rate (1 unit of currency = rate units of the account's currency; for a transfer, of to_account_id's). When they say what the account was actually charged or credited in its own currency, set account_amount; for a transfer, account_amount is what arrived. Never look up or guess a rate, and do not put it in note.",
         "- A transfer's amount is what left account_id, in its currency; if the user only says what arrived in to_account_id's currency, give that amount with that currency.",
         "- Do not record a refund of a purchase or money paid back for an expense, and do not make a draft for the purchase they belong to, which is usually recorded already: tell the user to open that bill in the app to record the refund or the payment back. Money coming back from savings, investments or loans is not a refund: record it, such as a transfer into the account.",
@@ -205,7 +222,11 @@ object AiPrompt {
         if (balances) null else "- Never give investment or financial advice.",
         *(if (queries) arrayOf(
             "- To answer questions about the user's own spending or income, call query_summary or query_bills; never guess numbers or work out ones the results do not give. Results are in the base currency at each bill's own day's rate, net of refunds, exactly as the app's statistics count them; only expenses and income that count in statistics are included, no transfers.",
-            "- Work out ranges such as \"this month\" or \"last week\" from Now below, and use category and account ids from the lists below. Match account names as for account_id above; to cover a whole account, give all its sub-accounts in account_ids. You may call several queries at once and query again with what you learned, up to ${AiRules.QUERY_STEPS} rounds; then answer from what you have and say plainly what the results cannot tell.",
+            "- Work out ranges such as \"this month\" or \"last week\" from Now below, and use category and account ids " +
+                "from the lists below. Match account names and custom Group names as for account_id above; to cover a " +
+                "whole account or account group, give all its matching sub-accounts in account_ids. You may call several " +
+                "queries at once and query again with what you learned, up to ${AiRules.QUERY_STEPS} rounds; then answer " +
+                "from what you have and say plainly what the results cannot tell.",
             "- For the user's credit card billing cycles (what a cycle spent, refunded or repaid, its dates, statement and due dates), call query_credit_cycles; to list a cycle's bills, call query_bills with the card in account_ids and the cycle's dates. It lists only the card's expenses and income counted in statistics, in the base currency and net of refunds, without transfers or repayments, so they need not add up to the cycle's amounts.",
             "- To answer how the user's assets are spread now (by account, asset type or currency), call query_distribution: " +
                 "it gives shares in percent only." + if (balances) "" else " Balances, what a card owes and credit limits can be " +
@@ -291,17 +312,37 @@ object AiPrompt {
     }
 
     /**
-     * The sent accounts: id, name, currency and type only, favourites marked frequent. No balances or numbers. The
-     * header says how a name is made, so the model can match either part of it.
+     * The sent accounts: id, name, currency and type only, favourites marked frequent, grouped under "Group: <name>"
+     * when the user placed them in a custom group. No balances or numbers. Grouping by groupId keeps duplicate group
+     * names distinct while preserving the caller's group order.
      */
     internal fun accountList(accounts: List<AiAccountChoice>): String {
         val sent = sentAccounts(accounts)
         if (sent.isEmpty()) return "Accounts: none."
-        return "Accounts (id name currency type, then \"frequent\" for the user's frequently used ones). " +
-            "A name is \"account · sub-account\", or just the account when the sub-account has no name of its own:\n" +
-            sent.joinToString("\n") {
-                "${it.id} ${it.name} ${it.currencyCode} ${if (it.credit) "credit" else "cash"}" + if (it.favorite) " frequent" else ""
+        val sentIds = sent.map { it.id }.toSet()
+        fun line(account: AiAccountChoice, indent: String = ""): String =
+            "$indent${account.id} ${account.name} ${account.currencyCode} " +
+                "${if (account.credit) "credit" else "cash"}" + if (account.favorite) " frequent" else ""
+        fun isCustomGroup(account: AiAccountChoice) =
+            account.groupId != AccountGroup.DEFAULT_ID && account.groupName.isNotBlank()
+        val ungrouped = sent.filterNot(::isCustomGroup)
+        val groupOrder = accounts.filter { it.id in sentIds && isCustomGroup(it) }
+            .map { it.groupId to it.groupName }.distinctBy { it.first }
+        val byGroup = sent.filter(::isCustomGroup).groupBy { it.groupId }
+        val header = "Accounts (grouped under \"Group: <group>\" when the user put them in a custom group; " +
+            "each line is id name currency type, then \"frequent\" for frequently used ones. " +
+            "A name is \"account · sub-account\", or just the account when the sub-account has no name of its own):"
+        val lines = buildList {
+            ungrouped.forEach { add(line(it)) }
+            groupOrder.forEach { (groupId, groupName) ->
+                val members = byGroup[groupId].orEmpty()
+                if (members.isNotEmpty()) {
+                    add("Group: $groupName")
+                    members.forEach { add(line(it, indent = "  ")) }
+                }
             }
+        }
+        return header + "\n" + lines.joinToString("\n")
     }
 
     internal fun time(now: LocalDateTime, baseCurrency: String?): String =

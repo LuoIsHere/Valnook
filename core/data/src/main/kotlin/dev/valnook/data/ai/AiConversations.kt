@@ -171,9 +171,22 @@ internal object AiConversations {
                 AiDraftState.CONFIRMED.name -> "saved by the user; it can no longer be changed here"
                 AiDraftState.DISCARDED.name -> "discarded by the user"
                 AiDraftState.REPLACED.name -> "replaced by a later draft"
-                else -> "waiting for the user to confirm; " + (if (tags) "tags now: " +
-                    decodeDraft(draft.payload)?.tagIds.orEmpty().joinToString(", ").ifEmpty { "none" } + "; " else "") +
-                    "pass its draft_id to change it"
+                else -> {
+                    val decoded = decodeDraft(draft.payload)
+                    val tagInfo = if (tags) "tags now: " +
+                        decoded?.tagIds.orEmpty().joinToString(", ").ifEmpty { "none" } + "; " else ""
+                    val accountInfo = buildString {
+                        if (decoded != null && decoded.accountCandidates.isNotEmpty()) {
+                            append("account: ${decoded.cashAccountId ?: "unpicked"} ")
+                            append("(candidates: ${decoded.accountCandidates.joinToString(", ")}); ")
+                        }
+                        if (decoded != null && decoded.toAccountCandidates.isNotEmpty()) {
+                            append("to_account: ${decoded.toCashAccountId ?: "unpicked"} ")
+                            append("(candidates: ${decoded.toAccountCandidates.joinToString(", ")}); ")
+                        }
+                    }
+                    "waiting for the user to confirm; $tagInfo${accountInfo}pass its draft_id to change it"
+                }
             }
         } + "."
     }
@@ -237,20 +250,25 @@ internal object AiConversations {
         draft.rate?.let { put("rate", JsonPrimitive(it.toPlainString())) }
         draft.accountAmountMinor?.let { put("accountAmount", JsonPrimitive(it)) }
         if (draft.tagIds.isNotEmpty()) put("tags", JsonArray(draft.tagIds.map(::JsonPrimitive)))
+        if (draft.accountCandidates.isNotEmpty())
+            put("account_candidates", JsonArray(draft.accountCandidates.map(::JsonPrimitive)))
+        if (draft.toAccountCandidates.isNotEmpty())
+            put("to_account_candidates", JsonArray(draft.toAccountCandidates.map(::JsonPrimitive)))
     }).toString()
 
     fun decodeDraft(text: String): AiBillDraft? = runCatching {
         val o = AiJson.format.parseToJsonElement(text).jsonObject
         fun long(key: String) = (o[key] as? JsonPrimitive)?.longOrNull
         fun string(key: String) = (o[key] as? JsonPrimitive)?.contentOrNull
+        fun longList(key: String) = (o[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.longOrNull }
         AiBillDraft(BillType.valueOf(string("type")!!), long("amount"), string("currency")!!, long("discount") ?: 0,
             long("category"), long("sub"), long("account"), long("to"), LocalDateTime.parse(string("time")!!),
             string("note").orEmpty(), string("counterparty").orEmpty(), (o["reimbursable"] as? JsonPrimitive)?.booleanOrNull ?: false,
             (o["flags"] as? JsonArray).orEmpty().mapNotNull { flag ->
                 (flag as? JsonPrimitive)?.contentOrNull?.let { name -> AiDraftFlag.entries.firstOrNull { it.name == name } }
             }.toSet(), long("toAmount"), string("rate")?.toBigDecimalOrNull(), long("accountAmount"),
-            // A draft stored before tags reads as having none.
-            (o["tags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.longOrNull })
+            // Drafts stored before tags or account candidates read as having none.
+            longList("tags"), longList("account_candidates"), longList("to_account_candidates"))
     }.getOrNull()
 
     fun encodeImages(images: List<BillImage>): String = JsonArray(images.map(::encodeImage)).toString()
