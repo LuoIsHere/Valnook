@@ -21,7 +21,11 @@ import dev.valnook.domain.model.BillRateSource
 import dev.valnook.domain.model.BillRules
 import dev.valnook.domain.model.BillTagRules
 import dev.valnook.domain.model.BillType
+import dev.valnook.domain.model.RecurringBillRules
+import dev.valnook.domain.model.RecurringPauseReason
+import dev.valnook.domain.model.RecurringState
 import dev.valnook.domain.model.ReimburseState
+import dev.valnook.domain.model.RepeatUnit
 import dev.valnook.domain.model.TransferKind
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.portability.PortabilityErrorCode
@@ -472,6 +476,7 @@ internal class ArchiveReader(
         validateCreditAccounts(sql)
         validateFxHistory(sql)
         validateBills(sql)
+        validateRecurringBills(db)
         if (counts["data/accounts.jsonl"] != manifest.accountCount ||
             counts["data/cash_accounts.jsonl"] != manifest.cashAccountCount ||
             counts["data/investment_trades.jsonl"] != manifest.tradeCount ||
@@ -655,6 +660,43 @@ internal class ArchiveReader(
         db.query("""SELECT 1 FROM cash_entries e WHERE e.source_kind IN ('BILL','BILL_TRANSFER_IN')
             AND (e.source_id IS NULL OR NOT EXISTS (SELECT 1 FROM bill_entries b WHERE b.id=e.source_id)) LIMIT 1""")
             .use { if (it.moveToFirst()) relationship() }
+    }
+
+    /** Validates recurring bills, their tag links, and bill_entries source references via Room DAOs. */
+    private suspend fun validateRecurringBills(db: ValnookDatabase) {
+        val units = RepeatUnit.entries.map { it.name }.toSet()
+        val states = RecurringState.entries.map { it.name }.toSet()
+        val reasons = RecurringPauseReason.entries.map { it.name }.toSet()
+        val types = setOf(BillType.EXPENSE.name, BillType.INCOME.name, BillType.TRANSFER.name)
+        val rows = db.recurring().all()
+        if (rows.size > RecurringBillRules.MAX_ITEMS) invalid()
+        val byId = rows.associate { it.recurring.id to it.recurring }
+        val tagIds = db.bills().tags().map { it.id }.toSet()
+        rows.forEach { row ->
+            val r = row.recurring
+            val validRule = r.repeat_unit in units &&
+                r.repeat_every in 1..RecurringBillRules.MAX_EVERY &&
+                r.time_minutes in 0..RecurringBillRules.MAX_TIME_MINUTES &&
+                (!r.month_end || r.repeat_unit == RepeatUnit.MONTH.name || r.repeat_unit == RepeatUnit.YEAR.name) &&
+                !(r.end_epoch_day != null && r.end_count != null) &&
+                (r.end_epoch_day == null || r.end_epoch_day >= r.anchor_epoch_day) &&
+                (r.end_count == null || r.end_count in 1..RecurringBillRules.MAX_END_COUNT)
+            if (r.uid.isBlank() || runCatching { RecurringBillRules.name(r.name) }.getOrNull() != r.name ||
+                r.type !in types || r.amount_minor <= 0 || !validRule || r.next_index < 0 ||
+                r.state !in states ||
+                (r.state == RecurringState.PAUSED.name && r.pause_reason !in reasons) ||
+                (r.state != RecurringState.PAUSED.name && r.pause_reason != null) ||
+                r.revision < 1 || r.note.length > BillRules.MAX_NOTE_LENGTH || r.counterparty.length > 200) invalid()
+            val linkedTags = row.tag_ids?.split(',')?.mapNotNull { it.trim().toLongOrNull() }.orEmpty()
+            if (linkedTags.size > BillTagRules.MAX_PER_BILL) invalid()
+            if (linkedTags.any { it !in tagIds }) relationship()
+        }
+        db.recurring().billsWithRecurringSource().forEach { b ->
+            if ((b.recurring_id == null) != (b.recurring_index == null)) relationship()
+            val rec = b.recurring_id?.let(byId::get) ?: relationship()
+            val idx = b.recurring_index ?: relationship()
+            if (idx < 0 || idx >= rec.next_index) relationship()
+        }
     }
 
     /**

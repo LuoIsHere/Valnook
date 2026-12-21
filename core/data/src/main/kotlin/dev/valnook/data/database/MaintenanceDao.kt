@@ -23,6 +23,8 @@ interface MaintenanceDao {
     // Rows that point at another row of their own table go first, as each deletion is checked on its own.
     @Query("DELETE FROM bill_entries WHERE parent_id IS NOT NULL") suspend fun clearChildBills()
     @Query("DELETE FROM bill_entries") suspend fun clearBills()
+    @Query("DELETE FROM recurring_bill_tags") suspend fun clearRecurringBillTags()
+    @Query("DELETE FROM recurring_bills") suspend fun clearRecurringBills()
     @Query("DELETE FROM bill_categories WHERE parent_id IS NOT NULL") suspend fun clearSubcategories()
     @Query("DELETE FROM bill_categories") suspend fun clearBillCategories()
     @Query("DELETE FROM cash_movements") suspend fun clearCashMovements()

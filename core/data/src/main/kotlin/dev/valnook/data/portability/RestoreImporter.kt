@@ -121,11 +121,13 @@ internal class RestoreImporter(
         db.execSQL("DELETE FROM bill_entries WHERE parent_id IS NOT NULL")
         // Every bill goes before any category: bills point at subcategories as well as top-level ones.
         db.execSQL("DELETE FROM bill_entries")
+        db.execSQL("DELETE FROM recurring_bill_tags")
+        db.execSQL("DELETE FROM recurring_bills")
         db.execSQL("DELETE FROM bill_categories WHERE parent_id IS NOT NULL")
         listOf(
             "wallet_cards", "wallet_card_images", "audit_event_accounts", "audit_events", "audit_metadata", "statistics_cache",
             "statistics_baseline_items", "statistics_state", "instrument_price_history", "instrument_quote_links", "demo_labels",
-            "bill_attachments", "bill_tag_links", "bill_entries", "bill_tags", "bill_categories", "cash_entries", "cash_movements", "investment_trades", "term_deposits", "investments",
+            "bill_attachments", "bill_tag_links", "bill_entries", "recurring_bill_tags", "recurring_bills", "bill_tags", "bill_categories", "cash_entries", "cash_movements", "investment_trades", "term_deposits", "investments",
             "instruments", "asset_types", "credit_account_profiles", "cash_accounts", "savings_accounts", "account_groups", "account_icon_images", "operations", "fx_rates", "fx_rate_history",
             "ai_settings", "app_settings", "currencies"
         ).forEach { table -> db.execSQL("DELETE FROM $table") }

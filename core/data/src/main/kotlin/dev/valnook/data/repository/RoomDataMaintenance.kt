@@ -34,6 +34,8 @@ class RoomDataMaintenance(private val db: ValnookDatabase, private val clock: ja
             maintenance.clearBillImageFiles()
             maintenance.clearChildBills()
             maintenance.clearBills()
+            maintenance.clearRecurringBillTags()
+            maintenance.clearRecurringBills()
             maintenance.clearBillTags()
             maintenance.clearSubcategories()
             maintenance.clearBillCategories()

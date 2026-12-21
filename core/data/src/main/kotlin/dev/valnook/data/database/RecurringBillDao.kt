@@ -132,6 +132,9 @@ interface RecurringBillDao {
         ORDER BY r.id, t.sort_order, t.id""",
     )
     fun tagNamesByRecurring(): List<RecurringTagNameRow>
+
+    @Query("SELECT * FROM bill_entries WHERE recurring_id IS NOT NULL OR recurring_index IS NOT NULL")
+    suspend fun billsWithRecurringSource(): List<BillEntryEntity>
 }
 
 data class RecurringTagNameRow(val recurring_id: Long, val name: String)

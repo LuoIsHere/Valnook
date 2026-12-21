@@ -53,11 +53,13 @@ internal object BackupContract {
     const val ENCRYPTED_FORMAT_VERSION = 2
     const val DATA_SCHEMA_VERSION = dev.valnook.domain.portability.BACKUP_DATA_SCHEMA_VERSION
     const val LEDGER_TIME_ZONE_SINCE = 23
+    const val RECURRING_BILLS_SINCE = 24
     // 3: rate rows carry their source (automatic or manual) and data date.
     // 4: a sheet of bills.
     // 5: the bills sheet ends with each bill's tags.
     // 6: time columns split into adjacent ledger time zone (Excel numeric) and UTC (ISO text) columns.
-    const val REPORT_FORMAT_VERSION = 6
+    // 7: a sheet of recurring bills, and two recurring source columns at the end of the bills sheet.
+    const val REPORT_FORMAT_VERSION = 7
     const val POSITION_COST_RULE = InvestmentProfitCalculator.ALGORITHM_VERSION
     /** Rule 4 booked purchases at the rounded cash amount; restore re-derives such positions under the current rule. */
     val RESTORABLE_POSITION_COST_RULES = 4..POSITION_COST_RULE
@@ -69,7 +71,7 @@ internal object BackupContract {
     val requiredFeatures = listOf("audit-v1", "overwrite-restore-v1", "portable-model-v1", "credit-accounts-v1",
         "account-order-v1", "account-icons-v1", "account-presentation-v1", "wallet-cards-v1", "wallet-face-style-v1",
         "account-groups-v1", "wallet-face-library-v1", "fx-rate-history-v1", "bills-v1", "bill-images-v1",
-        "ai-settings-v1", "price-sources-v1", "bill-tags-v1")
+        "ai-settings-v1", "price-sources-v1", "bill-tags-v1", "recurring-bills-v1")
 
     private fun long(name: String, nullable: Boolean = false) = PortableColumn(name, PortableKind.LONG, nullable)
     private fun text(name: String, nullable: Boolean = false) = PortableColumn(name, PortableKind.TEXT, nullable)
@@ -127,6 +129,21 @@ internal object BackupContract {
             long("id"), text("name"), text("normalized_name"), text("color_key"), long("sort_order"), bool("hidden"),
             long("revision"), long("created_at_ms"), long("updated_at_ms")
         ), "id"),
+        PortableTable("data/recurring_bills.jsonl", "recurring_bills", listOf(
+            long("id"), text("uid"), text("name"), text("type"), long("amount_minor"), text("currency_code"),
+            long("cash_account_id", true), long("to_cash_account_id", true), text("transfer_kind", true),
+            text("counterparty"), long("category_id", true), long("sub_category_id", true), text("note"),
+            bool("count_in_stats"), bool("reimbursable"), text("repeat_unit"), long("repeat_every"),
+            localDate("anchor_date", "anchor_epoch_day"), bool("month_end"), long("time_minutes"),
+            PortableColumn("end_date", PortableKind.LOCAL_DATE, nullable = true, databaseName = "end_epoch_day"),
+            long("end_count", true), long("next_index"),
+            PortableColumn("next_due_date", PortableKind.LOCAL_DATE, nullable = true, databaseName = "next_due_epoch_day"),
+            text("state"), text("pause_reason", true), text("last_error", true),
+            long("revision"), long("created_at_ms"), long("updated_at_ms")
+        ), "id"),
+        PortableTable("data/recurring_bill_tags.jsonl", "recurring_bill_tags", listOf(
+            long("recurring_id"), long("tag_id")
+        ), "recurring_id,tag_id"),
         // A refund or reimbursement always comes after the bill it belongs to.
         PortableTable("data/bill_entries.jsonl", "bill_entries", listOf(
             long("id"), text("operation_id"), text("type"), long("occurred_at_ms"), long("amount_minor"),
@@ -136,7 +153,7 @@ internal object BackupContract {
             long("fee_minor"), text("counterparty"), long("category_id", true), long("sub_category_id", true),
             bool("count_in_stats"), bool("reimbursable"), text("reimburse_state"), long("parent_id", true),
             text("batch_id", true), text("note"), long("revision"), bool("is_deleted"), long("created_at_ms"),
-            long("updated_at_ms"), bool("account_deleted")
+            long("updated_at_ms"), bool("account_deleted"), long("recurring_id", true), long("recurring_index", true)
         ), "id"),
         // Which bill holds which picture; the picture files themselves are never in an archive.
         PortableTable("data/bill_attachments.jsonl", "bill_attachments", listOf(
@@ -238,7 +255,8 @@ internal object BackupContract {
         "bill_attachments" to 13,
         "ai_settings" to 14,
         "instrument_quote_links" to 19,
-        "bill_tags" to 22, "bill_tag_links" to 22
+        "bill_tags" to 22, "bill_tag_links" to 22,
+        "recurring_bills" to 24, "recurring_bill_tags" to 24
     )
 
     /** Data schema version that introduced each column name; columns not listed exist since version 1. */
@@ -261,7 +279,8 @@ internal object BackupContract {
         // Older archives restore closes with the day worked out from their time, and codes without a currency.
         "close_date" to 20, "eodhd_currency" to 20,
         // Older archives restore with the AI tagging bills switched off, the column's default.
-        "auto_tag" to 22
+        "auto_tag" to 22,
+        "recurring_id" to 24, "recurring_index" to 24
     )
 
     /**
@@ -317,7 +336,7 @@ internal object BackupContract {
 
     val importOrder = listOf(
         "account_icon_images", "account_groups", "savings_accounts", "operations", "asset_types", "instruments", "instrument_quote_links", "cash_accounts", "credit_account_profiles", "wallet_card_images", "wallet_cards", "investments",
-        "term_deposits", "investment_trades", "cash_entries", "cash_movements", "bill_categories", "bill_tags", "bill_entries", "bill_attachments", "bill_tag_links", "instrument_price_history",
+        "term_deposits", "investment_trades", "cash_entries", "cash_movements", "bill_categories", "bill_tags", "recurring_bills", "bill_entries", "bill_attachments", "bill_tag_links", "recurring_bill_tags", "instrument_price_history",
         "statistics_state", "statistics_baseline_items", "app_settings", "ai_settings", "fx_rates", "fx_rate_history", "audit_metadata",
         "audit_events", "audit_event_accounts"
     )

@@ -82,6 +82,9 @@ interface BillDao {
     @Query("SELECT * FROM bill_categories ORDER BY kind,parent_id IS NOT NULL,sort_order,id")
     fun observeCategories(): Flow<List<BillCategoryEntity>>
 
+    @Query("SELECT * FROM bill_categories ORDER BY kind,parent_id IS NOT NULL,sort_order,id")
+    suspend fun categories(): List<BillCategoryEntity>
+
     @Query("SELECT * FROM bill_categories WHERE id=:id")
     suspend fun category(id: Long): BillCategoryEntity?
 

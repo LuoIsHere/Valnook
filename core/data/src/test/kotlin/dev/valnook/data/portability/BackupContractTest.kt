@@ -12,8 +12,9 @@ class BackupContractTest {
         BackupContract.tablesFor(version).single { it.table == table }.columns.map { it.name }.toSet()
 
     @Test fun each_version_reads_only_what_it_wrote() {
-        // Bill tags came last; versions before 22 have everything else.
-        val everyTable = BackupContract.tables.map { it.table }.toSet() - "bill_tags" - "bill_tag_links"
+        // Bill tags and recurring bills came last; versions before 22 have everything else.
+        val everyTable = BackupContract.tables.map { it.table }.toSet() - "bill_tags" - "bill_tag_links" -
+            "recurring_bills" - "recurring_bill_tags"
         val versionOneExtras = setOf("credit_account_profiles", "account_icon_images", "wallet_cards", "wallet_card_images", "account_groups", "fx_rate_history", "bill_categories", "bill_entries", "bill_attachments", "ai_settings", "instrument_quote_links")
         assertEquals(everyTable - versionOneExtras, tables(1))
         assertTrue("credit_account_profiles" in tables(2) && "account_icon_images" !in tables(3))
@@ -149,21 +150,30 @@ class BackupContractTest {
     }
 
     @Test fun bill_tags_back_up_from_version_twenty_two_around_the_bills() {
-        assertEquals(23, BackupContract.DATA_SCHEMA_VERSION)
+        assertEquals(24, BackupContract.DATA_SCHEMA_VERSION)
         assertEquals(23, BackupContract.LEDGER_TIME_ZONE_SINCE)
+        assertEquals(24, BackupContract.RECURRING_BILLS_SINCE)
         assertTrue("bill-tags-v1" in BackupContract.requiredFeatures)
+        assertTrue("recurring-bills-v1" in BackupContract.requiredFeatures)
         assertEquals(BackupContract.payloadPathsFor(21) + setOf("data/bill_tags.jsonl", "data/bill_tag_links.jsonl"),
             BackupContract.payloadPathsFor(22))
         assertEquals(setOf("id", "name", "normalized_name", "color_key", "sort_order", "hidden", "revision", "created_at_ms",
             "updated_at_ms"), columns(22, "bill_tags"))
         assertEquals(setOf("bill_id", "tag_id"), columns(22, "bill_tag_links"))
+        assertEquals(BackupContract.payloadPathsFor(23) + setOf("data/recurring_bills.jsonl", "data/recurring_bill_tags.jsonl"),
+            BackupContract.payloadPathsFor(24))
+        assertFalse("recurring_id" in columns(23, "bill_entries"))
+        assertTrue("recurring_id" in columns(24, "bill_entries"))
+        assertTrue("recurring_index" in columns(24, "bill_entries"))
         // Older archives restore with the AI tagging bills switched off; every other AI column stays.
         assertEquals(columns(21, "ai_settings") + "auto_tag", columns(22, "ai_settings"))
-        // Tags restore before the bills and links after both.
+        // Tags and recurring bills restore before bills, and links after both.
         val order = BackupContract.importOrder
-        assertTrue(order.indexOf("bill_tags") < order.indexOf("bill_entries"))
+        assertTrue(order.indexOf("bill_tags") < order.indexOf("recurring_bills"))
+        assertTrue(order.indexOf("recurring_bills") < order.indexOf("bill_entries"))
         assertTrue(order.indexOf("bill_entries") < order.indexOf("bill_tag_links"))
-        assertEquals(6, BackupContract.REPORT_FORMAT_VERSION)
+        assertTrue(order.indexOf("bill_entries") < order.indexOf("recurring_bill_tags"))
+        assertEquals(7, BackupContract.REPORT_FORMAT_VERSION)
     }
 
     @Test fun excel_serial_dates_follow_ledger_zone_across_dst_and_quarter_hour_offsets() {

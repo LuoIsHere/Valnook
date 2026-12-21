@@ -118,6 +118,7 @@ class RoomSettings(private val db: ValnookDatabase, private val clock: Clock,
                 dao.localizeEntryNotes(english)
                 dao.localizeBillNotes(english)
                 dao.localizeBillCounterparties(english)
+                dao.localizeRecurringBills(english)
                 dao.localizeGroups(english)
                 dao.localizeWalletCards(english)
                 dao.localizeWalletFaces(english)

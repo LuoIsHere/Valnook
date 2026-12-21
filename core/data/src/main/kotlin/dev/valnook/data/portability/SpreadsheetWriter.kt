@@ -97,6 +97,9 @@ internal class SpreadsheetWriter(
                 val bills = File(sheetsDir, "sheet${sheets.size + 1}.xml")
                 recordCount += writeBills(bills, english)
                 sheets += SheetDefinition(names.bills, bills)
+                val recurring = File(sheetsDir, "sheet${sheets.size + 1}.xml")
+                recordCount += writeRecurringBills(recurring, english)
+                sheets += SheetDefinition(names.recurringBills, recurring)
             }
             val target = File(work, "report.xlsx")
             packageWorkbook(target, sheets)
@@ -355,7 +358,8 @@ internal class SpreadsheetWriter(
                 "转入币种" to "To currency", "转入金额" to "Amount received", "手续费" to "Fee", "对方" to "Counterparty",
                 "计入收支" to "Counted", "备注" to "Note", "账单 ID" to "Bill ID", "原账单 ID" to "Original bill ID",
                 "需要报销" to "To be paid back", "报销状态" to "Reimbursement state", "已退款" to "Refunded", "已报销" to "Paid back",
-                "图片数" to "Pictures", "标签" to "Tags"
+                "图片数" to "Pictures", "标签" to "Tags",
+                "周期账单" to "Recurring bill", "周期账单 ID" to "Recurring bill ID"
             ).map { (zh, en) -> header(label(english, zh, en)) }.toTypedArray())
             db.openHelper.readableDatabase.query("""
                 SELECT b.occurred_at_ms,b.type,b.transfer_kind,c.builtin_key,c.custom_name,s.builtin_key,s.custom_name,
@@ -364,11 +368,13 @@ internal class SpreadsheetWriter(
                     b.count_in_stats,b.note,b.id,b.account_deleted,b.parent_id,b.reimbursable,b.reimburse_state,
                     (SELECT COALESCE(SUM(r.amount_minor),0) FROM bill_entries r WHERE r.parent_id=b.id AND r.is_deleted=0 AND r.type='REFUND'),
                     (SELECT COALESCE(SUM(r.amount_minor),0) FROM bill_entries r WHERE r.parent_id=b.id AND r.is_deleted=0 AND r.type='REIMBURSEMENT'),
-                    (SELECT COUNT(*) FROM bill_attachments g WHERE g.bill_id=b.id)
+                    (SELECT COUNT(*) FROM bill_attachments g WHERE g.bill_id=b.id),
+                    b.recurring_id, rb.name
                 FROM bill_entries b
                 LEFT JOIN bill_categories c ON c.id=b.category_id LEFT JOIN bill_categories s ON s.id=b.sub_category_id
                 LEFT JOIN cash_accounts ca ON ca.id=b.cash_account_id LEFT JOIN savings_accounts a ON a.id=ca.savings_account_id
                 LEFT JOIN cash_accounts tc ON tc.id=b.to_cash_account_id LEFT JOIN savings_accounts ta ON ta.id=tc.savings_account_id
+                LEFT JOIN recurring_bills rb ON rb.id=b.recurring_id
                 WHERE b.is_deleted=0 ORDER BY b.occurred_at_ms DESC,b.id DESC""").use { cursor ->
                 fun str(index: Int): String? = if (cursor.isNull(index)) null else cursor.getString(index)
                 while (cursor.moveToNext()) {
@@ -430,12 +436,31 @@ internal class SpreadsheetWriter(
                         if (!expense || cursor.getLong(29) == 0L) text("") else minor(cursor.getLong(29), currency),
                         if (!expense || cursor.getLong(30) == 0L) text("") else minor(cursor.getLong(30), currency),
                         if (cursor.getLong(31) == 0L) text("") else number(cursor.getLong(31).toString()),
-                        text(tags[if (cursor.isNull(26)) cursor.getLong(24) else cursor.getLong(26)]?.joinToString(separator).orEmpty()))
+                        text(tags[if (cursor.isNull(26)) cursor.getLong(24) else cursor.getLong(26)]?.joinToString(separator).orEmpty()),
+                        text(str(33).orEmpty()),
+                        if (cursor.isNull(32)) text("") else id(cursor.getLong(32)))
                     count++
                 }
             }
         }
         return count
+    }
+
+    private suspend fun writeRecurringBills(file: File, english: Boolean): Long {
+        val rows = RecurringBillsSheet.load(db, english)
+        SheetXml(file, freezeRows = 1, autoFilter = true).use { sheet ->
+            sheet.row(*RecurringBillsSheet.headers(english).map(::header).toTypedArray())
+            rows.forEach { r ->
+                sheet.row(
+                    id(r.id), text(r.name), text(r.state), text(r.type),
+                    minor(r.amountMinor, r.currency), text(r.currency.code), text(r.fromAccount), text(r.toAccount),
+                    text(r.category), text(r.subcategory), text(r.counterparty), text(r.reimbursable),
+                    text(r.counted), text(r.note), text(r.tags), text(r.repeat), text(r.firstDate),
+                    text(r.time), text(r.ends), number(r.recorded.toString()), text(r.nextDate), text(r.pauseReason),
+                )
+            }
+        }
+        return rows.size.toLong()
     }
 
     private fun recordCursor(accountId: Long): Cursor = db.openHelper.readableDatabase.query("""
@@ -498,7 +523,12 @@ internal class SpreadsheetWriter(
             unique("${prefix}_${account.name}_${if (english) "Assets" else "资产"}") to
                 unique("${prefix}_${account.name}_${if (english) "Records" else "记录"}")
         }
-        return WorkbookNames(summary, accounts, unique(if (english) "Bills" else "账单"))
+        return WorkbookNames(
+            summary,
+            accounts,
+            unique(if (english) "Bills" else "账单"),
+            unique(if (english) "Recurring bills" else "周期账单"),
+        )
     }
 
     private fun packageWorkbook(target: File, sheets: List<SheetDefinition>) {
@@ -539,7 +569,12 @@ internal class SpreadsheetWriter(
         append("""<Relationship Id="rId${count + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""")
     }
 
-    private data class WorkbookNames(val summary: String, val accounts: List<Pair<String, String>>, val bills: String)
+    private data class WorkbookNames(
+        val summary: String,
+        val accounts: List<Pair<String, String>>,
+        val bills: String,
+        val recurringBills: String,
+    )
     private data class SheetDefinition(val name: String, val file: File)
 
     private class SheetXml(file: File, private val freezeRows: Int, private val autoFilter: Boolean = false) : AutoCloseable {

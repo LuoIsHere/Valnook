@@ -11,9 +11,13 @@ import dev.valnook.domain.model.BillRateSource
 import dev.valnook.domain.model.BillRules
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
+import dev.valnook.domain.model.RecurringBillDraft
+import dev.valnook.domain.model.RepeatRule
+import dev.valnook.domain.model.RepeatUnit
 import dev.valnook.domain.model.SettlementDraft
 import dev.valnook.domain.model.TransferKind
 import dev.valnook.domain.repository.SaveBill
+import dev.valnook.domain.repository.SaveRecurringBill
 import dev.valnook.domain.repository.SettleBill
 import dev.valnook.domain.repository.SettleBills
 import dev.valnook.domain.repository.SettlementItem
@@ -51,6 +55,51 @@ internal class DemoBillSeeder(private val graph: DatabaseGraph, private val cloc
         monthly()
         specials()
         repayments()
+        recurring()
+    }
+
+    private suspend fun recurring() {
+        val todayDay = today.toEpochDay()
+        val items = listOf(
+            RecurringBillDraft(
+                name = "视频会员", type = BillType.EXPENSE, amountMinor = 25_00, currencyCode = "CNY",
+                cashAccountId = id(VISA), categoryId = parent("subscriptions.media"),
+                subCategoryId = sub("subscriptions.media"), note = "视频会员",
+                rule = RepeatRule(RepeatUnit.MONTH, 1, today.plusMonths(1).withDayOfMonth(18).toEpochDay()),
+            ) to "Video membership",
+            RecurringBillDraft(
+                name = "云盘", type = BillType.EXPENSE, amountMinor = 21_00, currencyCode = "CNY",
+                cashAccountId = id(ALIPAY), categoryId = parent("subscriptions.cloud"),
+                subCategoryId = sub("subscriptions.cloud"), note = "云盘",
+                rule = RepeatRule(RepeatUnit.MONTH, 1, today.plusMonths(1).withDayOfMonth(22).toEpochDay()),
+            ) to "Cloud storage",
+            RecurringBillDraft(
+                name = "话费", type = BillType.EXPENSE, amountMinor = 59_00, currencyCode = "CNY",
+                cashAccountId = id(ALIPAY), categoryId = parent("telecom.phone"),
+                subCategoryId = sub("telecom.phone"), note = "话费",
+                rule = RepeatRule(RepeatUnit.MONTH, 1, today.plusMonths(1).withDayOfMonth(5).toEpochDay()),
+            ) to "Phone bill",
+            RecurringBillDraft(
+                name = "工资", type = BillType.INCOME, amountMinor = 26_800_00, currencyCode = "CNY",
+                cashAccountId = id(SALARY), categoryId = parent("income.pay.salary"),
+                subCategoryId = sub("income.pay.salary"), note = "工资",
+                rule = RepeatRule(RepeatUnit.MONTH, 1, today.plusMonths(1).withDayOfMonth(10).toEpochDay()),
+            ) to "Salary",
+            RecurringBillDraft(
+                name = "转入支付宝", type = BillType.TRANSFER, amountMinor = 2_800_00, currencyCode = "CNY",
+                cashAccountId = id(SALARY), toCashAccountId = id(ALIPAY), transferKind = TransferKind.INTERNAL,
+                note = "转入支付宝", countInStats = false,
+                rule = RepeatRule(RepeatUnit.MONTH, 1, today.plusMonths(1).withDayOfMonth(16).toEpochDay()),
+            ) to "Top up Alipay",
+        )
+        items.forEach { (draft, englishName) ->
+            val recId = graph.commands.execute(SaveRecurringBill(op(), null, null, draft, todayDay)).id
+            graph.database.openHelper.writableDatabase.execSQL(
+                """INSERT INTO demo_labels(entity_kind,entity_id,field_name,zh_hans,english)
+                    VALUES ('RECURRING_BILL',?,'NAME',?,?)""",
+                arrayOf<Any>(recId, draft.name, englishName),
+            )
+        }
     }
 
     // ---- What happens most days ------------------------------------------------------------------------------
