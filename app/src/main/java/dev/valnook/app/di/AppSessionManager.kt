@@ -10,7 +10,9 @@ import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.valnook.app.bills.RecurringPreferences
 import dev.valnook.app.capture.CapturedPictures
+import dev.valnook.data.recurring.RecurringBillRunner
 import dev.valnook.app.onboarding.OnboardingDraft
 import dev.valnook.app.onboarding.OnboardingPreferences
 import dev.valnook.app.onboarding.OnboardingStorage
@@ -77,8 +79,10 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -131,6 +135,12 @@ class AppSessionManager @Inject internal constructor(
     /** The real data's generations that background updates brought about since the web admin took over writing. */
     private val backgroundGenerations = mutableSetOf<Long>()
     private var activeFileJob: ActiveFileJob? = null
+    private val recurringPrefs = RecurringPreferences.of(context)
+    private val demoUnreadRecurring = MutableStateFlow(0)
+    private val recurringScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val recurringMutex = Mutex()
+    private var recurringTimerJob: Job? = null
+    @Volatile private var inForeground = false
     @Volatile private var writeOwner: WriteOwner = WriteOwner.Mobile
     @Volatile private var webAdminReservation: WebAdminReservation? = null
     // The same every launch, so state saved before the system ended the process (the page stack, drafts) is found
@@ -249,6 +259,67 @@ class AppSessionManager @Inject internal constructor(
         if (mutable.value.mode == DataMode.REAL) quoteEngine.request(QuoteSyncTrigger.START)
     }
 
+    /** Marks the app foregrounded, runs due recurring bills, and arms the in-process timer. */
+    fun onForegroundStarted() {
+        inForeground = true
+        requestRecurring()
+    }
+
+    /** Marks the app backgrounded and cancels the in-process recurring timer. */
+    fun onForegroundStopped() {
+        inForeground = false
+        recurringTimerJob?.cancel()
+        recurringTimerJob = null
+    }
+
+    /** Checks due recurring bills for the active session (real or demo) and reschedules the foreground timer. */
+    fun requestRecurring() {
+        recurringScope.launch {
+            recurringMutex.withLock {
+                val active = mutable.value
+                val graph = if (active.mode == DataMode.REAL) realDatabaseGraph
+                else demoDatabaseGraph ?: return@withLock
+                val runner = RecurringBillRunner(graph.database, graph.clock) { cmd, src ->
+                    if (active.mode == DataMode.REAL) {
+                        var outcome: OperationResult? = null
+                        backgroundWrite { outcome = graph.commands.execute(cmd, src) }
+                        requireNotNull(outcome)
+                    } else {
+                        writeMutex.withLock {
+                            requireCurrent(active.id)
+                            graph.commands.execute(cmd, src)
+                        }
+                    }
+                }
+                var recordedTotal = 0
+                var passes = 0
+                while (passes < MAX_RECURRING_PASSES) {
+                    val outcome = runCatching { runner.runDue() }.getOrNull() ?: break
+                    recordedTotal += outcome.recordedCount
+                    passes++
+                    if (!outcome.hasMore) break
+                }
+                if (recordedTotal > 0 && mutable.value.id == active.id) {
+                    if (active.mode == DataMode.REAL) recurringPrefs.addRecorded(recordedTotal)
+                    else demoUnreadRecurring.value += recordedTotal
+                }
+                scheduleRecurringTimerLocked(runner, graph.clock)
+            }
+        }
+    }
+
+    private suspend fun scheduleRecurringTimerLocked(runner: RecurringBillRunner, targetClock: Clock) {
+        recurringTimerJob?.cancel()
+        recurringTimerJob = null
+        if (!inForeground) return
+        val nextAtMs = runCatching { runner.nextDueAtMs() }.getOrNull() ?: return
+        val delayMs = (nextAtMs - targetClock.millis()).coerceIn(MIN_TIMER_DELAY_MS, MAX_TIMER_DELAY_MS)
+        recurringTimerJob = recurringScope.launch {
+            delay(delayMs)
+            if (inForeground) requestRecurring()
+        }
+    }
+
     suspend fun enterDemo() = writeMutex.withLock {
         rejectWhenWebAdminOpen()
         if (mutable.value.mode == DataMode.DEMO) return@withLock
@@ -289,7 +360,9 @@ class AppSessionManager @Inject internal constructor(
             demoDatabase = database
             demoDatabaseName = databaseName
             demoDatabaseGraph = raw
+            demoUnreadRecurring.value = 0
             mutable.value = ActiveSession(id, DataMode.DEMO, bind(raw, id, DataMode.DEMO))
+            requestRecurring()
         } catch (error: Exception) {
             database.close()
             context.deleteDatabase(databaseName)
@@ -305,6 +378,7 @@ class AppSessionManager @Inject internal constructor(
             PortabilityErrorCode.JOB_IN_PROGRESS)
         cancelPendingRestoreLocked()
         pendingClear = null
+        demoUnreadRecurring.value = 0
         publishRealSession()
         demoDatabase?.close()
         demoDatabaseName?.let(context::deleteDatabase)
@@ -312,6 +386,7 @@ class AppSessionManager @Inject internal constructor(
         demoDatabaseGraph = null
         demoDatabase = null
         demoDatabaseName = null
+        requestRecurring()
     }
 
     suspend fun issueClearChallenge(): String = writeMutex.withLock {
@@ -376,6 +451,7 @@ class AppSessionManager @Inject internal constructor(
                     AiAvatars.directory(context).deleteRecursively()
                     realDatabaseGraph.assistant.clearAll()
                     AiNotices.clear(context)
+                    recurringPrefs.clear()
                 }
                 withContext(Dispatchers.IO) {
                     onboarding.save(OnboardingDraft())
@@ -523,14 +599,16 @@ class AppSessionManager @Inject internal constructor(
         cash = source.cash,
         deposits = source.deposits,
         investments = source.investments,
-        commands = SessionCommands(sessionId, source.commands, gate),
+        commands = SessionCommands(sessionId, source.commands, gate, onRecurringChanged = ::requestRecurring),
         clock = source.clock,
         overview = source.overview,
         statistics = RoomStatistics(source.database, source.clock) {
             currentSessionId == sessionId
         },
         settings = source.settings,
-        settingsWriter = SessionSettingsWriter(sessionId, mode, source, fxEngine, gate),
+        settingsWriter = SessionSettingsWriter(
+            sessionId, mode, source, fxEngine, gate, onLedgerZoneChanged = ::requestRecurring,
+        ),
         instruments = source.instruments,
         cashPages = source.cashPages,
         depositPages = source.depositPages,
@@ -543,6 +621,12 @@ class AppSessionManager @Inject internal constructor(
         quoteSync = if (mode == DataMode.REAL) quoteEngine.actions { block -> gate.mobileWrite(sessionId) { block() } }
             else UnavailableQuoteSync,
         bills = source.bills,
+        recurring = source.recurring,
+        unreadRecurringRecorded = if (mode == DataMode.REAL) recurringPrefs.unreadRecorded else demoUnreadRecurring.asStateFlow(),
+        consumeUnreadRecurring = {
+            if (mode == DataMode.REAL) recurringPrefs.consumeUnread() else demoUnreadRecurring.value = 0
+        },
+        requestRecurringRun = ::requestRecurring,
         billImageStorage = source.imageStorage,
         ai = if (mode == DataMode.REAL) source.ai else null,
         assistant = if (mode == DataMode.REAL) source.assistant else null,
@@ -684,6 +768,7 @@ class AppSessionManager @Inject internal constructor(
                 }
                 publishRealSession()
                 cloudCoordinator.reconcileSchedule()
+                requestRecurring()
             }
             // Which of the restored bills' pictures OneDrive holds, so they show as there to fetch, not as missing.
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -805,5 +890,8 @@ class AppSessionManager @Inject internal constructor(
         private const val DEMO_DATABASE_PREFIX = "valnook-demo-"
         /** How long a restore's unanswered code holds up background updates. */
         private val CONFIRM_WAIT = 10.minutes
+        private const val MAX_RECURRING_PASSES = 5
+        private const val MIN_TIMER_DELAY_MS = 1_000L
+        private const val MAX_TIMER_DELAY_MS = 24L * 60 * 60 * 1000
     }
 }

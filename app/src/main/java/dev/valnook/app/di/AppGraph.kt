@@ -126,6 +126,11 @@ class AppGraph(
     val quoteSync: dev.valnook.domain.quote.QuoteSync = dev.valnook.domain.quote.UnavailableQuoteSync,
     /** Reads only; bills are written through [commands]. */
     val bills: BillRepository? = null,
+    /** Reads only; recurring bills are written through [commands]. */
+    val recurring: RecurringBillRepository? = null,
+    val unreadRecurringRecorded: kotlinx.coroutines.flow.StateFlow<Int> = kotlinx.coroutines.flow.MutableStateFlow(0),
+    val consumeUnreadRecurring: () -> Unit = {},
+    val requestRecurringRun: () -> Unit = {},
     val billImages: BillImageLibrary? = null,
     val billImageStorage: BillImageStorage? = null,
     /** Real data only: demo mode shows no AI. */
@@ -157,6 +162,7 @@ internal data class DatabaseGraph(
     val webAdminReads: WebAdminReadRepository,
     val walletPrivate: LocalWalletPrivateRepository,
     val bills: dev.valnook.domain.repository.BillRepository,
+    val recurring: RecurringBillRepository,
     val images: BillImageStore,
     val billImages: BillImageLibrary,
     val imageStorage: BillImageStorage,
@@ -247,6 +253,7 @@ internal fun createDatabaseGraph(
             deposits, RoomInvestments(database)),
         walletPrivate = walletPrivate,
         bills = bills,
+        recurring = RoomRecurringBills(database),
         images = images,
         billImages = LocalBillImageLibrary(images,
             CoroutineScope(SupervisorJob() + Dispatchers.IO)),

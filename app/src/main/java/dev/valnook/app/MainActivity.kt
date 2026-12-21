@@ -153,6 +153,7 @@ class MainActivity:ComponentActivity() {
         lifecycleScope.launch { sessions.reconcileCloudSchedule() }
         sessions.requestFxSync()
         sessions.requestQuoteSync()
+        sessions.onForegroundStarted()
     }
     override fun onResume() {
         super.onResume()
@@ -161,6 +162,7 @@ class MainActivity:ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
+            sessions.onForegroundStopped()
             if (!passing) lock.stopped()
             passing = false
             followLock(lock.state.value)

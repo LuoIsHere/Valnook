@@ -190,6 +190,7 @@ internal class SessionCommands(
     private val sessionId: String,
     private val delegate: FinancialCommands,
     private val gate: SessionGate,
+    private val onRecurringChanged: () -> Unit = {},
 ) : FinancialCommands {
     override suspend fun previewAccountDeletion(accountId: Long, balanceAccountId: Long?) =
         gate.mobileWrite(sessionId) { delegate.previewAccountDeletion(accountId, balanceAccountId) }
@@ -198,7 +199,9 @@ internal class SessionCommands(
         gate.mobileWrite(sessionId) { delegate.previewInstrumentDeletion(instrumentId) }
     override suspend fun cancelInstrumentDeletion(ticket: String) = gate.locked { delegate.cancelInstrumentDeletion(ticket) }
     override suspend fun execute(command: FinancialCommand): OperationResult =
-        gate.mobileWrite(sessionId) { delegate.execute(command) }
+        gate.mobileWrite(sessionId) { delegate.execute(command) }.also {
+            if (command is dev.valnook.domain.repository.RecurringBillCommand) onRecurringChanged()
+        }
     override suspend fun execute(command: FinancialCommand, source: CommandSource): OperationResult = execute(command)
     override suspend fun operationResult(operationId: String): OperationResult? =
         gate.mobileWrite(sessionId) { delegate.operationResult(operationId) }
@@ -211,9 +214,11 @@ internal class SessionSettingsWriter(
     private val source: DatabaseGraph,
     private val fxEngine: FxSyncEngine,
     private val gate: SessionGate,
+    private val onLedgerZoneChanged: () -> Unit = {},
 ) : SettingsWriter {
     override suspend fun applyChange(change: SettingsChange): AppSettings {
         var baseChanged = false
+        var zoneChanged = false
         val result = gate.mobileWrite(sessionId) {
             val previous = source.database.fx().baseCurrency()
             source.settingsWriter.applyChange(change).also { saved ->
@@ -222,11 +227,13 @@ internal class SessionSettingsWriter(
                     val newZone = dev.valnook.data.time.resolveZoneId(saved.ledgerTimeZone).first
                     dev.valnook.data.quote.CloseDates.align(source.database, newZone, source.clock.millis())
                     source.ledgerZone.update(newZone)
+                    zoneChanged = true
                 }
             }
         }
         // A new base starts its history over; the sync itself checks whether automatic rates are on.
         if (baseChanged && mode == DataMode.REAL) fxEngine.request(FxSyncTrigger.BASE_CHANGED)
+        if (zoneChanged) onLedgerZoneChanged()
         return result
     }
 }
