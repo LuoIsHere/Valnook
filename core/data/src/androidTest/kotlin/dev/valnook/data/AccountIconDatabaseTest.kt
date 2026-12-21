@@ -121,7 +121,7 @@ class AccountIconDatabaseTest {
         assertArrayEquals(bytes, RoomOverview(target).accountIconImage(key)); assertEquals(1, count(target))
         assertNull(RoomOverview(db()).accountIconImage(key))
         // Exercise the existing user-requested reset only on this synthetic in-memory ledger.
-        dev.valnook.data.repository.RoomDataMaintenance(target).clearBusinessData()
+        dev.valnook.data.repository.RoomDataMaintenance(target, java.time.Clock.systemUTC()).clearBusinessData()
         assertEquals(0, count(target))
     }
 

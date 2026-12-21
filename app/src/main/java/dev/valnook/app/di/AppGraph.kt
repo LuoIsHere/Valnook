@@ -131,7 +131,8 @@ class AppGraph(
     /** Real data only: demo mode shows no AI. */
     val ai: AiService? = null,
     /** Conversations and shares; real data only, like [ai]. */
-    val assistant: AiAssistant? = null
+    val assistant: AiAssistant? = null,
+    val ledgerZone: kotlinx.coroutines.flow.StateFlow<ZoneId> = kotlinx.coroutines.flow.MutableStateFlow(clock.zone),
 )
 
 /** Raw database capabilities stay inside the session manager and are never handed to UI code. */
@@ -212,7 +213,7 @@ internal fun createDatabaseGraph(
     // worked out from today's snapshot as the statistics page does, less the subaccounts hidden from the Accounts page;
     // billing cycles as a credit card's page counts them.
     val aiQueries = AiBillQueries(bills, BillCounter(bills,
-        settings.observeSettings(), RoomOverview(database).observeFxContext(), clock.zone), clock.zone,
+        settings.observeSettings(), RoomOverview(database).observeFxContext()) { clock.zone }, { clock.zone },
         assets = { RoomOverview(database).snapshot() },
         cycles = AiCycleSource({ RoomOverview(database).snapshot().cash }, cash), clock = clock,
         // Summed by the Reimbursements page's own code, so the AI and that page always agree.
@@ -233,7 +234,7 @@ internal fun createDatabaseGraph(
         overview = RoomOverview(database),
         settings = settings,
         settingsWriter = settings,
-        instruments = RoomInstruments(database),
+        instruments = RoomInstruments(database) { clock.zone },
         cashPages = cash,
         depositPages = deposits,
         maintenance = RoomDataMaintenance(database, clock),

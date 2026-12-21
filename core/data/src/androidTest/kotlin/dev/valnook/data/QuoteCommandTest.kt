@@ -101,7 +101,7 @@ class QuoteCommandTest {
         commands.execute(SaveInstrument(testOperationId(), id, revision(id), "合成美股基金改名", instrument.symbol,
             instrument.asset_type_id, "USD", instrument.current_price_e5))
         assertEquals(listOf(10_000_000L), rows(id).map { it.second })
-        assertTrue(RoomInstruments(db).observeInstrument(id).first()!!.priceSynced)
+        assertTrue(RoomInstruments(db) { clock.zone }.observeInstrument(id).first()!!.priceSynced)
     }
 
     @Test fun a_price_is_locked_only_while_its_own_and_the_devices_switch_are_both_on() = runBlocking {
@@ -115,7 +115,7 @@ class QuoteCommandTest {
             link(id, InstrumentQuoteLink("SPY.US", "SPY", autoUpdate = own))
             val locked = device && own
             val case = "device $device, own $own"
-            assertEquals(case, locked, RoomInstruments(db).observeInstrument(id).first()!!.priceSynced)
+            assertEquals(case, locked, RoomInstruments(db) { clock.zone }.observeInstrument(id).first()!!.priceSynced)
             assertEquals(case, locked, RoomOverview(db).snapshot().instruments.single().priceSynced)
             fun old() = runBlocking { db.instruments().instrument(id)!! }
             assertEquals(case, locked, refused { commands.execute(UpdateInstrumentPrices(testOperationId(),
@@ -135,7 +135,7 @@ class QuoteCommandTest {
         commands.execute(UpdateInstrumentPrices(testOperationId(), listOf(InstrumentPriceChange(id, revision(id), 10_500_000)),
             recordUnchanged = true))
         assertEquals(10_500_000L, db.instruments().instrument(id)!!.current_price_e5)
-        val model = RoomInstruments(db).observeInstrument(id).first()!!
+        val model = RoomInstruments(db) { clock.zone }.observeInstrument(id).first()!!
         assertEquals(InstrumentQuoteLink("SPY.US", null, false), model.quoteLink)
         assertFalse(model.priceSynced)
         assertEquals(PriceSource.MANUAL, model.priceSource)
@@ -182,7 +182,7 @@ class QuoteCommandTest {
         val now = db.instruments().instrument(id)!!
         assertEquals(13_200_000L, now.current_price_e5)
         assertEquals(at(day(12, 4)), now.price_updated_at_ms)
-        assertEquals(PriceSource.FINNHUB, RoomInstruments(db).observeInstrument(id).first()!!.priceSource)
+        assertEquals(PriceSource.FINNHUB, RoomInstruments(db) { clock.zone }.observeInstrument(id).first()!!.priceSource)
         // Each write moves the data on. The one that replaced typed prices is an event by the app itself; a daily close
         // that only adds or updates its own row leaves neither an event nor a receipt.
         assertEquals(generation + 3, db.audit().generation())
@@ -239,7 +239,7 @@ class QuoteCommandTest {
         assertNull(db.quotes().link(id))
         link(id, InstrumentQuoteLink("0700.HK", null, autoUpdate = false, "HKD"))
         assertEquals(InstrumentQuoteLink("0700.HK", null, false, "HKD"),
-            RoomInstruments(db).observeInstrument(id).first()!!.quoteLink)
+            RoomInstruments(db) { clock.zone }.observeInstrument(id).first()!!.quoteLink)
         closes(id, EODHD, day(12, 2) to 40_000_000, replaceFrom = day(12, 2))
         // A mismatch that is there all the same, as from an earlier version: its closes are refused, unlinking is not.
         db.quotes().saveLink(db.quotes().link(id)!!.copy(finnhub_symbol = "SPY", eodhd_currency = "CNY"))
@@ -281,7 +281,7 @@ class QuoteCommandTest {
         link(id, null)
         assertEquals(listOf("EODHD"), rows(id).map { it.third })
         assertNull(db.quotes().link(id))
-        assertNull(RoomInstruments(db).observeInstrument(id).first()!!.quoteLink)
+        assertNull(RoomInstruments(db) { clock.zone }.observeInstrument(id).first()!!.quoteLink)
     }
 
     @Test fun another_code_linked_after_unlinking_drops_the_old_codes_closes() = runBlocking {

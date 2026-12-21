@@ -144,7 +144,7 @@ class AccountOrderingDatabaseTest {
             RoomOverview(db).snapshot().groups.map { it.id }.filter { it != group && it != AccountGroup.DEFAULT_ID })
         writer.setCollapsed(AccountGroup.DEFAULT_ID, true)
 
-        dev.valnook.data.repository.RoomDataMaintenance(db).clearBusinessData()
+        dev.valnook.data.repository.RoomDataMaintenance(db, java.time.Clock.systemUTC()).clearBusinessData()
 
         assertEquals(listOf(AccountGroup(AccountGroup.DEFAULT_ID, "", 0)), RoomOverview(db).snapshot().groups)
         // The ledger starts over: new groups follow the default group again.

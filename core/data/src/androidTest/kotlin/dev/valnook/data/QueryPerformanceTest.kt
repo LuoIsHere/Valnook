@@ -342,7 +342,7 @@ class QueryPerformanceTest {
                     val overview = RoomOverview(db)
                     val commands = RoomFinancialCommands(db, clock)
                     val investments = RoomInvestments(db)
-                    val instruments = RoomInstruments(db)
+                    val instruments = RoomInstruments(db) { clock.zone }
                     val cash = RoomCash(db.cash())
                     val deposits = RoomDeposits(db.deposits())
                     val settings = RoomSettings(db, clock)

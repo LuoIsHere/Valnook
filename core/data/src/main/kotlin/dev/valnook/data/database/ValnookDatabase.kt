@@ -49,7 +49,7 @@ abstract class ValnookDatabase : RoomDatabase() {
                     db.execSQL("INSERT INTO currencies(code,fraction_digits) VALUES (?,?)", arrayOf<Any>(it.code,it.fraction_digits))
                 }
                 val now = System.currentTimeMillis()
-                val day = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
+                val day = java.time.Instant.ofEpochMilli(now).atZone(dev.valnook.data.time.deviceZoneId())
                     .toLocalDate().toEpochDay()
                 insertDefaultAccountGroup(db, now)
                 insertDefaultFxLocalState(db)

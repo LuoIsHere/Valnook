@@ -63,7 +63,7 @@ class BillStatsCategoryViewModel(
     initialMonth: YearMonth,
 ) : ViewModel() {
     private val month = MutableStateFlow(saved.get<String>("month")?.let(YearMonth::parse) ?: initialMonth)
-    private val counter = BillCounter(bills, settings, fx, clock.zone)
+    private val counter = BillCounter(bills, settings, fx) { clock.zone }
     private val type = if (expense) BillType.EXPENSE else BillType.INCOME
 
     val state: StateFlow<BillStatsCategoryState> = combine(

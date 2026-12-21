@@ -52,7 +52,7 @@ class BillStatsViewModel(
     initialMonth: YearMonth? = null,
 ) : ViewModel() {
     private val month = MutableStateFlow(saved.get<String>("stats-month")?.let(YearMonth::parse) ?: initialMonth ?: YearMonth.now(clock))
-    private val counter = BillCounter(bills, settings, fx, clock.zone)
+    private val counter = BillCounter(bills, settings, fx) { clock.zone }
 
     private fun counted(month: YearMonth) =
         bills.observeMonth(month, clock.zone).flatMapLatest { counter.observe(it) }

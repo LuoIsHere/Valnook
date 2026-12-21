@@ -86,7 +86,7 @@ class DefaultAssetTypeTest {
 
     @Test fun clearing_all_data_leaves_only_the_default_class() = runBlocking {
         commands.execute(SaveAssetType(id(), null, "基金"))
-        RoomDataMaintenance(db).clearBusinessData()
+        RoomDataMaintenance(db, java.time.Clock.systemUTC()).clearBusinessData()
         val types = investments.observe_types().first()
         assertEquals(1, types.size)
         assertTrue(types.single().isDefault)

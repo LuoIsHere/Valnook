@@ -150,7 +150,7 @@ private fun tagKey(name: String) = labelKey(name.trim().trimStart('#', '\uFF03')
  * a planned purchase without a currency is in [base], the base currency code.
  */
 class AiQueryReader(private val categories: List<BillCategory>, accounts: List<AiAccountChoice>,
-    private val today: LocalDate = LocalDate.now(), private val balances: Boolean = false, private val base: String? = null,
+    private val today: LocalDate, private val balances: Boolean = false, private val base: String? = null,
     /** Every tag, hidden ones too: a question may name any of them. */
     private val tags: List<BillTag> = emptyList()) {
     private val tagByKey = tags.associateBy { tagKey(it.name) }
@@ -561,11 +561,20 @@ class AiCycleSource(val accounts: suspend () -> List<CashAccount>, val cash: Pag
  * [clock]'s now, the moment it runs, not when the question was sent: a retry may come much later. A cash plan also
  * takes what is to be paid back from [reimbursements], summed as the Reimbursements page sums it.
  */
-class AiBillQueries(private val bills: BillRepository, private val counter: BillCounter, private val zone: ZoneId,
+class AiBillQueries(private val bills: BillRepository, private val counter: BillCounter,
+    private val zoneProvider: () -> ZoneId,
     private val assets: (suspend () -> AssetSnapshot)? = null, private val cycles: AiCycleSource? = null,
-    private val clock: Clock = Clock.system(zone), private val reimbursements: (suspend () -> AiReimbursements)? = null,
+    private val clock: Clock = Clock.system(zoneProvider()),
+    private val reimbursements: (suspend () -> AiReimbursements)? = null,
     private val history: AiHistorySource? = null) {
+    constructor(bills: BillRepository, counter: BillCounter, zone: ZoneId,
+        assets: (suspend () -> AssetSnapshot)? = null, cycles: AiCycleSource? = null,
+        clock: Clock = Clock.system(zone), reimbursements: (suspend () -> AiReimbursements)? = null,
+        history: AiHistorySource? = null) :
+        this(bills, counter, { zone }, assets, cycles, clock, reimbursements, history)
+
     suspend fun run(call: AiQueryCall, runner: AiQueryRunner): AiQueryResult {
+        val zone = zoneProvider()
         call.distribution?.let { by ->
             val source = assets ?: return AiQueryResult("Not available here.", 0)
             return AiDistributionText.format(source(), by, runner.english)
@@ -635,6 +644,7 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
 
     /** The one card's last statements, worked back from its balance today as its page works out the latest. */
     private suspend fun statements(call: AiQueryCall, runner: AiQueryRunner): AiQueryResult {
+        val zone = zoneProvider()
         val source = history ?: return AiQueryResult("Not available here.", 0)
         val choice = runner.accounts.firstOrNull { it.id == call.accountIds.singleOrNull() }
             ?: return AiQueryResult("That credit card is not a listed account.", 0)
@@ -659,6 +669,7 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
 
     /** What each of [cards] owes on its last statement, as its page works it out on [today]. */
     private suspend fun owed(source: AiCycleSource, cards: List<CashAccount>, today: LocalDate) = cards.associate { card ->
+        val zone = zoneProvider()
         val profile = requireNotNull(card.creditProfile)
         // Statement settings the calendar rejects give no summary; the card is then listed by what it owes now.
         val summary = runCatching { source.cash.observeCreditCycleSummary(card.id, profile, today, zone).first() }.getOrNull()
@@ -672,6 +683,7 @@ class AiBillQueries(private val bills: BillRepository, private val counter: Bill
      */
     private suspend fun monthly(today: LocalDate, base: Currency?): AiMonthlyTotals? {
         if (base == null) return null
+        val zone = zoneProvider()
         val last = YearMonth.from(today).minusMonths(1)
         val none = AiMonthlyTotals(0, null, null, BigDecimal.ZERO, BigDecimal.ZERO, false)
         val first = bills.observeFirstBillAt().first()?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: return none

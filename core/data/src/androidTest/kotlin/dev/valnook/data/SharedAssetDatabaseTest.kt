@@ -36,7 +36,7 @@ class SharedAssetDatabaseTest {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), ValnookDatabase::class.java)
             .addCallback(ValnookDatabase.seed).setQueryCallback({ sql, _ -> queries.add(sql) }, Executor { it.run() }).build()
         commands = RoomFinancialCommands(db, clock)
-        instruments = RoomInstruments(db)
+        instruments = RoomInstruments(db) { clock.zone }
         investments = RoomInvestments(db)
         a = commands.testAccount("Schwab")
         b = commands.testAccount("IBKR")

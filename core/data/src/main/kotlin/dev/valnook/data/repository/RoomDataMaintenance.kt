@@ -7,7 +7,7 @@ import dev.valnook.domain.repository.DataMaintenance
 import java.util.UUID
 
 /** [clock] dates the clearing like any other write, so tests and the audit trail agree on its day. */
-class RoomDataMaintenance(private val db: ValnookDatabase, private val clock: java.time.Clock = java.time.Clock.systemDefaultZone()) : DataMaintenance {
+class RoomDataMaintenance(private val db: ValnookDatabase, private val clock: java.time.Clock) : DataMaintenance {
     override suspend fun clearBusinessData() {
         db.withTransaction {
             val maintenance = db.maintenance()

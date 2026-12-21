@@ -3,7 +3,7 @@ package dev.valnook.domain.repository
 import java.time.YearMonth
 import java.time.ZoneId
 
-data class LedgerMonth(val month: YearMonth, val zone: ZoneId = ZoneId.systemDefault()) {
+data class LedgerMonth(val month: YearMonth, val zone: ZoneId) {
     val startMs: Long get() = month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
     val endMs: Long get() = month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
     val period: LedgerPeriod get() = LedgerPeriod(startMs, endMs)

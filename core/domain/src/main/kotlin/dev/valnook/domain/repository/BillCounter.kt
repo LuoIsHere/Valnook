@@ -20,9 +20,13 @@ class BillCounter(
     private val bills: BillRepository,
     private val settings: Flow<AppSettings>,
     private val fx: Flow<FxContext>,
-    private val zone: ZoneId,
+    private val zoneProvider: () -> ZoneId,
 ) {
+    constructor(bills: BillRepository, settings: Flow<AppSettings>, fx: Flow<FxContext>, zone: ZoneId) :
+        this(bills, settings, fx, { zone })
+
     fun observe(list: List<Bill>): Flow<BillCounting> {
+        val zone = zoneProvider()
         // Account currencies are what totals convert; bill currencies too, for discounts given in them.
         val currencies = list.flatMapTo(HashSet()) { listOf(it.accountCurrency.code, it.currency.code) }
         val days = list.map { Instant.ofEpochMilli(it.occurredAtMs).atZone(zone).toLocalDate() }

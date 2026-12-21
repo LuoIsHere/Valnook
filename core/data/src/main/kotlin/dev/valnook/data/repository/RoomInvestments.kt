@@ -45,7 +45,7 @@ class RoomInvestments(private val db: ValnookDatabase) : InvestmentRepository {
 }
 
 /** [zone] decides which day a price belongs to; read on every change, so it follows the device like the trend's dates. */
-class RoomInstruments(private val db: ValnookDatabase, private val zone: () -> ZoneId = { ZoneId.systemDefault() }) : InstrumentRepository {
+class RoomInstruments(private val db: ValnookDatabase, private val zone: () -> ZoneId) : InstrumentRepository {
     override fun observeInstruments() = db.instruments().instruments().map { rows -> rows.map { it.toModel() } }
     override fun observeInstrument(id: Long) = db.instruments().observeInstrument(id).map { it?.toModel() }
     override fun observePriceHistory(instrumentId: Long, limit: Int) = db.statistics().pricesNewestFirst(instrumentId)

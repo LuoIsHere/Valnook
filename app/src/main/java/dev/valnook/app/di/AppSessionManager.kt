@@ -148,11 +148,6 @@ class AppSessionManager @Inject internal constructor(
             syncLedgerZone(realDatabaseGraph)
             alignCloses()
         }
-        ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                zoneScope.launch { alignCloses() }
-            }
-        }, IntentFilter(Intent.ACTION_TIMEZONE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             // Reconcile unreferenced ciphertext after interrupted deletion/restore; no values are decoded.
             runCatching { writeMutex.withLock { realDatabaseGraph.walletPrivate.cleanup() } }
@@ -272,13 +267,22 @@ class AppSessionManager @Inject internal constructor(
                 DemoDateShift.shift(database.openHelper.writableDatabase,
                     DEMO_TODAY, LocalDate.now(clock))
             }
-            val raw = createDatabaseGraph(context, database, clock, realDatabaseGraph.portability.buildInfo(), persistentPrivateCards = false)
+            val demoZone = dev.valnook.data.time.LedgerZone(realDatabaseGraph.ledgerZone.current)
+            val demoClock = dev.valnook.data.time.LedgerClock({ demoZone.current }, clock::millis)
+            val raw = createDatabaseGraph(context, database, demoClock, realDatabaseGraph.portability.buildInfo(),
+                persistentPrivateCards = false, ledgerZone = demoZone)
             var fixtureSettings = raw.settings.observeSettings().first()
             fixtureSettings = raw.settingsWriter.applyChange(
                 SaveLanguage(fixtureSettings.revision, displayPreferences.language))
             if (fixtureSettings.gainLossColors != displayPreferences.gainLossColors) {
-                raw.settingsWriter.applyChange(
+                fixtureSettings = raw.settingsWriter.applyChange(
                     SaveGainLossColors(fixtureSettings.revision, displayPreferences.gainLossColors))
+            }
+            if (displayPreferences.ledgerTimeZone.isNotBlank() &&
+                fixtureSettings.ledgerTimeZone != displayPreferences.ledgerTimeZone) {
+                val saved = raw.settingsWriter.applyChange(
+                    SaveLedgerTimeZone(fixtureSettings.revision, displayPreferences.ledgerTimeZone))
+                demoZone.update(dev.valnook.data.time.resolveZoneId(saved.ledgerTimeZone).first)
             }
             val id = UUID.randomUUID().toString()
             currentSessionId = id
@@ -378,6 +382,8 @@ class AppSessionManager @Inject internal constructor(
                 }
             }
         } finally {
+            syncLedgerZone(realDatabaseGraph)
+            alignCloses()
             publishRealSession()
         }
     }
@@ -548,6 +554,7 @@ class AppSessionManager @Inject internal constructor(
         walletPrivate = if (mode == DataMode.DEMO) null else SessionWalletPrivate(sessionId, source.walletPrivate, gate),
         accountGroupWriter = SessionAccountGroupWriter(sessionId,
             RoomAccountGroupWriter(source.database, source.clock, source.commands), gate),
+        ledgerZone = source.ledgerZone.flow,
     )
 
     private fun clearAbandonedDemoDatabases() {
@@ -669,6 +676,10 @@ class AppSessionManager @Inject internal constructor(
                 realDatabaseGraph.aiBalances.clear()
                 engine.close(pending.staged)
                 pendingRestore = null
+                syncLedgerZone(realDatabaseGraph)
+                runCatching {
+                    CloseDates.align(realDatabaseGraph.database, realDatabaseGraph.ledgerZone.current, clock.millis())
+                }
                 publishRealSession()
                 cloudCoordinator.reconcileSchedule()
             }

@@ -60,7 +60,7 @@ class AiQueriesTest {
     )
     private val counting = BillCounting(november, rates, zone)
     private val runner = AiQueryRunner(categories, accounts, english = true)
-    private val reader = AiQueryReader(categories, accounts)
+    private val reader = AiQueryReader(categories, accounts, LocalDate.of(2026, 11, 20))
     private val from = LocalDate.parse("2026-11-01")
     private val to = LocalDate.parse("2026-11-30")
 
@@ -145,7 +145,7 @@ class AiQueriesTest {
             AiAccountChoice(7, "Synthetic dual card · CNY", "CNY", true, mainId = 100, mainName = "Synthetic dual card"),
             AiAccountChoice(9, "Synthetic dual card · USD", "USD", false, credit = true, mainId = 100, mainName = "Synthetic dual card"),
             AiAccountChoice(12, "Synthetic bank · Card 1234", "CNY", false, mainId = 200, mainName = "Synthetic bank"))
-        val read = AiQueryReader(categories, layout)
+        val read = AiQueryReader(categories, layout, LocalDate.of(2026, 11, 20))
         val range = """"bill_type":"EXPENSE","from":"2026-11-01","to":"2026-11-30""""
         assertEquals(AiQueryCall(true, BillType.EXPENSE, from, to, AiQueryGroup.MAIN_ACCOUNT, accountIds = listOf(7, 9)),
             read.read(AiQueryTools.SUMMARY, """{$range,"account_ids":[7,9],"group_by":"main_account"}"""))
@@ -313,7 +313,7 @@ class AiQueriesTest {
         assertTrue(list, list.contains("| 100.00 | Client, Trip | Synthetic flight"))
         assertTrue(list, list.contains("| 20.00 | none | Synthetic bread"))
 
-        val names = AiQueryReader(categories, accounts, tags = tags)
+        val names = AiQueryReader(categories, accounts, LocalDate.of(2026, 11, 20), tags = tags)
         fun read(arguments: String) = names.read(AiQueryTools.SUMMARY, """{"bill_type":"EXPENSE","from":"2026-11-01","to":"2026-11-30",$arguments}""")
         // Case, full width and a leading "#" aside; a hidden tag can still be asked about.
         assertEquals(listOf(trip), read(""""tags":["#trip","ＴＲＩＰ"]""").tags)

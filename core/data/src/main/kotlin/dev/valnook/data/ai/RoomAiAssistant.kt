@@ -48,6 +48,7 @@ class RoomAiAssistant(
     private val pins: AiPicturePins,
     private val client: AiClient = AiClient(),
     private val queries: AiBillQueries? = null,
+    private val deviceZone: () -> java.time.ZoneId = { dev.valnook.data.time.deviceZoneId() },
 ) : AiAssistant {
     private val dao = chatDb.chat()
     private val querying = MutableStateFlow<AiQueryProgress?>(null)
@@ -88,9 +89,13 @@ class RoomAiAssistant(
 
     override fun observePendingDrafts(): Flow<Boolean> = dao.observeAnyPending()
 
-    override fun observeUsage(): Flow<AiUsageSummary> =
-        dao.observeUsageSince(ZonedDateTime.now(clock).toLocalDate().withDayOfMonth(1).atStartOfDay(clock.zone).toInstant().toEpochMilli())
+    override fun observeUsage(): Flow<AiUsageSummary> {
+        val zone = deviceZone()
+        val monthStart = Instant.ofEpochMilli(clock.millis()).atZone(zone).toLocalDate()
+            .withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return dao.observeUsageSince(monthStart)
             .map { AiUsageSummary(it.requests, it.tokens, it.input, it.output) }
+    }
 
     override suspend fun conversationToContinue(): Long? {
         val latest = dao.latestConversation() ?: return null

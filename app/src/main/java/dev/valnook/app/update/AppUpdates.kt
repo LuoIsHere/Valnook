@@ -30,7 +30,7 @@ sealed interface AutoCheckOutcome {
 class AppUpdates @Inject constructor(
     val preferences: AppUpdatePreferences,
     private val source: UpdateSource,
-    private val clock: Clock,
+    @dev.valnook.app.di.DeviceZone private val clock: Clock,
 ) {
     private val autoOn = MutableStateFlow(preferences.autoCheck)
     private val daily = Mutex()

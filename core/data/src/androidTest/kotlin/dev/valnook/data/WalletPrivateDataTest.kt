@@ -263,7 +263,7 @@ class WalletPrivateDataTest {
         val id=card();val second=card();vault.save(id,fixture);val saved=vault.save(second,fixture);vault.dismissWarning()
         wallet.delete(id,1);assertNull(db.walletPrivateIdentity().token(id));expectFailure<IllegalStateException>{vault.read(id)}
         vault.cleanup();assertEquals(saved,vault.read(second));assertTrue(vault.warningDismissed())
-        RoomDataMaintenance(db).clearBusinessData();vault.cleanup(clearPreferences=true)
+        RoomDataMaintenance(db, java.time.Clock.systemUTC()).clearBusinessData();vault.cleanup(clearPreferences=true)
         assertTrue(db.walletPrivateIdentity().tokens().isEmpty());assertFalse(vault.warningDismissed())
         assertTrue(File(context.noBackupFilesDir,directoryName).listFiles().orEmpty().isEmpty())
         assertFalse(java.security.KeyStore.getInstance("AndroidKeyStore").apply{load(null)}.containsAlias("${context.packageName}.$directoryName"))

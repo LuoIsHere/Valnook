@@ -73,7 +73,7 @@ class FxHistoryDataTest {
     }
 
     @Test fun clearing_data_removes_history_and_resets_the_switch_and_notice() = runBlocking {
-        RoomDataMaintenance(db).clearBusinessData()
+        RoomDataMaintenance(db, clock).clearBusinessData()
         assertTrue(db.fx().history("CNY").isEmpty())
         assertEquals(FxLocalStateEntity(), db.fx().localState())
         assertTrue(db.overview().rates().isEmpty())

@@ -157,7 +157,7 @@ class BillsViewModel(
     /** The statement month of the cycle shown, while the account filter is a credit card; null shows [month]. */
     private val cycleMonth = MutableStateFlow(saved.get<String>("cycle")?.let(YearMonth::parse))
 
-    private val counter = BillCounter(bills, settings, fx, clock.zone)
+    private val counter = BillCounter(bills, settings, fx) { clock.zone }
     private val accountChoices = bills.observeAccountChoices().shareIn(viewModelScope, SharingStarted.Eagerly, 1)
     private val categoryList = bills.observeCategories().shareIn(viewModelScope, SharingStarted.Eagerly, 1)
     private val tagList = bills.observeTags().shareIn(viewModelScope, SharingStarted.Eagerly, 1)

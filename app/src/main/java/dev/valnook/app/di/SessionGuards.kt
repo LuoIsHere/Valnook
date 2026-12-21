@@ -216,7 +216,14 @@ internal class SessionSettingsWriter(
         var baseChanged = false
         val result = gate.mobileWrite(sessionId) {
             val previous = source.database.fx().baseCurrency()
-            source.settingsWriter.applyChange(change).also { baseChanged = it.baseCurrency?.code != previous }
+            source.settingsWriter.applyChange(change).also { saved ->
+                baseChanged = saved.baseCurrency?.code != previous
+                if (change is dev.valnook.domain.repository.SaveLedgerTimeZone) {
+                    val newZone = dev.valnook.data.time.resolveZoneId(saved.ledgerTimeZone).first
+                    dev.valnook.data.quote.CloseDates.align(source.database, newZone, source.clock.millis())
+                    source.ledgerZone.update(newZone)
+                }
+            }
         }
         // A new base starts its history over; the sync itself checks whether automatic rates are on.
         if (baseChanged && mode == DataMode.REAL) fxEngine.request(FxSyncTrigger.BASE_CHANGED)

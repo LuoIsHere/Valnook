@@ -64,7 +64,7 @@ class BillTagStatsViewModel(
     initialScope: BillSearchScope,
 ) : ViewModel() {
     private val scope = MutableStateFlow(BillSearchScope.decode(saved.get<String>("tag-scope")) ?: initialScope)
-    private val counter = BillCounter(bills, settings, fx, clock.zone)
+    private val counter = BillCounter(bills, settings, fx) { clock.zone }
 
     private fun start(day: LocalDate) = day.atStartOfDay(clock.zone).toInstant().toEpochMilli()
 
