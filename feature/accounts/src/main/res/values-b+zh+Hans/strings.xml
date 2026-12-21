@@ -28,6 +28,10 @@
     <string name="account_type_savings">储蓄</string>
     <string name="account_type_credit">信用</string>
     <string name="account_credit_limit">信用额度</string>
+    <string name="account_temp_limit_delta">临时增加额度</string>
+    <string name="account_temp_limit_end_date">临时额度到期日</string>
+    <string name="account_temp_limit_clear">清除临时额度</string>
+    <string name="account_temp_limit_pick_date">选择日期</string>
     <string name="account_independent_limit">独立额度</string>
     <string name="account_limit_source">额度来源</string>
     <string name="account_limit_other_currencies">显示其他币种</string>

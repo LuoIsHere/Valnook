@@ -181,4 +181,5 @@
     <string name="ledger_previous_year">上一年</string>
     <string name="ledger_next_year">下一年</string>
     <string name="time_zone_edit_hint">时间按记账时区（%1$s）</string>
+    <string name="credit_temp_limit_active">含临额 +%1$s，至 %2$s</string>
 </resources>

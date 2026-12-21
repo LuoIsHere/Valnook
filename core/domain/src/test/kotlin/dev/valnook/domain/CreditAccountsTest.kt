@@ -194,4 +194,51 @@ class CreditAccountsTest {
                 CreditDueRule.AfterStatementDays(366))
         }
     }
+
+    @Test fun temporaryLimitAppliesThroughEndDayAndSharesThroughRatio() {
+        val endDay = LocalDate.of(2026, 12, 31).toEpochDay()
+        val root = CashAccount(
+            1, cny, -100_000, 1, 1, "Root",
+            creditProfile = CreditAccountProfile(
+                1_000_000, 12, CreditDueRule.AfterStatementDays(20), null,
+                tempLimitDeltaMinor = 500_000, tempLimitEndEpochDay = endDay,
+            ),
+        )
+        val childUsd = CashAccount(
+            2, usd, -10_000, 1, 2, "USD Card",
+            creditProfile = CreditAccountProfile(
+                null, 12, CreditDueRule.AfterStatementDays(20), 1, limitRatioE8 = 700_000_000,
+            ),
+        )
+        val accounts = listOf(root, childUsd)
+        val activeRoot = CreditLimitCalculator.calculate(1, accounts, endDay)
+        assertEquals(BigDecimal("1500000"), activeRoot.totalLimitMinor)
+        assertEquals(500_000L, activeRoot.tempLimitDeltaMinor)
+        assertEquals(endDay, activeRoot.tempLimitEndEpochDay)
+        val activeChild = CreditLimitCalculator.calculate(2, accounts, endDay)
+        assertEquals(BigDecimal("214285"), activeChild.totalLimitMinor)
+        assertEquals(71_428L, activeChild.tempLimitDeltaMinor)
+        assertEquals(endDay, activeChild.tempLimitEndEpochDay)
+        val expiredRoot = CreditLimitCalculator.calculate(1, accounts, endDay + 1)
+        assertEquals(BigDecimal("1000000"), expiredRoot.totalLimitMinor)
+        assertEquals(0L, expiredRoot.tempLimitDeltaMinor)
+        assertEquals(null, expiredRoot.tempLimitEndEpochDay)
+        val expiredChild = CreditLimitCalculator.calculate(2, accounts, endDay + 1)
+        assertEquals(BigDecimal("142857"), expiredChild.totalLimitMinor)
+        assertEquals(0L, expiredChild.tempLimitDeltaMinor)
+    }
+
+    @Test fun temporaryLimitIgnoresWithoutTodayOrInvalidDelta() {
+        val endDay = LocalDate.of(2026, 12, 31).toEpochDay()
+        val root = CashAccount(
+            1, cny, 0, 1, 1, "Root",
+            creditProfile = CreditAccountProfile(
+                1_000_000, 12, CreditDueRule.AfterStatementDays(20), null,
+                tempLimitDeltaMinor = 500_000, tempLimitEndEpochDay = endDay,
+            ),
+        )
+        assertEquals(BigDecimal("1000000"), CreditLimitCalculator.calculate(1, listOf(root)).totalLimitMinor)
+        val zeroDelta = root.copy(creditProfile = root.creditProfile!!.copy(tempLimitDeltaMinor = 0))
+        assertEquals(BigDecimal("1000000"), CreditLimitCalculator.calculate(1, listOf(zeroDelta), endDay).totalLimitMinor)
+    }
 }

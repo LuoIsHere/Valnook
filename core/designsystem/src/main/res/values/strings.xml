@@ -190,4 +190,5 @@
     <string name="ledger_previous_year">Previous year</string>
     <string name="ledger_next_year">Next year</string>
     <string name="time_zone_edit_hint">Time in the ledger time zone (%1$s)</string>
+    <string name="credit_temp_limit_active">Incl. +%1$s temp limit until %2$s</string>
 </resources>

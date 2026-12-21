@@ -135,7 +135,7 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
     private suspend fun releaseCards(cashIds: List<Long>, now: Long) {
         releasedCards(cashIds).forEach { (dependent, transfer) ->
             db.credit().upsert(dependent.copy(limit_source_account_id = null, credit_limit_minor = transfer.limitMinor,
-                limit_ratio_e8 = null))
+                limit_ratio_e8 = null, temp_limit_delta_minor = null, temp_limit_end_epoch_day = null))
             deletions.touchSubAccount(dependent.account_id, now)
         }
     }

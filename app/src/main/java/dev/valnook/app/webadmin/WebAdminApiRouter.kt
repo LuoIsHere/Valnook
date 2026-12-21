@@ -606,8 +606,9 @@ internal class WebAdminApiRouter(
         put("type", value.type.name)
         if (value.creditProfile == null) put("credit", JsonNull) else {
             val profile = requireNotNull(value.creditProfile)
-            val summary = runCatching { CreditLimitCalculator.calculate(value.id, snapshot.cash) }.getOrNull()
-            val billing = CreditBillingCalendar.calculate(LocalDate.now(ledgerZone), profile.statementDay, profile.dueRule)
+            val today = LocalDate.now(ledgerZone)
+            val summary = runCatching { CreditLimitCalculator.calculate(value.id, snapshot.cash, today.toEpochDay()) }.getOrNull()
+            val billing = CreditBillingCalendar.calculate(today, profile.statementDay, profile.dueRule)
             val source = profile.limitSourceAccountId?.let { id -> snapshot.cash.firstOrNull { it.id == id } }
             put("credit", buildJsonObject {
                 put("limitSourceAccountId", profile.limitSourceAccountId)

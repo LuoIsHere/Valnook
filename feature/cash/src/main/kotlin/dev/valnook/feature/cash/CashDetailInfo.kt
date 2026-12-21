@@ -18,11 +18,13 @@ import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.creditLimitConversionNote
 import dev.valnook.designsystem.creditLimitRatioText
 import dev.valnook.designsystem.creditLimitSharedText
+import dev.valnook.designsystem.creditTempLimitText
 import dev.valnook.domain.calculation.CreditLimitCalculator
 import dev.valnook.domain.model.BalanceAccountType
 import dev.valnook.domain.model.CashAccount
 import dev.valnook.domain.model.CreditLimitSummary
 import dev.valnook.domain.money.DecimalRules
+import java.time.LocalDate
 
 /**
  * What the sub-account page shows between its header and the balance changes: a credit account's limit, then one card
@@ -33,8 +35,9 @@ import dev.valnook.domain.money.DecimalRules
 @Composable internal fun CashDetailInfo(account: CashAccount, allAccounts: List<CashAccount>,
     creditSourceLabels: Map<Long, String>, modifier: Modifier = Modifier, showNote: Boolean = true) {
     val profile = account.creditProfile.takeIf { account.type == BalanceAccountType.CREDIT }
+    val todayEpochDay = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current).toEpochDay()
     val summary = if (profile == null) null else runCatching { CreditLimitCalculator.calculate(account.id,
-        if (allAccounts.any { it.id == account.id }) allAccounts else listOf(account)) }.getOrNull()
+        if (allAccounts.any { it.id == account.id }) allAccounts else listOf(account), todayEpochDay) }.getOrNull()
     val lines = buildList {
         if (profile != null) {
             add(InfoLine("statement", stringResource(R.string.cash_statement_day_label),
@@ -56,7 +59,7 @@ import dev.valnook.domain.money.DecimalRules
     }
     if (profile == null && lines.isEmpty()) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (summary != null) CreditLimitCard(account, summary)
+        if (summary != null) CreditLimitCard(account, summary, todayEpochDay)
         if (lines.isNotEmpty()) FormSection(null, Modifier.testTag("cash-info-card")) {
             lines.forEachIndexed { index, line ->
                 if (index > 0) FormDivider()
@@ -79,7 +82,7 @@ private class InfoLine(val key: String, val label: String, val value: String)
 }
 
 /** The bar and the three amounts as on the account page's card row, a little larger; an excess is said in red. */
-@Composable private fun CreditLimitCard(account: CashAccount, summary: CreditLimitSummary) {
+@Composable private fun CreditLimitCard(account: CashAccount, summary: CreditLimitSummary, todayEpochDay: Long) {
     val scale = account.currency.fraction_digits
     fun text(value: java.math.BigDecimal) = DecimalRules.format_display(value.longValueExact(), scale)
     GlassCard(Modifier.testTag("cash-limit-card")) {
@@ -96,6 +99,10 @@ private class InfoLine(val key: String, val label: String, val value: String)
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             creditLimitConversionNote(summary)?.let { Text(it, Modifier.testTag("cash-limit-conversion"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            creditTempLimitText(summary, account.currency, todayEpochDay)?.let {
+                Text(it, Modifier.testTag("cash-temp-limit"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

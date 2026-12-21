@@ -229,8 +229,9 @@ import java.time.LocalDate
 /** Centred in its 48dp like the deposit and investment rows below, so the list keeps one rhythm. */
 @Composable private fun BalanceAccountNativeRow(account: CashAccount, allAccounts: List<CashAccount>, tag: String,
     onClick: () -> Unit) {
-    val summary = if (account.type != BalanceAccountType.CREDIT) null else remember(account.id, account.revision, allAccounts) {
-        runCatching { CreditLimitCalculator.calculate(account.id, allAccounts) }.getOrNull()
+    val todayEpochDay = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current).toEpochDay()
+    val summary = if (account.type != BalanceAccountType.CREDIT) null else remember(account.id, account.revision, allAccounts, todayEpochDay) {
+        runCatching { CreditLimitCalculator.calculate(account.id, allAccounts, todayEpochDay) }.getOrNull()
     }
     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
         .testTag(tag).clickable(role = Role.Button, onClick = onClick).padding(vertical = Space.sm),
@@ -271,6 +272,9 @@ import java.time.LocalDate
                 val limit = DecimalRules.format_display(summary.totalLimitMinor.longValueExact(), scale)
                 Text(stringResource(R.string.account_credit_usage, used, limit, account.currency.code),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                creditTempLimitText(summary, account.currency, todayEpochDay)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (summary.overLimitMinor.signum() > 0) Text(stringResource(R.string.account_credit_over_limit,
                     DecimalRules.format_display(summary.overLimitMinor.longValueExact(), scale), account.currency.code),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

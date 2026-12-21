@@ -5,7 +5,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -17,6 +21,9 @@ import dev.valnook.designsystem.*
 import dev.valnook.domain.model.BalanceAccountType
 import dev.valnook.domain.model.Currency
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /**
  * Edits one subaccount of the draft. Typing goes straight into the draft, so closing the panel keeps it; the
@@ -132,10 +139,12 @@ private fun LimitSourceFields(row: CashAccountRowDraft, state: AccountEditUiStat
             }
         })
     val source = state.creditSources.firstOrNull { it.id == row.limitSourceAccountId }
-    if (row.limitSourceAccountId == null) FilledField(stringResource(R.string.account_credit_limit),
-        row.creditLimitInput, { vm.changeRow(row.key, creditLimit = it) }, numeric = true, enabled = editable,
-        error = error("limit"), requestAttention = attention("limit"))
-    else if (source != null && source.currency.code != row.currency.code) {
+    if (row.limitSourceAccountId == null) {
+        FilledField(stringResource(R.string.account_credit_limit),
+            row.creditLimitInput, { vm.changeRow(row.key, creditLimit = it) }, numeric = true, enabled = editable,
+            error = error("limit"), requestAttention = attention("limit"))
+        TempLimitFields(row, editable, vm, error, attention)
+    } else if (source != null && source.currency.code != row.currency.code) {
         CapsuleChoiceRow(listOf(RATIO_BY_LIMIT, RATIO_BY_RATIO), row.ratioMode, { vm.changeRow(row.key, ratioMode = it) },
             Modifier.fillMaxWidth().testTag("account-ratio-mode"), enabled = editable) { mode ->
             Text(stringResource(if (mode == RATIO_BY_RATIO) R.string.account_limit_ratio_by_ratio
@@ -156,6 +165,73 @@ private fun LimitSourceFields(row: CashAccountRowDraft, state: AccountEditUiStat
         }
         if (hint != null) Text(hint, Modifier.padding(horizontal = 4.dp).testTag("account-ratio-hint"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TempLimitFields(
+    row: CashAccountRowDraft,
+    editable: Boolean,
+    vm: AccountEditViewModel,
+    error: (String) -> String?,
+    attention: (String) -> Boolean,
+) {
+    var pickingEndDate by remember { mutableStateOf(false) }
+    val today = LocalDate.now(LocalLedgerZone.current)
+    FilledField(
+        stringResource(R.string.account_temp_limit_delta),
+        row.tempLimitDeltaInput,
+        { vm.changeRow(row.key, tempLimitDelta = it) },
+        Modifier.testTag("account-temp-limit-delta"),
+        numeric = true,
+        enabled = editable,
+        placeholder = stringResource(R.string.account_optional),
+        error = error("tempLimit"),
+        requestAttention = attention("tempLimit"),
+    )
+    val endLabel = row.tempLimitEndEpochDay?.let { LocalDate.ofEpochDay(it).toString() }
+        ?: stringResource(R.string.account_temp_limit_pick_date)
+    FilledChoiceField(
+        stringResource(R.string.account_temp_limit_end_date),
+        endLabel,
+        { if (editable) pickingEndDate = true },
+        Modifier.testTag("account-temp-limit-end-date"),
+        enabled = editable,
+    )
+    if (error("tempLimitEnd") != null) {
+        Text(
+            stringResource(R.string.account_temp_limit_pick_date),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    if (row.tempLimitDeltaInput.isNotBlank() || row.tempLimitEndEpochDay != null) {
+        TextButton(
+            { vm.changeRow(row.key, clearTempLimit = true) },
+            Modifier.testTag("account-temp-limit-clear"),
+            enabled = editable,
+        ) { Text(stringResource(R.string.account_temp_limit_clear)) }
+    }
+    if (pickingEndDate) {
+        val initialDay = row.tempLimitEndEpochDay ?: today.toEpochDay()
+        val initialMs = LocalDate.ofEpochDay(initialDay).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMs)
+        DatePickerDialog(
+            onDismissRequest = { pickingEndDate = false },
+            confirmButton = {
+                TextButton({
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val picked = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        vm.changeRow(row.key, tempLimitEndEpochDay = picked.toEpochDay())
+                    }
+                    pickingEndDate = false
+                }) { Text(stringResource(R.string.account_sheet_done)) }
+            },
+            dismissButton = {
+                TextButton({ pickingEndDate = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        ) { DatePicker(pickerState) }
     }
 }
 

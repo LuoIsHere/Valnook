@@ -28,6 +28,10 @@
     <string name="account_type_savings">Savings</string>
     <string name="account_type_credit">Credit</string>
     <string name="account_credit_limit">Credit limit</string>
+    <string name="account_temp_limit_delta">Temporary limit increase</string>
+    <string name="account_temp_limit_end_date">Temporary limit end date</string>
+    <string name="account_temp_limit_clear">Clear temporary limit</string>
+    <string name="account_temp_limit_pick_date">Choose date</string>
     <string name="account_independent_limit">Independent limit</string>
     <string name="account_limit_source">Limit source</string>
     <string name="account_limit_other_currencies">Show other currencies</string>

@@ -214,7 +214,7 @@ internal fun createDatabaseGraph(
     val chat = if (persistentPrivateCards) AiChatDatabase.open(context)
         else AiChatDatabase.inMemory(context)
     val aiPictures = StoreAiPictures(images)
-    val bills = RoomBills(database)
+    val bills = RoomBills(database) { java.time.LocalDate.now(clock).toEpochDay() }
     val recurring = RoomRecurringBills(database)
     // Questions about bills count them as statistics do, at each bill's own day's rate; how assets are spread is
     // worked out from today's snapshot as the statistics page does, less the subaccounts hidden from the Accounts page;

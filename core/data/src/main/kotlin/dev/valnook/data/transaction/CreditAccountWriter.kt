@@ -58,11 +58,31 @@ internal class CreditAccountWriter(private val db: ValnookDatabase) {
             // The source may be in any main account; another currency needs the fixed ratio between the two.
             CreditLimitRatio.check(Currency.of(sourceAccount.currency_code), Currency.of(currencyCode), ratio)
         }
+        val tempDelta = credit.tempLimitDeltaMinor
+        val tempEnd = credit.tempLimitEndEpochDay
+        if ((tempDelta == null) != (tempEnd == null)) {
+            throw DomainException(ErrorCode.INVALID_CREDIT_LIMIT)
+        }
+        if (tempDelta != null && tempEnd != null) {
+            if (sourceId != null || tempDelta <= 0L || tempEnd !in 0L..MAX_EPOCH_DAY) {
+                throw DomainException(ErrorCode.INVALID_CREDIT_LIMIT)
+            }
+            val rootLimit = requireNotNull(localLimit)
+            try {
+                Math.addExact(rootLimit, tempDelta)
+            } catch (_: ArithmeticException) {
+                throw DomainException(ErrorCode.OVERFLOW)
+            }
+        }
         return CreditAccountProfileEntity(accountId, localLimit, credit.statementDay,
-            dueType, dueValue, sourceId, credit.statementDayIncluded, ratio)
+            dueType, dueValue, sourceId, credit.statementDayIncluded, ratio, tempDelta, tempEnd)
     }
 
     suspend fun save(value: CreditAccountProfileEntity?) {
         if (value != null) db.credit().upsert(value)
+    }
+
+    private companion object {
+        const val MAX_EPOCH_DAY = 3_652_424L
     }
 }

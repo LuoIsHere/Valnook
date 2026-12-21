@@ -16,8 +16,20 @@ internal fun validateAccountForm(state: AccountEditUiState): Map<String, ErrorCo
         note("${row.key}:note", row.noteInput)
         parse("${row.key}:balance") { DecimalRules.parse_signed_minor(row.balanceInput, row.currency) }
         if (row.type == BalanceAccountType.CREDIT) {
-            if (row.limitSourceAccountId == null) parse("${row.key}:limit") {
-                DecimalRules.parse_minor(row.creditLimitInput, row.currency)
+            if (row.limitSourceAccountId == null) {
+                parse("${row.key}:limit") {
+                    DecimalRules.parse_minor(row.creditLimitInput, row.currency)
+                }
+                val hasDelta = row.tempLimitDeltaInput.isNotBlank()
+                val hasEnd = row.tempLimitEndEpochDay != null
+                if (hasDelta != hasEnd) {
+                    if (!hasDelta) put("${row.key}:tempLimit", ErrorCode.INVALID_CREDIT_LIMIT)
+                    if (!hasEnd) put("${row.key}:tempLimitEnd", ErrorCode.INVALID_CREDIT_LIMIT)
+                } else if (hasDelta) {
+                    parse("${row.key}:tempLimit") {
+                        DecimalRules.parse_minor(row.tempLimitDeltaInput, row.currency, positive = true)
+                    }
+                }
             }
             // A source in another currency needs a ratio; the input says why it gives none.
             val source = state.creditSources.firstOrNull { it.id == row.limitSourceAccountId }

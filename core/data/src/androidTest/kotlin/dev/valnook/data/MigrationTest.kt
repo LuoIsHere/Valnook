@@ -1202,8 +1202,8 @@ class MigrationTest {
     @Test fun released_installs_reach_the_current_schema_with_manual_rates_unchanged(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val chains = mapOf(
-            17 to arrayOf(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38),
-            18 to arrayOf(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38))
+            17 to arrayOf(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39),
+            18 to arrayOf(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39))
         chains.forEach { (version, migrations) ->
             val name = "migration-fx-v$version-${UUID.randomUUID()}.db"
             try {
@@ -1275,6 +1275,29 @@ class MigrationTest {
                 execSQL("UPDATE bill_entries SET recurring_id=10, recurring_index=0 WHERE id=1")
                 assertTrue(runCatching { execSQL("DELETE FROM recurring_bills WHERE id=10") }.isFailure)
                 query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
+                close()
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun v38_to_v39_adds_nullable_temp_limit_columns(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val name = "migration-temp-limit-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name, 38).apply {
+                execSQL("INSERT INTO currencies VALUES ('CNY',2)")
+                execSQL("INSERT INTO savings_accounts(id,name,note,created_at_ms,updated_at_ms) VALUES (1,'Bank','',1,1)")
+                execSQL("INSERT INTO cash_accounts(id,savings_account_id,currency_code,balance_minor,revision,updated_at_ms) VALUES (1,1,'CNY',0,1,1)")
+                execSQL("INSERT INTO credit_account_profiles(account_id,credit_limit_minor,statement_day,due_rule_type,due_rule_value,limit_source_account_id) VALUES (1,500000,12,'AFTER_STATEMENT_DAYS',20,NULL)")
+                close()
+            }
+            helper.runMigrationsAndValidate(name, 39, true, MIGRATION_38_39).apply {
+                query("SELECT credit_limit_minor, temp_limit_delta_minor, temp_limit_end_epoch_day FROM credit_account_profiles WHERE account_id=1").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(500000L, it.getLong(0))
+                    assertTrue(it.isNull(1))
+                    assertTrue(it.isNull(2))
+                }
                 close()
             }
         } finally { context.deleteDatabase(name) }

@@ -404,7 +404,8 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
         val rows = JSONArray()
         db.openHelper.readableDatabase.query(
             """SELECT c.*,p.credit_limit_minor,p.statement_day,p.due_rule_type,p.due_rule_value,
-                p.limit_source_account_id,p.statement_day_included,p.limit_ratio_e8 FROM cash_accounts c
+                p.limit_source_account_id,p.statement_day_included,p.limit_ratio_e8,
+                p.temp_limit_delta_minor,p.temp_limit_end_epoch_day FROM cash_accounts c
                 LEFT JOIN credit_account_profiles p
                 ON p.account_id=c.id WHERE c.savings_account_id=? ORDER BY c.id""",
             arrayOf(id.toString())).use { cursor -> while (cursor.moveToNext()) rows.put(cursorObject(cursor)) }
@@ -431,7 +432,8 @@ class AuditRecorder(private val db: ValnookDatabase, private val clock: Clock) {
 
     private fun balanceAccountJson(id: Long): JSONObject? = queryObject(db.openHelper.readableDatabase,
         """SELECT c.*,p.credit_limit_minor,p.statement_day,p.due_rule_type,p.due_rule_value,
-            p.limit_source_account_id,p.statement_day_included,p.limit_ratio_e8 FROM cash_accounts c
+            p.limit_source_account_id,p.statement_day_included,p.limit_ratio_e8,
+            p.temp_limit_delta_minor,p.temp_limit_end_epoch_day FROM cash_accounts c
             LEFT JOIN credit_account_profiles p
             ON p.account_id=c.id WHERE c.id=?""", arrayOf(id.toString()))
 

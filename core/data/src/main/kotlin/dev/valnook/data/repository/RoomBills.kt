@@ -23,7 +23,12 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
-class RoomBills(private val db: ValnookDatabase) : BillRepository {
+class RoomBills(
+    private val db: ValnookDatabase,
+    private val todayEpochDay: () -> Long = {
+        LocalDate.now(dev.valnook.data.time.deviceZoneId()).toEpochDay()
+    },
+) : BillRepository {
     private val dao = db.bills()
 
     override fun observeCategories(): Flow<List<BillCategory>> =
@@ -84,7 +89,7 @@ class RoomBills(private val db: ValnookDatabase) : BillRepository {
     override fun observeFirstBillAt(): Flow<Long?> = dao.observeFirstBillAt().distinctUntilChanged()
 
     override fun observeAccountChoices(): Flow<List<BillAccountChoice>> =
-        dao.observeAccountRows().map(::choices).distinctUntilChanged()
+        dao.observeAccountRows().map { rows -> choices(rows, todayEpochDay()) }.distinctUntilChanged()
 
     override fun observeRecentNotes(categoryId: Long, subCategoryId: Long?, limit: Int): Flow<List<String>> =
         dao.observeRecentNotes(categoryId, subCategoryId, limit).distinctUntilChanged()
@@ -101,17 +106,18 @@ class RoomBills(private val db: ValnookDatabase) : BillRepository {
  * A credit sub-account's available credit as CreditLimitCalculator works it out, shared limits in other main accounts
  * and currencies included. When the limit cannot be worked out, only an overpayment is available.
  */
-internal fun choices(rows: List<BillAccountRow>): List<BillAccountChoice> {
+internal fun choices(rows: List<BillAccountRow>, todayEpochDay: Long? = null): List<BillAccountChoice> {
     val cards = rows.filter { it.is_credit }.map {
         CreditLimitCard(it.id, Currency.of(it.currency_code), it.balance_minor, it.credit_limit_minor,
-            it.limit_source_account_id, it.limit_ratio_e8)
+            it.limit_source_account_id, it.limit_ratio_e8,
+            it.temp_limit_delta_minor, it.temp_limit_end_epoch_day)
     }
-    return rows.map { row -> choice(row, cards) }
+    return rows.map { row -> choice(row, cards, todayEpochDay) }
 }
 
-private fun choice(row: BillAccountRow, cards: List<CreditLimitCard>): BillAccountChoice {
+private fun choice(row: BillAccountRow, cards: List<CreditLimitCard>, todayEpochDay: Long?): BillAccountChoice {
     val available = if (!row.is_credit) null else runCatching {
-        CreditLimitCalculator.calculateCards(row.id, cards).availableLimitMinor.longValueExact()
+        CreditLimitCalculator.calculateCards(row.id, cards, todayEpochDay).availableLimitMinor.longValueExact()
     }.getOrElse { row.balance_minor.takeIf { it > 0 } }
     return BillAccountChoice(row.id, row.savings_account_id, row.account_name, row.name, Currency.of(row.currency_code),
         row.balance_minor, row.is_credit, available, row.is_favorite, row.favorite_order, row.show_on_accounts_page,
@@ -126,7 +132,8 @@ private fun BillAccountRow.creditProfile(): CreditAccountProfile? {
     if (!is_credit) return null
     return runCatching {
         CreditAccountProfileEntity(id, credit_limit_minor, requireNotNull(statement_day), requireNotNull(due_rule_type),
-            requireNotNull(due_rule_value), limit_source_account_id, statement_day_included ?: true, limit_ratio_e8).toModel()
+            requireNotNull(due_rule_value), limit_source_account_id, statement_day_included ?: true, limit_ratio_e8,
+            temp_limit_delta_minor, temp_limit_end_epoch_day).toModel()
     }.getOrNull()
 }
 

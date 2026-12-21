@@ -171,8 +171,9 @@ internal class SpreadsheetWriter(
             sheet.row(text(label(english, "信用账户数", "Credit account count")),
                 number(snapshot.cash.count { it.type == BalanceAccountType.CREDIT }.toString()))
             // A limit that cannot be worked out is left out, as the app shows none for it, instead of failing the export.
+            val todayEpochDay = LocalDate.now(clock).toEpochDay()
             val roots = snapshot.cash.filter { it.creditProfile?.limitSourceAccountId == null && it.type == BalanceAccountType.CREDIT }
-                .mapNotNull { root -> runCatching { CreditLimitCalculator.calculate(root.id, snapshot.cash) }.getOrNull()
+                .mapNotNull { root -> runCatching { CreditLimitCalculator.calculate(root.id, snapshot.cash, todayEpochDay) }.getOrNull()
                     ?.let { root to it } }
             val totalLimit = roots.fold(BigDecimal.ZERO) { sum, (root, summary) -> sum + convert(snapshot, root.currency,
                 summary.totalLimitMinor.movePointLeft(root.currency.fraction_digits)).orZero() }
@@ -218,8 +219,9 @@ internal class SpreadsheetWriter(
             val balanceNames = snapshot.cash.associateBy { it.id }
             snapshot.cash.filter { it.account_id == accountId }.forEach { cash ->
                 // Cells of a limit that cannot be worked out stay empty, as the app shows none for it.
+                val todayEpochDay = LocalDate.now(clock).toEpochDay()
                 val summary = if (cash.type == BalanceAccountType.CREDIT)
-                    runCatching { CreditLimitCalculator.calculate(cash.id, snapshot.cash) }.getOrNull() else null
+                    runCatching { CreditLimitCalculator.calculate(cash.id, snapshot.cash, todayEpochDay) }.getOrNull() else null
                 val source = cash.creditProfile?.limitSourceAccountId?.let(balanceNames::get)
                 val ratio = cash.creditProfile?.limitRatioE8?.let { value -> source?.let { from ->
                     val text = "1 ${cash.currency.code} = ${CreditLimitRatio.format(value)} ${from.currency.code}"

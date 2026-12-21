@@ -144,7 +144,7 @@ object AiBalanceText {
             lines += if (past == null) "Credit cards (id name currency | now | limit):" else "Credit cards (id name currency | then):"
             credit.forEach { (choice, account) ->
                 lines += "${choice.id} ${choice.name} ${account.currency.code} | ${owedNow(account)}" +
-                    if (past == null) " | ${limit(account, cards)}" else ""
+                    if (past == null) " | ${limit(account, cards, now.toLocalDate().toEpochDay())}" else ""
             }
         }
         if (asked.size > shown.size) lines += "${asked.size - shown.size} more accounts not listed; ask with account_ids for them."
@@ -202,8 +202,8 @@ object AiBalanceText {
         else "owes ${amount(-card.balance_minor, card.currency)}"
 
     /** The card's limit as the Accounts page shows it; a limit set up so it cannot be worked out is said to be. */
-    private fun limit(card: CashAccount, cards: List<CreditLimitCard>): String {
-        val summary = try { CreditLimitCalculator.calculateCards(card.id, cards) }
+    private fun limit(card: CashAccount, cards: List<CreditLimitCard>, todayEpochDay: Long): String {
+        val summary = try { CreditLimitCalculator.calculateCards(card.id, cards, todayEpochDay) }
             catch (error: DomainException) {
                 return if (error.code == ErrorCode.INVALID_CREDIT_LIMIT) "no limit set" else "limit not available"
             }

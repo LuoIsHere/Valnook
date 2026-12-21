@@ -57,7 +57,10 @@ data class CashAccountRowDraft(
     val ratioLimitInput: String = "",
     val ratioInput: String = "",
     /** The ratio the inputs give, or the stored one until they change; null while they give none. */
-    val limitRatioE8: Long? = null
+    val limitRatioE8: Long? = null,
+    /** Optional temporary limit increase for independent root credit cards; cleared when sharing another card's limit. */
+    val tempLimitDeltaInput: String = "",
+    val tempLimitEndEpochDay: Long? = null
 ) {
     val currencyLocked: Boolean get() = cashAccountId != null
 
@@ -137,7 +140,8 @@ class AccountEditViewModel(
                 saved["dueType-$key"] ?: "AFTER_STATEMENT_DAYS", saved["dueValue-$key"] ?: "20",
                 saved["source-$key"], saved["available-$key"] ?: true, saved["visible-$key"] ?: true,
                 saved["included-$key"] ?: true, saved["savedStatement-$key"], saved["ratioMode-$key"] ?: RATIO_BY_LIMIT,
-                saved["ratioLimit-$key"] ?: "", saved["ratioText-$key"] ?: "", saved["ratio-$key"])
+                saved["ratioLimit-$key"] ?: "", saved["ratioText-$key"] ?: "", saved["ratio-$key"],
+                saved["tempLimitDelta-$key"] ?: "", saved["tempLimitEnd-$key"])
         }, expectedRevision = saved["accountRevision"], loaded = true,
             showOtherCurrencies = saved["otherCurrencies"] ?: false,
             icon = AccountIcon(AccountIconType.valueOf(saved["iconType"] ?: "SYMBOL"), saved["iconValue"] ?: "account_balance"),
@@ -154,7 +158,8 @@ class AccountEditViewModel(
                 "savedStatement").forEach {
                 prefix -> saved.remove<Any>("$prefix-${row.key}")
             }
-            listOf("ratioMode", "ratioLimit", "ratioText", "ratio").forEach { saved.remove<Any>("$it-${row.key}") }
+            listOf("ratioMode", "ratioLimit", "ratioText", "ratio", "tempLimitDelta", "tempLimitEnd")
+                .forEach { saved.remove<Any>("$it-${row.key}") }
         }
         mutable.value = if (saved.get<Boolean>("validate") == true) value.copy(fieldErrors = validateAccountForm(value)) else value
         saved["loaded"] = value.loaded
@@ -193,6 +198,8 @@ class AccountEditViewModel(
             saved["ratioLimit-${row.key}"] = row.ratioLimitInput
             saved["ratioText-${row.key}"] = row.ratioInput
             saved["ratio-${row.key}"] = row.limitRatioE8
+            saved["tempLimitDelta-${row.key}"] = row.tempLimitDeltaInput
+            saved["tempLimitEnd-${row.key}"] = row.tempLimitEndEpochDay
         }
     }
 
@@ -219,6 +226,11 @@ class AccountEditViewModel(
                             cash.includeInAvailableCash, cash.showOnAccountsPage, profile?.statementDayIncluded ?: true,
                             profile?.statementDay).withRatio(profile?.limitRatioE8,
                                 sources.firstOrNull { it.id == profile?.limitSourceAccountId })
+                            .copy(
+                                tempLimitDeltaInput = profile?.tempLimitDeltaMinor
+                                    ?.let { R.format_units(it, cash.currency.fraction_digits) }.orEmpty(),
+                                tempLimitEndEpochDay = profile?.tempLimitEndEpochDay,
+                            )
                     }, account?.revision, sources, true, icon = account?.icon ?: AccountIcon(),
                     showDepositSummary = account?.showDepositSummary ?: true, showInvestmentSummary = account?.showInvestmentSummary ?: true,
                     groupId = groupId, savedGroupId = account?.let { groupId }, groups = snapshot.groups))
@@ -309,7 +321,10 @@ class AccountEditViewModel(
         statementDayIncluded: Boolean? = null,
         ratioMode: String? = null,
         ratioLimit: String? = null,
-        ratio: String? = null
+        ratio: String? = null,
+        tempLimitDelta: String? = null,
+        tempLimitEndEpochDay: Long? = null,
+        clearTempLimit: Boolean = false
     ) {
         if (!submission.value.editable) return
         persist(state.value.copy(rows = state.value.rows.map { row ->
@@ -348,7 +363,17 @@ class AccountEditViewModel(
                     includeInAvailableCash = includeInAvailableCash ?: row.includeInAvailableCash,
                     showOnAccountsPage = showOnAccountsPage ?: row.showOnAccountsPage,
                     statementDayIncluded = statementDayIncluded ?: row.statementDayIncluded,
-                    ratioMode = ratioMode?.takeIf { it == RATIO_BY_LIMIT || it == RATIO_BY_RATIO } ?: row.ratioMode)
+                    ratioMode = ratioMode?.takeIf { it == RATIO_BY_LIMIT || it == RATIO_BY_RATIO } ?: row.ratioMode,
+                    tempLimitDeltaInput = when {
+                        clearTempLimit || nextSource != null -> ""
+                        tempLimitDelta != null -> tempLimitDelta
+                        else -> row.tempLimitDeltaInput
+                    },
+                    tempLimitEndEpochDay = when {
+                        clearTempLimit || nextSource != null -> null
+                        tempLimitEndEpochDay != null -> tempLimitEndEpochDay
+                        else -> row.tempLimitEndEpochDay
+                    })
             }
         }))
     }
@@ -395,7 +420,11 @@ class AccountEditViewModel(
                 statementDayIncluded = row.statementDayIncluded,
                 // Only a source in another currency takes a ratio; the save checks it against both currencies.
                 limitRatioE8 = row.limitRatioE8.takeIf { row.limitSourceAccountId != null && state.value.creditSources
-                    .firstOrNull { it.id == row.limitSourceAccountId }?.currency?.code != row.currency.code }
+                    .firstOrNull { it.id == row.limitSourceAccountId }?.currency?.code != row.currency.code },
+                tempLimitDeltaMinor = if (row.limitSourceAccountId == null && row.tempLimitDeltaInput.isNotBlank())
+                    R.parse_minor(row.tempLimitDeltaInput, row.currency, positive = true) else null,
+                tempLimitEndEpochDay = if (row.limitSourceAccountId == null && row.tempLimitDeltaInput.isNotBlank())
+                    row.tempLimitEndEpochDay else null
             ) else null
             CashBalanceChange(row.currency.code, R.parse_signed_minor(row.balanceInput, row.currency),
                 row.expectedRevision, row.cashAccountId, row.nameInput, row.noteInput, row.type, credit, index.toLong(),

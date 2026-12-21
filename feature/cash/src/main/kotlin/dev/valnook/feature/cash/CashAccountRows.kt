@@ -30,6 +30,7 @@ import dev.valnook.designsystem.CreditLimitProgress
 import dev.valnook.designsystem.creditLimitConversionNote
 import dev.valnook.designsystem.creditLimitRatioText
 import dev.valnook.designsystem.creditLimitSharedText
+import dev.valnook.designsystem.creditTempLimitText
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.StatusTag
 import dev.valnook.designsystem.TagTone
@@ -123,8 +124,9 @@ internal const val BILL_ATTENTION_DAYS = 3L
         // The text appears only once there is room to read it.
         .graphicsLayer { alpha = (expansion() * 1.6f - .6f).coerceIn(0f, 1f) }
         .padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val todayEpochDay = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current).toEpochDay()
         val summary = runCatching { CreditLimitCalculator.calculate(account.id,
-            if (allAccounts.any { it.id == account.id }) allAccounts else listOf(account)) }.getOrNull()
+            if (allAccounts.any { it.id == account.id }) allAccounts else listOf(account), todayEpochDay) }.getOrNull()
         if (summary != null) {
             val scale = account.currency.fraction_digits
             CreditLimitProgress(summary.usedLimitMinor.toDouble(), summary.totalLimitMinor.toDouble())
@@ -137,6 +139,9 @@ internal const val BILL_ATTENTION_DAYS = 3L
                 DecimalRules.format_display(summary.overLimitMinor.longValueExact(), scale), account.currency.code),
                 style = small, color = MaterialTheme.colorScheme.error)
             creditLimitConversionNote(summary)?.let { Text(it, style = small, color = muted) }
+            creditTempLimitText(summary, account.currency, todayEpochDay)?.let {
+                Text(it, style = small, color = muted)
+            }
             creditLimitSharedText(summary)?.let { Text(it, Modifier.testTag("cash-credit-shared-${account.id}"),
                 style = small, color = muted) }
         }

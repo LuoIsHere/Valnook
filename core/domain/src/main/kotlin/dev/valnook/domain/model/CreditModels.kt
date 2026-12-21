@@ -31,7 +31,9 @@ data class CreditAccountProfile(
     val dueRule: CreditDueRule,
     val limitSourceAccountId: Long?,
     val statementDayIncluded: Boolean = true,
-    val limitRatioE8: Long? = null
+    val limitRatioE8: Long? = null,
+    val tempLimitDeltaMinor: Long? = null,
+    val tempLimitEndEpochDay: Long? = null
 )
 
 /**
@@ -44,7 +46,9 @@ data class CreditAccountInput(
     val dueRule: CreditDueRule,
     val limitSourceAccountId: Long?,
     val statementDayIncluded: Boolean = true,
-    val limitRatioE8: Long? = null
+    val limitRatioE8: Long? = null,
+    val tempLimitDeltaMinor: Long? = null,
+    val tempLimitEndEpochDay: Long? = null
 )
 
 /**
@@ -64,7 +68,9 @@ data class CreditLimitSummary(
     val overLimitMinor: BigDecimal,
     val rootCurrency: Currency,
     val ratioE8: Long?,
-    val conversions: List<CreditLimitConversion>
+    val conversions: List<CreditLimitConversion>,
+    val tempLimitDeltaMinor: Long = 0L,
+    val tempLimitEndEpochDay: Long? = null
 ) {
     /** How many other cards share this limit. */
     val sharedWithCount: Int get() = memberAccountIds.size - 1

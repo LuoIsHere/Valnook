@@ -146,7 +146,8 @@ interface CashDao {
     suspend fun cashAccountMonthPage(cashAccountId: Long, startMs: Long, endMs: Long, time: Long?, id: Long?, size: Int): List<CashEntryWithBalance>
 
     @Query("""SELECT c.*,p.account_id AS profile_account_id,p.credit_limit_minor,p.statement_day,
-        p.due_rule_type,p.due_rule_value,p.limit_source_account_id,p.statement_day_included,p.limit_ratio_e8 FROM cash_accounts c
+        p.due_rule_type,p.due_rule_value,p.limit_source_account_id,p.statement_day_included,p.limit_ratio_e8,
+        p.temp_limit_delta_minor,p.temp_limit_end_epoch_day FROM cash_accounts c
         LEFT JOIN credit_account_profiles p ON p.account_id=c.id
         WHERE c.savings_account_id=:accountId ORDER BY c.display_order,c.id""")
     fun cash(accountId: Long): Flow<List<BalanceAccountRow>>
@@ -167,7 +168,8 @@ interface CashDao {
     suspend fun cashAccount(cashAccountId: Long): CashEntity?
 
     @Query("""SELECT c.*,p.account_id AS profile_account_id,p.credit_limit_minor,p.statement_day,
-        p.due_rule_type,p.due_rule_value,p.limit_source_account_id,p.statement_day_included,p.limit_ratio_e8 FROM cash_accounts c
+        p.due_rule_type,p.due_rule_value,p.limit_source_account_id,p.statement_day_included,p.limit_ratio_e8,
+        p.temp_limit_delta_minor,p.temp_limit_end_epoch_day FROM cash_accounts c
         LEFT JOIN credit_account_profiles p ON p.account_id=c.id WHERE c.id=:cashAccountId""")
     fun observeCashAccount(cashAccountId: Long): Flow<BalanceAccountRow?>
 
@@ -283,7 +285,9 @@ data class BalanceAccountRow(
     val due_rule_value: Int?,
     val limit_source_account_id: Long?,
     val statement_day_included: Boolean?,
-    val limit_ratio_e8: Long? = null
+    val limit_ratio_e8: Long? = null,
+    val temp_limit_delta_minor: Long? = null,
+    val temp_limit_end_epoch_day: Long? = null
 )
 
 data class CashTrendRow(val cashId:Long,val balance:Long,val createdAt:Long,val baseline:Long?,val occurredAt:Long?,val delta:Long?)

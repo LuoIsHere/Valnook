@@ -29,6 +29,8 @@ data class BillAccountRow(
     val due_rule_value: Int? = null,
     val statement_day_included: Boolean? = null,
     val limit_ratio_e8: Long? = null,
+    val temp_limit_delta_minor: Long? = null,
+    val temp_limit_end_epoch_day: Long? = null,
     val group_id: Long = 1L,
     val group_name: String = "",
 )
@@ -356,6 +358,7 @@ interface BillDao {
         c.is_favorite,c.favorite_order,c.show_on_accounts_page,a.display_order AS account_order,c.display_order,
         a.icon_type,a.icon_value,(p.account_id IS NOT NULL) AS is_credit,p.credit_limit_minor,p.limit_source_account_id,
         p.statement_day,p.due_rule_type,p.due_rule_value,p.statement_day_included,p.limit_ratio_e8,
+        p.temp_limit_delta_minor,p.temp_limit_end_epoch_day,
         g.id AS group_id,g.name AS group_name
         FROM cash_accounts c JOIN savings_accounts a ON a.id=c.savings_account_id
         JOIN account_groups g ON g.id=a.group_id
