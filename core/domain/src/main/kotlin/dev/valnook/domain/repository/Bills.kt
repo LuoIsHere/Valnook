@@ -1,5 +1,6 @@
 package dev.valnook.domain.repository
 
+import dev.valnook.domain.model.AccountGroup
 import dev.valnook.domain.model.Bill
 import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillCategoryKind
@@ -117,10 +118,17 @@ data class BillAccountChoice(
     val iconImageKey: String?,
     /** A credit sub-account's statement settings, for its billing cycles; null for savings. */
     val creditProfile: CreditAccountProfile? = null,
+    val groupId: Long = AccountGroup.DEFAULT_ID,
+    val groupName: String = "",
 ) {
     /** "Account · sub-account", or the sub-account alone when it carries the account's name. */
     fun label(): String = if (cashAccountName.isBlank() || cashAccountName == accountName) accountName
         else "$accountName · $cashAccountName"
+
+    /** "Group › account · sub-account", omitting the default group, blank group names, or a group named like the account. */
+    fun labelWithGroup(): String =
+        if (groupId != AccountGroup.DEFAULT_ID && groupName.isNotBlank() && groupName != accountName) "$groupName › ${label()}"
+        else label()
 }
 
 interface BillRepository {

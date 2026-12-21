@@ -45,7 +45,8 @@ import java.time.YearMonth
 internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavKey) -> Unit, pop: () -> Unit,
     onBillsToolbar: (BillsToolbarState?) -> Unit, onCategoriesToolbar: (BillCategoriesToolbarState?) -> Unit,
     onTagsToolbar: (BillTagsToolbarState?) -> Unit, glassTopBackdrop: GlassBackdrop? = null,
-    onTopHeader: (NavKey, (@Composable () -> Unit)?) -> Unit = { _, _ -> }, topHeaderHeight: () -> Dp = { 0.dp }) {
+    onTopHeader: (NavKey, (@Composable () -> Unit)?) -> Unit = { _, _ -> }, topHeaderHeight: () -> Dp = { 0.dp },
+    showAccountGroup: () -> Boolean = { false }) {
     // Opened at [day] from the statistics page, on that day's month; or on [month] with [filter] set.
     val billsPage = @androidx.compose.runtime.Composable { key: NavKey, day: LocalDate?, month: YearMonth?, filter: BillFilter ->
         val headerCallback = remember(key, onTopHeader) { { slot: (@Composable () -> Unit)? -> onTopHeader(key, slot) } }
@@ -54,7 +55,8 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
                 BillsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
                     graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), month ?: day?.let(YearMonth::from),
                     filter)
-            }, { open(BillDetailKey(it)) }, { open(BillEditorKey(copyFromId = it)) }, onBillsToolbar, day)
+            }, { open(BillDetailKey(it)) }, { open(BillEditorKey(copyFromId = it)) }, onBillsToolbar, day,
+                showAccountGroup = showAccountGroup())
         }
     }
     entry<BillsKey> { billsPage(BillsKey, null, null, BillFilter()) }
@@ -69,14 +71,14 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
             BillTagStatsViewModel(route.tagId, requireNotNull(graph.bills), graph.settings.observeSettings(),
                 graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(),
                 route.month?.let { BillSearchScope.Month(YearMonth.parse(it)) } ?: BillSearchScope.All)
-        }, onOpen = { open(BillDetailKey(it)) })
+        }, onOpen = { open(BillDetailKey(it)) }, showAccountGroup = showAccountGroup())
     }
     entry<BillStatsCategoryKey> { route ->
         BillStatsCategoryScreen(pageViewModel {
             BillStatsCategoryViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
                 graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), route.categoryId,
                 route.expense, YearMonth.parse(route.month))
-        }, onOpen = { open(BillDetailKey(it)) })
+        }, onOpen = { open(BillDetailKey(it)) }, showAccountGroup = showAccountGroup())
     }
     entry<BillStatsMonthKey> { route ->
         BillStatsPage(pageViewModel {

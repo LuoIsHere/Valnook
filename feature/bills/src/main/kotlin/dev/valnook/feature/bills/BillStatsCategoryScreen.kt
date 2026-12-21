@@ -85,7 +85,7 @@ class BillStatsCategoryViewModel(
 
 /** A category's month: its total, its subcategories' parts, and its bills by day. [onOpen] opens a bill. */
 @Composable
-fun BillStatsCategoryScreen(vm: BillStatsCategoryViewModel, onOpen: (Long) -> Unit) {
+fun BillStatsCategoryScreen(vm: BillStatsCategoryViewModel, onOpen: (Long) -> Unit, showAccountGroup: Boolean = false) {
     val state by vm.state.collectAsStateWithLifecycle()
     val category = vm.categoryId?.let(state.categories::get)
     val locale = LocalConfiguration.current.locales[0]

@@ -18,10 +18,11 @@ import dev.valnook.feature.investments.*
 internal fun EntryProviderScope<NavKey>.accountEntries(graph: AppGraph, open: (NavKey) -> Unit, back: () -> Unit,
     onEditSortActionChanged: ((() -> Unit)?) -> Unit, onEditSaveChanged: (AccountEditToolbarState?) -> Unit,
     onGroupsToolbarChanged: (AccountGroupsToolbarState?) -> Unit, onTitleReserve: (NavKey, Int) -> Unit,
+    showAccountGroupInBills: () -> Boolean = { false }, onShowAccountGroupInBillsChange: (Boolean) -> Unit = {},
     onDeleteCash: (Long, Long) -> Unit) {
     entry<AccountGroupsKey> {
         val vm = pageViewModel { AccountGroupsViewModel(graph.overview, requireNotNull(graph.accountGroupWriter)) }
-        AccountGroupsScreen(vm, onGroupsToolbarChanged)
+        AccountGroupsScreen(vm, onGroupsToolbarChanged, showAccountGroupInBills(), onShowAccountGroupInBillsChange)
     }
     // A page left off the bar opens from settings as its hidden key: the same page.
     entry<AccountsKey> { AccountsPage(graph, open) }

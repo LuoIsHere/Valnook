@@ -47,7 +47,8 @@ private sealed interface GroupDialog {
 
 /** Opens in edit mode and saves each change immediately; leaving the page needs no confirmation. */
 @Composable
-fun AccountGroupsScreen(vm: AccountGroupsViewModel, onToolbarChange: (AccountGroupsToolbarState?) -> Unit = {}) {
+fun AccountGroupsScreen(vm: AccountGroupsViewModel, onToolbarChange: (AccountGroupsToolbarState?) -> Unit = {},
+    showAccountGroupInBills: Boolean = false, onShowAccountGroupInBillsChange: (Boolean) -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<GroupDialog?>(null) }
     val toolbar = remember(state.busy, state.sections.size) {

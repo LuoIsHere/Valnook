@@ -112,7 +112,7 @@ enum class TagScopeKind { MONTH, YEAR, ALL }
  * and its bills by day, transfers and bills left out of income and expense listed but not counted. [onOpen] opens a
  * bill.
  */
-@Composable fun BillTagStatsScreen(vm: BillTagStatsViewModel, onOpen: (Long) -> Unit) {
+@Composable fun BillTagStatsScreen(vm: BillTagStatsViewModel, onOpen: (Long) -> Unit, showAccountGroup: Boolean = false) {
     val state by vm.state.collectAsStateWithLifecycle()
     if (!state.loaded) { PageLoading(); return }
     if (state.missing) { PageMessage(stringResource(R.string.tag_stats_missing)); return }

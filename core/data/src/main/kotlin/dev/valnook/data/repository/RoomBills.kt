@@ -117,7 +117,8 @@ private fun choice(row: BillAccountRow, cards: List<CreditLimitCard>): BillAccou
         row.balance_minor, row.is_credit, available, row.is_favorite, row.favorite_order, row.show_on_accounts_page,
         row.account_order, row.display_order,
         if (row.icon_type == "SYMBOL") row.icon_value else "account_balance",
-        if (row.icon_type == "IMAGE") row.icon_value else null, row.creditProfile())
+        if (row.icon_type == "IMAGE") row.icon_value else null, row.creditProfile(),
+        groupId = row.group_id, groupName = row.group_name)
 }
 
 /** A credit row's statement settings; null for savings, or when a stored due rule cannot be read. */

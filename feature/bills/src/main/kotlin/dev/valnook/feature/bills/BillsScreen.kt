@@ -62,7 +62,7 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
 /** The bills page: one month of bills by day, with the month's and each day's expense and income. */
 /** The bill list; with [scrollTo], opened at that day once its bills are there (from the statistics page). */
 @Composable fun BillsScreen(vm: BillsViewModel, onOpen: (Long) -> Unit, onCopy: (Long) -> Unit,
-    onToolbar: (BillsToolbarState?) -> Unit = {}, scrollTo: LocalDate? = null) {
+    onToolbar: (BillsToolbarState?) -> Unit = {}, scrollTo: LocalDate? = null, showAccountGroup: Boolean = false) {
     val state by vm.state.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var scrolled by rememberSaveable { mutableStateOf(scrollTo == null) }

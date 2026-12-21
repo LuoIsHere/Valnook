@@ -248,7 +248,8 @@ data class AiCheckReport(val fingerprint: String, val checkedAtMs: Long, val res
  */
 data class AiAccountChoice(val id: Long, val name: String, val currencyCode: String, val favorite: Boolean,
     val credit: Boolean = false, val hidden: Boolean = false, val lastUsedMs: Long? = null,
-    val mainId: Long = id, val mainName: String = name) {
+    val mainId: Long = id, val mainName: String = name,
+    val groupId: Long = dev.valnook.domain.model.AccountGroup.DEFAULT_ID, val groupName: String = "") {
     /** The name and the currency, without repeating a currency the name already ends with ("Card · USD"). */
     val nameWithCurrency: String
         get() = if (name.substringAfterLast(" · ") == currencyCode) name else "$name · $currencyCode"

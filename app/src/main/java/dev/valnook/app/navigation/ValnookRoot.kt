@@ -73,6 +73,7 @@ import androidx.navigation3.runtime.*
 import androidx.navigation3.ui.NavDisplay
 import dev.valnook.app.BuildConfig
 import dev.valnook.app.R
+import dev.valnook.app.bills.BillDisplayPreferences
 import dev.valnook.app.di.ActiveSession
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.di.DataMode
@@ -349,6 +350,8 @@ private fun SessionRoot(
         .collectAsStateWithLifecycle(false)
     val quickEntry = remember { QuickEntryPreferences.of(appContext) }
     val quickSettings by quickEntry.settings.collectAsStateWithLifecycle()
+    val billDisplay = remember { BillDisplayPreferences.of(appContext) }
+    val showAccountGroupInBills by billDisplay.showAccountGroup.collectAsStateWithLifecycle()
     // A pinned "AI bookkeeping" shortcut outlives turning the AI off; its bill page then says why it is not the chat.
     var aiShortcutNotice by remember(graph.sessionId) { mutableStateOf(false) }
     QuickLaunchEffects(active, launchRequests, open) { aiShortcutNotice = true }
@@ -566,7 +569,7 @@ private fun SessionRoot(
                         popTransitionSpec = { NavigationMotion.back(offset) },
                         predictivePopTransitionSpec = { NavigationMotion.no_preview() }, entryProvider = entryProvider {
                             accountEntries(graph, open, back, toolbars.onEditSort, toolbars.onAccountEdit, toolbars.onAccountGroups,
-                                updateTitleReserve) { parent, cash ->
+                                updateTitleReserve, { showAccountGroupInBills }, billDisplay::setShowAccountGroup) { parent, cash ->
                                 deleteTarget = parent to cash
                             }
                             investmentEntries(graph, open, back, accountName, updateTitleReserve, accountPicks, toolbars.onType, toolbars.onInstrument,
@@ -584,7 +587,8 @@ private fun SessionRoot(
                             }
                             entry<WalletKey> { walletPage() }
                             billEntries(graph, open, pop, toolbars.onBills, toolbars.onBillCategories, toolbars.onBillTags,
-                                backdrop, setTopHeader) { topHeaderHeight("bills") }
+                                backdrop, setTopHeader, topHeaderHeight = { topHeaderHeight("bills") },
+                                showAccountGroup = { showAccountGroupInBills })
                             entry<HiddenWalletKey> { walletPage() }
                             val statisticsPage = @Composable { key: NavKey ->
                                 val headerCallback = remember(key, setTopHeader) {

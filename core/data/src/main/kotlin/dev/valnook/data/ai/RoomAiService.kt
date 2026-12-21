@@ -159,7 +159,8 @@ class RoomAiService(
 
     private fun BillAccountRow.choice() =
         AiAccountChoice(id, if (account_name == name || name.isBlank()) account_name else "$account_name · $name", currency_code,
-            is_favorite, credit = is_credit, hidden = !show_on_accounts_page, mainId = savings_account_id, mainName = account_name)
+            is_favorite, credit = is_credit, hidden = !show_on_accounts_page, mainId = savings_account_id, mainName = account_name,
+            groupId = group_id, groupName = group_name)
 }
 
 /** The recent notes a request sends when [settings] say so, each with its bill's tags when drafts may take tags. */

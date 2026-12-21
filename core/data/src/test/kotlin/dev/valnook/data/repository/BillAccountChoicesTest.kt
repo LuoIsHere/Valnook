@@ -1,15 +1,19 @@
 package dev.valnook.data.repository
 
 import dev.valnook.data.database.BillAccountRow
+import dev.valnook.domain.model.AccountGroup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BillAccountChoicesTest {
     private fun row(id: Long, balance: Long, credit: Boolean = true, limit: Long? = null, source: Long? = null,
-        main: Long = 1, currency: String = "CNY", ratioE8: Long? = null) =
-        BillAccountRow(id, main, "Synthetic Bank $main", "Card $id", currency, balance, false, 0, true, 0, id, "SYMBOL",
-            "account_balance", credit, limit, source, limit_ratio_e8 = ratioE8)
+        main: Long = 1, currency: String = "CNY", ratioE8: Long? = null,
+        groupId: Long = AccountGroup.DEFAULT_ID, groupName: String = "",
+        accountName: String = "Synthetic Bank $main", subName: String = "Card $id") =
+        BillAccountRow(id, main, accountName, subName, currency, balance, false, 0, true, 0, id, "SYMBOL",
+            "account_balance", credit, limit, source, limit_ratio_e8 = ratioE8,
+            group_id = groupId, group_name = groupName)
 
     private fun available(rows: List<BillAccountRow>, id: Long) =
         choices(rows).single { it.cashAccountId == id }.availableCreditMinor
@@ -38,5 +42,23 @@ class BillAccountChoicesTest {
         assertEquals(700L, available(listOf(row(1, 700)), 1))
         assertNull(available(listOf(row(1, -700)), 1))
         assertNull(available(listOf(row(1, 700, credit = false)), 1))
+    }
+
+    @Test fun account_group_is_projected_and_formatted_with_omissions() {
+        val mapped = choices(listOf(
+            row(1, 0, groupId = AccountGroup.DEFAULT_ID, groupName = "Default", accountName = "Main", subName = "CNY"),
+            row(2, 0, groupId = 2L, groupName = "Bank A", accountName = "Card X", subName = "CNY"),
+            row(3, 0, groupId = 2L, groupName = "Bank A", accountName = "Card Y", subName = ""),
+            row(4, 0, groupId = 3L, groupName = "Main", accountName = "Main", subName = "USD"),
+            row(5, 0, groupId = 4L, groupName = "   ", accountName = "Cash", subName = "CNY"),
+        )).associateBy { it.cashAccountId }
+
+        assertEquals(AccountGroup.DEFAULT_ID, mapped.getValue(1).groupId)
+        assertEquals("Default", mapped.getValue(1).groupName)
+        assertEquals("Main · CNY", mapped.getValue(1).labelWithGroup())
+        assertEquals("Bank A › Card X · CNY", mapped.getValue(2).labelWithGroup())
+        assertEquals("Bank A › Card Y", mapped.getValue(3).labelWithGroup())
+        assertEquals("Main · USD", mapped.getValue(4).labelWithGroup())
+        assertEquals("Cash · CNY", mapped.getValue(5).labelWithGroup())
     }
 }
