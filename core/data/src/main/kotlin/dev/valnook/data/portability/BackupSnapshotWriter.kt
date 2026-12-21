@@ -192,7 +192,8 @@ internal class BackupSnapshotWriter(
     private fun writePreferences(root: File): Map<String, Long> {
         val dbValue = db.openHelper.readableDatabase
         val settings = dbValue.query(
-            "SELECT id,base_currency,revision,language,gain_loss_scheme,navigation_order,navigation_visible FROM app_settings WHERE id=1"
+            "SELECT id,base_currency,revision,language,gain_loss_scheme,navigation_order," +
+                "navigation_visible,ledger_time_zone FROM app_settings WHERE id=1"
         ).use { cursor -> if (cursor.moveToFirst()) AuditRecorder.cursorObject(cursor) else null }
         val rates = JSONArray()
         dbValue.query("SELECT source_currency,target_currency,rate,updated_at_ms FROM fx_rates ORDER BY source_currency,target_currency")
@@ -201,6 +202,7 @@ internal class BackupSnapshotWriter(
             put("settingsPresent", settings != null)
             put("id", settings?.opt("id") ?: JSONObject.NULL)
             put("baseCurrency", settings?.opt("base_currency") ?: JSONObject.NULL)
+            put("ledgerTimeZone", settings?.opt("ledger_time_zone") ?: "")
             put("revision", settings?.opt("revision") ?: JSONObject.NULL)
             put("rates", rates)
         }.toString())

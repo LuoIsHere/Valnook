@@ -387,7 +387,8 @@ class RoomPortabilityEngine(
             runCatching { appearance.save(restoredAppearance) }
         }
         progress(PortabilityProgress(PortabilityStage.COMPLETE, staged.totalRecordCount))
-        return RestoreResult(commit.attemptId, commit.datasetGeneration, commit.committedAtUtc)
+        return RestoreResult(commit.attemptId, commit.datasetGeneration, commit.committedAtUtc,
+            commit.ledgerTimeZoneChanged, commit.ledgerTimeZoneFallback)
     }
 
     private suspend fun commitTakingKey(keys: BackupKeyStore, staged: StagedRestore,

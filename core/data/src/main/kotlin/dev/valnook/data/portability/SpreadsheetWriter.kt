@@ -136,6 +136,7 @@ internal class SpreadsheetWriter(
             sheet.row(text(label(english, "内部编号", "Internal revision")), text(buildInfo.internalBuildRevision))
             sheet.row(text(label(english, "数据库版本", "Database version")), number(buildInfo.databaseSchemaVersion.toString()))
             sheet.row(text(label(english, "报表格式", "Report format")), number(BackupContract.REPORT_FORMAT_VERSION.toString()))
+            sheet.row(text(label(english, "记账时区", "Ledger time zone")), text(clock.zone.id))
             sheet.row(text(label(english, "主币种", "Base currency")), text(base))
             val automatic = snapshot.fx.autoEnabled
             sheet.row(text(label(english, "缺失汇率口径", "Missing FX rule")), text(
@@ -279,7 +280,10 @@ internal class SpreadsheetWriter(
         var count = 0L
         SheetXml(file, freezeRows = 1, autoFilter = true).use { sheet ->
             sheet.row(
-                header(label(english, "操作时间", "Operation time")), header(label(english, "业务时间", "Business time")),
+                header(label(english, "操作时间（记账时区）", "Operation time (ledger time zone)")),
+                header(label(english, "操作时间（UTC）", "Operation time (UTC)")),
+                header(label(english, "业务时间（记账时区）", "Business time (ledger time zone)")),
+                header(label(english, "业务时间（UTC）", "Business time (UTC)")),
                 header(label(english, "操作类型", "Operation type")), header(label(english, "子账户", "Subaccount")),
                 header(label(english, "对象", "Object")), header(label(english, "币种", "Currency")),
                 header(label(english, "数量", "Quantity")), header(label(english, "成交单价", "Unit price")),
@@ -292,18 +296,25 @@ internal class SpreadsheetWriter(
             recordCursor(accountId).use { cursor ->
                 while (cursor.moveToNext()) {
                     val businessValue = cursor.getString(1).orEmpty()
+                    val businessEpochMs = if (businessValue.contains('-')) null else businessValue.toLongOrNull()
+                    val businessLocalDay = if (businessValue.contains('-')) runCatching { LocalDate.parse(businessValue) }.getOrNull() else null
+                    val businessLocalCell = when {
+                        businessEpochMs != null -> excelDateTime(businessEpochMs, clock.zone)
+                        businessLocalDay != null -> excelDate(businessLocalDay)
+                        else -> text(businessValue)
+                    }
+                    val businessUtcCell = text(businessEpochMs?.let(::instantText).orEmpty())
+                    val operationMs = cursor.getLong(0)
                     // Only audit events have an event ID; the other rows carry these columns in the query itself.
                     val audit = cursor.getString(15).orEmpty().takeIf { it.isNotEmpty() }
                         ?.let { AuditRecordFields(cursor.getString(12).orEmpty(), cursor.getString(16).orEmpty()) }
                     val currencyCode = audit?.currency ?: cursor.getString(5).orEmpty()
                     val currency = Currency.supported.firstOrNull { it.code == currencyCode }
                     sheet.row(
-                        text(instantText(cursor.getLong(0))),
-                        text(when {
-                            businessValue.isBlank() -> ""
-                            businessValue.contains('-') -> businessValue
-                            else -> businessValue.toLongOrNull()?.let(::instantText).orEmpty()
-                        }),
+                        excelDateTime(operationMs, clock.zone),
+                        text(instantText(operationMs)),
+                        businessLocalCell,
+                        businessUtcCell,
                         text(cursor.getString(2)), text(audit?.subaccount ?: cursor.getString(3).orEmpty()),
                         text(audit?.objectName ?: cursor.getString(4).orEmpty()), text(currencyCode),
                         scaled(audit?.quantity ?: cursor.getString(6).orEmpty(), 8), scaled(audit?.unitPrice ?: cursor.getString(7).orEmpty(), 8),
@@ -337,7 +348,8 @@ internal class SpreadsheetWriter(
         val separator = label(english, "、", ", ")
         SheetXml(file, freezeRows = 1, autoFilter = true).use { sheet ->
             sheet.row(*listOf(
-                "时间" to "Time", "类型" to "Type", "分类" to "Category", "子分类" to "Subcategory", "金额" to "Amount",
+                "时间（记账时区）" to "Time (ledger time zone)", "时间（UTC）" to "Time (UTC)", "类型" to "Type",
+                "分类" to "Category", "子分类" to "Subcategory", "金额" to "Amount",
                 "优惠" to "Discount", "实付" to "Paid", "币种" to "Currency", "账户" to "Account", "账户币种" to "Account currency",
                 "账户金额" to "Account amount", "汇率" to "Rate", "汇率来源" to "Rate source", "转入账户" to "To account",
                 "转入币种" to "To currency", "转入金额" to "Amount received", "手续费" to "Fee", "对方" to "Counterparty",
@@ -398,7 +410,7 @@ internal class SpreadsheetWriter(
                         else -> label(english, "待回款", "Waiting")
                     }
                     sheet.row(
-                        text(instantText(cursor.getLong(0))), text(typeName),
+                        excelDateTime(cursor.getLong(0), clock.zone), text(instantText(cursor.getLong(0))), text(typeName),
                         text(if (transferred) "" else category(str(3), str(4))), text(category(str(5), str(6))),
                         minor(amount, currency), minor(discount, currency), minor(amount - discount, currency), text(currency.code),
                         text(accountName(str(10), str(11), transfer == "FROM_EXTERNAL")), text(accountCurrency.code),
@@ -430,7 +442,7 @@ internal class SpreadsheetWriter(
         SELECT operation_time,business_time,operation_type,subaccount,object_name,currency,quantity,unit_price,fee,amount,
             change_summary,before_value,after_value,cash_effects,source_state,event_id,related_id FROM (
         SELECT e.recorded_at_ms operation_time,
-            COALESCE(e.business_local_date,CAST(e.business_at_ms AS TEXT),'') business_time,
+            COALESCE(CAST(e.business_at_ms AS TEXT),e.business_local_date,'') business_time,
             e.action||' '||e.entity_kind operation_type,
             '' subaccount,'' object_name,'' currency,'' quantity,'' unit_price,'' fee,'' amount,
             e.changed_fields_json change_summary,COALESCE(e.before_json,'') before_value,COALESCE(e.after_json,'') after_value,
@@ -588,6 +600,21 @@ internal class SpreadsheetWriter(
         private fun header(value: String) = Cell(value, style = 3)
         private fun link(value: String, location: String) = Cell(value, style = 5, hyperlinkLocation = location)
         private fun id(value: Long) = Cell(value.toString(), style = 5)
+        private fun excelDateTime(atMs: Long, zone: java.time.ZoneId) =
+            Cell(excelDateTimeSerial(atMs, zone), numeric = true, style = 6)
+        private fun excelDate(day: LocalDate) =
+            Cell(excelDateSerial(day), numeric = true, style = 7)
+        /** Excel 1900 serial date-time: local wall time in [zone] treated as UTC, divided by 86400 plus 25569. */
+        internal fun excelDateTimeSerial(atMs: Long, zone: java.time.ZoneId): String {
+            val local = Instant.ofEpochMilli(atMs).atZone(zone).toLocalDateTime()
+            val seconds = local.toEpochSecond(ZoneOffset.UTC)
+            val serial = BigDecimal.valueOf(seconds)
+                .divide(BigDecimal.valueOf(86_400L), 10, java.math.RoundingMode.HALF_UP)
+                .add(BigDecimal.valueOf(25_569L))
+            return serial.stripTrailingZeros().toPlainString()
+        }
+        /** Excel 1900 serial date for a civil [LocalDate]. */
+        internal fun excelDateSerial(day: LocalDate): String = (day.toEpochDay() + 25_569L).toString()
         private fun number(value: String): Cell = numericOrText(value, 4)
         private fun decimal(value: BigDecimal?): Cell = if (value == null) text("") else numericOrText(value.stripTrailingZeros().toPlainString(), 4)
         private fun valueOrBlank(value: BigDecimal?): Cell = decimal(value)
@@ -638,6 +665,37 @@ internal class SpreadsheetWriter(
         private const val MAX_ROWS = 1_048_576
         private const val MAX_CELL_CHARS = 32_767
         private const val ROOT_RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"""
-        private const val STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="18"/><name val="Calibri"/></font><font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF3F51B5"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
+        private const val STYLES =
+            """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
+            """<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""" +
+            """<numFmts count="2">""" +
+            """<numFmt numFmtId="164" formatCode="yyyy-mm-dd hh:mm"/>""" +
+            """<numFmt numFmtId="165" formatCode="yyyy-mm-dd"/>""" +
+            """</numFmts>""" +
+            """<fonts count="4">""" +
+            """<font><sz val="11"/><name val="Calibri"/></font>""" +
+            """<font><b/><sz val="18"/><name val="Calibri"/></font>""" +
+            """<font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>""" +
+            """<font><b/><sz val="11"/><name val="Calibri"/></font>""" +
+            """</fonts>""" +
+            """<fills count="3">""" +
+            """<fill><patternFill patternType="none"/></fill>""" +
+            """<fill><patternFill patternType="gray125"/></fill>""" +
+            """<fill><patternFill patternType="solid"><fgColor rgb="FF3F51B5"/><bgColor indexed="64"/></patternFill></fill>""" +
+            """</fills>""" +
+            """<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>""" +
+            """<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>""" +
+            """<cellXfs count="8">""" +
+            """<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>""" +
+            """<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/>""" +
+            """<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0"/>""" +
+            """<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0"/>""" +
+            """<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
+            """<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
+            """<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
+            """<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
+            """</cellXfs>""" +
+            """<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""" +
+            """</styleSheet>"""
     }
 }

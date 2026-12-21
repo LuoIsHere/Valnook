@@ -149,7 +149,8 @@ class BackupContractTest {
     }
 
     @Test fun bill_tags_back_up_from_version_twenty_two_around_the_bills() {
-        assertEquals(22, BackupContract.DATA_SCHEMA_VERSION)
+        assertEquals(23, BackupContract.DATA_SCHEMA_VERSION)
+        assertEquals(23, BackupContract.LEDGER_TIME_ZONE_SINCE)
         assertTrue("bill-tags-v1" in BackupContract.requiredFeatures)
         assertEquals(BackupContract.payloadPathsFor(21) + setOf("data/bill_tags.jsonl", "data/bill_tag_links.jsonl"),
             BackupContract.payloadPathsFor(22))
@@ -162,7 +163,33 @@ class BackupContractTest {
         val order = BackupContract.importOrder
         assertTrue(order.indexOf("bill_tags") < order.indexOf("bill_entries"))
         assertTrue(order.indexOf("bill_entries") < order.indexOf("bill_tag_links"))
-        assertEquals(5, BackupContract.REPORT_FORMAT_VERSION)
+        assertEquals(6, BackupContract.REPORT_FORMAT_VERSION)
+    }
+
+    @Test fun excel_serial_dates_follow_ledger_zone_across_dst_and_quarter_hour_offsets() {
+        val ny = java.time.ZoneId.of("America/New_York")
+        // 2026-11-01 05:30Z is 01:30 EDT (UTC-4) before fallback; 06:30Z is 01:30 EST (UTC-5) after fallback.
+        val before = java.time.Instant.parse("2026-11-01T05:30:00Z").toEpochMilli()
+        val after = java.time.Instant.parse("2026-11-01T06:30:00Z").toEpochMilli()
+        assertEquals(SpreadsheetWriter.excelDateTimeSerial(before, ny), SpreadsheetWriter.excelDateTimeSerial(after, ny))
+        val expectedNy = java.math.BigDecimal.valueOf(
+            java.time.LocalDateTime.of(2026, 11, 1, 1, 30).toEpochSecond(java.time.ZoneOffset.UTC))
+            .divide(java.math.BigDecimal.valueOf(86_400L), 10, java.math.RoundingMode.HALF_UP)
+            .add(java.math.BigDecimal.valueOf(25_569L))
+            .stripTrailingZeros().toPlainString()
+        assertEquals(expectedNy, SpreadsheetWriter.excelDateTimeSerial(before, ny))
+
+        // Asia/Kathmandu is UTC+05:45: 2026-06-01T00:00:00Z -> 2026-06-01 05:45.
+        val ktm = java.time.ZoneId.of("Asia/Kathmandu")
+        val utcMidnight = java.time.Instant.parse("2026-06-01T00:00:00Z").toEpochMilli()
+        val expectedKtm = java.math.BigDecimal.valueOf(
+            java.time.LocalDateTime.of(2026, 6, 1, 5, 45).toEpochSecond(java.time.ZoneOffset.UTC))
+            .divide(java.math.BigDecimal.valueOf(86_400L), 10, java.math.RoundingMode.HALF_UP)
+            .add(java.math.BigDecimal.valueOf(25_569L))
+            .stripTrailingZeros().toPlainString()
+        assertEquals(expectedKtm, SpreadsheetWriter.excelDateTimeSerial(utcMidnight, ktm))
+        assertEquals((java.time.LocalDate.of(2026, 6, 1).toEpochDay() + 25_569L).toString(),
+            SpreadsheetWriter.excelDateSerial(java.time.LocalDate.of(2026, 6, 1)))
     }
 
     @Test fun closes_carry_their_day_and_codes_their_currency_from_version_twenty() {

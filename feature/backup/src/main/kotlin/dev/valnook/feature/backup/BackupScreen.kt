@@ -232,8 +232,29 @@ fun BackupScreen(vm: BackupViewModel, demoMode: Boolean, onBillImages: (() -> Un
                 }
             } }
         }
-        state.restoreResult?.let { result -> item(key = "feedback-restored") { Text(stringResource(R.string.backup_restored,
-            backupTimeText(result.committedAtUtc)), color = MaterialTheme.colorScheme.primary) } }
+        state.restoreResult?.let { result ->
+            item(key = "feedback-restored") {
+                val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    Text(stringResource(R.string.backup_restored, backupTimeText(result.committedAtUtc)),
+                        color = MaterialTheme.colorScheme.primary)
+                    result.ledgerTimeZoneChanged?.let { zoneId ->
+                        val label = runCatching {
+                            dev.valnook.designsystem.formatLedgerZoneShort(java.time.ZoneId.of(zoneId), locale)
+                        }.getOrDefault(zoneId)
+                        Text(stringResource(R.string.backup_tz_changed, label),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    result.ledgerTimeZoneFallback?.let { zoneId ->
+                        val label = runCatching {
+                            dev.valnook.designsystem.formatLedgerZoneShort(java.time.ZoneId.of(zoneId), locale)
+                        }.getOrDefault(zoneId)
+                        Text(stringResource(R.string.backup_tz_fallback, label),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
         state.error?.let { item(key = "feedback-error") { HintMessage(errorLabel(it), Modifier.testTag("backup-error"), isError = true) } }
         if (state.error in ENCRYPTION_ERRORS && onEncryption != null) item(key = "feedback-encryption") {
             TextButton(onEncryption, Modifier.testTag("backup-open-encryption")) { Text(stringResource(R.string.cloud_open_encryption)) }

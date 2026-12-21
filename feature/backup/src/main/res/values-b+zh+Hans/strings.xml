@@ -201,4 +201,6 @@
     <string name="backup_error_key_unavailable">无法读取本机加密密钥，未保存任何文件。请前往“设置 › 加密”处理。</string>
     <string name="backup_error_encryption_change_pending">备份加密的更改尚未同步到 OneDrive，请在同步完成后重试。</string>
     <string name="backup_error_wrong_secret">口令或恢复密钥不正确。</string>
+    <string name="backup_tz_changed">记账时区已改为备份中的设置：%1$s。</string>
+    <string name="backup_tz_fallback">无法识别备份中的记账时区，已改用设备当前时区：%1$s。</string>
 </resources>

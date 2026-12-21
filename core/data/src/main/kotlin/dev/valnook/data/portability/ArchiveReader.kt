@@ -362,7 +362,9 @@ internal class ArchiveReader(
             BackupSnapshotWriter.safeFile(root, "preferences/financial.json"), limits.maxPayloadBytes),
             limits.maxJsonDepth) as? Map<*, *> ?: invalid()
         val appearance = readAppearance(root)
-        requireKeys(financial, setOf("settingsPresent", "id", "baseCurrency", "revision", "rates"))
+        val baseFinancial = setOf("settingsPresent", "id", "baseCurrency", "revision", "rates")
+        requireKeys(financial, if (dataSchemaVersion < BackupContract.LEDGER_TIME_ZONE_SINCE) baseFinancial
+            else baseFinancial + "ledgerTimeZone")
         val dataAppearance = setOf("settingsPresent", "language", "gainLossScheme", "navigationOrder", "navigationVisible")
         requireKeys(appearance, if (dataSchemaVersion < BackupAppearance.SINCE) dataAppearance
             else dataAppearance + BackupAppearance.keys)
@@ -382,6 +384,9 @@ internal class ArchiveReader(
                 put("gain_loss_scheme", enumValue(appearance, "gainLossScheme", setOf("GREEN_GAIN", "RED_GAIN")))
                 put("navigation_order", restoredNavigation.order.joinToString(",") { it.name })
                 put("navigation_visible", restoredNavigation.visible.joinToString(",") { it.name })
+                val ledgerZone = if (dataSchemaVersion < BackupContract.LEDGER_TIME_ZONE_SINCE) ""
+                    else financial["ledgerTimeZone"] as? String ?: invalid()
+                put("ledger_time_zone", ledgerZone)
             })
         }
         val rates = financial["rates"] as? List<*> ?: invalid()

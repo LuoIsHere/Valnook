@@ -52,10 +52,12 @@ internal object BackupContract {
     /** Cloud metadata only: the archive is encrypted. The ZIP inside still has [FORMAT_VERSION]. */
     const val ENCRYPTED_FORMAT_VERSION = 2
     const val DATA_SCHEMA_VERSION = dev.valnook.domain.portability.BACKUP_DATA_SCHEMA_VERSION
+    const val LEDGER_TIME_ZONE_SINCE = 23
     // 3: rate rows carry their source (automatic or manual) and data date.
     // 4: a sheet of bills.
     // 5: the bills sheet ends with each bill's tags.
-    const val REPORT_FORMAT_VERSION = 5
+    // 6: time columns split into adjacent ledger time zone (Excel numeric) and UTC (ISO text) columns.
+    const val REPORT_FORMAT_VERSION = 6
     const val POSITION_COST_RULE = InvestmentProfitCalculator.ALGORITHM_VERSION
     /** Rule 4 booked purchases at the rounded cash amount; restore re-derives such positions under the current rule. */
     val RESTORABLE_POSITION_COST_RULES = 4..POSITION_COST_RULE

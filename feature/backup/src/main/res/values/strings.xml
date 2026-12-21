@@ -207,4 +207,6 @@
     <string name="backup_error_key_unavailable">The encryption key on this device can\'t be read, so nothing was saved. Fix it on the Encryption page.</string>
     <string name="backup_error_encryption_change_pending">A backup encryption change is still on its way to OneDrive. Try again once it is done.</string>
     <string name="backup_error_wrong_secret">The passphrase or recovery key is wrong.</string>
+    <string name="backup_tz_changed">The ledger time zone is now the one in the backup: %1$s.</string>
+    <string name="backup_tz_fallback">The ledger time zone in the backup is not recognized. The current device time zone is used instead: %1$s.</string>
 </resources>

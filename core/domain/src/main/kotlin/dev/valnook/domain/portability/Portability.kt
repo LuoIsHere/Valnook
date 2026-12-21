@@ -5,7 +5,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 const val BACKUP_FORMAT_VERSION = 1
-const val BACKUP_DATA_SCHEMA_VERSION = 22
+const val BACKUP_DATA_SCHEMA_VERSION = 23
 const val AUDIT_PROTOCOL_VERSION = 1
 
 enum class PortabilityStage {
@@ -69,7 +69,11 @@ data class RestoreChallenge(val candidateId: String, val value: String)
 data class RestoreResult(
     val restoreAttemptId: String,
     val datasetGeneration: Long,
-    val committedAtUtc: String
+    val committedAtUtc: String,
+    /** Set when the backup carried a different valid ledger time zone that replaced the previous one. */
+    val ledgerTimeZoneChanged: String? = null,
+    /** Set to the device fallback zone ID when the backup's ledger time zone was unrecognized. */
+    val ledgerTimeZoneFallback: String? = null,
 )
 
 enum class PortabilityErrorCode {

@@ -19,7 +19,9 @@ import java.util.UUID
 internal data class RestoreCommit(
     val attemptId: String,
     val datasetGeneration: Long,
-    val committedAtUtc: String
+    val committedAtUtc: String,
+    val ledgerTimeZoneChanged: String? = null,
+    val ledgerTimeZoneFallback: String? = null,
 )
 
 internal enum class RestorePoint {
@@ -35,6 +37,9 @@ internal class RestoreImporter(
 ) {
     suspend fun commit(staged: StagedRestore, expectedGeneration: Long): RestoreCommit {
         val startedAt = clock.millis()
+        val previousZone = clock.zone
+        var changedZone: String? = null
+        var fallbackZone: String? = null
         check(target.audit().setMaintenance(true, startedAt) == 1)
         val attemptId = UUID.randomUUID().toString()
         try {
@@ -59,11 +64,27 @@ internal class RestoreImporter(
                 target.quotes().clearInstrumentStates()
                 target.quotes().clearGaps()
                 target.quotes().clearSyncRecord()
-                CloseDates.align(target, clock.zone, startedAt)
+                // Older archives do not carry a ledger time zone, so preserve this device's previous one.
+                val effectiveZone = if (staged.manifest.dataSchemaVersion < BackupContract.LEDGER_TIME_ZONE_SINCE) {
+                    target.overview().setLedgerTimeZone(previousZone.id)
+                    previousZone
+                } else {
+                    val raw = target.overview().settings()?.ledger_time_zone.orEmpty()
+                    if (raw.isBlank()) {
+                        dev.valnook.data.time.deviceZoneId()
+                    } else {
+                        runCatching { java.time.ZoneId.of(raw) }.getOrNull()?.also { parsed ->
+                            if (parsed != previousZone) changedZone = parsed.id
+                        } ?: dev.valnook.data.time.deviceZoneId().also { fallback ->
+                            fallbackZone = fallback.id
+                        }
+                    }
+                }
+                CloseDates.align(target, effectiveZone, startedAt)
                 val state = target.statistics().state()
                 if (state != null) {
                     val baselineDay = Instant.ofEpochMilli(state.baseline_at_ms)
-                        .atZone(clock.zone).toLocalDate().toEpochDay()
+                        .atZone(effectiveZone).toLocalDate().toEpochDay()
                     target.openHelper.writableDatabase.execSQL(
                         """UPDATE statistics_state SET source_revision=source_revision+1,
                             earliest_invalidated_epoch_day=? WHERE id=1""", arrayOf(baselineDay))
@@ -88,7 +109,8 @@ internal class RestoreImporter(
             throw error
         }
         val generation = target.audit().generation()
-        return RestoreCommit(attemptId, generation, UTC.format(Instant.ofEpochMilli(clock.millis())))
+        return RestoreCommit(attemptId, generation, UTC.format(Instant.ofEpochMilli(clock.millis())),
+            changedZone, fallbackZone)
     }
 
     private fun clearPortableRows() {
@@ -121,7 +143,8 @@ internal class RestoreImporter(
         copyTable(sourceDb, targetDb, "statistics_baseline_items", listOf(
             "item_kind", "reference_id", "account_id", "instrument_id", "currency_code", "amount_long", "secondary_long"))
         copyTable(sourceDb, targetDb, "app_settings", listOf(
-            "id", "base_currency", "revision", "language", "gain_loss_scheme", "navigation_order", "navigation_visible"))
+            "id", "base_currency", "revision", "language", "gain_loss_scheme", "navigation_order", "navigation_visible",
+            "ledger_time_zone"))
         copyTable(sourceDb, targetDb, "fx_rates", listOf(
             "source_currency", "target_currency", "rate", "updated_at_ms"))
         copyTable(sourceDb, targetDb, "audit_metadata", listOf(
