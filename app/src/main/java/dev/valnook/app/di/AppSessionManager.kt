@@ -249,6 +249,42 @@ class AppSessionManager @Inject internal constructor(
     suspend fun consumeCloudBanner(eventId: String) = cloudCoordinator.consumeBanner(eventId)
     suspend fun reconcileCloudSchedule() = cloudCoordinator.reconcileSchedule()
 
+    fun reconcileReminderSchedule() {
+        dev.valnook.app.reminder.ReminderAlarmScheduler.reconcile(
+            context,
+            realDatabaseGraph.ledgerZone.current,
+            clock.millis(),
+        )
+    }
+
+    suspend fun runReminderCheck() {
+        val prefs = dev.valnook.app.reminder.DeviceReminderPreferences.of(context)
+        val settings = prefs.current()
+        if (!settings.enabled) {
+            dev.valnook.app.reminder.ReminderAlarmScheduler.cancel(context)
+            return
+        }
+        val zone = realDatabaseGraph.ledgerZone.current
+        val nowMs = clock.millis()
+        if (!dev.valnook.app.reminder.ReminderNotifier.hasPermission(context)) {
+            dev.valnook.app.reminder.ReminderAlarmScheduler.scheduleNext(context, nowMs, zone, settings)
+            return
+        }
+        if (realDatabaseGraph.database.audit().maintenanceState().maintenance_in_progress) {
+            dev.valnook.app.reminder.ReminderAlarmScheduler.scheduleNext(context, nowMs, zone, settings)
+            return
+        }
+        val todayDay = dev.valnook.app.reminder.ReminderAlarmScheduler.todayEpochDay(nowMs, zone)
+        val events = realDatabaseGraph.calendar.upcomingEvents(todayDay, 4)
+        val planned = dev.valnook.domain.reminder.ReminderPlanner.planForDay(todayDay, events, settings)
+        val sent = prefs.readSentKeys(todayDay)
+        val due = planned.filter { it.dedupKey !in sent }
+        val posted = dev.valnook.app.reminder.ReminderNotifier.notify(context, due)
+        prefs.recordSentKeys(posted, todayDay)
+        prefs.setLastCheckedEpochDay(todayDay)
+        dev.valnook.app.reminder.ReminderAlarmScheduler.scheduleNext(context, nowMs, zone, settings)
+    }
+
     /** Daily automatic exchange rates, for the real dataset only. */
     fun requestFxSync() {
         if (mutable.value.mode == DataMode.REAL) fxEngine.request(FxSyncTrigger.START)
@@ -452,6 +488,8 @@ class AppSessionManager @Inject internal constructor(
                     realDatabaseGraph.assistant.clearAll()
                     AiNotices.clear(context)
                     recurringPrefs.clear()
+                    dev.valnook.app.reminder.DeviceReminderPreferences.of(context).clear()
+                    dev.valnook.app.reminder.ReminderAlarmScheduler.cancel(context)
                 }
                 withContext(Dispatchers.IO) {
                     onboarding.save(OnboardingDraft())
@@ -607,7 +645,11 @@ class AppSessionManager @Inject internal constructor(
         },
         settings = source.settings,
         settingsWriter = SessionSettingsWriter(
-            sessionId, mode, source, fxEngine, gate, onLedgerZoneChanged = ::requestRecurring,
+            sessionId, mode, source, fxEngine, gate,
+            onLedgerZoneChanged = {
+                requestRecurring()
+                reconcileReminderSchedule()
+            },
         ),
         instruments = source.instruments,
         cashPages = source.cashPages,
@@ -770,6 +812,7 @@ class AppSessionManager @Inject internal constructor(
                 publishRealSession()
                 cloudCoordinator.reconcileSchedule()
                 requestRecurring()
+                reconcileReminderSchedule()
             }
             // Which of the restored bills' pictures OneDrive holds, so they show as there to fetch, not as missing.
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

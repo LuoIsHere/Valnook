@@ -18,6 +18,35 @@
     <string name="nav_statistics">统计</string>
     <string name="nav_calendar">日历</string>
     <string name="title_reminders">提醒通知</string>
+    <string name="reminder_channel_credit">信用卡提醒</string>
+    <string name="reminder_channel_recurring">周期账单提醒</string>
+    <string name="reminder_channel_deposit">定期存单提醒</string>
+    <plurals name="reminder_masked_credit_due_today">
+        <item quantity="other">今日有 %1$d 张信用卡到期还款</item>
+    </plurals>
+    <plurals name="reminder_masked_credit_due_tomorrow">
+        <item quantity="other">明日有 %1$d 张信用卡到期还款</item>
+    </plurals>
+    <plurals name="reminder_masked_credit_due_in">
+        <item quantity="other">%2$d 天后有 %1$d 张信用卡到期还款</item>
+    </plurals>
+    <plurals name="reminder_masked_credit_stmt">
+        <item quantity="other">今日有 %1$d 张信用卡出账</item>
+    </plurals>
+    <plurals name="reminder_masked_credit_temp">
+        <item quantity="other">有 %1$d 张信用卡临时额度即将到期</item>
+    </plurals>
+    <plurals name="reminder_masked_recurring">
+        <item quantity="other">有 %1$d 笔周期账单即将到期</item>
+    </plurals>
+    <plurals name="reminder_masked_deposit">
+        <item quantity="other">有 %1$d 笔定期存单即将到期</item>
+    </plurals>
+    <string name="reminder_detail_credit_due">%1$s 到期还款，待还 %2$s</string>
+    <string name="reminder_detail_credit_stmt">%1$s 今日出账，本期消费 %2$s</string>
+    <string name="reminder_detail_credit_temp">%1$s 临时额度即将到期，恢复至 %2$s</string>
+    <string name="reminder_detail_recurring">%1$s 即将到期，金额 %2$s</string>
+    <string name="reminder_detail_deposit">%1$s 存单即将到期，本金 %2$s</string>
     <string name="title_navigation_settings">导航栏</string>
     <string name="cloud_failure_title">OneDrive 备份失败</string>
     <string name="nav_wallet">卡包</string>

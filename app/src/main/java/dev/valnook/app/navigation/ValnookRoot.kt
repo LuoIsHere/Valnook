@@ -169,6 +169,7 @@ fun ValnookRoot(
     /** The release notes after an update and checking for updates; without it neither is offered (tests of other parts). */
     updates: AppUpdates? = null,
     onReminderScheduleChanged: () -> Unit = {},
+    calendarDayRequests: MutableStateFlow<Long?> = remember { MutableStateFlow(null) },
     onExit: () -> Unit = {}
 ) {
     val active by sessions.session.collectAsState()
@@ -204,7 +205,7 @@ fun ValnookRoot(
                         // Pages asked for from outside the session's navigation, such as by a notice below.
                         val pageRequests = remember(active.id) { MutableStateFlow<NavKey?>(null) }
                         SessionRoot(active, loadedSettings, sessions, webAdmin, appearance, onAppearanceChange, launchRequests,
-                            pageRequests, updates, onReminderScheduleChanged, onExit)
+                            pageRequests, updates, onReminderScheduleChanged, calendarDayRequests, onExit)
                         val fxNotice by remember(active.id) { active.graph.fxSync.observeNotice() }
                             .collectAsStateWithLifecycle(null)
                         val quoteNotice by remember(active.id) { active.graph.quoteSync.observeNotice() }
@@ -281,6 +282,7 @@ private fun SessionRoot(
     pageRequests: MutableStateFlow<NavKey?>,
     updates: AppUpdates?,
     onReminderScheduleChanged: () -> Unit,
+    calendarDayRequests: MutableStateFlow<Long?>,
     onExit: () -> Unit
 ) {
     val graph = active.graph
@@ -367,6 +369,16 @@ private fun SessionRoot(
         pageRequests.collect { route ->
             if (route != null) {
                 pageRequests.value = null
+                open(route)
+            }
+        }
+    }
+    LaunchedEffect(graph.sessionId) {
+        calendarDayRequests.collect { day ->
+            if (day != null) {
+                calendarDayRequests.value = null
+                val onBar = dev.valnook.domain.model.NavigationItemId.CALENDAR in settings.navigation.visible
+                val route = if (onBar) CalendarKey(day) else HiddenCalendarKey(day)
                 open(route)
             }
         }

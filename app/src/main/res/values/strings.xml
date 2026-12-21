@@ -5,6 +5,42 @@
     <string name="nav_statistics">Statistics</string>
     <string name="nav_calendar">Calendar</string>
     <string name="title_reminders">Reminders</string>
+    <string name="reminder_channel_credit">Credit card reminders</string>
+    <string name="reminder_channel_recurring">Recurring bill reminders</string>
+    <string name="reminder_channel_deposit">Deposit reminders</string>
+    <plurals name="reminder_masked_credit_due_today">
+        <item quantity="one">%1$d credit card due today</item>
+        <item quantity="other">%1$d credit cards due today</item>
+    </plurals>
+    <plurals name="reminder_masked_credit_due_tomorrow">
+        <item quantity="one">%1$d credit card due tomorrow</item>
+        <item quantity="other">%1$d credit cards due tomorrow</item>
+    </plurals>
+    <plurals name="reminder_masked_credit_due_in">
+        <item quantity="one">%1$d credit card due in %2$d days</item>
+        <item quantity="other">%1$d credit cards due in %2$d days</item>
+    </plurals>
+    <plurals name="reminder_masked_credit_stmt">
+        <item quantity="one">%1$d credit card statement today</item>
+        <item quantity="other">%1$d credit card statements today</item>
+    </plurals>
+    <plurals name="reminder_masked_credit_temp">
+        <item quantity="one">%1$d temporary limit ending soon</item>
+        <item quantity="other">%1$d temporary limits ending soon</item>
+    </plurals>
+    <plurals name="reminder_masked_recurring">
+        <item quantity="one">%1$d recurring bill due soon</item>
+        <item quantity="other">%1$d recurring bills due soon</item>
+    </plurals>
+    <plurals name="reminder_masked_deposit">
+        <item quantity="one">%1$d deposit maturing soon</item>
+        <item quantity="other">%1$d deposits maturing soon</item>
+    </plurals>
+    <string name="reminder_detail_credit_due">%1$s due, %2$s remaining</string>
+    <string name="reminder_detail_credit_stmt">%1$s statement today, cycle spending %2$s</string>
+    <string name="reminder_detail_credit_temp">%1$s temporary limit ending, returns to %2$s</string>
+    <string name="reminder_detail_recurring">%1$s due, %2$s</string>
+    <string name="reminder_detail_deposit">%1$s deposit maturing, principal %2$s</string>
     <string name="nav_settings">Settings</string>
     <string name="nav_back">Back</string>
     <string name="nav_edit">Edit</string>

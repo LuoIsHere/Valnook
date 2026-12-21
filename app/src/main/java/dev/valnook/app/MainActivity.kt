@@ -45,6 +45,7 @@ class MainActivity:ComponentActivity() {
     }
     /** Bill pages asked for by a fresh start or a shortcut, until the root opens them. */
     private val launchRequests = dev.valnook.app.quick.LaunchRequests()
+    private val calendarDayRequests = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
     private val lock by lazy(LazyThreadSafetyMode.NONE) { AppLock.of(this) }
     private val windows by lazy(LazyThreadSafetyMode.NONE) { ActivityWindows(this) }
     /** Brought to the front by a shortcut only to go back at once: the lock is not told of its start, resume or stop. */
@@ -63,6 +64,7 @@ class MainActivity:ComponentActivity() {
             launchRequests.request(target, shortcut)
             if (shortcut) dev.valnook.app.quick.QuickShortcuts.reportUsed(this, target)
         }
+        captureCalendarDeepLink(intent)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced=false
         val appearance = DeviceAppearanceStore.of(this)
@@ -107,7 +109,9 @@ class MainActivity:ComponentActivity() {
                 CompositionLocalProvider(LocalWalletAuthenticator provides walletAuthenticator) {
                     val settings by appearance.settings.collectAsState()
                     ValnookRoot(sessions, webAdmin, settings, onAppearanceChange = appearance::save,
-                        launchRequests = launchRequests, updates = updates) {
+                        launchRequests = launchRequests, updates = updates,
+                        onReminderScheduleChanged = sessions::reconcileReminderSchedule,
+                        calendarDayRequests = calendarDayRequests) {
                         lifecycleScope.launch {
                             webAdmin.stop()
                             sessions.exitDemo()
@@ -125,6 +129,7 @@ class MainActivity:ComponentActivity() {
      */
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        if (captureCalendarDeepLink(intent)) return
         val target = dev.valnook.app.quick.QuickShortcuts.target(intent) ?: return
         if (lock.restrictsShare()) {
             lock.passedOver()
@@ -145,12 +150,21 @@ class MainActivity:ComponentActivity() {
         applicationContext.startActivity(dev.valnook.app.quick.RestrictedEntryActivity.intent(this, target))
         dev.valnook.app.quick.QuickShortcuts.reportUsed(this, target)
     }
+    private fun captureCalendarDeepLink(intent: Intent?): Boolean {
+        val extra = dev.valnook.app.reminder.ReminderNotifier.EXTRA_CALENDAR_DAY
+        if (intent == null || !intent.hasExtra(extra)) return false
+        calendarDayRequests.value = intent.getLongExtra(extra, 0L)
+        intent.removeExtra(extra)
+        return true
+    }
+
     override fun onStart() {
         super.onStart()
         // Judged before the first frame is drawn; the windows above follow at once rather than on the next check.
         if (!passing) lock.started()
         followLock(lock.state.value)
         lifecycleScope.launch { sessions.reconcileCloudSchedule() }
+        sessions.reconcileReminderSchedule()
         sessions.requestFxSync()
         sessions.requestQuoteSync()
         sessions.onForegroundStarted()
