@@ -38,7 +38,7 @@ import java.util.Locale
 internal fun cashDayLabel(date: LocalDate, locale: Locale): String =
     date.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMdEEE"), locale))
 
-internal fun CashEntry.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).atZone(ZoneId.systemDefault()).toLocalDate()
+internal fun CashEntry.localDate(zone: ZoneId): LocalDate = Instant.ofEpochMilli(occurred_at_ms).atZone(zone).toLocalDate()
 
 /** The section's name with the month arrows on the same line. */
 @Composable internal fun CashChangesHeader(month: YearMonth, onMonth: (YearMonth) -> Unit, modifier: Modifier = Modifier) {
@@ -75,7 +75,7 @@ private val WHITESPACE = Regex("\\s+")
  */
 @Composable internal fun CashLedgerRow(entry: CashEntry, clock: DateTimeFormatter, onOpen: () -> Unit) {
     val note = entry.note.trim().replace(WHITESPACE, " ")
-    val time = Instant.ofEpochMilli(entry.occurred_at_ms).atZone(ZoneId.systemDefault()).format(clock)
+    val time = Instant.ofEpochMilli(entry.occurred_at_ms).atZone(dev.valnook.designsystem.LocalLedgerZone.current).format(clock)
     val small = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val large = MaterialTheme.typography.bodyLarge

@@ -38,6 +38,7 @@ import dev.valnook.feature.settings.FxSettingsScreen
 import dev.valnook.feature.settings.FxToolbarState
 import dev.valnook.feature.settings.GainLossColorsScreen
 import dev.valnook.feature.settings.LanguageSettingsScreen
+import dev.valnook.feature.settings.LedgerTimeZoneSettingsScreen
 import dev.valnook.feature.settings.LicenseScreen
 import dev.valnook.feature.settings.NavigationSettingsScreen
 import dev.valnook.feature.settings.NavigationSettingsViewModel
@@ -136,6 +137,11 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
         FxSettingsScreen(pageViewModel {
             SettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle(), graph.fxSync)
         }, onToolbarChange = onFxToolbar)
+    }
+    entry<LedgerTimeZoneSettingsKey> {
+        LedgerTimeZoneSettingsScreen(pageViewModel {
+            SettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle())
+        }, onSaved = { if (currentKey() == LedgerTimeZoneSettingsKey) pop() })
     }
     entry<LanguageSettingsKey> {
         LanguageSettingsScreen(pageViewModel {

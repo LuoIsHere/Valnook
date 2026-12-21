@@ -298,7 +298,7 @@ data class WalletFaceLibraryToolbar(val enabled: Boolean, val add: () -> Unit)
 @Composable private fun faceLabel(face: WalletFace)=face.label.ifEmpty { stringResource(R.string.wallet_untitled_card_face) }
 
 private val FACE_DATE=DateTimeFormatter.ofPattern("yyyy-MM-dd")
-private fun faceDate(ms: Long)=FACE_DATE.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+private fun faceDate(ms: Long)=FACE_DATE.format(Instant.ofEpochMilli(ms).atZone(deviceZone()))
 
 /** Keeps the face name readable in the suggested file name while dropping characters file systems reject. */
 internal fun faceFileName(face: WalletFace): String {

@@ -32,6 +32,7 @@ class SettingsViewModelTest {
                 is SaveLanguage->value.copy(language=change.language)
                 is SaveGainLossColors->value.copy(gainLossColors=change.colors)
                 is SaveNavigationConfiguration->value.copy(navigation=change.configuration)
+                is SaveLedgerTimeZone->value.copy(ledgerTimeZone=change.ledgerTimeZone)
             }.copy(revision=value.revision+1)
             values.value=value
             return value

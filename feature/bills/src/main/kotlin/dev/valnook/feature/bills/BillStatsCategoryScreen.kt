@@ -61,14 +61,15 @@ class BillStatsCategoryViewModel(
     val categoryId: Long?,
     val expense: Boolean,
     initialMonth: YearMonth,
+    private val ledgerZone: StateFlow<java.time.ZoneId> = MutableStateFlow(clock.zone),
 ) : ViewModel() {
     private val month = MutableStateFlow(saved.get<String>("month")?.let(YearMonth::parse) ?: initialMonth)
     private val counter = BillCounter(bills, settings, fx) { clock.zone }
     private val type = if (expense) BillType.EXPENSE else BillType.INCOME
 
     val state: StateFlow<BillStatsCategoryState> = combine(
-        month.flatMapLatest { m ->
-            bills.observeMonth(m, clock.zone).map { list -> list.filter { it.type == type && it.categoryId == categoryId } }
+        combine(month, ledgerZone) { m, z -> m to z }.flatMapLatest { (m, z) ->
+            bills.observeMonth(m, z).map { list -> list.filter { it.type == type && it.categoryId == categoryId } }
                 .flatMapLatest { list -> counter.observe(list).map { m to it } }
         },
         bills.observeCategories(), bills.observeAccountChoices(), bills.observeTags(),

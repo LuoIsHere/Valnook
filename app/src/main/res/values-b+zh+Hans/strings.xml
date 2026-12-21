@@ -85,4 +85,5 @@
     <string name="app_lock_prompt_title">解锁 Valnook</string>
     <string name="nav_add_bill_tag">新建标签</string>
     <string name="title_bill_tag_stats">标签明细</string>
+    <string name="title_ledger_time_zone">记账时区</string>
 </resources>

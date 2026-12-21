@@ -29,7 +29,7 @@ import java.time.ZoneId
 
 /** The record's rows and actions; its title is in the title bar, which knows a trade from a dividend before it loads. */
 @Composable fun TradeDetailContent(asset:Investment,trade:Trade,account_name:String,on_edit:()->Unit,on_delete:()->Unit) {
-    val time=Instant.ofEpochMilli(trade.occurred_at_ms).atZone(ZoneId.systemDefault())
+    val time=Instant.ofEpochMilli(trade.occurred_at_ms).atZone(dev.valnook.designsystem.LocalLedgerZone.current)
     val settledAmount=tradeAmountWithFee(trade.direction,trade.amount_minor,trade.fee_minor)
     if(trade.direction==Direction.DIVIDEND){
         // A dividend has no units, price or fee: what arrived, when, and whether it reached cash.

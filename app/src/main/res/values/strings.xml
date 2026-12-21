@@ -85,4 +85,5 @@
     <string name="app_lock_prompt_title">Unlock Valnook</string>
     <string name="nav_add_bill_tag">New tag</string>
     <string name="title_bill_tag_stats">Tag details</string>
+    <string name="title_ledger_time_zone">Ledger time zone</string>
 </resources>

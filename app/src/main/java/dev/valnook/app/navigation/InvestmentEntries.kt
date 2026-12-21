@@ -56,7 +56,7 @@ internal fun EntryProviderScope<NavKey>.investmentEntries(graph: AppGraph, open:
     entry<InstrumentKey> { route ->
         val ranges = PriceRangePreferences.of(LocalContext.current)
         val vm = pageViewModel { InstrumentDetailViewModel(route.id, graph.overview, graph.investments, graph.instruments,
-            createSavedStateHandle(), graph.clock, graph.commands, ranges, graph.quoteSync) }
+            createSavedStateHandle(), graph.clock, graph.commands, ranges, graph.quoteSync, graph.ledgerZone) }
         InstrumentDetail(vm, route.accountId, { onTitleReserve(route, it) },
             onTrade = { accountId, tradeId, dividend -> open(TradeDetailKey(accountId, tradeId, dividend)) },
             onBuy = { accountId, positionId -> open(TradeFormKey(accountId, TradeFormMode.CREATE, route.id, positionId,
@@ -68,7 +68,7 @@ internal fun EntryProviderScope<NavKey>.investmentEntries(graph: AppGraph, open:
     }
     entry<InvestmentAccountPickKey> { route ->
         val vm = pageViewModel { InstrumentDetailViewModel(route.instrumentId, graph.overview, graph.investments, graph.instruments,
-            createSavedStateHandle(), graph.clock, graph.commands) }
+            createSavedStateHandle(), graph.clock, graph.commands, ledgerZone = graph.ledgerZone) }
         InstrumentAccountPicker(vm, route.direction, route.selectedAccountId) { accountId, positionId ->
             picks.chosen[route.request] = accountId to positionId
             back()

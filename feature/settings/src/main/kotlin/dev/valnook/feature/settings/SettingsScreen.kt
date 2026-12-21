@@ -76,6 +76,7 @@ import dev.valnook.designsystem.GlassTextField
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.saveable.rememberSaveable
 import dev.valnook.designsystem.LocalGainLossPalette
+import dev.valnook.designsystem.LocalLedgerZone
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.domain.model.AppLanguage
@@ -131,6 +132,8 @@ fun SettingsHome(
     /** Settings → Encryption; null hides the entry (demo mode). */
     onEncryption: (() -> Unit)? = null,
     encryptionSummary: String = "",
+    /** Settings → Ledger time zone; null hides the entry. */
+    onLedgerTimeZone: (() -> Unit)? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var appearancePicker by rememberSaveable { mutableStateOf<String?>(null) }
@@ -165,6 +168,20 @@ fun SettingsHome(
             SettingEntry(stringResource(R.string.settings_exchange_rates),
                 state.savedSettings.baseCurrency?.let { stringResource(R.string.settings_fx_summary, it.code, rates) }
                     ?: stringResource(R.string.settings_fx_summary_unset, rates), onRates, Modifier.testTag("settings-fx"))
+            if (onLedgerTimeZone != null) {
+                val locale = LocalConfiguration.current.locales[0]
+                val savedZone = state.savedSettings.ledgerTimeZone
+                val tzInvalid = savedZone.isNotBlank() && runCatching { java.time.ZoneId.of(savedZone) }.isFailure
+                val tzSummary = if (tzInvalid) {
+                    val fallback = formatTimeZoneShort(currentDeviceTimeZoneId(), locale)
+                    stringResource(R.string.tz_unrecognized_notice, fallback)
+                } else {
+                    formatTimeZoneSummary(savedZone, locale)
+                }
+                HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
+                SettingEntry(stringResource(R.string.settings_ledger_time_zone), tzSummary, onLedgerTimeZone,
+                    Modifier.testTag("settings-ledger-time-zone"))
+            }
             if (onQuickEntry != null) {
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
                 SettingEntry(stringResource(R.string.settings_quick_entry), quickEntrySummary,
@@ -387,7 +404,8 @@ private fun AutomaticRates(state: SettingsUiState, vm: SettingsViewModel) {
                         color = if (fx.lastError != null && !fx.running) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant)
                     // A stored day is never fetched again, so once today is in there is nothing left to update.
-                    val updatedToday = fx.lastSuccessDay == java.time.LocalDate.now()
+                    val ledgerZone = dev.valnook.designsystem.LocalLedgerZone.current
+                    val updatedToday = fx.lastSuccessDay == java.time.LocalDate.now(ledgerZone)
                     TextButton(vm::refreshRates, enabled = !fx.running && !state.busy && !updatedToday,
                         modifier = Modifier.testTag("fx-update-now")) {
                         Text(stringResource(if (updatedToday) R.string.settings_fx_updated_today else R.string.settings_fx_update_now),
@@ -408,7 +426,7 @@ private fun AutomaticRates(state: SettingsUiState, vm: SettingsViewModel) {
 /** Short enough to share the row with its button: month and day without the year, and only the time for today. */
 @Composable
 private fun fxStatusLine(fx: dev.valnook.domain.fx.FxSyncStatus, locale: java.util.Locale): String {
-    val zone = java.time.ZoneId.systemDefault()
+    val zone = dev.valnook.designsystem.deviceZone()
     val time = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withLocale(locale)
     val day = java.time.format.DateTimeFormatter.ofPattern(
         android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMd"), locale)

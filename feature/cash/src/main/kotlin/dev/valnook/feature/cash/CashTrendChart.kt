@@ -57,7 +57,7 @@ import java.time.format.TextStyle
     val amount=rememberCashAmount(account)
     val selectedPoint=selected?.let(points::getOrNull)
     val displayed=if(selected==null)BigInteger.valueOf(account.balance_minor)else selectedPoint?.balanceMinor
-    val date=selectedPoint?.date?:points.lastOrNull()?.date?:LocalDate.now()
+    val date=selectedPoint?.date?:points.lastOrNull()?.date?:LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)
     val readout=date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))+" · "+amount(displayed)
     val description=stringResource(R.string.cash_current_balance)+"; "+points.joinToString("; ") { "${it.date}: ${amount(it.balanceMinor)}" }
     val labels=remember(points,locale) { points.mapIndexedNotNull { index,point ->

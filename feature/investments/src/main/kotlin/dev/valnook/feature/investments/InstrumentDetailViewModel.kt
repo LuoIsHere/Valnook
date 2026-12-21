@@ -106,9 +106,10 @@ data class InstrumentTradesState(val rows: List<Trade> = emptyList(), val hasMor
  */
 class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewRepository,
     private val investments: InvestmentRepository, instruments: InstrumentRepository,
-    private val saved: SavedStateHandle, private val clock: Clock = Clock.systemDefaultZone(),
+    private val saved: SavedStateHandle, private val clock: Clock,
     private val commands: FinancialCommands? = null, private val ranges: PriceRangeMemory = PriceRangeMemory.None,
-    private val quotes: QuoteSync = UnavailableQuoteSync) : ViewModel() {
+    private val quotes: QuoteSync = UnavailableQuoteSync,
+    private val ledgerZone: StateFlow<java.time.ZoneId> = MutableStateFlow(clock.zone)) : ViewModel() {
     val month = saved.getStateFlow("ledgerMonth", YearMonth.now(clock).toString())
     /** The account whose trades are shown, or null for all of them. */
     val accountFilter = saved.getStateFlow<Long?>("accountFilter", null)
@@ -185,7 +186,7 @@ class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewReposi
     }.distinctUntilChanged()
 
     private val requests = MutableStateFlow(0)
-    private var loadedKey: Triple<Long?, String, String>? = null
+    private var loadedKey: String? = null
     private var loadedRequest = 0
     private var loadedTrades = emptyList<Trade>()
     private var hasMore = false
@@ -197,14 +198,14 @@ class InstrumentDetailViewModel(val instrumentId: Long, overview: OverviewReposi
             NO_POSITION -> flowOf("")
             else -> investments.observe_trade_revision(position).map { it.toString() }
         }.map { position to it }
-    }, requests, month) { (position, revision), request, month ->
-        val range = LedgerMonth(YearMonth.parse(month), clock.zone)
+    }, requests, month, ledgerZone) { (position, revision), request, month, zone ->
+        val range = LedgerMonth(YearMonth.parse(month), zone)
         suspend fun page(cursor: TradeCursor?): List<Trade> = when (position) {
             null -> investments.instrumentTradeMonthPage(instrumentId, range, cursor, PAGE_SIZE)
             NO_POSITION -> emptyList()
             else -> investments.tradeMonthPage(position, range, cursor, PAGE_SIZE)
         }
-        val key = Triple(position, revision, month)
+        val key = "$position|$revision|$month|${zone.id}"
         if (key != loadedKey) {
             loadedTrades = page(null)
             loadedKey = key

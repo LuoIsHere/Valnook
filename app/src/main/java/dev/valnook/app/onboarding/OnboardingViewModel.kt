@@ -78,6 +78,7 @@ class OnboardingViewModel(
         if (state.value.draft.accepted) save(state.value.draft.copy(step = OnboardingStep.FINANCE))
     }
     fun back() = action { save(state.value.draft.copy(step = OnboardingStep.WELCOME)) }
+    fun ledgerTimeZone(zoneId: String) = action { save(state.value.draft.copy(ledgerTimeZone = zoneId)) }
     fun base(value: Currency) = action { save(state.value.draft.copy(base = value, rates = emptyList())) }
     fun addRate() = action {
         val draft = state.value.draft
@@ -126,6 +127,11 @@ class OnboardingViewModel(
         // Idempotent after process death between committing finances and the local completion marker.
         if (current.baseCurrency != base || current.rates != rates) {
             writer.applyChange(SaveFinancialSettings(current.revision, base, rates))
+        }
+        val targetZone = draft.ledgerTimeZone.ifBlank { dev.valnook.feature.settings.currentDeviceTimeZoneId() }
+        val latest = settings.observeSettings().first()
+        if (latest.ledgerTimeZone != targetZone) {
+            writer.applyChange(SaveLedgerTimeZone(latest.revision, targetZone))
         }
         // Switching on starts the first sync; repeating it after a failure is harmless.
         if (draft.autoFx) fxSync.setAutoEnabled(true)

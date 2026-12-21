@@ -61,7 +61,8 @@ private val COLLAPSED_END_INSET = 60.dp
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val profile = account.creditProfile
                 if (selected == null && credit && profile != null) {
-                    val billing = CreditBillingCalendar.calculate(LocalDate.now(), profile.statementDay, profile.dueRule)
+                    val billing = CreditBillingCalendar.calculate(LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current),
+                        profile.statementDay, profile.dueRule)
                     StatusTag(creditBillingText(billing),
                         if (billing.daysRemaining <= BILL_ATTENTION_DAYS) TagTone.ATTENTION else TagTone.NEUTRAL,
                         Modifier.testTag("cash-billing-tag"))

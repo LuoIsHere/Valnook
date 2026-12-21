@@ -13,7 +13,7 @@ import java.util.Locale
  */
 
 /** "10月3日" or "Oct 3": the day [atMs] falls on in [zone], month and day in the words and order of [locale]. */
-fun shortDateText(atMs: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): String =
+fun shortDateText(atMs: Long, locale: Locale, zone: ZoneId): String =
     monthDayText(dayOf(atMs, zone), locale, bestMonthDay(locale))
 
 /**
@@ -38,7 +38,7 @@ fun dayRangeTexts(first: Long, last: Long, locale: Locale): Pair<String, String>
  * How any moment from [firstMs] to [lastMs] reads, such as the dates on one chart: by the same rule as
  * [dayRangeTexts], so when the range crosses a year every date names its year, not only the ends.
  */
-fun rangeDateText(firstMs: Long, lastMs: Long, locale: Locale, zone: ZoneId = ZoneId.systemDefault()): (Long) -> String {
+fun rangeDateText(firstMs: Long, lastMs: Long, locale: Locale, zone: ZoneId): (Long) -> String {
     val pattern = rangePattern(dayOf(firstMs, zone), dayOf(lastMs, zone), locale)
     return { atMs -> monthDayText(dayOf(atMs, zone), locale, pattern) }
 }

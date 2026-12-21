@@ -96,6 +96,7 @@ class AiChatViewModel(
      * opened, and no bill queries for any message.
      */
     private val restricted: Boolean = false,
+    private val clock: java.time.Clock,
 ) : ViewModel() {
     private val conversation = MutableStateFlow(saved.get<Long>("conversation"))
     private val local = MutableStateFlow(Local(input = saved.get<String>("input").orEmpty(),
@@ -474,7 +475,7 @@ class AiChatViewModel(
         saved["shareByHand"] = asked != null && asked.id == saved.get<Long>("sharedMessage")
         viewModelScope.launch {
             val draft = AiBillDraft(dev.valnook.domain.model.BillType.EXPENSE, null, "", occurredAt =
-                java.time.LocalDateTime.now().withSecond(0).withNano(0), note = text.trim())
+                java.time.LocalDateTime.now(clock).withSecond(0).withNano(0), note = text.trim())
             onOpen(saver.prefill(draft, pictures.take(BillImageRules.MAX_PER_BILL)))
         }
     }

@@ -38,8 +38,10 @@ internal fun EntryProviderScope<NavKey>.accountEntries(graph: AppGraph, open: (N
     }
     entry<AccountKey> { route ->
         val summaryVm = pageViewModel { AccountsViewModel(graph.overview) }
-        val cashVm = pageViewModel { CashViewModel(route.id, graph.cash, graph.cashPages, createSavedStateHandle(), graph.overview, graph.clock) }
-        val depositVm = pageViewModel { DepositsViewModel(route.id, false, graph.depositPages, graph.clock, createSavedStateHandle()) }
+        val cashVm = pageViewModel { CashViewModel(route.id, graph.cash, graph.cashPages, createSavedStateHandle(),
+            graph.overview, graph.clock, graph.ledgerZone) }
+        val depositVm = pageViewModel { DepositsViewModel(route.id, false, graph.depositPages, graph.clock, createSavedStateHandle(),
+            graph.ledgerZone) }
         val portfolioVm = pageViewModel { PortfolioViewModel(graph.overview, graph.quoteSync) }
         val trendVm = pageViewModel { AccountTrendViewModel(route.id, graph.statistics) }
         val trend by trendVm.points.collectAsStateWithLifecycle()

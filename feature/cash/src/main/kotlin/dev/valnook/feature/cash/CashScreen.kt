@@ -105,6 +105,7 @@ import java.time.*
         if (reveal) revealPeriod = null
     }
     val collapse=rememberHeaderCollapse("cash-$cashAccountId")
+    val ledgerZone = dev.valnook.designsystem.LocalLedgerZone.current
     Column(Modifier.fillMaxSize().nestedScroll(collapse)) {
         CashDetailHeader(collapse,balance,trends[cashAccountId].orEmpty(),on_form,onTitleReserve)
         // Opaque, to pass over the chart as the header closes; drawn as the page itself, so it meets it without a seam.
@@ -125,7 +126,7 @@ import java.time.*
                 if(ledger.cycle!=null) CashMonthEmpty(text=stringResource(CashR.string.cash_cycle_empty)) else CashMonthEmpty()
             }}
             // One card per day, newest first, as the rows arrive page by page.
-            entries.groupBy{it.localDate()}.forEach{(date,group)->
+            entries.groupBy{it.localDate(ledgerZone)}.forEach{(date,group)->
                 item(key="day-$date"){CashDayGroup(date,group,on_entry)}
             }
             if(ledger.hasMore)item(key="more"){

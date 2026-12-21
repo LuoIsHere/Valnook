@@ -383,7 +383,7 @@ private fun ChecksCard(ui: AiSettingsUi, vm: AiSettingsViewModel) {
             }
         }
         if (report != null && ui.checking == null) Text(stringResource(R.string.ai_checked_at, Instant.ofEpochMilli(report.checkedAtMs)
-            .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))),
+            .atZone(dev.valnook.designsystem.deviceZone()).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         PrimaryButton(stringResource(when {
                 ui.connectionDirty -> R.string.ai_check_save_and_run

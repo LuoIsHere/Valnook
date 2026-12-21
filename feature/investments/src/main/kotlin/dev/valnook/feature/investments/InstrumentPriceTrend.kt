@@ -65,8 +65,9 @@ internal fun pricePlot(points: List<InstrumentPricePoint>, evenly: Boolean = fal
     }
     // Dates name their year when the shown range crosses one, so a year back from December does not read
     // "Dec 15 ... Dec 11" on the axis, in the touched readout or to a screen reader.
-    val dateText = remember(points, locale) {
-        if (points.isEmpty()) null else rangeDateText(points.first().atMs, points.last().atMs, locale)
+    val zone = dev.valnook.designsystem.LocalLedgerZone.current
+    val dateText = remember(points, locale, zone) {
+        if (points.isEmpty()) null else rangeDateText(points.first().atMs, points.last().atMs, locale, zone)
     }
     val labels = remember(points, dateText) {
         if (dateText == null) emptyList()
@@ -81,7 +82,7 @@ internal fun pricePlot(points: List<InstrumentPricePoint>, evenly: Boolean = fal
     // A range can hold years of prices, so it is read as its span and extremes, not point by point.
     fun price(point: InstrumentPricePoint) = priceText(point.priceE5) + " " + currency.code
     val text = summary?.let {
-        val spokenDate = rangeDateText(it.first.atMs, it.last.atMs, locale)
+        val spokenDate = rangeDateText(it.first.atMs, it.last.atMs, locale, zone)
         stringResource(R.string.instrument_price_trend_summary, spokenDate(it.first.atMs), spokenDate(it.last.atMs),
             price(it.high), price(it.low), price(it.last))
     }

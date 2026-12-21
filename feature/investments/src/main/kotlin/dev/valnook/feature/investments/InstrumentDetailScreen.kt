@@ -49,7 +49,7 @@ internal fun signed(value: BigDecimal?, currency: Currency, withCode: Boolean = 
 internal fun averageText(value: BigDecimal?): String =
     value?.setScale(5, RoundingMode.HALF_UP)?.stripTrailingZeros()?.toPlainString() ?: "—"
 
-private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).atZone(ZoneId.systemDefault()).toLocalDate()
+private fun Trade.localDate(zone: ZoneId): LocalDate = Instant.ofEpochMilli(occurred_at_ms).atZone(zone).toLocalDate()
 
 /**
  * An instrument, whichever page opened it: everything it adds up to over all accounts, each account's share, its
@@ -75,7 +75,8 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
     onBuy: (Long, Long?) -> Unit, onSell: (Long, Long) -> Unit, onDividend: (Long, Long) -> Unit, onPriceSources: () -> Unit) {
     val trades by vm.trades.collectAsStateWithLifecycle()
     // Grouped once per page of trades, not on every recomposition while the header scrolls.
-    val tradeDays = remember(trades.rows) { trades.rows.groupBy { it.localDate() } }
+    val ledgerZone = dev.valnook.designsystem.LocalLedgerZone.current
+    val tradeDays = remember(trades.rows, ledgerZone) { trades.rows.groupBy { it.localDate(ledgerZone) } }
     val priceEditor by vm.priceEditor.collectAsStateWithLifecycle()
     val quoteStatus by vm.quoteStatus.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
@@ -170,8 +171,11 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
     val (points, positions) = remember(trend.points, trend.tradingDays) { pricePlot(trend.points, trend.tradingDays) }
     var selectedIndex by remember(points) { mutableStateOf<Int?>(null) }
     val selected = selectedIndex?.let(points::getOrNull)
+    val ledgerZone = dev.valnook.designsystem.LocalLedgerZone.current
     // A touched point's date names its year when the chart crosses one, as the chart's own dates do.
-    val pointDate = remember(points, locale) { points.firstOrNull()?.let { rangeDateText(it.atMs, points.last().atMs, locale) } }
+    val pointDate = remember(points, locale, ledgerZone) {
+        points.firstOrNull()?.let { rangeDateText(it.atMs, points.last().atMs, locale, ledgerZone) }
+    }
     CollapsingBalanceHeader(collapse, priceText(instrument.currentPriceE5) + " " + currency.code,
         MaterialTheme.colorScheme.onSurface, onTitleReserve,
         Modifier.testTag("instrument-header"), Modifier.testTag("instrument-price"),
@@ -186,8 +190,8 @@ private fun Trade.localDate(): LocalDate = Instant.ofEpochMilli(occurred_at_ms).
             Text(if (selected != null && pointDate != null) pointDate(selected.atMs) + " · " + priceText(selected.priceE5) + " " + currency.code
                 // Updated daily, it has no button to change it, which this says.
                 else if (provider != null) stringResource(if (instrument.priceSynced) R.string.instrument_price_close_daily
-                    else R.string.instrument_price_close, shortDateText(instrument.priceUpdatedAtMs, locale), providerName(provider))
-                else stringResource(R.string.instrument_price_updated, shortDateText(instrument.priceUpdatedAtMs, locale)),
+                    else R.string.instrument_price_close, shortDateText(instrument.priceUpdatedAtMs, locale, ledgerZone), providerName(provider))
+                else stringResource(R.string.instrument_price_updated, shortDateText(instrument.priceUpdatedAtMs, locale, ledgerZone)),
                 fading.fillMaxWidth().heightIn(min = 20.dp).testTag("instrument-header-line"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         },
@@ -361,7 +365,7 @@ private fun dayLabel(date: LocalDate, locale: java.util.Locale): String =
     val small = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val large = MaterialTheme.typography.bodyLarge
-    val time = Instant.ofEpochMilli(trade.occurred_at_ms).atZone(ZoneId.systemDefault()).format(rememberClockFormatter())
+    val time = Instant.ofEpochMilli(trade.occurred_at_ms).atZone(dev.valnook.designsystem.LocalLedgerZone.current).format(rememberClockFormatter())
     val buy = trade.direction == Direction.BUY
     val dividend = trade.direction == Direction.DIVIDEND
     val settled = tradeAmountWithFee(trade.direction, trade.amount_minor, trade.fee_minor)
@@ -433,7 +437,8 @@ private fun dayLabel(date: LocalDate, locale: java.util.Locale): String =
                 }
                 Field(stringResource(R.string.instrument_current_price), input, editor::update, numeric = true,
                     enabled = submission.editable)
-                Text(stringResource(R.string.instrument_price_last, shortDateText(instrument.priceUpdatedAtMs, locale),
+                Text(stringResource(R.string.instrument_price_last,
+                    shortDateText(instrument.priceUpdatedAtMs, locale, dev.valnook.designsystem.LocalLedgerZone.current),
                     priceText(instrument.currentPriceE5) + " " + instrument.currency.code),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ErrorMessage(submission.error?.name)

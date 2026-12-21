@@ -378,7 +378,7 @@ class AiShareUiTest {
         val saver = AiDraftSaver(bills, graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(),
             graph.clock, graph.billImages, BillPrefill)
         fun chat(restricted: Boolean) = ViewModelProvider(ViewModelStore().also { stores += it }, viewModelFactory { initializer {
-            AiChatViewModel(graph.assistant!!, graph.ai!!, bills, saver, graph.billImages, SavedStateHandle(), restricted)
+            AiChatViewModel(graph.assistant!!, graph.ai!!, bills, saver, graph.billImages, SavedStateHandle(), restricted, graph.clock)
         } })[AiChatViewModel::class.java]
         fun loaded(chat: AiChatViewModel) = runBlocking { withTimeout(8_000) { chat.state.first { it.loaded } } }
 

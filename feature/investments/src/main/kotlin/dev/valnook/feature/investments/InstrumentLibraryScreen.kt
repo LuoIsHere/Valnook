@@ -188,7 +188,8 @@ fun InstrumentLibraryContent(state: InstrumentLibraryState.Ready, onOpen: (Long)
                     maxLines = 1, textAlign = TextAlign.End)
                 // A service's close says which trading day it is.
                 Text(if (instrument.priceSource.quoted()) stringResource(R.string.instrument_per_unit_close,
-                    shortDateText(instrument.priceUpdatedAtMs, LocalConfiguration.current.locales[0]))
+                    shortDateText(instrument.priceUpdatedAtMs, LocalConfiguration.current.locales[0],
+                        dev.valnook.designsystem.LocalLedgerZone.current))
                     else stringResource(R.string.instrument_per_unit), Modifier.testTag("library-unit-${instrument.id}"),
                     style = MaterialTheme.typography.bodySmall, color = muted)
             }

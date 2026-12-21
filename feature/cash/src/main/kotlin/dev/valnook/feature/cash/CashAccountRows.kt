@@ -89,7 +89,8 @@ internal const val BILL_ATTENTION_DAYS = 3L
 @Composable internal fun CreditAccountRow(account: CashAccount, allAccounts: List<CashAccount>,
     creditSourceLabels: Map<Long, String>, trend: List<CashTrendPoint>, expansion: () -> Float, on_open: () -> Unit) {
     val profile = account.creditProfile!!
-    val billing = CreditBillingCalendar.calculate(LocalDate.now(), profile.statementDay, profile.dueRule)
+    val billing = CreditBillingCalendar.calculate(LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current),
+        profile.statementDay, profile.dueRule)
     Column(Modifier.openRow(account, on_open), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {

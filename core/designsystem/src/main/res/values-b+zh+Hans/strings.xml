@@ -180,4 +180,5 @@
     <string name="error_tag_limit">最多可创建 200 个标签。请先删除或合并不再使用的标签。</string>
     <string name="ledger_previous_year">上一年</string>
     <string name="ledger_next_year">下一年</string>
+    <string name="time_zone_edit_hint">时间按记账时区（%1$s）</string>
 </resources>

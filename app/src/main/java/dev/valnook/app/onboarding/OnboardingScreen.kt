@@ -64,9 +64,16 @@ internal fun OnboardingFlow(vm: OnboardingViewModel, content: @Composable () -> 
         return
     }
     var privacy by rememberSaveable { mutableStateOf(false) }
+    var timeZonePicker by rememberSaveable { mutableStateOf(false) }
+    var timeZoneRegion by rememberSaveable { mutableStateOf<String?>(null) }
     val backLabel = stringResource(R.string.onboarding_back)
-    BackHandler(privacy || state.draft.step == OnboardingStep.FINANCE) {
-        if (privacy) privacy = false else if (!state.busy) vm.back()
+    BackHandler(privacy || timeZonePicker || state.draft.step == OnboardingStep.FINANCE) {
+        when {
+            privacy -> privacy = false
+            timeZonePicker && timeZoneRegion != null -> timeZoneRegion = null
+            timeZonePicker -> timeZonePicker = false
+            else -> if (!state.busy) vm.back()
+        }
     }
     if (privacy) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
@@ -79,6 +86,26 @@ internal fun OnboardingFlow(vm: OnboardingViewModel, content: @Composable () -> 
         }
         return
     }
+    if (timeZonePicker) {
+        dev.valnook.feature.settings.LedgerTimeZonePicker(
+            selectedZoneId = state.draft.ledgerTimeZone.ifBlank { dev.valnook.feature.settings.currentDeviceTimeZoneId() },
+            onSelect = { chosen ->
+                vm.ledgerTimeZone(chosen)
+                timeZoneRegion = null
+                timeZonePicker = false
+            },
+            confirmChange = false,
+            hostInGlassPage = false,
+            onBack = {
+                timeZoneRegion = null
+                timeZonePicker = false
+            },
+            busy = state.busy,
+            activeRegionCode = timeZoneRegion,
+            onActiveRegionChange = { timeZoneRegion = it },
+        )
+        return
+    }
     AnimatedContent(state.draft.step, modifier = Modifier.fillMaxSize(), transitionSpec = {
         val direction = if (targetState == OnboardingStep.WELCOME) 1 else -1
         (slideInHorizontally(tween(260)) { -direction * it } + fadeIn(tween(180))) togetherWith
@@ -86,7 +113,7 @@ internal fun OnboardingFlow(vm: OnboardingViewModel, content: @Composable () -> 
     }, label = "onboarding-step") { step ->
         when (step) {
             OnboardingStep.COMPLETE, OnboardingStep.LEGACY -> content()
-            OnboardingStep.WELCOME -> WelcomeScreen(state, vm, { privacy = true })
+            OnboardingStep.WELCOME -> WelcomeScreen(state, vm, { privacy = true }, { timeZonePicker = true })
             OnboardingStep.FINANCE -> FinanceScreen(state, vm)
             OnboardingStep.READY -> ReadyScreen(state, vm::complete)
         }
@@ -121,7 +148,7 @@ private fun ReadyScreen(state: OnboardingState, onStart: () -> Unit) {
 }
 
 @Composable
-private fun WelcomeScreen(state: OnboardingState, vm: OnboardingViewModel, onPrivacy: () -> Unit) {
+private fun WelcomeScreen(state: OnboardingState, vm: OnboardingViewModel, onPrivacy: () -> Unit, onTimeZone: () -> Unit) {
     var languagePicker by rememberSaveable { mutableStateOf(false) }
     var started by rememberSaveable { mutableStateOf(state.draft.introSeen) }
     LaunchedEffect(Unit) { started = true; vm.introSeen() }
@@ -141,6 +168,18 @@ private fun WelcomeScreen(state: OnboardingState, vm: OnboardingViewModel, onPri
             Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
                 SelectorField(stringResource(dev.valnook.feature.settings.R.string.settings_language),
                     languageLabel(state.language), { languagePicker = true }, !state.busy, glass = true)
+                val tzLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+                val tzSummary = dev.valnook.feature.settings.formatTimeZoneSummary(state.draft.ledgerTimeZone, tzLocale)
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    Box(Modifier.testTag("onboarding-time-zone")) {
+                        SelectorField(stringResource(dev.valnook.feature.settings.R.string.settings_ledger_time_zone),
+                            tzSummary, onTimeZone, !state.busy, glass = true)
+                    }
+                    Text(stringResource(dev.valnook.feature.settings.R.string.onboarding_tz_hint),
+                        Modifier.padding(horizontal = Space.xs),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 state.error?.let { Text(stringResource(R.string.onboarding_save_error), color = MaterialTheme.colorScheme.error) }
                 PrimaryButton(vm::start, Modifier.fillMaxWidth().testTag("onboarding-start"),
                     enabled = state.draft.accepted && !state.busy) {

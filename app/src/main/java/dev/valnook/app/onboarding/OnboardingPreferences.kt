@@ -17,7 +17,9 @@ data class OnboardingDraft(
     val base: Currency? = null,
     val rates: List<FxRateDraft> = emptyList(),
     /** Turn automatic exchange rates on when onboarding finishes. */
-    val autoFx: Boolean = false
+    val autoFx: Boolean = false,
+    /** Selected canonical IANA ledger time zone; blank means the current device time zone. */
+    val ledgerTimeZone: String = ""
 )
 
 /** Installation-local progress: never included in financial backups or demo databases. */
@@ -46,7 +48,7 @@ class OnboardingPreferences(private val preferences: SharedPreferences) : Onboar
             rates = (0 until rates.length()).map { index ->
                 val row = rates.getJSONObject(index)
                 FxRateDraft(Currency.of(row.getString("currency")), row.getString("value"))
-            }, autoFx = json.optBoolean("autoFx"))
+            }, autoFx = json.optBoolean("autoFx"), ledgerTimeZone = json.optString("ledgerTimeZone"))
     }
 
     // commit() rather than the KTX edit {}: the write's result is checked below, and edit {} returns none.
@@ -54,6 +56,7 @@ class OnboardingPreferences(private val preferences: SharedPreferences) : Onboar
     override fun save(draft: OnboardingDraft) {
         val json = JSONObject().put("step", draft.step.name).put("accepted", draft.accepted)
             .put("introSeen", draft.introSeen).put("base", draft.base?.code.orEmpty()).put("autoFx", draft.autoFx)
+            .put("ledgerTimeZone", draft.ledgerTimeZone)
             .put("rates", JSONArray().apply {
                 draft.rates.forEach { put(JSONObject().put("currency", it.sourceCurrency.code).put("value", it.rateInput)) }
             })

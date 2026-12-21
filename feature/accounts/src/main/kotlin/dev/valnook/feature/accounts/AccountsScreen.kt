@@ -258,9 +258,10 @@ import java.time.LocalDate
             RowChevron()
         }
         if (account.type == BalanceAccountType.CREDIT) {
+            val today = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)
             val billing = account.creditProfile?.let { profile ->
-                remember(profile, LocalDate.now()) {
-                    runCatching { CreditBillingCalendar.calculate(LocalDate.now(), profile.statementDay, profile.dueRule) }.getOrNull()
+                remember(profile, today) {
+                    runCatching { CreditBillingCalendar.calculate(today, profile.statementDay, profile.dueRule) }.getOrNull()
                 }
             }
             if (summary != null) {

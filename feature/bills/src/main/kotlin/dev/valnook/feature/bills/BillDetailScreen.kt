@@ -197,8 +197,9 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Text(stringResource(R.string.bill_settlements), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.titleSmall)
+            val ledgerZone = dev.valnook.designsystem.LocalLedgerZone.current
             children.forEachIndexed { index, child ->
-                val time = Instant.ofEpochMilli(child.occurredAtMs).atZone(ZoneId.systemDefault())
+                val time = Instant.ofEpochMilli(child.occurredAtMs).atZone(ledgerZone)
                 Row(Modifier.fillMaxWidth().clickable { onOpen(child.id) }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
                     .testTag("bill-settlement-${child.id}"), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -219,7 +220,7 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
 
 @Composable private fun detailRows(bill: Bill, state: BillDetailState): List<Pair<String, String>> {
     val rows = mutableListOf<Pair<String, String>>()
-    val time = Instant.ofEpochMilli(bill.occurredAtMs).atZone(ZoneId.systemDefault())
+    val time = Instant.ofEpochMilli(bill.occurredAtMs).atZone(dev.valnook.designsystem.LocalLedgerZone.current)
     val money = { minor: Long, currency: Currency -> "${plainAmount(minor, currency.fraction_digits)} ${currency.code}" }
     rows += stringResource(R.string.bill_type) to stringResource(typeLabel(bill.type))
     if (bill.isSettlement) {

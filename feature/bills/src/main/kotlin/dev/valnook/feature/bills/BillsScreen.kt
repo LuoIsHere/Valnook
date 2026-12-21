@@ -291,7 +291,7 @@ private data class MonthSummarySnapshot(
 /** A cycle's days, "11/8–12/7", and the one holding today marked as this cycle. */
 @Composable private fun cycleLabel(state: BillsState): (CreditCycle) -> String {
     val locale = LocalConfiguration.current.locales[0]
-    val today = LocalDate.now()
+    val today = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)
     val current = state.currentCycle
     val currentLabel = current?.let { stringResource(R.string.bills_cycle_this_one, cycleRangeLabel(it, locale, today)) }
     return { cycle -> if (cycle == current && currentLabel != null) currentLabel else cycleRangeLabel(cycle, locale, today) }
@@ -353,7 +353,8 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
     // A refund or reimbursement is named after its bill: "Refund · that bill's note", or its category without one.
     val title = if (bill.isSettlement) stringResource(R.string.bill_settlement_title, stringResource(typeLabel(bill.type)),
         bill.parentNote?.takeIf { it.isNotBlank() } ?: kind) else note ?: kind
-    val time = Instant.ofEpochMilli(bill.occurredAtMs).atZone(ZoneId.systemDefault())
+    val ledgerZone = dev.valnook.designsystem.LocalLedgerZone.current
+    val time = Instant.ofEpochMilli(bill.occurredAtMs).atZone(ledgerZone)
     // Keep the account on its own line so long names and group prefixes never crowd out time or category.
     val details = listOfNotNull(
         time.toLocalTime().format(rememberClockFormatter()),
@@ -366,7 +367,7 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
     val colors = MaterialTheme.colorScheme
     // Refunds and reimbursements are neither income nor expense; what they take off their bill shows on it.
     val counted = transfer || bill.isSettlement || bill.counted
-    val future = time.toLocalDate().isAfter(LocalDate.now())
+    val future = time.toLocalDate().isAfter(LocalDate.now(ledgerZone))
     val settled = bill.refundedMinor + bill.reimbursedMinor
     // Everything came back: the bill no longer costs anything, so it greys out.
     val spent = bill.type == BillType.EXPENSE && settled > 0 && bill.remainingMinor <= 0

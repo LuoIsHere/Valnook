@@ -53,7 +53,8 @@ private fun amount(minor: Long, account: CashAccount) = DecimalRules.format_disp
  * (the wallet) the parts are not tappable.
  */
 @Composable internal fun CreditCycleCard(summary: CreditCycleSummary, account: CashAccount,
-    onOpen: ((YearMonth) -> Unit)?, modifier: Modifier = Modifier, today: LocalDate = LocalDate.now()) {
+    onOpen: ((YearMonth) -> Unit)?, modifier: Modifier = Modifier,
+    today: LocalDate = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)) {
     val locale = LocalConfiguration.current.locales[0]
     val totals = summary.currentTotals
     GlassCard(modifier.testTag("cash-cycle-card")) {
@@ -120,8 +121,8 @@ private fun amount(minor: Long, account: CashAccount) = DecimalRules.format_disp
 @Composable internal fun WalletCreditCycleCard(account: CashAccount, modifier: Modifier = Modifier) {
     val profile = account.creditProfile ?: return
     val source = LocalCreditCycles.current ?: return
-    val today = LocalDate.now()
-    val zone = ZoneId.systemDefault()
+    val zone = dev.valnook.designsystem.LocalLedgerZone.current
+    val today = LocalDate.now(zone)
     val flow = remember(source, account.id, profile, today, zone) {
         source.observeCreditCycleSummary(account.id, profile, today, zone).catch { }
     }
@@ -145,7 +146,7 @@ private fun amount(minor: Long, account: CashAccount) = DecimalRules.format_disp
  */
 @Composable internal fun CreditChangesHeader(ledger: CashLedgerState.Ready, profile: CreditAccountProfile,
     onView: (CashLedgerView) -> Unit, onCycle: (YearMonth) -> Unit, onMonth: (YearMonth) -> Unit,
-    modifier: Modifier = Modifier, today: LocalDate = LocalDate.now()) {
+    modifier: Modifier = Modifier, today: LocalDate = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)) {
     val cycle = ledger.cycle
     Column(modifier.fillMaxWidth().testTag("cash-changes-header"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

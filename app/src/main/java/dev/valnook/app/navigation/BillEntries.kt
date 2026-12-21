@@ -54,7 +54,7 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
             BillsScreen(pageViewModel {
                 BillsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
                     graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), month ?: day?.let(YearMonth::from),
-                    filter)
+                    filter, graph.ledgerZone)
             }, { open(BillDetailKey(it)) }, { open(BillEditorKey(copyFromId = it)) }, onBillsToolbar, day,
                 showAccountGroup = showAccountGroup())
         }
@@ -70,20 +70,21 @@ internal fun EntryProviderScope<NavKey>.billEntries(graph: AppGraph, open: (NavK
         BillTagStatsScreen(pageViewModel {
             BillTagStatsViewModel(route.tagId, requireNotNull(graph.bills), graph.settings.observeSettings(),
                 graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(),
-                route.month?.let { BillSearchScope.Month(YearMonth.parse(it)) } ?: BillSearchScope.All)
+                route.month?.let { BillSearchScope.Month(YearMonth.parse(it)) } ?: BillSearchScope.All, graph.ledgerZone)
         }, onOpen = { open(BillDetailKey(it)) }, showAccountGroup = showAccountGroup())
     }
     entry<BillStatsCategoryKey> { route ->
         BillStatsCategoryScreen(pageViewModel {
             BillStatsCategoryViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
                 graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), route.categoryId,
-                route.expense, YearMonth.parse(route.month))
+                route.expense, YearMonth.parse(route.month), graph.ledgerZone)
         }, onOpen = { open(BillDetailKey(it)) }, showAccountGroup = showAccountGroup())
     }
     entry<BillStatsMonthKey> { route ->
         BillStatsPage(pageViewModel {
             BillStatsViewModel(requireNotNull(graph.bills), graph.settings.observeSettings(),
-                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), YearMonth.parse(route.month))
+                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(), YearMonth.parse(route.month),
+                graph.ledgerZone)
         }, route.expense,
             onCategory = { id, month -> open(BillStatsCategoryKey(id, route.expense, month.toString())) },
             onDay = { open(BillsDayKey(it.toString())) },

@@ -264,4 +264,4 @@ private fun qr(value: String, size: Int): Bitmap {
 }
 
 private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss")
-private fun time(value: Long): String = Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()).format(TIME_FORMAT)
+private fun time(value: Long): String = Instant.ofEpochMilli(value).atZone(dev.valnook.designsystem.deviceZone()).format(TIME_FORMAT)

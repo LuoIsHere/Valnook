@@ -26,6 +26,7 @@ import java.time.*
         TimeField(stringResource(R.string.cash_record_time), state.occurredAt.toLocalTime().toString(), { value -> vm.update {
             it.copy(occurredAt = LocalDateTime.of(it.occurredAt.toLocalDate(), LocalTime.parse(value)))
         } }, submission.editable)
+        LedgerTimeZoneHint()
         Field(stringResource(R.string.cash_note), state.note, { value -> vm.update { it.copy(note = value) } }, enabled = submission.editable)
         Text(stringResource(R.string.cash_edit_entry_hint))
         vm.changePreview()?.let { Text(stringResource(R.string.cash_correction_preview, it)) }

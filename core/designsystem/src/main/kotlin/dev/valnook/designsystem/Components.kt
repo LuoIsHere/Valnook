@@ -169,8 +169,9 @@ import java.util.Locale
     val confirm=stringResource(R.string.confirm)
     val cancel=stringResource(R.string.cancel)
     if(field!=null) field { if(enabled) open=true } else SelectorField(label,value,{open=true},enabled)
-    if(open) DisposableEffect(context,confirm,cancel) {
-        val date=runCatching{LocalDate.parse(value)}.getOrElse{LocalDate.now()}
+    val zone=LocalLedgerZone.current
+    if(open) DisposableEffect(context,confirm,cancel,zone) {
+        val date=runCatching{LocalDate.parse(value)}.getOrElse{LocalDate.now(zone)}
         val dialog=NativeDatePickerDialog(context,{_,year,month,day->
             on_change(LocalDate.of(year,month+1,day).toString());open=false
         },date.year,date.monthValue-1,date.dayOfMonth)
@@ -187,8 +188,9 @@ import java.util.Locale
     val confirm=stringResource(R.string.confirm)
     val cancel=stringResource(R.string.cancel)
     SelectorField(label,value,{open=true},enabled)
-    if(open) DisposableEffect(context,confirm,cancel) {
-        val time=runCatching{LocalTime.parse(value)}.getOrElse{LocalTime.now()}
+    val zone=LocalLedgerZone.current
+    if(open) DisposableEffect(context,confirm,cancel,zone) {
+        val time=runCatching{LocalTime.parse(value)}.getOrElse{LocalTime.now(zone)}
         val dialog=NativeTimePickerDialog(context,{_,hour,minute->
             on_change(String.format(Locale.ROOT,"%02d:%02d",hour,minute));open=false
         },time.hour,time.minute,true)

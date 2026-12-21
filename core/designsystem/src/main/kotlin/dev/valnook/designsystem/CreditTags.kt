@@ -38,7 +38,7 @@ import java.util.Locale
 }
 
 /** A billing cycle's days, "11/13–12/12", with the years when the cycle is not in [today]'s year. */
-fun cycleRangeLabel(cycle: CreditCycle, locale: Locale, today: LocalDate = LocalDate.now()): String {
+fun cycleRangeLabel(cycle: CreditCycle, locale: Locale, today: LocalDate): String {
     val skeleton = if (cycle.start.year == today.year && cycle.end.year == today.year) "Md" else "yMd"
     val format = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
     return "${cycle.start.format(format)}–${cycle.end.format(format)}"

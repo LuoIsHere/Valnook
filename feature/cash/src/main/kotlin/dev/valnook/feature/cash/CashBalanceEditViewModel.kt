@@ -43,7 +43,7 @@ class CashBalanceEditViewModel(
     commands: FinancialCommands,
     private val saved: SavedStateHandle,
     private val bills: BillRepository? = null,
-    private val clock: Clock = Clock.systemDefaultZone(),
+    private val clock: Clock,
     /** The note a counted adjustment's bill gets when none is typed, in the language of the day it is saved. */
     private val billNote: String = "",
 ) : ViewModel() {

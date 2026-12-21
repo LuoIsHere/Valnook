@@ -92,12 +92,14 @@ import java.time.*
             TimeField(stringResource(R.string.investment_record_time), state.occurredAt.toLocalTime().toString(), { value -> vm.update {
                 it.copy(occurredAt = LocalDateTime.of(it.occurredAt.toLocalDate(), LocalTime.parse(value)))
             } }, submission.editable)
+            dev.valnook.designsystem.LedgerTimeZoneHint()
             if (state.mode == TradeFormMode.CREATE || state.mode == TradeFormMode.EDIT) {
                 vm.amountPreview()?.let { Text(stringResource(R.string.investment_trade_amount, it)) }
                 // The newest close a service gave, to compare the trade's price with; it is not set from here.
                 if (state.mode == TradeFormMode.CREATE) state.lastCloseE5?.let { close ->
                     Text(stringResource(R.string.trade_last_close, priceText(close),
-                        shortDateText(state.lastCloseAtMs ?: 0L, LocalConfiguration.current.locales[0])),
+                        shortDateText(state.lastCloseAtMs ?: 0L, LocalConfiguration.current.locales[0],
+                            dev.valnook.designsystem.LocalLedgerZone.current)),
                         Modifier.testTag("trade-last-close"), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

@@ -389,7 +389,7 @@ private const val CATEGORY_COLUMNS = 5
 }
 
 @Composable internal fun timeText(time: java.time.LocalDateTime): String {
-    val today = LocalDate.now()
+    val today = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)
     val day = when (time.toLocalDate()) {
         today -> stringResource(R.string.bill_today)
         today.minusDays(1) -> stringResource(R.string.bill_yesterday)
@@ -572,9 +572,10 @@ private val SIDE_BY_SIDE_MAX_HEIGHT = 480.dp
         DialogCard(stringResource(R.string.bill_time), Modifier.padding(16.dp), buttons = {
             TextButton(onDismiss, Modifier.testTag("bill-time-done")) { Text(stringResource(R.string.bill_done)) }
         }) {
+            val today = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 listOf(0L to R.string.bill_today, 1L to R.string.bill_yesterday, 2L to R.string.bill_day_before).forEach { (days, label) ->
-                    val selected = value.toLocalDate() == LocalDate.now().minusDays(days)
+                    val selected = value.toLocalDate() == today.minusDays(days)
                     FilterChip(selected, { onDaysAgo(days) }, { Text(stringResource(label)) }, Modifier.testTag("bill-days-ago-$days"))
                 }
             }
@@ -582,6 +583,7 @@ private val SIDE_BY_SIDE_MAX_HEIGHT = 480.dp
                 onChange(java.time.LocalDateTime.of(LocalDate.parse(day), value.toLocalTime())) })
             TimeField(stringResource(R.string.bill_clock), value.toLocalTime().toString(), { time ->
                 onChange(java.time.LocalDateTime.of(value.toLocalDate(), LocalTime.parse(time))) })
+            dev.valnook.designsystem.LedgerTimeZoneHint()
         }
     }
 }

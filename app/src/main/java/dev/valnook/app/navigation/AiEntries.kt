@@ -41,7 +41,7 @@ internal fun EntryProviderScope<NavKey>.aiEntries(graph: AppGraph, open: (NavKey
             AiChatViewModel(assistant, ai, bills,
                 AiDraftSaver(bills, graph.commands, graph.settings.observeSettings(), graph.overview.observeFxContext(),
                     graph.clock, graph.billImages, BillPrefill),
-                graph.billImages, createSavedStateHandle())
+                graph.billImages, createSavedStateHandle(), clock = graph.clock)
         }, onEdit = { prefill, operation -> open(BillEditorKey(prefill = prefill, operation = operation)) },
             onOpenBill = { open(BillDetailKey(it)) },
             onManual = { prefill -> open(BillEditorKey(prefill = prefill)) }, onToolbar = toolbars.onAiChat,

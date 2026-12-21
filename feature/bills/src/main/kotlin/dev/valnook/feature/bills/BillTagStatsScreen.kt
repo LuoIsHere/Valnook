@@ -62,17 +62,18 @@ class BillTagStatsViewModel(
     private val clock: Clock,
     private val saved: SavedStateHandle,
     initialScope: BillSearchScope,
+    private val ledgerZone: StateFlow<java.time.ZoneId> = MutableStateFlow(clock.zone),
 ) : ViewModel() {
     private val scope = MutableStateFlow(BillSearchScope.decode(saved.get<String>("tag-scope")) ?: initialScope)
     private val counter = BillCounter(bills, settings, fx) { clock.zone }
 
-    private fun start(day: LocalDate) = day.atStartOfDay(clock.zone).toInstant().toEpochMilli()
+    private fun start(day: LocalDate, zone: java.time.ZoneId) = day.atStartOfDay(zone).toInstant().toEpochMilli()
 
     val state: StateFlow<BillTagStatsState> = combine(
-        scope.flatMapLatest { s ->
+        combine(scope, ledgerZone) { s, z -> s to z }.flatMapLatest { (s, z) ->
             val (from, until) = when (s) {
-                is BillSearchScope.Month -> start(s.month.atDay(1)) to start(s.month.plusMonths(1).atDay(1))
-                is BillSearchScope.Year -> start(LocalDate.of(s.year, 1, 1)) to start(LocalDate.of(s.year + 1, 1, 1))
+                is BillSearchScope.Month -> start(s.month.atDay(1), z) to start(s.month.plusMonths(1).atDay(1), z)
+                is BillSearchScope.Year -> start(LocalDate.of(s.year, 1, 1), z) to start(LocalDate.of(s.year + 1, 1, 1), z)
                 BillSearchScope.All -> null to null
             }
             bills.observeTagged(tagId, from, until).flatMapLatest { counter.observe(it) }.map { s to it }
@@ -118,7 +119,9 @@ enum class TagScopeKind { MONTH, YEAR, ALL }
     if (state.missing) { PageMessage(stringResource(R.string.tag_stats_missing)); return }
     val tag = state.tag ?: return
     val locale = LocalConfiguration.current.locales[0]
-    val rows = BillsState((state.scope as? BillSearchScope.Month)?.month ?: YearMonth.now(), "", BillFilter(),
+    val currentMonth = (state.scope as? BillSearchScope.Month)?.month
+        ?: YearMonth.now(dev.valnook.designsystem.LocalLedgerZone.current)
+    val rows = BillsState(currentMonth, "", BillFilter(),
         categories = state.categories, accounts = state.accounts, tags = state.tags, base = state.base, loaded = true,
         showAccountGroup = showAccountGroup)
     LazyColumn(Modifier.fillMaxSize().testTag("bill-tag-stats"), contentPadding = pageContentPadding(),

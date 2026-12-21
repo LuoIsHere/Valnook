@@ -107,7 +107,8 @@ class CashViewModelTest {
                     else listOf(entry.copy(id = 50, occurred_at_ms = 50))
             }
         }
-        val vm = CashViewModel(1, reads, pages, SavedStateHandle(mapOf("ledgerMonth" to "1970-01")))
+        val vm = CashViewModel(1, reads, pages, SavedStateHandle(mapOf("ledgerMonth" to "1970-01")),
+            clock = Clock.systemUTC())
         vm.watchCashAccount(1)
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.entries.collect() }
         runCurrent()
@@ -141,7 +142,7 @@ class CashViewModelTest {
             override fun observeCashAccountRevision(cashAccountId: Long) = flowOf(1L)
             override suspend fun cashAccountPage(cashAccountId: Long, cursor: LedgerCursor?, size: Int) = emptyList<CashEntry>()
         }
-        val vm = CashViewModel(1, repository, pages, SavedStateHandle(), overview)
+        val vm = CashViewModel(1, repository, pages, SavedStateHandle(), overview, clock = Clock.systemUTC())
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.balances.collect() }
         runCurrent()
         val state = vm.balances.value as CashBalancesState.Ready
@@ -157,7 +158,7 @@ class CashViewModelTest {
                 return OperationResult("CASH_ENTRY", 2)
             }
         }
-        val vm = CashBalanceEditViewModel(1, 1, reads, commands, SavedStateHandle())
+        val vm = CashBalanceEditViewModel(1, 1, reads, commands, SavedStateHandle(), clock = Clock.systemUTC())
         runCurrent()
         vm.changeNote("Balance reconciliation")
         vm.changeBalance("-2.500")
@@ -281,7 +282,7 @@ class CashViewModelTest {
                 return OperationResult("BILL", 3)
             }
         }
-        val vm = CashBalanceEditViewModel(1, 1, reads, commands, SavedStateHandle(), bills, billNote = "Synthetic default")
+        val vm = CashBalanceEditViewModel(1, 1, reads, commands, SavedStateHandle(), bills, clock = Clock.systemUTC(), billNote = "Synthetic default")
         runCurrent()
         val before = vm.state.value.account!!.balance_minor
         vm.changeCountInStats(true)
@@ -297,7 +298,7 @@ class CashViewModelTest {
         val commands = object : FinancialCommands {
             override suspend fun execute(command: FinancialCommand) = OperationResult("CASH_ENTRY", 2)
         }
-        val vm=CashBalanceEditViewModel(1,1,reads,commands,SavedStateHandle(mapOf("loaded" to true,"balance" to "7.500","entryNote" to "Kept draft")))
+        val vm=CashBalanceEditViewModel(1,1,reads,commands,SavedStateHandle(mapOf("loaded" to true,"balance" to "7.500","entryNote" to "Kept draft")),clock=Clock.systemUTC())
         assertEquals(false,vm.state.value.loaded)
         runCurrent()
         assertEquals(true,vm.state.value.loaded)

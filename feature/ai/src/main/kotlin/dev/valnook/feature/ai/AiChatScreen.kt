@@ -508,7 +508,7 @@ private fun HistorySheet(ui: AiChatUi, vm: AiChatViewModel, onDismiss: () -> Uni
                     Column(Modifier.weight(1f)) {
                         Text(conversation.title, style = MaterialTheme.typography.bodyLarge,
                             color = if (conversation.id == ui.conversationId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        Text(Instant.ofEpochMilli(conversation.lastAtMs).atZone(ZoneId.systemDefault()).format(format) + " · " +
+                        Text(Instant.ofEpochMilli(conversation.lastAtMs).atZone(dev.valnook.designsystem.deviceZone()).format(format) + " · " +
                             stringResource(R.string.ai_chat_tokens, number.format(conversation.tokens)),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (conversation.pending > 0) Text(pluralStringResource(R.plurals.ai_chat_history_pending,

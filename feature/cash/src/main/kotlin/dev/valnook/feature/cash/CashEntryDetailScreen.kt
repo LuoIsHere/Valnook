@@ -37,7 +37,7 @@ import dev.valnook.feature.cash.R as CashR
 @Composable fun CashEntryDetailContent(entry:CashEntry,account_name:String,on_delete:((CashEntry)->Unit)?=null,
     deleting:Boolean=false,error:String?=null,on_edit:(CashEntry)->Unit) {
     var confirming by remember { mutableStateOf(false) }
-    val time=Instant.ofEpochMilli(entry.occurred_at_ms).atZone(ZoneId.systemDefault())
+    val time=Instant.ofEpochMilli(entry.occurred_at_ms).atZone(dev.valnook.designsystem.LocalLedgerZone.current)
     val trade=entry.trade
     val rows=buildList {
         add(stringResource(R.string.change_amount) to cash_change_text(entry))

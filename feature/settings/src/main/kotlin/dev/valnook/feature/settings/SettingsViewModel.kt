@@ -256,6 +256,9 @@ class SettingsViewModel(
     fun saveGainLossColors() = persist(
         SaveGainLossColors(state.value.baselineRevision, state.value.settings.gainLossColors))
 
+    fun saveLedgerTimeZone(zoneId: String) = persist(
+        SaveLedgerTimeZone(state.value.baselineRevision, zoneId))
+
     private fun persist(change: SettingsChange) {
         val current = state.value
         if (current.busy || !current.loaded) return

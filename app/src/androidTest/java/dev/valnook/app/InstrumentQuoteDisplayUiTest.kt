@@ -170,9 +170,9 @@ class InstrumentQuoteDisplayUiTest {
         rule.waitForIdle()
     }
 
-    /** The day the pages show for the current close: its stored start, in this device's time zone as they read it. */
+    /** The day the pages show for the current close: its stored start, in the ledger time zone as they read it. */
     private fun closeDay() = shortDateText(runBlocking { graph.instruments.observeInstrument(instrument).first()!! }
-        .priceUpdatedAtMs, zh)
+        .priceUpdatedAtMs, zh, graph.clock.zone)
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("instrument-detail-list").performScrollToNode(hasTestTag(tag))
 

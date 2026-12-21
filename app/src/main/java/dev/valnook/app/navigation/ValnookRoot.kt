@@ -101,6 +101,7 @@ import dev.valnook.designsystem.GlassSurface
 import dev.valnook.designsystem.LocalAccountImageLoader
 import dev.valnook.designsystem.LocalBillImages
 import dev.valnook.designsystem.LocalCurrencyPickerRates
+import dev.valnook.designsystem.LocalLedgerZone
 import dev.valnook.designsystem.LocalPageBottomSpace
 import dev.valnook.designsystem.LocalPageHeaderBackground
 import dev.valnook.designsystem.LocalPageTitle
@@ -356,6 +357,7 @@ private fun SessionRoot(
     val quickSettings by quickEntry.settings.collectAsStateWithLifecycle()
     val billDisplay = remember { BillDisplayPreferences.of(appContext) }
     val showAccountGroupInBills by billDisplay.showAccountGroup.collectAsStateWithLifecycle()
+    val ledgerZone by active.graph.ledgerZone.collectAsStateWithLifecycle()
     // A pinned "AI bookkeeping" shortcut outlives turning the AI off; its bill page then says why it is not the chat.
     var aiShortcutNotice by remember(graph.sessionId) { mutableStateOf(false) }
     QuickLaunchEffects(active, launchRequests, open) { aiShortcutNotice = true }
@@ -579,7 +581,8 @@ private fun SessionRoot(
                 LocalPageHeaderBackground provides pageHeaderBackground,
                 LocalPageTopBarHeight provides barHeight,
                 LocalPageTitle provides title,
-                LocalCurrencyPickerRates provides pickerRates) {
+                LocalCurrencyPickerRates provides pickerRates,
+                LocalLedgerZone provides ledgerZone) {
                 val direction = LocalLayoutDirection.current
                 val viewportPadding = if (glassTop) PaddingValues(
                     start = padding.calculateLeftPadding(direction), end = padding.calculateRightPadding(direction)) else padding
@@ -605,7 +608,8 @@ private fun SessionRoot(
                             // A page left off the bar opens from settings as its hidden key: the same page.
                             val walletPage = @Composable {
                                 WalletScreen(pageViewModel { WalletViewModel(graph.sessionId, requireNotNull(graph.wallet),
-                                    graph.overview, graph.cashPages, graph.clock, createSavedStateHandle(),walletOverview.cards,graph.walletPrivate,graph.cash) }, updateWalletToolbar,
+                                    graph.overview, graph.cashPages, graph.clock, createSavedStateHandle(),walletOverview.cards,
+                                    graph.walletPrivate,graph.cash,graph.ledgerZone) }, updateWalletToolbar,
                                     { parent, cash, id -> open(CashEntryKey(parent,cash,id)) },
                                     { parent, cash -> open(CashBalanceEditKey(parent,cash)) },walletCashSlots,walletOverview.scroll,
                                     maxOf(systemBottom,with(density){overlayHeightPx.toDp()}),walletOverview.cache,
@@ -623,7 +627,7 @@ private fun SessionRoot(
                                 }
                                 ProvideGlassTopHeader(backdrop, headerCallback, headerHeight = { topHeaderHeight("statistics") }) {
                                     StatisticsScreen(pageViewModel {
-                                        StatisticsViewModel(graph.statistics, graph.clock, createSavedStateHandle())
+                                        StatisticsViewModel(graph.statistics, graph.clock, createSavedStateHandle(), graph.ledgerZone)
                                     }, summary = {
                                         AccountOverviewSummary(pageViewModel {
                                             AccountsViewModel(graph.overview)
@@ -631,7 +635,8 @@ private fun SessionRoot(
                                     }, ledger = graph.bills?.let { bills -> { expense ->
                                         BillStatsPage(pageViewModel {
                                             BillStatsViewModel(bills, graph.settings.observeSettings(),
-                                                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle())
+                                                graph.overview.observeFxContext(), graph.clock, createSavedStateHandle(),
+                                                ledgerZone = graph.ledgerZone)
                                         }, expense,
                                             onCategory = { id, month -> open(BillStatsCategoryKey(id, expense, month.toString())) },
                                             onDay = { open(BillsDayKey(it.toString())) },
@@ -700,7 +705,8 @@ private fun SessionRoot(
                                     onBillTags = if (bills != null) ({ open(BillTagsKey) }) else null,
                                     billTagsSummary = dev.valnook.feature.settings.billTagsSummary(tagCount),
                                     onEncryption = if (encryption.available) ({ open(EncryptionKey) }) else null,
-                                    encryptionSummary = encryptionState?.let { encryptionSummaryText(it) }.orEmpty())
+                                    encryptionSummary = encryptionState?.let { encryptionSummaryText(it) }.orEmpty(),
+                                    onLedgerTimeZone = { open(LedgerTimeZoneSettingsKey) })
                             }
                             aiEntries(graph, open, pop, appContext, toolbars, { aiGuideFill }, { aiGuideFill = it },
                                 { aiDirty = it })

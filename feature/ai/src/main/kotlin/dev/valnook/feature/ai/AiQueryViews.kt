@@ -121,8 +121,9 @@ fun aiQueryAccounts(ids: List<Long>, accounts: Map<Long, BillAccountChoice>, eng
 fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts: Map<Long, BillAccountChoice>): String {
     if (call.cycles) {
         val english = LocalConfiguration.current.locales[0].language != "zh"
+        val today = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)
         val month = call.cycleLast?.let { pluralStringResource(R.plurals.ai_query_cycles_last, it, it) } ?: call.cycleMonth?.let { month ->
-            val label = aiQueryRange(month.atDay(1), month.atEndOfMonth(), LocalDate.now(), english)
+            val label = aiQueryRange(month.atDay(1), month.atEndOfMonth(), today, english)
             stringResource(R.string.ai_query_statement_month, label)
         } ?: stringResource(R.string.ai_query_cycles_recent)
         return listOfNotNull(stringResource(R.string.ai_query_cycles), aiQueryAccounts(call.accountIds, accounts, english), month)
@@ -139,7 +140,7 @@ fun aiQueryText(call: AiQueryCall, categories: Map<Long, BillCategory>, accounts
         }?.let { what + " · " + stringResource(it) } ?: what
     }
     val english = LocalConfiguration.current.locales[0].language != "zh"
-    val range = aiQueryRange(call.from, call.to, LocalDate.now(), english)
+    val range = aiQueryRange(call.from, call.to, LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current), english)
     val kind = stringResource(when (call.type) {
         BillType.EXPENSE -> R.string.ai_query_expense
         BillType.INCOME -> R.string.ai_query_income
@@ -180,14 +181,15 @@ private fun balanceQueryText(call: AiQueryCall, accounts: Map<Long, BillAccountC
         }
         return listOfNotNull(pluralStringResource(R.plurals.ai_query_cash_plan, days, days), planned).joinToString(" · ")
     }
+    val today = LocalDate.now(dev.valnook.designsystem.LocalLedgerZone.current)
     if (call.balanceChanges) return listOfNotNull(stringResource(R.string.ai_query_balance_changes),
-        aiQueryRange(call.from, call.to, LocalDate.now(), english),
+        aiQueryRange(call.from, call.to, today, english),
         if (call.group == AiQueryGroup.MONTH) stringResource(R.string.ai_query_by_month) else null,
         aiQueryAccounts(call.accountIds, accounts, english),
         if (call.shortened) stringResource(R.string.ai_query_shortened) else null).joinToString(" · ")
     if (!call.balances) return null
     return listOfNotNull(stringResource(R.string.ai_query_balances),
-        if (call.pastBalances) aiQueryRange(call.from, call.from, LocalDate.now(), english) else null,
+        if (call.pastBalances) aiQueryRange(call.from, call.from, today, english) else null,
         aiQueryAccounts(call.accountIds, accounts, english),
         call.actualBalanceMinor?.let { stringResource(R.string.ai_query_balances_compare) }).joinToString(" · ")
 }

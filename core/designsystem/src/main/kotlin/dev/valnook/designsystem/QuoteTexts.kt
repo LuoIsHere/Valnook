@@ -50,7 +50,7 @@ else stringResource(when (error) {
 fun utcHourText(hour: Int): String {
     val clock = rememberClockFormatter()
     return ZonedDateTime.of(LocalDate.now(ZoneOffset.UTC), LocalTime.of(hour, 0), ZoneOffset.UTC)
-        .withZoneSameInstant(ZoneId.systemDefault()).format(clock)
+        .withZoneSameInstant(deviceZone()).format(clock)
 }
 
 /** The hour a day's US close counts as final, and the hour EODHD's daily calls start again, both UTC. */

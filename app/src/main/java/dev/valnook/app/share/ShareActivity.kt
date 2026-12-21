@@ -47,6 +47,7 @@ import dev.valnook.designsystem.GlassTopBar
 import dev.valnook.designsystem.LocalAccountImageLoader
 import dev.valnook.designsystem.LocalBillImages
 import dev.valnook.designsystem.LocalCurrencyPickerRates
+import dev.valnook.designsystem.LocalLedgerZone
 import dev.valnook.designsystem.LocalPageBottomSpace
 import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.ValnookDialog
@@ -254,6 +255,7 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
     val page = (start as? EntryStart.Page)?.target
     val active by sessions.session.collectAsStateWithLifecycle()
     val graph = active.graph
+    val ledgerZone by graph.ledgerZone.collectAsStateWithLifecycle()
     val settings by graph.settings.observeSettings().collectAsStateWithLifecycle(null)
     val fxContext by remember(graph) { graph.overview.observeFxContext() }.collectAsStateWithLifecycle(FxContext())
     // The currency picker names the base currency and today's rates as in the app; until the settings are read it
@@ -302,7 +304,7 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
 
         val chat: AiChatViewModel? = if (useAi && !asking && ai != null && assistant != null) viewModel(key = "share-chat",
             factory = viewModelFactory { initializer {
-                AiChatViewModel(assistant, ai, bills, saver, graph.billImages, createSavedStateHandle(), restricted)
+                AiChatViewModel(assistant, ai, bills, saver, graph.billImages, createSavedStateHandle(), restricted, graph.clock)
             } }) else null
         if (asking) PictureNotice({ asking = false; declined = true }) { AiNotices.markPicturesSeen(context); asking = false }
         else if (chat != null) { if (page == null) LaunchedEffect(chat) { chat.sendShared(shared.text, sources) } }
@@ -310,7 +312,7 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
             // Without AI the share is a bill to write: its pictures are stored, the page opens with them. A page asked
             // for opens as a new bill does in the app.
             if (editor == null) editor = EditorRequest(++nextKey,
-                if (page == null) manualPrefill(shared.text, sources, graph.billImages, saver) else null, null, closesShare = true)
+                if (page == null) manualPrefill(shared.text, sources, graph.billImages, saver, graph.clock) else null, null, closesShare = true)
         }
         if (unavailable) UnavailableNotice { unavailable = false }
 
@@ -336,7 +338,8 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
             else chatToolbar?.title ?: stringResource(dev.valnook.feature.ai.R.string.ai_chat_title)
         ShareScaffold(title, back) {
             CompositionLocalProvider(LocalBillImages provides graph.billImages,
-                LocalAccountImageLoader provides accountImages, LocalCurrencyPickerRates provides pickerRates) {
+                LocalAccountImageLoader provides accountImages, LocalCurrencyPickerRates provides pickerRates,
+                LocalLedgerZone provides ledgerZone) {
                 if (request != null) {
                     BillEditorScreen(editorViewModel(request, graph, bills), onDone = {
                         if (request.closesShare) { shareSaved(); closing = true }
@@ -426,13 +429,13 @@ private fun UnavailableNotice(onDismiss: () -> Unit) {
 
 /** The bill page's form for a share as it came: the words in the note, the pictures (stored first) on the bill. */
 private suspend fun manualPrefill(text: String, sources: List<suspend () -> ByteArray>,
-    library: dev.valnook.domain.repository.BillImageLibrary?, saver: AiDraftSaver): String {
+    library: dev.valnook.domain.repository.BillImageLibrary?, saver: AiDraftSaver, clock: java.time.Clock): String {
     val stored = mutableListOf<BillImage>()
     if (library != null) sources.take(BillImageRules.MAX_PER_BILL).forEach { source ->
         try { library.store(source()).let { image -> if (stored.none { it.key == image.key }) stored += image } }
         catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {}
     }
-    val draft = AiBillDraft(BillType.EXPENSE, null, "", occurredAt = LocalDateTime.now().withSecond(0).withNano(0), note = text)
+    val draft = AiBillDraft(BillType.EXPENSE, null, "", occurredAt = LocalDateTime.now(clock).withSecond(0).withNano(0), note = text)
     return saver.prefill(draft, stored).also {
         // The bill page holds them from here; storing held them only until then.
         library?.saved(stored.map { it.key })

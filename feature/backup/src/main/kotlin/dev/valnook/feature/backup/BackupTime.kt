@@ -27,4 +27,4 @@ private fun utcOffsetLabel(totalSeconds: Int): String {
 }
 
 /** Reads the device zone on every call rather than caching it. */
-internal fun backupTimeText(utc: String): String = formatBackupTime(utc, ZoneId.systemDefault())
+internal fun backupTimeText(utc: String): String = formatBackupTime(utc, dev.valnook.designsystem.deviceZone())

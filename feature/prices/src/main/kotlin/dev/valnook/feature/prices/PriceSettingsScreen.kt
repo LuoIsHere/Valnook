@@ -333,7 +333,7 @@ private fun lastRunText(status: QuoteSyncStatus): String {
     if (status.running) return stringResource(R.string.prices_running)
     val at = status.lastRunAtMs ?: return stringResource(R.string.prices_last_run_never)
     val locale = LocalConfiguration.current.locales[0]
-    val zone = ZoneId.systemDefault()
+    val zone = dev.valnook.designsystem.deviceZone()
     val clock = rememberClockFormatter()
     val moment = Instant.ofEpochMilli(at).atZone(zone)
     val text = if (moment.toLocalDate() == LocalDate.now(zone)) moment.format(clock)

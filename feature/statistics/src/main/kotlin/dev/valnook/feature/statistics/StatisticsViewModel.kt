@@ -9,10 +9,13 @@ import dev.valnook.domain.repository.StatisticsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
+import java.time.ZoneId
 
 data class ChartUiState(
     val metric: StatisticsMetric,
@@ -36,7 +39,8 @@ data class StatisticsUiState(
 class StatisticsViewModel(
     private val repository: StatisticsRepository,
     private val clock: Clock,
-    private val savedState: SavedStateHandle
+    private val savedState: SavedStateHandle,
+    ledgerZone: StateFlow<ZoneId> = MutableStateFlow(clock.zone)
 ) : ViewModel() {
     private val today get() = LocalDate.now(clock)
     private val mutable = MutableStateFlow(StatisticsUiState(today = today,
@@ -52,6 +56,7 @@ class StatisticsViewModel(
     init {
         // Switching tabs keeps this page in the back stack: it follows the data only while shown.
         viewModelScope.launch { dev.valnook.designsystem.followWhileShown(mutable, repository.observeRevision(), ::refresh) }
+        viewModelScope.launch { ledgerZone.drop(1).collect { refresh() } }
     }
 
     fun refresh() {

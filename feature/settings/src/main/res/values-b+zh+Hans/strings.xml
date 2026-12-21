@@ -263,4 +263,19 @@
     <string name="update_new_later">以后再说</string>
     <string name="settings_auto_check">自动检查更新</string>
     <string name="settings_auto_check_summary">每天首次打开应用时连接 GitHub，获取最新发布的版本号</string>
+    <string name="settings_ledger_time_zone">记账时区</string>
+    <string name="tz_intro_ledger">账单、流水、交易的日期和时间，以及月份、账期和统计，均按记账时区计算和显示。更改设备时区不会影响这些日期。</string>
+    <string name="tz_intro_ops">备份时间、价格更新时间等操作时间仍按设备时区显示。</string>
+    <string name="tz_search_hint">搜索国家或地区、城市或时区</string>
+    <string name="tz_device_current">设备当前时区</string>
+    <string name="tz_section_regions">国家或地区</string>
+    <string name="tz_region_zones_title">%1$s的时区</string>
+    <string name="tz_no_match">未找到匹配的时区</string>
+    <string name="tz_back">返回</string>
+    <string name="tz_confirm_title">更改记账时区？</string>
+    <string name="tz_confirm_body">已有记录的时刻不会改变，其日期和时间将按%1$s重新显示。接近午夜的记录可能移至前一天或后一天，并计入相邻的月份或账期。统计数据将重新计算。</string>
+    <string name="tz_confirm_action">更改</string>
+    <string name="tz_confirm_cancel">取消</string>
+    <string name="tz_unrecognized_notice">无法识别已保存的记账时区，已改用设备当前时区：%1$s。</string>
+    <string name="onboarding_tz_hint">账单的日期和时间按记账时区计算，之后可在设置中修改。</string>
 </resources>

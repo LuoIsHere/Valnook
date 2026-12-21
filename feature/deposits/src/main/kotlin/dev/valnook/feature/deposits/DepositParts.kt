@@ -90,9 +90,10 @@ internal fun minorText(minor: Long, currency: Currency) = DecimalRules.format_di
 /** How far along the term is, in words: days left, days to go before it starts, or how long it has waited. */
 @Composable internal fun termProgressText(deposit: TermDeposit, today: Long): String {
     val closedAt = deposit.closedAtMs
+    val zone = dev.valnook.designsystem.LocalLedgerZone.current
     return when {
         deposit.closed && closedAt != null -> stringResource(R.string.deposit_settled_on,
-            Instant.ofEpochMilli(closedAt).atZone(ZoneId.systemDefault()).toLocalDate().toString())
+            Instant.ofEpochMilli(closedAt).atZone(zone).toLocalDate().toString())
         deposit.closed -> deposit_status(deposit, today)
         today < deposit.start_epoch_day -> (deposit.start_epoch_day - today).toInt()
             .let { pluralStringResource(R.plurals.deposit_starts_in, it, it) }

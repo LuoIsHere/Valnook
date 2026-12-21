@@ -274,4 +274,19 @@
     <string name="update_new_later">Later</string>
     <string name="settings_auto_check">Check for updates automatically</string>
     <string name="settings_auto_check_summary">Once a day, when you first open the app, connects to GitHub to get the latest version number</string>
+    <string name="settings_ledger_time_zone">Ledger time zone</string>
+    <string name="tz_intro_ledger">Dates and times of bills, cash entries and trades, as well as months, billing cycles and statistics, are calculated and shown in the ledger time zone. Changing the device time zone does not affect them.</string>
+    <string name="tz_intro_ops">Times of operations, such as backups and price updates, are still shown in the device time zone.</string>
+    <string name="tz_search_hint">Search for a country or region, city or time zone</string>
+    <string name="tz_device_current">Current device time zone</string>
+    <string name="tz_section_regions">Country or region</string>
+    <string name="tz_region_zones_title">Time zones in %1$s</string>
+    <string name="tz_no_match">No matching time zones</string>
+    <string name="tz_back">Back</string>
+    <string name="tz_confirm_title">Change the ledger time zone?</string>
+    <string name="tz_confirm_body">The moments of existing records do not change; their dates and times will be shown in %1$s. Records near midnight may move to the previous or next day and count towards an adjacent month or billing cycle. Statistics will be recalculated.</string>
+    <string name="tz_confirm_action">Change</string>
+    <string name="tz_confirm_cancel">Cancel</string>
+    <string name="tz_unrecognized_notice">The saved ledger time zone is not recognized. The current device time zone is used instead: %1$s.</string>
+    <string name="onboarding_tz_hint">Dates and times of bills are calculated in the ledger time zone. You can change it later in Settings.</string>
 </resources>

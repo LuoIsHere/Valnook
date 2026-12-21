@@ -306,7 +306,7 @@ fun pendingText(summary: ReimbursementSummary): String {
     val colors = MaterialTheme.colorScheme
     val category = (bill.subCategoryId ?: bill.categoryId)?.let(state.categories::get)
     val digits = bill.currency.fraction_digits
-    val day = Instant.ofEpochMilli(bill.occurredAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    val day = Instant.ofEpochMilli(bill.occurredAtMs).atZone(dev.valnook.designsystem.LocalLedgerZone.current).toLocalDate()
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)
         .testTag("reimbursement-${bill.id}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
         if (selectable) Checkbox(selected, { onClick() }, Modifier.size(24.dp))

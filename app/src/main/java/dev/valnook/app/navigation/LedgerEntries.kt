@@ -13,7 +13,7 @@ internal fun EntryProviderScope<NavKey>.ledgerEntries(graph: AppGraph, open: (Na
     onTitleReserve: (NavKey, Int) -> Unit, onDepositToolbar: (DepositToolbarState?) -> Unit) {
     entry<CashKey> { route ->
         val vm = pageViewModel { CashViewModel(route.accountId, graph.cash, graph.cashPages,
-            createSavedStateHandle(), graph.overview, graph.clock) }
+            createSavedStateHandle(), graph.overview, graph.clock, graph.ledgerZone) }
         CashDetail(vm, route.cashAccountId,
             { open(CashBalanceEditKey(route.accountId, route.cashAccountId)) },
             { open(CashEntryKey(route.accountId, route.cashAccountId, it)) }, { onTitleReserve(route, it) })
@@ -44,7 +44,8 @@ internal fun EntryProviderScope<NavKey>.ledgerEntries(graph: AppGraph, open: (Na
         CashEntryEditScreen(vm, back)
     }
     entry<SettledDepositsKey> { route ->
-        val vm = pageViewModel { DepositsViewModel(route.accountId, true, graph.depositPages, graph.clock, createSavedStateHandle()) }
+        val vm = pageViewModel { DepositsViewModel(route.accountId, true, graph.depositPages, graph.clock, createSavedStateHandle(),
+            graph.ledgerZone) }
         DepositsScreen(vm, {}, { open(DepositDetailKey(route.accountId, it)) }, closed = true)
     }
     entry<DepositDetailKey> { route ->

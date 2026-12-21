@@ -50,15 +50,18 @@ class BillStatsViewModel(
     private val saved: SavedStateHandle,
     /** The month shown first; this month when null. */
     initialMonth: YearMonth? = null,
+    private val ledgerZone: StateFlow<java.time.ZoneId> = MutableStateFlow(clock.zone),
 ) : ViewModel() {
     private val month = MutableStateFlow(saved.get<String>("stats-month")?.let(YearMonth::parse) ?: initialMonth ?: YearMonth.now(clock))
     private val counter = BillCounter(bills, settings, fx) { clock.zone }
 
-    private fun counted(month: YearMonth) =
-        bills.observeMonth(month, clock.zone).flatMapLatest { counter.observe(it) }
+    private fun counted(month: YearMonth, zone: java.time.ZoneId) =
+        bills.observeMonth(month, zone).flatMapLatest { counter.observe(it) }
 
     val state: StateFlow<BillStatsState> = combine(
-        month.flatMapLatest { m -> combine(counted(m), counted(m.minusMonths(1))) { now, before -> Triple(m, now, before) } },
+        combine(month, ledgerZone) { m, z -> m to z }.flatMapLatest { (m, z) ->
+            combine(counted(m, z), counted(m.minusMonths(1), z)) { now, before -> Triple(m, now, before) }
+        },
         bills.observeCategories(), bills.observeTags(),
     ) { (m, now, before), categories, tags ->
         fun side(type: BillType) = BillStatsSide(now.shares(type) { it.categoryId }, now.byDay(type), now.tagShares(type),

@@ -27,9 +27,11 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
     private val clock: Clock, private val saved: SavedStateHandle,
     preparedCards:StateFlow<List<WalletCard>?>?=null,
     val privateRepository:WalletPrivateRepository?=null,
-    private val cash:CashRepository?=null) : ViewModel() {
+    private val cash:CashRepository?=null,
+    private val ledgerZone: StateFlow<ZoneId> = MutableStateFlow(clock.zone)) : ViewModel() {
     val visit = saved.getStateFlow("wallet-visit",0L)
-    val today = MutableStateFlow(LocalDate.now(clock.withZone(ZoneId.systemDefault())))
+    var zone: ZoneId = ledgerZone.value; private set
+    val today = MutableStateFlow(LocalDate.now(clock.withZone(zone)))
     val selected = saved.getStateFlow<Long?>("wallet-selected",null)
     private val mutableCards=MutableStateFlow<List<WalletCard>?>(preparedCards?.value)
     val cards=mutableCards.asStateFlow()
@@ -41,8 +43,7 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
     /** Why the last change failed, when the repository said so. */
     val failure=MutableStateFlow<ErrorCode?>(null)
     val bounds=MutableStateFlow(LedgerBounds(null,null))
-    val ledger=MutableStateFlow(WalletLedger(YearMonth.parse(saved["wallet-month"] ?: YearMonth.now(clock).toString())))
-    var zone: ZoneId = ZoneId.systemDefault(); private set
+    val ledger=MutableStateFlow(WalletLedger(YearMonth.parse(saved["wallet-month"] ?: YearMonth.now(clock.withZone(zone)).toString())))
     private var boundId: Long?=null
     private var boundCard: Long?=null
     private var boundProfile: CreditAccountProfile?=null
@@ -51,14 +52,14 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
     private var boundsJob: Job?=null
     private var revisionJob: Job?=null
     private var observedRevision: Long?=null
-    /** The bound sub-account's sparkline, refreshed each minute so its days follow the clock and time zone. */
+    /** The bound sub-account's sparkline, refreshed each minute so its days follow the clock and ledger time zone. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val trend:StateFlow<List<CashTrendPoint>> = combine(cards,selected,snapshot) { cards,selected,snapshot ->
         val cashId=cards?.firstOrNull { it.id==selected }?.boundCashAccountId
         snapshot?.cash?.firstOrNull { it.id==cashId }?.let { it.account_id to it.id }
     }.distinctUntilChanged().flatMapLatest { key ->
         if(key==null || cash==null) flowOf(emptyList())
-        else flow { while(true){ emit(clock.instant() to ZoneId.systemDefault()); delay(60_000) } }
+        else combine(flow { while(true){ emit(clock.instant()); delay(60_000) } }, ledgerZone) { now, z -> now to z }
             .flatMapLatest { (now,zone) -> cash.observeTrends(key.first,now,zone) }
             .map { it[key.second].orEmpty() }.catch { emit(emptyList()) }
     }.stateIn(viewModelScope,SharingStarted.WhileSubscribed(0),emptyList())
@@ -83,6 +84,7 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
             overview.observeSnapshot().retryWhen { _, _ -> failed.value=true; delay(1500); true }.collect { snapshot.value=it; updateBinding() }
         }
         viewModelScope.launch { selected.collect { updateBinding() } }
+        viewModelScope.launch { ledgerZone.collect { refreshTime() } }
     }
 
     fun select(id: Long?) { if(id!=selected.value && id!=null)saved["wallet-visit"]=visit.value+1; saved["wallet-selected"]=id; operationFailed.value=false }
@@ -140,7 +142,7 @@ class WalletViewModel(val sessionId: String, val repository: WalletRepository,
         return true
     }
     fun refreshTime() {
-        val current=ZoneId.systemDefault()
+        val current=ledgerZone.value
         val moved=current!=zone
         zone=current
         today.value=LocalDate.now(clock.withZone(zone))

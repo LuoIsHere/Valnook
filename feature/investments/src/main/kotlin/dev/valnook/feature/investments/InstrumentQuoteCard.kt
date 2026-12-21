@@ -30,6 +30,8 @@ import dev.valnook.designsystem.EodhdConfirmDialog
 import dev.valnook.designsystem.FaIcon
 import dev.valnook.designsystem.FaIcons
 import dev.valnook.designsystem.GlassCard
+import dev.valnook.designsystem.LocalLedgerZone
+import dev.valnook.designsystem.deviceZone
 import dev.valnook.designsystem.QuoteResultDialog
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.ValnookTextButton
@@ -99,7 +101,7 @@ internal fun PriceSource.quoted(): Boolean = this == PriceSource.EODHD || this =
             Line(state.text, "instrument-quote-status", state.problem)
             providerOf(latest?.source ?: PriceSource.MANUAL)?.let { provider ->
                 Line(stringResource(R.string.instrument_quote_last, shortDateText(latest?.atMs ?: 0L,
-                    LocalConfiguration.current.locales[0]), providerName(provider)), "instrument-quote-last")
+                    LocalConfiguration.current.locales[0], LocalLedgerZone.current), providerName(provider)), "instrument-quote-last")
             }
             own?.lastCheckedAtMs?.let { Line(stringResource(R.string.instrument_quote_checked, momentText(it)),
                 "instrument-quote-checked") }
@@ -153,7 +155,7 @@ private class QuoteState(val text: String, val problem: Boolean = false, val run
 
 /** "06:05" today, "Dec 11 06:05" on another day, in this device's time. */
 @Composable private fun momentText(atMs: Long): String {
-    val zone = ZoneId.systemDefault()
+    val zone = deviceZone()
     val moment = Instant.ofEpochMilli(atMs).atZone(zone)
     val time = moment.format(rememberClockFormatter())
     return if (moment.toLocalDate() == LocalDate.now(zone)) time

@@ -58,6 +58,7 @@ import dev.valnook.feature.deposits.DepositFormMode
 @Serializable data object HiddenStatisticsKey : NavKey
 @Serializable data object FxSettingsKey : NavKey
 @Serializable data object LanguageSettingsKey : NavKey
+@Serializable data object LedgerTimeZoneSettingsKey : NavKey
 @Serializable data object GainLossColorsKey : NavKey
 @Serializable data object ClearDataKey : NavKey
 @Serializable data object BackupKey : NavKey

@@ -145,6 +145,7 @@ class BillsViewModel(
     initialMonth: YearMonth? = null,
     /** The filter to open with when none was saved. */
     initialFilter: BillFilter = BillFilter(),
+    private val ledgerZone: StateFlow<java.time.ZoneId> = MutableStateFlow(clock.zone),
 ) : ViewModel() {
     private val month = MutableStateFlow(saved.get<String>("month")?.let(YearMonth::parse) ?: initialMonth ?: YearMonth.now(clock))
     private val query = MutableStateFlow(saved.get<String>("query") ?: "")
@@ -186,11 +187,14 @@ class BillsViewModel(
         }
     }.distinctUntilChanged()
 
-    private val listed = combine(month, query, scope, cycle) { m, q, s, c -> Request(m, q.trim(), s, c) }.flatMapLatest { (m, q, s, card) ->
-        fun start(day: LocalDate) = day.atStartOfDay(clock.zone).toInstant().toEpochMilli()
+    private val listed = combine(combine(month, query, scope, cycle) { m, q, s, c -> Request(m, q.trim(), s, c) }, ledgerZone) {
+        req, zone -> req to zone
+    }.flatMapLatest { (req, zone) ->
+        val (m, q, s, card) = req
+        fun start(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
         val c = card?.cycle
         val found = if (q.isEmpty()) {
-            if (c != null) bills.observeRange(c.start, c.end.plusDays(1), clock.zone) else bills.observeMonth(m, clock.zone)
+            if (c != null) bills.observeRange(c.start, c.end.plusDays(1), zone) else bills.observeMonth(m, zone)
         } else {
             fun search(from: LocalDate?, until: LocalDate?) =
                 bills.observeSearch(q, from?.let(::start), until?.let(::start), SEARCH_LIMIT)
