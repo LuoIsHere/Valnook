@@ -133,8 +133,8 @@ support-sqlite	core/data/src/main/kotlin/dev/valnook/data/transaction/AccountGro
 support-sqlite	core/data/src/main/kotlin/dev/valnook/data/transaction/BillCommandHandler.kt	1
 support-sqlite	core/data/src/main/kotlin/dev/valnook/data/transaction/RoomFinancialCommands.kt	1
 support-sqlite	core/webadmin/src/main/kotlin/dev/valnook/webadmin/RoomWebAdminReadRepository.kt	1
-system-time-zone	app/src/main/java/dev/valnook/app/webadmin/WebAdminApiRouter.kt	3
 system-time-zone	core/data/src/main/kotlin/dev/valnook/data/database/Migration6To7.kt	1
 system-time-zone	core/data/src/main/kotlin/dev/valnook/data/database/Migration7To8.kt	1
 system-time-zone	core/data/src/main/kotlin/dev/valnook/data/time/LedgerTimeZone.kt	1
 system-time-zone	core/designsystem/src/main/kotlin/dev/valnook/designsystem/DeviceTimeZone.kt	1
+web-system-time-zone	app/src/main/assets/webadmin/ui.js	2

@@ -1,6 +1,7 @@
 // Bills, read-only: they are recorded and changed on the phone. Totals and per-day sums come counted from the phone.
 import { api, state, t, tn } from "./core.js";
-import { el, sym, money, fmt, btn, iconBtn, menu, select, seg, $, when, dayLabel, qtyText, digitsOf } from "./ui.js";
+import { el, sym, money, fmt, btn, iconBtn, menu, select, seg, $, when, dayLabel, qtyText, digitsOf,
+  zoneYearMonth, zoneDayIso, addCivilMonths, formatCivilDate } from "./ui.js";
 import { go } from "./router.js";
 import { pageHead, detailPanel, split, emptyState, rowKeys, kv } from "./layout.js";
 
@@ -23,10 +24,10 @@ const tagNames = list => list.map(x => x.name).join(state.locale.startsWith("zh"
 export function catIcon(icon, color, size = "") {
   return el("span", { class: `cat-icon c-${color || "grey"} ${size}` }, sym(icon || "circle-question", size === "lg" ? "" : "sm"));
 }
-export const ymOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+export const ymOf = ms => zoneYearMonth(ms);
 export const ymNow = () => ymOf(Date.now());
-export function addMonths(ym, n) { const [y, m] = ym.split("-").map(Number); return ymOf(new Date(y, m - 1 + n, 1).getTime()); }
-export function ymLabel(ym) { const [y, m] = ym.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString(state.locale, { year: "numeric", month: "long" }); }
+export function addMonths(ym, n) { return addCivilMonths(ym, n); }
+export function ymLabel(ym) { return formatCivilDate(`${ym}-01`, { year: "numeric", month: "long" }); }
 /** ‹ November 2026 › : the label opens the months there are bills in; [range] is the first and last of them. */
 export function monthSwitcher(ym, path, range) {
   const now = ymNow(), min = range?.first || ym, max = range?.last && range.last > now ? range.last : now;
@@ -221,14 +222,14 @@ function billList(ym, data, selected, accounts) {
   }
   if (f.day) {
     // A day opened from the statistics page may lie past the first page: show down to it.
-    const at = items.findIndex(b => new Date(b.occurredAtMs).toDateString() === new Date(`${f.day}T00:00:00`).toDateString());
+    const at = items.findIndex(b => zoneDayIso(b.occurredAtMs) === f.day);
     if (at >= 0) f.shown = Math.max(f.shown, at + PAGE / 2);
   }
   const days = new Map(data.days.map(d => [d.date, d.totals]));
   let shownCount = 0, day = "";
   for (const b of items) {
     if (shownCount >= f.shown) break;
-    const d = new Date(b.occurredAtMs), iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const iso = zoneDayIso(b.occurredAtMs);
     if (iso !== day) {
       day = iso; const tot = days.get(iso);
       list.append(el("div", { class: `day-head ${f.day === iso ? "flash" : ""}`, id: `day-${iso}` }, el("span", { text: dayLabel(b.occurredAtMs) }),

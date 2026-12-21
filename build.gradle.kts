@@ -84,6 +84,9 @@ abstract class CheckCodeRules : DefaultTask() {
         Rule("system-time-zone", emptyList(),
             Regex("""\bZoneId\.systemDefault\(\)|\bClock\.systemDefaultZone\(\)|\bTimeZone\.getDefault\(\)|\b(LocalDate|LocalDateTime|LocalTime|YearMonth|ZonedDateTime)\.now\(\)"""),
             "use the injected ledger Clock for record dates/times, or the device zone helper for operation times"),
+        Rule("web-system-time-zone", listOf("app/src/main/assets/webadmin/"),
+            Regex("""\b(getFullYear|getMonth|getDate|getHours|setHours|getTimezoneOffset|toLocaleDateString|toLocaleTimeString|toLocaleString|toDateString)\s*\(|\bnew\s+Date\s*\([^,)]+,"""),
+            "use the ledger time zone helpers in ui.js instead of browser-local Date APIs"),
     )
 
     @TaskAction fun check() {
@@ -131,7 +134,10 @@ val checkCodeRules = tasks.register<CheckCodeRules>("checkCodeRules") {
     group = "verification"
     description = "Fails when shipped code adds a use that the cross-platform code rules forbid."
     root.set(layout.projectDirectory)
-    sources.from(fileTree(".") { include("app/src/main/**/*.kt", "core/*/src/main/**/*.kt", "feature/*/src/main/**/*.kt") })
+    sources.from(fileTree(".") {
+        include("app/src/main/**/*.kt", "core/*/src/main/**/*.kt", "feature/*/src/main/**/*.kt",
+            "app/src/main/assets/webadmin/*.js")
+    })
     baseline.set(file("config/code-rules-baseline.txt"))
     baselineInput.from(baseline)
     update.set(providers.gradleProperty("updateCodeRules").map { it != "false" }.orElse(false))

@@ -123,13 +123,81 @@ function animateNumbers(nodes, dur, from, ease) {
   requestAnimationFrame(frame); setTimeout(finish, dur + 60);
 }
 
-/* ---------- Dates ---------- */
+/* ---------- Dates (always in the ledger time zone, never the browser's) ---------- */
+export const ledgerZone = () => state.session?.ledgerTimeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const zoneDiffers = () => browserZone() !== ledgerZone();
+const pad2 = n => String(n).padStart(2, "0");
+export function tzParts(ms, zone = ledgerZone()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(ms));
+  const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: Number(map.hour === "24" ? "0" : map.hour),
+    minute: Number(map.minute),
+  };
+}
+export const zoneDayIso = (ms, zone = ledgerZone()) => {
+  const p = tzParts(ms, zone);
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
+};
+export const zoneYearMonth = (ms, zone = ledgerZone()) => {
+  const p = tzParts(ms, zone);
+  return `${p.year}-${pad2(p.month)}`;
+};
+export const zoneTodayParts = (zone = ledgerZone()) => tzParts(Date.now(), zone);
+export function addCivilMonths(ym, delta) {
+  const [y, m] = ym.split("-").map(Number);
+  const total = y * 12 + (m - 1) + delta;
+  return `${Math.floor(total / 12)}-${pad2((total % 12 + 12) % 12 + 1)}`;
+}
+export function daysInMonth(ym) {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+export function formatCivilDate(dayIso, opts = { year: "numeric", month: "long", day: "numeric" }) {
+  const [y, m, d] = dayIso.split("-").map(Number);
+  return new Intl.DateTimeFormat(state.locale, { ...opts, timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+}
+export function zoneOffsetText(ms, zone = ledgerZone()) {
+  const p = tzParts(ms, zone);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  const mins = Math.round((asUtc - Math.floor(ms / 60000) * 60000) / 60000);
+  const sign = mins < 0 ? "−" : "+";
+  const abs = Math.abs(mins);
+  return `UTC${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
+}
+export const zoneHintText = () => {
+  if (!zoneDiffers()) return "";
+  const z = ledgerZone();
+  return t("tzHint").replace("{zone}", `${z} (${zoneOffsetText(Date.now(), z)})`);
+};
+/** Converts "YYYY-MM-DDTHH:MM" in [zone] to epoch ms by matching wall time via Intl. */
+export function zoneLocalToMs(value, zone = ledgerZone()) {
+  const [datePart, timePart = "00:00"] = value.split("T");
+  const [y, m, d] = datePart.split("-").map(Number);
+  const [hh, mm] = timePart.split(":").map(Number);
+  const target = Date.UTC(y, m - 1, d, hh, mm);
+  let guess = target;
+  for (let i = 0; i < 3; i++) {
+    const p = tzParts(guess, zone);
+    const diff = target - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+    if (diff === 0) break;
+    guess += diff;
+  }
+  return guess;
+}
 export function when(ms, style = "full") {
   if (ms == null) return "—";
-  const d = new Date(ms);
-  if (style === "time") return d.toLocaleTimeString(state.locale, { hour: "2-digit", minute: "2-digit" });
-  if (style === "date") return d.toLocaleDateString(state.locale, { year: "numeric", month: "long", day: "numeric" });
-  return d.toLocaleString(state.locale, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const zone = ledgerZone();
+  if (style === "time") return new Intl.DateTimeFormat(state.locale, { hour: "2-digit", minute: "2-digit", timeZone: zone }).format(new Date(ms));
+  if (style === "date") return new Intl.DateTimeFormat(state.locale, { year: "numeric", month: "long", day: "numeric", timeZone: zone }).format(new Date(ms));
+  return new Intl.DateTimeFormat(state.locale, { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }).format(new Date(ms));
 }
 export function relative(ms) {
   const m = Math.round((Date.now() - ms) / 60000);
@@ -139,18 +207,24 @@ export function relative(ms) {
   const d = Math.round(h / 24); return d < 30 ? tn("daysAgo", d) : when(ms, "date");
 }
 export function dayLabel(ms) {
-  const d = new Date(ms), today = new Date(); today.setHours(0, 0, 0, 0);
-  const diff = Math.round((today - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
-  const wk = d.toLocaleDateString(state.locale, { weekday: "short" });
+  const iso = zoneDayIso(ms);
+  const todayIso = zoneDayIso(Date.now());
+  const diff = epochDay(todayIso) - epochDay(iso);
+  const wk = formatCivilDate(iso, { weekday: "short" });
   if (diff === 0) return `${t("today")} · ${wk}`;
   if (diff === 1) return `${t("yesterday")} · ${wk}`;
-  const opts = d.getFullYear() === today.getFullYear() ? { month: "long", day: "numeric" } : { year: "numeric", month: "long", day: "numeric" };
-  return `${d.toLocaleDateString(state.locale, opts)} · ${wk}`;
+  const opts = iso.slice(0, 4) === todayIso.slice(0, 4) ? { month: "long", day: "numeric" } : { year: "numeric", month: "long", day: "numeric" };
+  return `${formatCivilDate(iso, opts)} · ${wk}`;
 }
-export const localInput = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
-export const localDay = date => localInput(date.getTime()).slice(0, 10);
-/** The field shows minutes only: left as it was, the record keeps its own seconds and order within the minute. */
-export const keptTime = (value, original) => (original != null && value === localInput(original) ? original : new Date(value).getTime());
+export const localInput = ms => {
+  const p = tzParts(ms);
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}`;
+};
+export const localDay = date => zoneDayIso(typeof date === "number" ? date : date.getTime());
+/** The field shows minutes only: left unchanged, keep the original epoch ms; otherwise send local time for server conversion. */
+export const keptTimePayload = (value, original) =>
+  (original != null && value === localInput(original) ? { occurredAtMs: original } : { occurredAtLocal: value });
+export const keptTime = (value, original) => (original != null && value === localInput(original) ? original : zoneLocalToMs(value));
 export const epochDay = date => Math.floor(new Date(`${date}T00:00:00Z`).getTime() / 86400000);
 export const wait = ms => new Promise(r => setTimeout(r, ms));
 

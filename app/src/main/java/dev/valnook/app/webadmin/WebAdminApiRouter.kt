@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets
 import dev.valnook.domain.quote.PriceSource
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
 
@@ -34,6 +35,7 @@ internal class WebAdminApiRouter(
     private val onDataChanged: suspend (Long) -> Unit
 ) {
     private val reads get() = sessions.webAdminReads()
+    private val ledgerZone: ZoneId get() = sessions.webAdminClock().zone
     private val bills = WebBillRoutes { sessions.webAdminBills() }
 
     suspend fun handle(webSessionId: String, request: WebHttpRequest): WebHttpResponse = try {
@@ -159,6 +161,7 @@ internal class WebAdminApiRouter(
             put("language", snapshot.settings.language.name)
             put("gainLossColors", snapshot.settings.gainLossColors.name)
             put("baseCurrency", snapshot.settings.baseCurrency?.code)
+            put("ledgerTimeZone", ledgerZone.id)
         })
     }
 
@@ -333,9 +336,16 @@ internal class WebAdminApiRouter(
             if (split.size != 2) throw IllegalArgumentException()
             WebRecordCursor(split[0].toLong(), split[1])
         }
+        val zone = ledgerZone
+        val fromMs = query["fromDay"]?.takeIf { it.isNotBlank() }?.let { day ->
+            LocalDate.parse(day).atStartOfDay(zone).toInstant().toEpochMilli()
+        } ?: query["from"]?.toLongOrNull()
+        val toMs = query["toDay"]?.takeIf { it.isNotBlank() }?.let { day ->
+            LocalDate.parse(day).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        } ?: query["to"]?.toLongOrNull()
         val page = reads.records(WebRecordFilter(
-            fromMs = query["from"]?.toLongOrNull(),
-            toMs = query["to"]?.toLongOrNull(),
+            fromMs = fromMs,
+            toMs = toMs,
             accountId = query["accountId"]?.toLongOrNull(),
             kind = query["type"]?.uppercase()?.let(WebRecordKind::valueOf),
             query = query["query"].orEmpty(),
@@ -348,11 +358,16 @@ internal class WebAdminApiRouter(
         })
     }
 
+    private fun JsonObject.occurredAtMs(): Long =
+        optionalText("occurredAtLocal")?.takeIf { it.isNotBlank() }?.let { raw ->
+            LocalDateTime.parse(raw).atZone(ledgerZone).toInstant().toEpochMilli()
+        } ?: long("occurredAtMs")
+
     private suspend fun editCashEntry(sessionId: String, id: Long, request: WebHttpRequest): WebHttpResponse {
         val body = body(request)
         val currency = body.currency()
         return save(sessionId, body, EditCashEntry(body.operationId(), id, body.long("expectedRevision"),
-            body.signedMinor("amount", currency), body.long("occurredAtMs"),
+            body.signedMinor("amount", currency), body.occurredAtMs(),
             body.optionalText("note").orEmpty()))
     }
 
@@ -460,7 +475,7 @@ internal class WebAdminApiRouter(
         val currency = body.currency()
         return save(sessionId, body, RecordInvestmentTrade(body.operationId(), positionId,
             Direction.valueOf(body.text("direction").uppercase()), body.units("quantity", 8, true),
-            body.units("executionPrice", 8, true), body.long("occurredAtMs"),
+            body.units("executionPrice", 8, true), body.occurredAtMs(),
             body.optionalBoolean("cashLinked") ?: false, body.optionalLong("cashAccountId"),
             parsed("fee") { DecimalRules.parse_minor(body.optionalText("fee") ?: "0", currency) },
             body.optionalLong("accountId"), body.optionalLong("instrumentId"),
@@ -472,7 +487,7 @@ internal class WebAdminApiRouter(
         val currency = body.currency()
         return save(sessionId, body, EditInvestmentTrade(body.operationId(), id, body.long("expectedRevision"),
             Direction.valueOf(body.text("direction").uppercase()), body.units("quantity", 8, true),
-            body.units("executionPrice", 8, true), body.long("occurredAtMs"),
+            body.units("executionPrice", 8, true), body.occurredAtMs(),
             body.optionalBoolean("cashLinked") ?: false, body.optionalLong("cashAccountId"),
             parsed("fee") { DecimalRules.parse_minor(body.optionalText("fee") ?: "0", currency) }))
     }
@@ -535,7 +550,7 @@ internal class WebAdminApiRouter(
     private suspend fun statisticsHistory(request: WebHttpRequest): WebHttpResponse {
         val values = query(request.query)
         val granularity = StatisticsGranularity.valueOf(values["granularity"]?.uppercase() ?: "DAILY")
-        val today = LocalDate.now()
+        val today = LocalDate.now(ledgerZone)
         val period = StatisticsPeriod(
             granularity = granularity,
             year = values["year"]?.toIntOrNull() ?: today.year,
@@ -591,7 +606,7 @@ internal class WebAdminApiRouter(
         if (value.creditProfile == null) put("credit", JsonNull) else {
             val profile = requireNotNull(value.creditProfile)
             val summary = runCatching { CreditLimitCalculator.calculate(value.id, snapshot.cash) }.getOrNull()
-            val billing = CreditBillingCalendar.calculate(LocalDate.now(), profile.statementDay, profile.dueRule)
+            val billing = CreditBillingCalendar.calculate(LocalDate.now(ledgerZone), profile.statementDay, profile.dueRule)
             val source = profile.limitSourceAccountId?.let { id -> snapshot.cash.firstOrNull { it.id == id } }
             put("credit", buildJsonObject {
                 put("limitSourceAccountId", profile.limitSourceAccountId)
@@ -674,7 +689,7 @@ internal class WebAdminApiRouter(
         // another zone, so the day is named here.
         val quoted = value.priceSource == PriceSource.EODHD || value.priceSource == PriceSource.FINNHUB
         put("closeSource", if (quoted) value.priceSource.name else null)
-        put("closeDate", if (quoted) Instant.ofEpochMilli(value.priceUpdatedAtMs).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+        put("closeDate", if (quoted) Instant.ofEpochMilli(value.priceUpdatedAtMs).atZone(ledgerZone).toLocalDate().toString()
             else null)
     }
 

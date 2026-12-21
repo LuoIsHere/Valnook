@@ -1,5 +1,5 @@
 import { api, state, t } from "./core.js";
-import { el, sym, money, fmt, qtyText, paren, btn, dialog, field, input, select, validDecimal, markInvalid, digitsOf, $, when, dayLabel, localInput, keptTime, confirmDialog } from "./ui.js";
+import { el, sym, money, fmt, qtyText, paren, btn, dialog, field, input, select, validDecimal, markInvalid, digitsOf, $, when, dayLabel, localInput, keptTimePayload, zoneDayIso, zoneYearMonth, addCivilMonths, zoneHintText, confirmDialog } from "./ui.js";
 import { plainDecimal } from "./decimal.js";
 import { go } from "./router.js";
 import { pageHead, detailPanel, split, emptyState, rowKeys, kv } from "./layout.js";
@@ -38,19 +38,18 @@ function signedAmount(r) {
   return out && !String(r.amount).startsWith("-") ? `-${r.amount}` : r.amount;
 }
 
-function range() {
-  const f = state.rec, now = new Date();
-  const start = (y, m) => new Date(y, m, 1).getTime();
-  if (f.period === "month") return [start(now.getFullYear(), now.getMonth()), null];
-  if (f.period === "3m") return [start(now.getFullYear(), now.getMonth() - 2), null];
-  if (f.period === "year") return [start(now.getFullYear(), 0), null];
-  if (f.period === "custom") return [f.from ? new Date(`${f.from}T00:00:00`).getTime() : null, f.to ? new Date(`${f.to}T23:59:59.999`).getTime() : null];
+function rangeDays() {
+  const f = state.rec, ym = zoneYearMonth(Date.now());
+  if (f.period === "month") return [`${ym}-01`, null];
+  if (f.period === "3m") return [`${addCivilMonths(ym, -2)}-01`, null];
+  if (f.period === "year") return [`${ym.slice(0, 4)}-01-01`, null];
+  if (f.period === "custom") return [f.from || null, f.to || null];
   return [null, null];
 }
 const active = () => { const f = state.rec; return !!(f.type || f.account || f.period || f.q); };
 function query(cursor) {
-  const f = state.rec, p = new URLSearchParams({ pageSize: String(PAGE) }), [from, to] = range();
-  if (from != null) p.set("from", String(from)); if (to != null) p.set("to", String(to));
+  const f = state.rec, p = new URLSearchParams({ pageSize: String(PAGE) }), [fromDay, toDay] = rangeDays();
+  if (fromDay != null) p.set("fromDay", fromDay); if (toDay != null) p.set("toDay", toDay);
   if (f.account) p.set("accountId", f.account);
   if (f.type) p.set("type", f.type);
   if (f.q.trim()) p.set("query", f.q.trim());
@@ -122,7 +121,7 @@ function recordList(selected) {
   if (!items.length) { list.append(emptyState("search", active() ? t("noRecordMatch") : t("noRecords"))); return el("div", {}, list); }
   let day = "";
   for (const r of items) {
-    const d = new Date(r.businessAtMs).toDateString();
+    const d = zoneDayIso(r.businessAtMs);
     if (d !== day) { day = d; list.append(el("div", { class: "day-head" }, el("span", { text: dayLabel(r.businessAtMs) }))); }
     list.append(recordRow(r, selected));
   }
@@ -196,11 +195,11 @@ function cashDialog(r) {
     if (!validDecimal(amount.value, { signed: true, scale: digitsOf(r.currencyCode) })) return markInvalid(amount, t("enterSignedAmount"));
     if (!time.value) return markInvalid(time, t("enterTime"));
     await submit(d, ok, `/api/v1/cash-entries/${r.id}`, "PUT", write({ expectedRevision: r.revision, currencyCode: r.currencyCode,
-      amount: plainDecimal(amount.value), occurredAtMs: keptTime(time.value, r.businessAtMs), note: note.value.trim() }));
+      amount: plainDecimal(amount.value), ...keptTimePayload(time.value, r.businessAtMs), note: note.value.trim() }));
   }, "primary");
   const d = dialog({ title: t("editCashRecord"), sub: `${r.accountName} · ${r.childName}`, width: 480,
     body: el("form", { class: "form", onsubmit: e => e.preventDefault() }, field(t("amount"), amount, { affix: r.currencyCode, hint: t("signedAmountHint") }),
-      field(t("time"), time), field(t("note"), note, { full: true })),
+      field(t("time"), time, { hint: zoneHintText() || undefined }), field(t("note"), note, { full: true })),
     foot: [btn(t("cancel"), () => d.close(), "ghost"), ok] });
 }
 

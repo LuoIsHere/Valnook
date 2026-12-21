@@ -448,6 +448,8 @@ class AppSessionManager @Inject internal constructor(
     internal fun webAdminReads(): WebAdminReadRepository =
         webAdminGraph().webAdminReads
 
+    internal fun webAdminClock(): java.time.Clock = webAdminGraph().clock
+
     /** One instrument's recent prices in the database the web session uses, read-only. */
     internal suspend fun webAdminPriceHistory(instrumentId: Long): List<InstrumentPricePoint> =
         webAdminGraph().instruments.observePriceHistory(instrumentId).first()

@@ -129,7 +129,8 @@ function fmtPrice(value, currency = "", digits = 5) {
 // Quantities are stored at E8 precision and are never rounded for display.
 function fmtQuantity(value) { return decimalText(value, state.locale, 8, true); }
 
-function when(ms) { return ms ? new Intl.DateTimeFormat(state.locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms)) : "—"; }
+const ledgerZone = () => state.session?.ledgerTimeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+function when(ms) { return ms ? new Intl.DateTimeFormat(state.locale, { dateStyle: "medium", timeStyle: "short", timeZone: ledgerZone() }).format(new Date(ms)) : "—"; }
 function epochDay(date) { return Math.floor(new Date(`${date}T00:00:00Z`).getTime() / 86400000); }
 function gainClass(value) { return Number(value) > 0 ? "gain" : Number(value) < 0 ? "loss" : ""; }
 function accountName(id) { return state.accounts.find(v => v.id === id)?.name || `#${id}`; }
@@ -464,9 +465,10 @@ const v3 = {
   tags: ["标签", "Tags"], allTags: ["全部标签", "All tags"], untagged: ["未加标签", "No tags"], filterTag: ["按标签筛选", "Filter by tag"],
   filterByTag: ["查看带“{name}”的账单", "Bills tagged “{name}”"], byTag: ["按标签", "By tag"], showAllTags: ["显示全部 {n} 个", "Show all {n}"],
   tagsOverlap: ["一笔账单可带多个标签，各标签金额之和可能大于总额。", "A bill can have several tags, so the tag amounts can add up to more than the total."],
+  tzHint: ["时间按记账时区（{zone}）", "Time in the ledger time zone ({zone})"],
 };
 Object.entries(v3).forEach(([key, [zh, en, enOne]]) => { copy["zh-CN"][key] = zh; copy.en[key] = en; if (enOne) singular.en[key] = enOne; });
 // The built-in class is stored under its Chinese name; other classes read as the user named them.
 const DEFAULT_TYPE_NAME = "未分类";
 function typeLabel(name, isDefault = false) { return isDefault || name === DEFAULT_TYPE_NAME ? t("uncategorized") : name; }
-export { el, clear, fmt, fmtPrice, fmtQuantity, when, epochDay, gainClass, accountName, uuid, restoreSessionCredentials, rememberSessionCredentials, clearSessionCredentials, api, $, state, hooks, t, tn, typeLabel, iconLabel };
+export { el, clear, fmt, fmtPrice, fmtQuantity, when, epochDay, ledgerZone, gainClass, accountName, uuid, restoreSessionCredentials, rememberSessionCredentials, clearSessionCredentials, api, $, state, hooks, t, tn, typeLabel, iconLabel };

@@ -1,7 +1,7 @@
 import { api, state, t, tn } from "./core.js";
 import { decAdd, decNeg, plainDecimal } from "./decimal.js";
 import { el, sym, money, fmt, gradient, btn, iconBtn, dialog, field, input, textarea, select, toggle, seg, menu, validDecimal, markInvalid,
-  digitsOf, pct, $, $$, relative, toast, epochDay, localDay, confirmDialog } from "./ui.js";
+  digitsOf, pct, $, $$, relative, toast, epochDay, localDay, zoneYearMonth, zoneTodayParts, addCivilMonths, formatCivilDate, confirmDialog } from "./ui.js";
 import { go } from "./router.js";
 import { pageHead, detailPanel, split, sparkline, emptyState, rowKeys, tabBar } from "./layout.js";
 import { submit, write } from "./forms.js";
@@ -12,11 +12,11 @@ const B = () => state.session?.baseCurrency;
 /** Loads what the accounts page shows: the list with groups, the summary, ninety days of net worth and an open account. */
 export async function accountsPage(r) {
   const id = r.a ? Number(r.a) : null;
-  const today = new Date();
-  const months = [2, 1, 0].map(back => new Date(today.getFullYear(), today.getMonth() - back, 1));
+  const curYm = zoneYearMonth(Date.now());
+  const months = [2, 1, 0].map(back => addCivilMonths(curYm, -back));
   const [data, summary, detail, ...history] = await Promise.all([api("/api/v1/accounts"), api("/api/v1/statistics/summary"),
     id ? api(`/api/v1/accounts/${id}`).catch(e => (e.code === "NOT_FOUND" ? null : Promise.reject(e))) : null,
-    ...months.map(m => api(`/api/v1/statistics/history?granularity=DAILY&metric=TOTAL_ASSETS&year=${m.getFullYear()}&month=${m.getMonth() + 1}`))]);
+    ...months.map(m => api(`/api/v1/statistics/history?granularity=DAILY&metric=TOTAL_ASSETS&year=${m.slice(0, 4)}&month=${Number(m.slice(5))}`))]);
   state.accounts = data.items; state.accountGroups = data.groups; state.creditSources = data.creditSourceCandidates || [];
   const points = history.flatMap(h => h.items).filter(p => p.reliable && p.value != null && !p.future).map(p => Number(p.value));
   const head = pageHead(t("accounts"), [`${tn("accountCount", data.items.length)} · ${t("syncedAt").replace("{when}", relative(state.lastSync))}`],
@@ -179,10 +179,10 @@ function limitFromRatio(sourceLimit, sourceCurrency, ratio, currency) {
   if (src == null || !e8) return null;
   return unitsText(src * 10n ** BigInt(digitsOf(currency) + 8) / (e8 * 10n ** BigInt(digitsOf(sourceCurrency))), digitsOf(currency));
 }
-const thisYear = day => new Date(`${day}T00:00:00`).getFullYear() === new Date().getFullYear();
+const thisYear = day => Number(day.slice(0, 4)) === zoneTodayParts().year;
 /** "11/13", with the year when it is not this year's or when withYear asks for it. */
 function shortDate(day, withYear = !thisYear(day)) {
-  return new Date(`${day}T00:00:00`).toLocaleDateString(state.locale, withYear ? { year: "numeric", month: "numeric", day: "numeric" } : { month: "numeric", day: "numeric" });
+  return formatCivilDate(day, withYear ? { year: "numeric", month: "numeric", day: "numeric" } : { month: "numeric", day: "numeric" });
 }
 /** A cycle's first and last days: both with the year unless both are this year's, as the app shows a cycle. */
 function cycleRange(c) {
@@ -210,7 +210,7 @@ function cycleBlock(cycle, currency) {
 }
 function depositStatus(d) {
   if (d.closed) return el("span", { class: "tag", text: t("settled") });
-  const left = Math.ceil((new Date(`${d.endDate}T00:00:00`) - Date.now()) / 86400000);
+  const left = epochDay(d.endDate) - epochDay(localDay(Date.now()));
   if (left <= 0) return el("span", { class: "tag att", text: t("maturedUnsettled") });
   if (left <= 90) return el("span", { class: "tag att", text: tn("maturesIn", left) });
   return el("span", { class: "tag pos", text: t("depositActive") });
@@ -219,8 +219,8 @@ function depositsTab(detail) {
   const sorted = [...detail.deposits].sort((x, y) => (x.closed - y.closed) || x.endDate.localeCompare(y.endDate));
   return el("div", {},
     sorted.length ? sorted.map(d => {
-      const s = new Date(`${d.startDate}T00:00:00`), e = new Date(`${d.endDate}T00:00:00`);
-      const progress = Math.max(0, Math.min(1, (Date.now() - s) / (e - s || 1)));
+      const s = epochDay(d.startDate), e = epochDay(d.endDate), todayDay = epochDay(localDay(Date.now()));
+      const progress = Math.max(0, Math.min(1, (todayDay - s) / (e - s || 1)));
       return rowKeys(el("div", { class: "mini-row" }, el("span", { class: "kind-icon dep" }, sym("deposit", "sm")),
         el("div", { class: "grow" }, el("strong", {}, money(d.principal, d.currencyCode), ` · ${t("annualRate")} ${d.annualRatePercent}%`),
           el("div", { class: "sub", text: `${d.startDate} – ${d.endDate}` }), d.closed ? null : el("div", { class: "term" }, el("i", { css: { width: `${progress * 100}%` } }))),
@@ -464,8 +464,10 @@ export function depositDialog(detail, dep) {
   const cur = input("cur", dep?.currencyCode || B() || "CNY", { maxlength: 3, readOnly: !!dep, class: "upper", "data-field": "currencyCode" });
   const principal = input("principal", dep?.principal || "", { inputmode: "decimal", readOnly: dep?.closed, "data-field": "principal" });
   const rate = input("rate", dep?.annualRatePercent || "", { inputmode: "decimal", readOnly: dep?.closed, "data-field": "annualRatePercent" });
-  const start = input("start", dep?.startDate || localDay(new Date()), { type: "date", readOnly: dep?.closed });
-  const end = input("end", dep?.endDate || localDay(new Date(new Date().setFullYear(new Date().getFullYear() + 1))), { type: "date", readOnly: dep?.closed });
+  const todayIso = localDay(Date.now());
+  const nextYearIso = `${Number(todayIso.slice(0, 4)) + 1}${todayIso.slice(4)}`;
+  const start = input("start", dep?.startDate || todayIso, { type: "date", readOnly: dep?.closed });
+  const end = input("end", dep?.endDate || nextYearIso, { type: "date", readOnly: dep?.closed });
   const cashOptions = [{ value: "", label: t("noCashLink") }, ...savings.map(v => ({ value: v.id, label: `${v.name} · ${v.currencyCode}` }))];
   const openSub = select("openSub", cashOptions, dep ? (dep.openCashLinked ? dep.openCashAccountId : "") : savings[0]?.id ?? "");
   const closeSub = select("closeSub", cashOptions, dep ? (dep.closeCashLinked ? dep.closeCashAccountId : "") : "");

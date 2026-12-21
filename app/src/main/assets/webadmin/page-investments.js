@@ -1,7 +1,7 @@
 import { api, state, t, tn, typeLabel, hooks } from "./core.js";
 import { decAdd, decSub, priceUnits, plainDecimal } from "./decimal.js";
 import { el, sym, money, fmt, gradient, btn, iconBtn, dialog, field, input, select, toggle, seg, menu, toast, validDecimal, markInvalid, digitsOf,
-  $, $$, when, relative, localInput, keptTime, confirmDialog, confirmDiscard, tone, pct, pctText, qtyText, paren } from "./ui.js";
+  $, $$, when, relative, localInput, keptTimePayload, zoneLocalToMs, zoneDayIso, zoneTodayParts, zoneHintText, formatCivilDate, confirmDialog, confirmDiscard, tone, pct, pctText, qtyText, paren } from "./ui.js";
 import { go, render } from "./router.js";
 import { pageHead, detailPanel, split, emptyState, rowKeys, tabBar, kpi, kv, chartDefs } from "./layout.js";
 import { submit, write, errorMessage } from "./forms.js";
@@ -14,9 +14,8 @@ const price = (v, c) => fmt(v, c, { digits: 5, min: 2 });
 const serviceName = s => (s === "FINNHUB" ? "Finnhub" : "EODHD");
 /** A close's trading day, "yyyy-mm-dd" as the phone names it; the year shows when it is not this year's. */
 function closeDay(d) {
-  const [y, m, day] = d.split("-").map(Number);
-  return new Date(y, m - 1, day).toLocaleDateString(state.locale,
-    y === new Date().getFullYear() ? { month: "numeric", day: "numeric" } : { year: "numeric", month: "numeric", day: "numeric" });
+  return formatCivilDate(d, d.slice(0, 4) === String(zoneTodayParts().year)
+    ? { month: "numeric", day: "numeric" } : { year: "numeric", month: "numeric", day: "numeric" });
 }
 /** When the price was set: a close by its trading day and service, a typed price by [format] of its time. */
 const priceWhen = (i, format) => i.closeDate ? t("closeFrom").replace("{date}", closeDay(i.closeDate)).replace("{source}", serviceName(i.closeSource))
@@ -252,7 +251,7 @@ function instrumentDetail(id, prices) {
 
 let priceChartSeq = 0;
 /** A chart day by month and day, with the year when the chart's days cross one so a range is never misread. */
-const chartDay = (ms, withYear) => new Date(ms).toLocaleDateString(state.locale,
+const chartDay = (ms, withYear) => formatCivilDate(zoneDayIso(ms),
   withYear ? { year: "numeric", month: "numeric", day: "numeric" } : { month: "numeric", day: "numeric" });
 /** The latest days' prices, placed by date as on the phone; hover or the arrow keys read a day's price. */
 function priceChart(items, currency) {
@@ -268,7 +267,7 @@ function priceChart(items, currency) {
     const x = p => span ? L + (p.t - t0) / span * (W - L - R) : W / 2, y = v => T + (max - v) / (max - min) * (H - T - Bm);
     const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
     const last = pts.at(-1), lx = x(last), ly = y(last.v);
-    const years = new Date(pts[0].t).getFullYear() !== new Date(last.t).getFullYear();
+    const years = zoneDayIso(pts[0].t).slice(0, 4) !== zoneDayIso(last.t).slice(0, 4);
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H }, chartDefs(id),
       el("g", { class: "axis" }, el("text", { x: pts.length > 1 ? L : W / 2, y: H - 6, "text-anchor": pts.length > 1 ? "start" : "middle" }, chartDay(pts[0].t, years)),
         pts.length > 1 ? el("text", { x: W - R, y: H - 6, "text-anchor": "end" }, chartDay(last.t, years)) : null),
@@ -372,14 +371,14 @@ export function tradeDialog(p, trade, preset = {}) {
       summaryBox.replaceChildren(sym("info", "sm"), el("div", {}, `${t("grossAmount")} `, el("strong", { class: "num", text: fmt(gross, c) }),
         ` · ${dir === "BUY" ? t("totalPaid") : t("totalReceived")} `, el("strong", { class: "num", text: fmt(Math.abs(net).toFixed(digitsOf(c)), c) }),
         s && !trade ? [` · ${t("newBalanceOf").replace("{name}", s.name)} `, el("strong", { class: `num ${Number(s.balance) + net < 0 ? "loss" : ""}`, text: fmt((Number(s.balance) + net).toFixed(digitsOf(c)), c) })] : ""));
-      const older = ins?.priceUpdatedAtMs != null && !(new Date(time.value).getTime() >= ins.priceUpdatedAtMs);
+      const older = ins?.priceUpdatedAtMs != null && !(zoneLocalToMs(time.value) >= ins.priceUpdatedAtMs);
       const box = $("input", asPrice); box.disabled = older; if (older) box.checked = false;
       asPriceNote.textContent = older ? t("setCurrentPriceOlder").replace("{time}", when(ins.priceUpdatedAtMs)) : "";
     }
     [q, pr, fee, time, cash].forEach(n => n.addEventListener("input", update));
     host.replaceChildren(el("form", { class: "form", onsubmit: e => e.preventDefault() },
       el("div", { class: "fld full" }, el("span", { class: "lbl", text: t("direction") }), dirSeg),
-      field(t("quantity"), q, { hint: `${t("holdingNow")} ${qty(pos.quantity)}` }), field(t("executionPrice"), pr, { affix: c }), field(t("fee"), fee, { affix: c }), field(t("tradeTime"), time),
+      field(t("quantity"), q, { hint: `${t("holdingNow")} ${qty(pos.quantity)}` }), field(t("executionPrice"), pr, { affix: c }), field(t("fee"), fee, { affix: c }), field(t("tradeTime"), time, { hint: zoneHintText() || undefined }),
       summaryBox, field(t("cashAccount"), cash, { full: true, hint: cashOpts.length ? t("cashLinkHint") : t("noCashOfCurrency").replace("{c}", c) }),
       // A price Finnhub sets daily cannot take a trade's price, so the switch is not offered for it.
       trade || ins?.priceSource === "AUTO" ? null : el("div", { class: "full" }, asPrice, asPriceNote)));
@@ -396,7 +395,7 @@ export function tradeDialog(p, trade, preset = {}) {
       if (!validDecimal(fee.value, { scale: digitsOf(c) })) return markInvalid(fee, t("enterFee"));
       if (!time.value) return markInvalid(time, t("enterTime"));
       const body = write({ expectedRevision: trade?.revision ?? null, accountId: pos.accountId, instrumentId: pos.instrumentId, direction: dir,
-        quantity: plainDecimal(q.value), executionPrice: plainDecimal(pr.value), fee: plainDecimal(fee.value) || "0", occurredAtMs: keptTime(time.value, trade?.businessAtMs),
+        quantity: plainDecimal(q.value), executionPrice: plainDecimal(pr.value), fee: plainDecimal(fee.value) || "0", ...keptTimePayload(time.value, trade?.businessAtMs),
         currencyCode: c, cashLinked: !!cash.value, cashAccountId: cash.value ? Number(cash.value) : null, setAsCurrentPrice: !trade && $("input", asPrice).checked });
       const path = trade ? `/api/v1/trades/${trade.id}` : pos.id ? `/api/v1/positions/${pos.id}/trades` : "/api/v1/trades";
       await submit(d, ok, path, trade ? "PUT" : "POST", body, { message: trade ? t("saved") : t("tradeRecorded") });

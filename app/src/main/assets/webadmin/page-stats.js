@@ -1,6 +1,7 @@
 import { api, state, t, tn, typeLabel } from "./core.js";
 import { decAdd } from "./decimal.js";
-import { el, sym, money, fmt, btn, gradient, compact, seg, tone, when, pctText, pct, paren } from "./ui.js";
+import { el, sym, money, fmt, btn, gradient, compact, seg, tone, when, pctText, pct, paren,
+  zoneTodayParts, zoneYearMonth, addCivilMonths, daysInMonth, formatCivilDate } from "./ui.js";
 import { pageHead, chartDefs, kpi, tabBar, emptyState } from "./layout.js";
 import { go } from "./router.js";
 import { monthSwitcher, keyed, compareTag, catIcon, category, categoryName, ymNow, ymLabel, billTag, tagPill } from "./page-bills.js";
@@ -49,9 +50,9 @@ async function netWorth() {
 const RANGES = ["1m", "3m", "6m", "1y", "all"];
 /** Daily points for the last [n] months, or monthly ones for a year or everything; days before the baseline are left out. */
 async function series(range) {
-  const now = new Date(), y = now.getFullYear(), m = now.getMonth();
-  const daily = n => Promise.all(Array.from({ length: n }, (_, i) => new Date(y, m - (n - 1 - i), 1))
-    .map(d => api(`/api/v1/statistics/history?granularity=DAILY&metric=TOTAL_ASSETS&year=${d.getFullYear()}&month=${d.getMonth() + 1}`)));
+  const nowParts = zoneTodayParts(), y = nowParts.year, ym = zoneYearMonth(Date.now());
+  const daily = n => Promise.all(Array.from({ length: n }, (_, i) => addCivilMonths(ym, -(n - 1 - i)))
+    .map(m => api(`/api/v1/statistics/history?granularity=DAILY&metric=TOTAL_ASSETS&year=${m.slice(0, 4)}&month=${Number(m.slice(5))}`)));
   const monthly = years => Promise.all(years.map(year => api(`/api/v1/statistics/history?granularity=MONTHLY&metric=TOTAL_ASSETS&year=${year}`)));
   let pages;
   if (range === "1m") pages = await daily(1);
@@ -68,7 +69,7 @@ async function series(range) {
     }
   }
   let points = pages.flatMap(p => p.items).filter(p => p.reliable && p.value != null && !p.future)
-    .map(p => ({ t: new Date(`${p.date.length === 7 ? `${p.date}-01` : p.date}T00:00:00`).getTime(), v: Number(p.value), text: p.value }));
+    .map(p => ({ t: new Date(`${p.date.length === 7 ? `${p.date}-01` : p.date}T00:00:00Z`).getTime(), v: Number(p.value), text: p.value }));
   if (range === "1y") points = points.slice(-12);
   return points;
 }
@@ -144,7 +145,11 @@ function trendCard(s) {
 function niceStep(raw) { const p = 10 ** Math.floor(Math.log10(raw || 1)), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
 function ticks(lo, hi, step) { const out = []; for (let v = lo; v <= hi + step / 2; v += step) out.push(v); return out; }
 function xLabels(points) { const n = points.length, k = 5; return [...new Set(Array.from({ length: k }, (_, i) => Math.round(i * (n - 1) / (k - 1))))]; }
-function shortDate(ms) { const d = new Date(ms); return `${d.getFullYear() !== new Date().getFullYear() ? `${d.getFullYear()}/` : ""}${d.getMonth() + 1}/${d.getDate()}`; }
+function shortDate(ms) {
+  const iso = new Date(ms).toISOString().slice(0, 10);
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${y !== zoneTodayParts().year ? `${y}/` : ""}${m}/${d}`;
+}
 
 /* ---------- Distribution ---------- */
 export function distCard(title, items, note = "") {
@@ -197,11 +202,11 @@ function flowStats(side, ym, data) {
 
 /** One bar a day; hover or arrow keys read a day, a click or Enter opens that day's bills. */
 function dailyBars(s, ym, side) {
-  const [y, m] = ym.split("-").map(Number), n = new Date(y, m, 0).getDate();
+  const [, m] = ym.split("-").map(Number), n = daysInMonth(ym);
   const byDay = new Map(s.days.map(d => [Number(d.date.slice(8)), d]));
-  const now = new Date(), thisMonth = ymNow() === ym, future = ym > ymNow();
+  const todayParts = zoneTodayParts(), thisMonth = ymNow() === ym, future = ym > ymNow();
   const daily = Array.from({ length: n }, (_, i) => ({ value: Number(byDay.get(i + 1)?.value || 0), text: byDay.get(i + 1)?.value || "0", count: byDay.get(i + 1)?.count || 0,
-    future: future || (thisMonth && i + 1 > now.getDate()) }));
+    future: future || (thisMonth && i + 1 > todayParts.day) }));
   const wrap = el("div", { class: "chart-wrap bars-wrap", tabindex: "0", role: "img", "aria-label": t(side === "expense" ? "dailyExpenseAria" : "dailyIncomeAria") });
   const label = el("div", { class: "chart-cap" }, el("span", { text: t(side === "expense" ? "dailyExpense" : "dailyIncome") }), el("span", { class: "avg-key" }, el("i"), t("dailyAverage")));
   const open = i => { Object.assign(state.bills, { month: ym, type: "", cat: "", sub: "", counted: "", tag: "", q: "", scope: "month", day: `${ym}-${String(i + 1).padStart(2, "0")}` }); go(`bills/${ym}`); };
@@ -213,7 +218,7 @@ function dailyBars(s, ym, side) {
     const x = i => L + slot * i + (slot - bw) / 2, yv = v => T + (hi - v) / hi * (H - T - Bm);
     const grid = [], axis = [];
     for (let v = 0; v <= hi + step / 2; v += step) { grid.push(el("line", { x1: L, x2: W - R, y1: yv(v), y2: yv(v) })); axis.push(el("text", { x: L - 10, y: yv(v) + 4, "text-anchor": "end", class: "mask" }, compact(v, B()))); }
-    const today = thisMonth ? now.getDate() - 1 : -1, gid = `bg${++chartSeq}`;
+    const today = thisMonth ? todayParts.day - 1 : -1, gid = `bg${++chartSeq}`;
     const bars = daily.map((d, i) => d.value > 0
       ? el("rect", { class: `bar ${i === today ? "today" : ""}`, x: x(i), y: yv(d.value), width: bw, height: Math.max(1.5, yv(0) - yv(d.value)), rx: Math.min(5, bw / 2), fill: `url(#${gid})`, css: { "--i": String(i) } })
       : el("rect", { class: `bar-empty ${d.future ? "future" : ""}`, x: x(i) + bw / 2 - 1.5, y: yv(0) - 3, width: 3, height: 3, rx: 1.5 }));
@@ -228,7 +233,7 @@ function dailyBars(s, ym, side) {
     const show = i => {
       at = Math.max(0, Math.min(n - 1, i)); const d = daily[at];
       svg.querySelectorAll(".bars rect").forEach((rect, j) => rect.classList.toggle("dim", j !== at));
-      tip.replaceChildren(el("span", { class: "faint", text: new Date(y, m - 1, at + 1).toLocaleDateString(state.locale, { month: "long", day: "numeric", weekday: "short" }) }),
+      tip.replaceChildren(el("span", { class: "faint", text: formatCivilDate(`${ym}-${String(at + 1).padStart(2, "0")}`, { month: "long", day: "numeric", weekday: "short" }) }),
         el("strong", { class: "mask", text: fmt(d.text, B()) }),
         el("span", { class: "faint", text: d.future ? t("notYet") : d.count ? tn("dayBillsOpen", d.count) : t("noBillsDay") }));
       tip.hidden = false; tip.style.setProperty("left", `${Math.max(90, Math.min(W - 90, x(at) + bw / 2))}px`); tip.style.setProperty("top", `${Math.min(yv(d.value), yv(0) - 6)}px`);
