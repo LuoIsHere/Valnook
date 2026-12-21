@@ -1,10 +1,10 @@
-package dev.valnook.domain.quote
+package dev.valnook.domain.time
 
 /**
  * A date of the proleptic Gregorian calendar, converted to and from days since 1970-01-01 on plain numbers (after
  * Howard Hinnant's "chrono-Compatible Low-Level Date Algorithms").
  */
-internal data class CivilDate(val year: Long, val month: Int, val day: Int) {
+data class CivilDate(val year: Long, val month: Int, val day: Int) {
     /** [month] is 1..12 and [day] 1..31; a day past the month's end runs on into the next month. */
     fun epochDay(): Long {
         val y = if (month <= 2) year - 1 else year
@@ -28,5 +28,17 @@ internal data class CivilDate(val year: Long, val month: Int, val day: Int) {
             val year = yearOfEra + era * 400 + if (month <= 2) 1 else 0
             return CivilDate(year, month, day)
         }
+
+        fun isLeapYear(year: Long): Boolean = (year % 4L == 0L && year % 100L != 0L) || year % 400L == 0L
+
+        fun daysInMonth(year: Long, month: Int): Int = when (month) {
+            1, 3, 5, 7, 8, 10, 12 -> 31
+            4, 6, 9, 11 -> 30
+            2 -> if (isLeapYear(year)) 29 else 28
+            else -> error("Invalid month: $month")
+        }
+
+        /** 0 for Monday through 6 for Sunday; 1970-01-01 was a Thursday. */
+        fun dayOfWeek(epochDay: Long): Int = (epochDay + 3).mod(7L).toInt()
     }
 }

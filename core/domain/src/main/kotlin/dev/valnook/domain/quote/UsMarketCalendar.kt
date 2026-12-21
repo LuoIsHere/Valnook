@@ -1,5 +1,7 @@
 package dev.valnook.domain.quote
 
+import dev.valnook.domain.time.CivilDate
+
 /**
  * The days US stock markets trade, worked out from the exchanges' published holiday rules as they stand since 2022, so
  * there is no table to run out. Days count from 1970-01-01.

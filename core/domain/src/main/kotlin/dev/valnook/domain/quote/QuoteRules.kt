@@ -1,5 +1,7 @@
 package dev.valnook.domain.quote
 
+import dev.valnook.domain.time.CivilDate
+
 /**
  * When a US close counts as final, and which days are missing, worked out in UTC on plain numbers: days count from
  * 1970-01-01, moments are epoch milliseconds, and Finnhub's quote time is epoch seconds. Which days the markets trade

@@ -101,7 +101,9 @@ enum class ErrorCode { CURRENCY, FORMAT, PRECISION, OVERFLOW, POSITIVE, DATE, IN
     /** Another bill tag has the same name, ignoring case and full or half width. */
     TAG_DUPLICATE,
     /** There are already [BillTagRules.MAX_TAGS] bill tags. */
-    TAG_LIMIT }
+    TAG_LIMIT,
+    /** There are already [RecurringBillRules.MAX_ITEMS] recurring bills. */
+    RECURRING_LIMIT }
 class DomainException(val code: ErrorCode) : IllegalArgumentException(code.name)
 data class SavingsAccount(val id: Long, val name: String, val note: String, val revision: Long = 1, val icon: AccountIcon = AccountIcon(),
     val showDepositSummary: Boolean = true, val showInvestmentSummary: Boolean = true,
