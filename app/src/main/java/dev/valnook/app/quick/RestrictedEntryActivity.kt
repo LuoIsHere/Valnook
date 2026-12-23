@@ -6,11 +6,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import dagger.hilt.android.AndroidEntryPoint
 import dev.valnook.app.appearance.applySavedTheme
 import dev.valnook.app.di.AppSessionManager
 import dev.valnook.app.share.EntryRoot
 import dev.valnook.app.share.EntryStart
+import dev.valnook.data.appearance.DeviceAppearanceStore
 import dev.valnook.feature.settings.QuickLaunchTarget
 import javax.inject.Inject
 
@@ -41,8 +44,10 @@ class RestrictedEntryActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         // Its recents picture would keep what was typed while the app is locked.
         setRecentsScreenshotEnabled(false)
+        val appearance = DeviceAppearanceStore.of(this)
         setContent {
-            EntryRoot(sessions, EntryStart.Page(target), restricted = true) { finish() }
+            val appearanceSettings by appearance.settings.collectAsState()
+            EntryRoot(sessions, EntryStart.Page(target), restricted = true, appearance = appearanceSettings) { finish() }
         }
     }
 

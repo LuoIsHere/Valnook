@@ -13,8 +13,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,6 +69,7 @@ internal fun OnboardingFlow(vm: OnboardingViewModel, content: @Composable () -> 
     var privacy by rememberSaveable { mutableStateOf(false) }
     var timeZonePicker by rememberSaveable { mutableStateOf(false) }
     var timeZoneRegion by rememberSaveable { mutableStateOf<String?>(null) }
+    var timeZoneTitle by remember { mutableStateOf<String?>(null) }
     val backLabel = stringResource(R.string.onboarding_back)
     BackHandler(privacy || timeZonePicker || state.draft.step == OnboardingStep.FINANCE) {
         when {
@@ -76,34 +80,46 @@ internal fun OnboardingFlow(vm: OnboardingViewModel, content: @Composable () -> 
         }
     }
     if (privacy) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BackButton(backLabel) { privacy = false }
-                Text(stringResource(dev.valnook.feature.settings.R.string.settings_privacy_policy),
-                    style = MaterialTheme.typography.titleLarge)
-            }
-            Box(Modifier.weight(1f)) { PrivacyPolicyScreen() }
+        OnboardingGlassScaffold(
+            title = stringResource(dev.valnook.feature.settings.R.string.settings_privacy_policy),
+            backLabel = backLabel,
+            onBack = { privacy = false },
+            pageKey = "privacy",
+        ) {
+            PrivacyPolicyScreen()
         }
         return
     }
     if (timeZonePicker) {
-        dev.valnook.feature.settings.LedgerTimeZonePicker(
-            selectedZoneId = state.draft.ledgerTimeZone.ifBlank { dev.valnook.feature.settings.currentDeviceTimeZoneId() },
-            onSelect = { chosen ->
-                vm.ledgerTimeZone(chosen)
-                timeZoneRegion = null
-                timeZonePicker = false
-            },
-            confirmChange = false,
-            hostInGlassPage = false,
+        OnboardingGlassScaffold(
+            title = timeZoneTitle ?: stringResource(dev.valnook.feature.settings.R.string.settings_ledger_time_zone),
+            backLabel = backLabel,
             onBack = {
-                timeZoneRegion = null
-                timeZonePicker = false
+                if (timeZoneRegion != null) timeZoneRegion = null else timeZonePicker = false
             },
-            busy = state.busy,
-            activeRegionCode = timeZoneRegion,
-            onActiveRegionChange = { timeZoneRegion = it },
-        )
+            pageKey = "tz-${timeZoneRegion.orEmpty()}",
+        ) {
+            dev.valnook.feature.settings.LedgerTimeZonePicker(
+                selectedZoneId = state.draft.ledgerTimeZone.ifBlank {
+                    dev.valnook.feature.settings.currentDeviceTimeZoneId()
+                },
+                onSelect = { chosen ->
+                    vm.ledgerTimeZone(chosen)
+                    timeZoneRegion = null
+                    timeZonePicker = false
+                },
+                confirmChange = false,
+                hostInGlassPage = true,
+                onBack = {
+                    timeZoneRegion = null
+                    timeZonePicker = false
+                },
+                busy = state.busy,
+                activeRegionCode = timeZoneRegion,
+                onActiveRegionChange = { timeZoneRegion = it },
+                onTitleChange = { timeZoneTitle = it },
+            )
+        }
         return
     }
     AnimatedContent(state.draft.step, modifier = Modifier.fillMaxSize(), transitionSpec = {
@@ -209,47 +225,117 @@ private fun WelcomeScreen(state: OnboardingState, vm: OnboardingViewModel, onPri
         optionTag = { "onboarding-language-${it.name}" }, busy = state.busy)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OnboardingGlassScaffold(
+    title: String,
+    backLabel: String,
+    onBack: () -> Unit,
+    pageKey: Any,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val backdrop = rememberGlassBackdrop()
+    val scrollState = rememberTopAppBarState()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(scrollState)
+    var reportedScrolled by remember(pageKey) { mutableStateOf<Boolean?>(null) }
+    val reporter = remember(pageKey) { TopBarScrollReporter { reportedScrolled = it } }
+    LaunchedEffect(pageKey) { scrollState.contentOffset = 0f }
+    val scrolledUnder by remember(scrollState) { derivedStateOf { scrollState.contentOffset < -0.5f } }
+    val toolbarBackground = animateFloatAsState(
+        if (reportedScrolled ?: scrolledUnder) 1f else 0f, tween(120), label = "onboarding-toolbar-bg",
+    )
+    val density = LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+        topBar = {
+            GlassTopBar(backdrop = backdrop, shown = { toolbarBackground.value },
+                onBarHeightPx = { topBarHeightPx = it }) { barColors ->
+                TopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = { BackButton(backLabel, onBack) },
+                    actions = actions,
+                    colors = barColors,
+                    scrollBehavior = scrollBehavior,
+                )
+            }
+        },
+    ) { padding ->
+        val topSpace = if (topBarHeightPx > 0) with(density) { topBarHeightPx.toDp() }
+            else padding.calculateTopPadding()
+        val bottomSpace = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            .asPaddingValues().calculateBottomPadding()
+        val direction = LocalLayoutDirection.current
+        val viewportPadding = PaddingValues(start = padding.calculateLeftPadding(direction),
+            end = padding.calculateRightPadding(direction))
+        CompositionLocalProvider(
+            LocalPageBottomSpace provides bottomSpace,
+            LocalPageTopSpace provides topSpace,
+            LocalTopBarScrollReporter provides reporter,
+        ) {
+            GlassPage(backdrop, Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(viewportPadding).consumeWindowInsets(padding).imePadding()) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun FinanceScreen(state: OnboardingState, vm: OnboardingViewModel) {
     var pendingBase by rememberSaveable { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     // Nothing is fetched before setup finishes, so the pickers here leave rates out; they show them once in use.
     CompositionLocalProvider(LocalCurrencyPickerRates provides CurrencyPickerRates(shown = false)) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(end = Space.xl), verticalAlignment = Alignment.CenterVertically) {
-                BackButton(stringResource(R.string.onboarding_back)) { if (!state.busy) vm.back() }
-                Text(stringResource(R.string.onboarding_finance), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                Text("2 / 2", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.xl),
-                verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                Text(stringResource(R.string.onboarding_finance_hint), style = MaterialTheme.typography.bodyMedium,
+        OnboardingGlassScaffold(
+            title = stringResource(R.string.onboarding_finance),
+            backLabel = stringResource(R.string.onboarding_back),
+            onBack = { if (!state.busy) vm.back() },
+            pageKey = "finance",
+            actions = {
+                Text("2 / 2", Modifier.padding(end = Space.md), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                // Same card as the switch on the rates page in Settings.
-                GlassCard {
-                    SwitchRow(stringResource(dev.valnook.feature.settings.R.string.settings_fx_auto), state.draft.autoFx,
-                        vm::autoFx, Modifier.testTag("onboarding-fx-auto"), enabled = !state.busy,
-                        summary = stringResource(dev.valnook.feature.settings.R.string.settings_fx_auto_summary))
-                }
-                Text(stringResource(if (state.draft.autoFx) R.string.onboarding_fx_auto_hint else R.string.onboarding_fx_auto_later_hint),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("onboarding-fx-auto-hint"))
-                // With automatic rates only the base is chosen here; the rate rows are fetched after finishing.
-                FxRateEditor(state.draft.base, if (state.draft.autoFx) emptyList() else state.draft.rates, state.busy, onBase = {
-                    if (it != state.draft.base) {
-                        if (state.draft.rates.isNotEmpty() && !state.draft.autoFx) pendingBase = it.code else vm.base(it)
+            },
+        ) {
+            val scrollState = rememberScrollState()
+            SyncTopBarScrolled(scrollState)
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).verticalScroll(scrollState)
+                    .padding(start = Space.xl, top = LocalPageTopSpace.current + Space.md,
+                        end = Space.xl, bottom = Space.md),
+                    verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                    Text(stringResource(R.string.onboarding_finance_hint), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // Same card as the switch on the rates page in Settings.
+                    GlassCard {
+                        SwitchRow(stringResource(dev.valnook.feature.settings.R.string.settings_fx_auto), state.draft.autoFx,
+                            vm::autoFx, Modifier.testTag("onboarding-fx-auto"), enabled = !state.busy,
+                            summary = stringResource(dev.valnook.feature.settings.R.string.settings_fx_auto_summary))
                     }
-                }, onAdd = vm::addRate, onUpdate = vm::updateRate, onRemove = vm::removeRate,
-                    readOnly = state.draft.autoFx, showDefaultHint = !state.draft.autoFx,
-                    noBaseHint = stringResource(R.string.onboarding_no_base))
-                state.error?.let {
-                    Text(settingsErrorMessage(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("onboarding-error"))
+                    Text(stringResource(if (state.draft.autoFx) R.string.onboarding_fx_auto_hint else R.string.onboarding_fx_auto_later_hint),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("onboarding-fx-auto-hint"))
+                    // With automatic rates only the base is chosen here; the rate rows are fetched after finishing.
+                    FxRateEditor(state.draft.base, if (state.draft.autoFx) emptyList() else state.draft.rates, state.busy, onBase = {
+                        if (it != state.draft.base) {
+                            if (state.draft.rates.isNotEmpty() && !state.draft.autoFx) pendingBase = it.code else vm.base(it)
+                        }
+                    }, onAdd = vm::addRate, onUpdate = vm::updateRate, onRemove = vm::removeRate,
+                        readOnly = state.draft.autoFx, showDefaultHint = !state.draft.autoFx,
+                        noBaseHint = stringResource(R.string.onboarding_no_base))
+                    state.error?.let {
+                        Text(settingsErrorMessage(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("onboarding-error"))
+                    }
                 }
-            }
-            PrimaryButton({ focus.clearFocus(); vm.finish() },
-                Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.md).testTag("onboarding-finish"),
-                enabled = state.draft.base != null && !state.busy) {
-                Text(stringResource(if (state.busy) R.string.onboarding_saving else R.string.onboarding_finish))
+                PrimaryButton({ focus.clearFocus(); vm.finish() },
+                    Modifier.fillMaxWidth().padding(start = Space.xl, top = Space.md, end = Space.xl,
+                        bottom = Space.md + LocalPageBottomSpace.current).testTag("onboarding-finish"),
+                    enabled = state.draft.base != null && !state.busy) {
+                    Text(stringResource(if (state.busy) R.string.onboarding_saving else R.string.onboarding_finish))
+                }
             }
         }
     }

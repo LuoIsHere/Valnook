@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -50,9 +51,15 @@ import dev.valnook.designsystem.LocalCurrencyPickerRates
 import dev.valnook.designsystem.LocalLedgerZone
 import dev.valnook.designsystem.LocalPageBottomSpace
 import dev.valnook.designsystem.LocalPageTopSpace
+import dev.valnook.designsystem.LocalTopBarScrollReporter
+import dev.valnook.designsystem.TopBarScrollReporter
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.designsystem.rememberGlassBackdrop
+import dev.valnook.designsystem.rememberGlassLimits
+import dev.valnook.data.appearance.DeviceAppearanceStore
+import dev.valnook.domain.model.AppearanceSettings
+import dev.valnook.feature.settings.glassStyle
 import dev.valnook.domain.ai.AiBillDraft
 import dev.valnook.domain.ai.AiFeatures
 import dev.valnook.domain.fx.FxContext
@@ -128,7 +135,11 @@ class ShareActivity : ComponentActivity() {
         // This page sits in the sharing app's task, and its recents picture would keep what it showed; with the
         // lock on, none is kept.
         lifecycleScope.launch { lock.enabled.collect { setRecentsScreenshotEnabled(!it) } }
-        setContent { EntryRoot(sessions, EntryStart.Shared(shared), restricted) { finish() } }
+        val appearance = DeviceAppearanceStore.of(this)
+        setContent {
+            val appearanceSettings by appearance.settings.collectAsState()
+            EntryRoot(sessions, EntryStart.Shared(shared), restricted, appearance = appearanceSettings) { finish() }
+        }
     }
 
     /** The picture taken of the screen when one is named, otherwise what another app shared. */
@@ -250,6 +261,7 @@ internal sealed interface EntryStart {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricted: Boolean = false,
+    appearance: AppearanceSettings = AppearanceSettings.Classic,
     onClose: (saved: Boolean) -> Unit) {
     val shared = (start as? EntryStart.Shared)?.content ?: SharedContent("", emptyList())
     val page = (start as? EntryStart.Page)?.target
@@ -265,7 +277,10 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
     }
     val features by remember(graph.ai) { graph.ai?.observeFeatures() ?: flowOf(AiFeatures()) }.collectAsStateWithLifecycle(null)
     val bills = graph.bills
-    ValnookTheme(redGain = settings?.gainLossColors == GainLossColorScheme.RED_GAIN) {
+    val glassLimits = rememberGlassLimits()
+    ValnookTheme(redGain = settings?.gainLossColors == GainLossColorScheme.RED_GAIN,
+        glassStyle = appearance.glassStyle(glassLimits), pageGlow = appearance.pageGlow,
+        glassTuning = appearance.glassTuning) {
         val loaded = features
         if (bills == null || loaded == null) { Surface(Modifier.fillMaxSize()) {}; return@ValnookTheme }
         val context = LocalContext.current
@@ -336,7 +351,7 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
         val title = if (request?.billId != null) stringResource(dev.valnook.app.R.string.title_edit_bill)
             else if (request != null) stringResource(dev.valnook.feature.ai.R.string.ai_share_new_bill)
             else chatToolbar?.title ?: stringResource(dev.valnook.feature.ai.R.string.ai_chat_title)
-        ShareScaffold(title, back) {
+        ShareScaffold(title, back, pageKey = request?.key ?: "chat") {
             CompositionLocalProvider(LocalBillImages provides graph.billImages,
                 LocalAccountImageLoader provides accountImages, LocalCurrencyPickerRates provides pickerRates,
                 LocalLedgerZone provides ledgerZone) {
@@ -365,26 +380,40 @@ internal fun EntryRoot(sessions: AppSessionManager, start: EntryStart, restricte
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ShareScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+private fun ShareScaffold(title: String, onBack: () -> Unit, pageKey: Any, content: @Composable () -> Unit) {
     val backdrop = rememberGlassBackdrop()
     val scrollState = rememberTopAppBarState()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(scrollState)
+    var reportedScrolled by remember(pageKey) { mutableStateOf<Boolean?>(null) }
+    val reporter = remember(pageKey) { TopBarScrollReporter { reportedScrolled = it } }
+    LaunchedEffect(pageKey) { scrollState.contentOffset = 0f }
     val scrolledUnder by remember(scrollState) { derivedStateOf { scrollState.contentOffset < -0.5f } }
-    val toolbarBackground = animateFloatAsState(if (scrolledUnder) 1f else 0f, tween(120), label = "share-toolbar-bg")
+    val toolbarBackground = animateFloatAsState(
+        if (reportedScrolled ?: scrolledUnder) 1f else 0f, tween(120), label = "share-toolbar-bg",
+    )
+    val density = LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
     Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal), topBar = {
-        GlassTopBar(backdrop = backdrop, shown = { toolbarBackground.value }) { barColors ->
+        GlassTopBar(backdrop = backdrop, shown = { toolbarBackground.value },
+            onBarHeightPx = { topBarHeightPx = it }) { barColors ->
             TopAppBar(title = { Text(title) }, navigationIcon = {
                 BackButton(stringResource(dev.valnook.feature.ai.R.string.ai_share_back), onBack)
             }, colors = barColors, scrollBehavior = scrollBehavior)
         }
     }) { padding ->
-        val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val topSpace = if (topBarHeightPx > 0) with(density) { topBarHeightPx.toDp() }
+            else padding.calculateTopPadding()
+        val bottom = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            .asPaddingValues().calculateBottomPadding()
         val direction = LocalLayoutDirection.current
         val viewportPadding = PaddingValues(start = padding.calculateLeftPadding(direction),
             end = padding.calculateRightPadding(direction))
-        CompositionLocalProvider(LocalPageBottomSpace provides bottom,
-            LocalPageTopSpace provides padding.calculateTopPadding()) {
+        CompositionLocalProvider(
+            LocalPageBottomSpace provides bottom,
+            LocalPageTopSpace provides topSpace,
+            LocalTopBarScrollReporter provides reporter,
+        ) {
             GlassPage(backdrop, Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().padding(viewportPadding).consumeWindowInsets(padding).imePadding()
                     .testTag("share-root")) {
