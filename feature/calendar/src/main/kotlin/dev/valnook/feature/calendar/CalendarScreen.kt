@@ -24,6 +24,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,15 +45,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.valnook.designsystem.AccountAvatar
+import dev.valnook.designsystem.CategoryIcon
 import dev.valnook.designsystem.FaIcon
 import dev.valnook.designsystem.FaIcons
 import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.HintMessage
 import dev.valnook.designsystem.LocalGainLossPalette
 import dev.valnook.designsystem.LocalPageTopSpace
+import dev.valnook.designsystem.LocalTagPalette
 import dev.valnook.designsystem.MotionSprings
 import dev.valnook.designsystem.PageFailure
 import dev.valnook.designsystem.PageLoading
@@ -67,11 +73,13 @@ import dev.valnook.domain.calendar.CalendarDayReturn
 import dev.valnook.domain.calendar.CalendarDaySummary
 import dev.valnook.domain.calendar.CalendarDepositEvent
 import dev.valnook.domain.calendar.CalendarDotKind
+import dev.valnook.domain.calendar.CalendarInstrumentReturn
 import dev.valnook.domain.calendar.CalendarLayerFilter
 import dev.valnook.domain.calendar.CalendarMonthData
 import dev.valnook.domain.calendar.CalendarRecurringEvent
 import dev.valnook.domain.calendar.CreditCalendarEventKind
 import dev.valnook.domain.calendar.RecurringCalendarStatus
+import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.money.DecimalRules
 import dev.valnook.domain.time.CivilDate
@@ -80,6 +88,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.pow
 
 private const val PAGER_CENTER = 1200
 private const val PAGER_COUNT = 2401
@@ -376,13 +385,15 @@ private fun CalendarDayCell(
         )
         val showReturns = hasSynced && filter != CalendarLayerFilter.EVENTS
         val pnl = summary?.returnMinor
-        if (showReturns && pnl != null && pnl != 0L) {
+        val summaryCurrency = summary?.returnCurrency
+        if (showReturns && pnl != null && pnl != 0L && summaryCurrency != null) {
             val color = if (pnl > 0L) palette.gain else palette.loss
             Text(
-                compactReturnText(pnl),
+                compactReturnText(pnl, summaryCurrency),
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = color.copy(alpha = alpha),
                 maxLines = 1,
+                softWrap = false,
             )
         } else {
             Box(Modifier.height(14.dp))
@@ -525,11 +536,11 @@ private fun ReturnsSection(dayReturn: CalendarDayReturn, onOpenInstrument: (Long
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.calendar_section_returns), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 dayReturn.totalPnlMinor?.let { pnl ->
-                    val currency = dayReturn.baseCurrency ?: return@let
+                    val currency = dayReturn.summaryCurrency ?: return@let
                     Text(
                         signedAmount(pnl, currency),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-                        color = if (pnl > 0L) palette.gain else if (pnl < 0L) palette.loss else MaterialTheme.colorScheme.onSurface,
+                        color = pnlColor(pnl, palette),
                     )
                 }
             }
@@ -540,39 +551,73 @@ private fun ReturnsSection(dayReturn: CalendarDayReturn, onOpenInstrument: (Long
             )
             dayReturn.items.forEachIndexed { index, item ->
                 if (index > 0) HorizontalDivider()
-                Row(
-                    Modifier.fillMaxWidth().clickable { onOpenInstrument(item.instrumentId) }.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(item.symbol, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    val itemPnl = item.dailyPnlMinor
-                    when {
-                        item.missingClose -> Text(
-                            stringResource(R.string.calendar_close_missing),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ReturnInstrumentRow(item, dayReturn.baseCurrency, onOpenInstrument)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReturnInstrumentRow(
+    item: CalendarInstrumentReturn,
+    baseCurrency: Currency?,
+    onOpenInstrument: (Long) -> Unit,
+) {
+    val palette = LocalGainLossPalette.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val subtitle = listOf(item.symbol, item.currency.code).filter { it.isNotBlank() }.joinToString(" · ")
+    Row(
+        Modifier.fillMaxWidth().clickable { onOpenInstrument(item.instrumentId) }.padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val nativePnl = item.nativePnlMinor
+            when {
+                item.missingClose || nativePnl == null -> Text(
+                    stringResource(R.string.calendar_close_missing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted,
+                )
+                else -> {
+                    val amountStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+                    Text(
+                        signedAmount(nativePnl, item.currency),
+                        style = amountStyle,
+                        color = pnlColor(nativePnl, palette),
+                        maxLines = 1,
+                        textAlign = TextAlign.End,
+                        autoSize = TextAutoSize.StepBased(10.sp, amountStyle.fontSize, 0.5.sp),
+                    )
+                    if (baseCurrency != null && baseCurrency.code != item.currency.code) {
+                        val subStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                        val converted = item.convertedPnlMinor
+                        Text(
+                            if (converted != null) {
+                                stringResource(R.string.calendar_return_in_base, signedAmount(converted, baseCurrency))
+                            } else {
+                                stringResource(R.string.calendar_rate_missing)
+                            },
+                            style = subStyle,
+                            color = muted,
+                            maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(8.sp, subStyle.fontSize, 0.5.sp),
                         )
-                        item.missingRate -> Text(
-                            stringResource(R.string.calendar_rate_missing),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        itemPnl != null -> {
-                            val currency = dayReturn.baseCurrency ?: item.currency
-                            Text(
-                                signedAmount(itemPnl, currency),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                color = if (itemPnl > 0L) palette.gain else if (itemPnl < 0L) palette.loss else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
                     }
                 }
             }
         }
     }
+}
+
+private fun pnlColor(pnl: Long, palette: dev.valnook.designsystem.GainLossPalette) = when {
+    pnl > 0L -> palette.gain
+    pnl < 0L -> palette.loss
+    else -> palette.neutral
 }
 
 @Composable
@@ -582,50 +627,79 @@ private fun CreditSection(events: List<CalendarCreditEvent>, onOpenCash: (Long, 
             Text(stringResource(R.string.calendar_section_credit), style = MaterialTheme.typography.titleSmall)
             events.forEachIndexed { index, event ->
                 if (index > 0) HorizontalDivider()
-                val label = when (event.kind) {
-                    CreditCalendarEventKind.STATEMENT -> stringResource(R.string.calendar_credit_statement)
-                    CreditCalendarEventKind.DUE -> stringResource(R.string.calendar_credit_due)
-                    CreditCalendarEventKind.TEMP_LIMIT_END -> stringResource(R.string.calendar_credit_temp_limit_end)
-                }
-                val detailText = when (event.kind) {
-                    CreditCalendarEventKind.STATEMENT -> {
-                        val spent = event.cycleNetSpentMinor ?: 0L
-                        if (spent > 0L) stringResource(R.string.calendar_credit_cycle_spending, formatMoney(spent, event.currency))
-                        else stringResource(R.string.calendar_credit_no_spending)
-                    }
-                    CreditCalendarEventKind.DUE -> {
-                        val remaining = event.previousRemainingMinor ?: 0L
-                        when {
-                            !event.billed -> stringResource(R.string.calendar_credit_not_billed)
-                            remaining <= 0L -> stringResource(R.string.calendar_credit_paid_off)
-                            else -> stringResource(
-                                R.string.calendar_credit_due_remaining,
-                                formatMoney(remaining, event.currency),
-                            )
-                        }
-                    }
-                    CreditCalendarEventKind.TEMP_LIMIT_END -> stringResource(
-                        R.string.calendar_credit_temp_limit_restore,
-                        formatMoney(event.fixedLimitMinor ?: 0L, event.currency),
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth().clickable { onOpenCash(event.accountId, event.cashAccountId) }.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "${event.cardName} · $label",
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(detailText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    RowChevron()
-                }
+                CreditEventRow(event) { onOpenCash(event.accountId, event.cashAccountId) }
             }
         }
+    }
+}
+
+@Composable
+private fun CreditEventRow(event: CalendarCreditEvent, onClick: () -> Unit) {
+    val positive = LocalTagPalette.current.positive.content
+    val notice = LocalTagPalette.current.attention.content
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val label = when (event.kind) {
+        CreditCalendarEventKind.STATEMENT -> stringResource(R.string.calendar_credit_statement)
+        CreditCalendarEventKind.DUE -> stringResource(R.string.calendar_credit_due)
+        CreditCalendarEventKind.TEMP_LIMIT_END -> stringResource(R.string.calendar_credit_temp_limit_end)
+    }
+    val remaining = event.previousRemainingMinor ?: 0L
+    val spent = event.cycleNetSpentMinor ?: 0L
+    val badgeColor = when (event.kind) {
+        CreditCalendarEventKind.DUE -> when {
+            !event.billed -> muted
+            remaining <= 0L -> positive
+            else -> notice
+        }
+        CreditCalendarEventKind.TEMP_LIMIT_END -> notice
+        CreditCalendarEventKind.STATEMENT -> muted
+    }
+    val detailText = when (event.kind) {
+        CreditCalendarEventKind.STATEMENT -> if (spent > 0L) {
+            stringResource(R.string.calendar_credit_cycle_spending, formatMoney(spent, event.currency))
+        } else {
+            stringResource(R.string.calendar_credit_no_spending)
+        }
+        CreditCalendarEventKind.DUE -> when {
+            !event.billed -> stringResource(R.string.calendar_credit_not_billed)
+            remaining <= 0L -> stringResource(R.string.calendar_credit_paid_off)
+            else -> stringResource(R.string.calendar_credit_due_remaining, formatMoney(remaining, event.currency))
+        }
+        CreditCalendarEventKind.TEMP_LIMIT_END -> stringResource(
+            R.string.calendar_credit_temp_limit_restore,
+            formatMoney(event.fixedLimitMinor ?: 0L, event.currency),
+        )
+    }
+    val trailingAmount = when (event.kind) {
+        CreditCalendarEventKind.DUE -> if (event.billed && remaining > 0L) formatMoney(remaining, event.currency) else null
+        CreditCalendarEventKind.STATEMENT -> if (spent > 0L) formatMoney(spent, event.currency) else null
+        CreditCalendarEventKind.TEMP_LIMIT_END -> event.fixedLimitMinor?.let { formatMoney(it, event.currency) }
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AccountAvatar(event.accountIcon.symbol, event.accountIcon.imageKey, size = 34.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(event.cardName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "$label · $detailText",
+                style = MaterialTheme.typography.bodySmall,
+                color = badgeColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailingAmount != null) {
+            Text(
+                trailingAmount,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                color = if (event.kind == CreditCalendarEventKind.DUE && event.billed && remaining > 0L) notice else muted,
+                maxLines = 1,
+            )
+        }
+        RowChevron()
     }
 }
 
@@ -640,32 +714,64 @@ private fun RecurringSection(
             Text(stringResource(R.string.calendar_section_recurring), style = MaterialTheme.typography.titleSmall)
             events.forEachIndexed { index, event ->
                 if (index > 0) HorizontalDivider()
-                val status = when (event.status) {
-                    RecurringCalendarStatus.PLANNED -> stringResource(R.string.calendar_recurring_planned)
-                    RecurringCalendarStatus.RECORDED -> stringResource(R.string.calendar_recurring_recorded)
-                    RecurringCalendarStatus.MISSING_RATE -> stringResource(R.string.calendar_recurring_missing_rate)
-                    RecurringCalendarStatus.PAUSED -> stringResource(R.string.calendar_recurring_paused)
-                }
                 val click = {
                     val billId = event.recordedBillId
                     if (billId != null) onOpenBill(billId) else onOpenRecurring(event.recurringId)
                 }
-                Row(
-                    Modifier.fillMaxWidth().clickable(onClick = click).padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(event.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val meta = listOf(status, event.accountLabel).filter { it.isNotBlank() }.joinToString(" · ")
-                        Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(
-                        formatMoney(event.amountMinor, event.currency),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    )
-                }
+                RecurringEventRow(event, click)
             }
         }
+    }
+}
+
+@Composable
+private fun RecurringEventRow(event: CalendarRecurringEvent, onClick: () -> Unit) {
+    val palette = LocalGainLossPalette.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val status = when (event.status) {
+        RecurringCalendarStatus.PLANNED -> stringResource(R.string.calendar_recurring_planned)
+        RecurringCalendarStatus.RECORDED -> stringResource(R.string.calendar_recurring_recorded)
+        RecurringCalendarStatus.MISSING_RATE -> stringResource(R.string.calendar_recurring_missing_rate)
+        RecurringCalendarStatus.PAUSED -> stringResource(R.string.calendar_recurring_paused)
+    }
+    val statusColor = when (event.status) {
+        RecurringCalendarStatus.MISSING_RATE, RecurringCalendarStatus.PAUSED -> MaterialTheme.colorScheme.error
+        RecurringCalendarStatus.RECORDED -> LocalTagPalette.current.positive.content
+        RecurringCalendarStatus.PLANNED -> muted
+    }
+    val isTransfer = event.billType == BillType.TRANSFER
+    val amountText = when (event.billType) {
+        BillType.EXPENSE -> "-${formatMoney(event.amountMinor, event.currency)}"
+        BillType.INCOME -> "+${formatMoney(event.amountMinor, event.currency)}"
+        else -> formatMoney(event.amountMinor, event.currency)
+    }
+    val amountColor = when (event.billType) {
+        BillType.EXPENSE -> palette.loss
+        BillType.INCOME -> palette.gain
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryIcon(
+            if (isTransfer) "repeat" else event.categoryIconKey,
+            if (isTransfer) "grey" else event.categoryColorKey,
+            size = 34.dp,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(event.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val meta = listOf(status, event.accountLabel).filter { it.isNotBlank() }.joinToString(" · ")
+            Text(meta, style = MaterialTheme.typography.bodySmall, color = statusColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(
+            amountText,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            color = amountColor,
+            maxLines = 1,
+        )
+        RowChevron()
     }
 }
 
@@ -678,9 +784,11 @@ private fun DepositSection(events: List<CalendarDepositEvent>, onOpenDeposit: (L
                 if (index > 0) HorizontalDivider()
                 Row(
                     Modifier.fillMaxWidth().clickable { onOpenDeposit(event.accountId, event.depositId) }.padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    AccountAvatar(event.accountIcon.symbol, event.accountIcon.imageKey, size = 34.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(event.accountName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             stringResource(
@@ -690,8 +798,15 @@ private fun DepositSection(events: List<CalendarDepositEvent>, onOpenDeposit: (L
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Text(
+                        formatMoney(event.principalMinor, event.currency),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
                     RowChevron()
                 }
             }
@@ -701,15 +816,23 @@ private fun DepositSection(events: List<CalendarDepositEvent>, onOpenDeposit: (L
 
 @Composable
 private fun BillsSummaryRow(summary: CalendarBillsSummary, onOpenBillsDay: (Long) -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     GlassCard {
         Row(
             Modifier.fillMaxWidth()
                 .clickable { onOpenBillsDay(summary.epochDay) }
                 .padding(horizontal = Space.cardInset, vertical = 12.dp)
                 .testTag("calendar-bills-summary"),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Box(
+                Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                FaIcon(FaIcons.receipt, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     pluralStringResource(R.plurals.calendar_bills_summary, summary.count, summary.count),
                     style = MaterialTheme.typography.bodyMedium,
@@ -725,7 +848,14 @@ private fun BillsSummaryRow(summary: CalendarBillsSummary, onOpenBillsDay: (Long
                             formatMoney(income, base),
                         ),
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = muted,
+                    )
+                }
+                if (summary.incomplete) {
+                    Text(
+                        stringResource(R.string.calendar_bills_incomplete),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalTagPalette.current.attention.content,
                     )
                 }
             }
@@ -762,8 +892,9 @@ private fun signedAmount(minor: Long, currency: Currency): String {
     return "$prefix${DecimalRules.format_display(minor, currency.fraction_digits)} ${currency.code}"
 }
 
-private fun compactReturnText(minor: Long): String {
-    val absUnits = kotlin.math.abs(minor) / 100.0
+internal fun compactReturnText(minor: Long, currency: Currency): String {
+    val scale = 10.0.pow(currency.fraction_digits)
+    val absUnits = kotlin.math.abs(minor) / scale
     val sign = if (minor > 0L) "+" else "-"
     return when {
         absUnits >= 100_000 -> "$sign${(absUnits / 1000.0).toInt()}k"

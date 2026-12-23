@@ -19,6 +19,7 @@ import dev.valnook.domain.calendar.CreditCalendarEventKind
 import dev.valnook.domain.calendar.RecurringCalendarStatus
 import dev.valnook.domain.calculation.CreditBillingCalendar
 import dev.valnook.domain.fx.FxRateResolver
+import dev.valnook.domain.model.AccountIcon
 import dev.valnook.domain.model.AssetSnapshot
 import dev.valnook.domain.model.BalanceAccountType
 import dev.valnook.domain.model.BillType
@@ -135,9 +136,14 @@ class RoomCalendarRepository(
         }
 
         val accountNames = snapshot.accounts.associate { it.id to it.name }
-        val cashNames = snapshot.cash.associate { it.id to it.name }
-        val creditEvents = loadCreditMonthEvents(snapshot, firstDay, lastDay, today, zone, accountNames)
-        val recurringEvents = loadRecurringMonthEvents(firstDay, lastDay, cashNames)
+        val accountIcons = snapshot.accounts.associate { it.id to it.icon }
+        val cashLabels = snapshot.cash.associate { cash ->
+            val parent = accountNames[cash.account_id].orEmpty()
+            val label = listOf(parent, cash.name).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+            cash.id to label
+        }
+        val creditEvents = loadCreditMonthEvents(snapshot, firstDay, lastDay, today, zone, accountNames, accountIcons)
+        val recurringEvents = loadRecurringMonthEvents(firstDay, lastDay, todayDay, cashLabels)
         val depositEvents = snapshot.deposits
             .filter { !it.closed && it.end_epoch_day in firstDay..lastDay }
             .map { deposit ->
@@ -149,6 +155,7 @@ class RoomCalendarRepository(
                     principalMinor = deposit.principal_minor,
                     expectedInterestMinor = deposit.expected_interest_minor,
                     epochDay = deposit.end_epoch_day,
+                    accountIcon = accountIcons[deposit.account_id] ?: AccountIcon(),
                 )
             }
         val billsByDay = loadBillsSummaries(startMs, endMsExclusive, zone, base, rateLookup)
@@ -208,6 +215,7 @@ class RoomCalendarRepository(
         today: LocalDate,
         zone: ZoneId,
         accountNames: Map<Long, String>,
+        accountIcons: Map<Long, AccountIcon> = emptyMap(),
     ): List<CalendarCreditEvent> {
         val ym = YearMonth.from(LocalDate.ofEpochDay(fromDay))
         val events = mutableListOf<CalendarCreditEvent>()
@@ -216,8 +224,12 @@ class RoomCalendarRepository(
             val profile = requireNotNull(card.creditProfile)
             val cardName = listOf(accountNames[card.account_id].orEmpty(), card.name)
                 .filter { it.isNotBlank() }.joinToString(" · ")
-            events += buildCardEventsForRange(card, profile, cardName, listOf(ym.minusMonths(1), ym, ym.plusMonths(1)),
-                fromDay, toDay, today, zone)
+            val icon = accountIcons[card.account_id] ?: AccountIcon()
+            events += buildCardEventsForRange(
+                card, profile, cardName, icon,
+                listOf(ym.minusMonths(1), ym, ym.plusMonths(1)),
+                fromDay, toDay, today, zone,
+            )
         }
         return events
     }
@@ -226,6 +238,7 @@ class RoomCalendarRepository(
         card: CashAccount,
         profile: CreditAccountProfile,
         cardName: String,
+        accountIcon: AccountIcon,
         months: List<YearMonth>,
         fromDay: Long,
         toDay: Long,
@@ -250,6 +263,7 @@ class RoomCalendarRepository(
                     kind = CreditCalendarEventKind.STATEMENT,
                     epochDay = stmtDay,
                     cycleNetSpentMinor = totals.netSpentMinor,
+                    accountIcon = accountIcon,
                 )
             }
             val dueDay = cycle.due.toEpochDay()
@@ -269,6 +283,7 @@ class RoomCalendarRepository(
                     epochDay = dueDay,
                     previousRemainingMinor = remaining,
                     billed = billed,
+                    accountIcon = accountIcon,
                 )
             }
         }
@@ -287,6 +302,7 @@ class RoomCalendarRepository(
                 epochDay = tempEnd,
                 fixedLimitMinor = fixedLimit,
                 tempLimitDeltaMinor = tempDelta,
+                accountIcon = accountIcon,
             )
         }
         return events
@@ -315,7 +331,7 @@ class RoomCalendarRepository(
             val profile = requireNotNull(card.creditProfile)
             val cardName = listOf(accountNames[card.account_id].orEmpty(), card.name)
                 .filter { it.isNotBlank() }.joinToString(" · ")
-            for (event in buildCardEventsForRange(card, profile, cardName, months, fromDay, toDay, today, zone)) {
+            for (event in buildCardEventsForRange(card, profile, cardName, AccountIcon(), months, fromDay, toDay, today, zone)) {
                 result += when (event.kind) {
                     CreditCalendarEventKind.DUE -> CalendarScheduledEvent.CreditDue(
                         event.cashAccountId, event.cardName, event.currency, event.epochDay,
@@ -338,22 +354,29 @@ class RoomCalendarRepository(
     private suspend fun loadRecurringMonthEvents(
         fromDay: Long,
         toDay: Long,
-        cashNames: Map<Long, String>,
+        todayDay: Long,
+        cashLabels: Map<Long, String>,
     ): List<CalendarRecurringEvent> {
         val items = recurringBills.all()
         if (items.isEmpty()) return emptyList()
+        val categories = db.bills().categories().associateBy { it.id }
         val recordedByKey = db.recurring().recordedOccurrences()
             .associate { (it.recurring_id to it.recurring_index) to it.id }
         val result = mutableListOf<CalendarRecurringEvent>()
         for (item in items) {
             if (item.state == RecurringState.ENDED && recordedByKey.keys.none { it.first == item.id }) continue
+            val isWaitingRate = item.waitingCount(todayDay) > 0
+            val cat = (item.subCategoryId ?: item.categoryId)?.let(categories::get)
+            val iconKey = if (item.type == BillType.TRANSFER) "repeat" else cat?.icon_key ?: "circle-question"
+            val colorKey = if (item.type == BillType.TRANSFER) "grey" else cat?.color_key ?: "grey"
             val occurrences = RecurringSchedule.occurrencesInRange(item.rule, 0, fromDay, toDay)
             for (occ in occurrences) {
                 val recordedBillId = recordedByKey[item.id to occ.index]
+                // Manually skipped past occurrences are omitted rather than shown as scheduled.
+                if (recordedBillId == null && occ.index < item.nextIndex) continue
                 val status = when {
                     recordedBillId != null -> RecurringCalendarStatus.RECORDED
-                    item.state == RecurringState.PAUSED && item.lastError == "MISSING_RATE" ->
-                        RecurringCalendarStatus.MISSING_RATE
+                    isWaitingRate && occ.epochDay <= todayDay -> RecurringCalendarStatus.MISSING_RATE
                     item.state == RecurringState.PAUSED && item.pauseReason != null -> RecurringCalendarStatus.PAUSED
                     else -> RecurringCalendarStatus.PLANNED
                 }
@@ -363,10 +386,13 @@ class RoomCalendarRepository(
                     name = item.name,
                     currency = item.currency,
                     amountMinor = item.amountMinor,
-                    accountLabel = item.cashAccountId?.let(cashNames::get).orEmpty(),
+                    accountLabel = item.cashAccountId?.let(cashLabels::get).orEmpty(),
                     status = status,
                     epochDay = occ.epochDay,
                     recordedBillId = recordedBillId,
+                    billType = item.type,
+                    categoryIconKey = iconKey,
+                    categoryColorKey = colorKey,
                 )
             }
         }
@@ -418,8 +444,20 @@ class RoomCalendarRepository(
                 val bill = row.bill
                 if (!bill.count_in_stats || bill.parent_id != null) continue
                 if (bill.type != BillType.EXPENSE.name && bill.type != BillType.INCOME.name) continue
-                val currency = Currency.of(bill.currency_code)
-                val amount = BigDecimal.valueOf(bill.amount_minor, currency.fraction_digits)
+                val currency = Currency.of(bill.account_currency_code)
+                val baseAmount = BigDecimal.valueOf(bill.account_amount_minor, currency.fraction_digits)
+                val amount = if (bill.type == BillType.EXPENSE.name) {
+                    val paidMinor = (bill.amount_minor - bill.discount_minor).coerceAtLeast(0L)
+                    val remainingMinor = (paidMinor - row.refunded_minor - row.reimbursed_minor).coerceAtLeast(0L)
+                    when {
+                        paidMinor <= 0L || remainingMinor <= 0L -> BigDecimal.ZERO
+                        remainingMinor >= paidMinor -> baseAmount
+                        else -> baseAmount.multiply(BigDecimal.valueOf(remainingMinor))
+                            .divide(BigDecimal.valueOf(paidMinor), MathContext.DECIMAL128)
+                    }
+                } else {
+                    baseAmount
+                }
                 val rate = if (base == null) null else rateLookup(currency.code, day)
                 if (base != null && rate == null) {
                     incomplete = true
@@ -490,6 +528,7 @@ class RoomCalendarRepository(
                 returnMinor = dayReturn?.totalPnlMinor,
                 returnIncomplete = dayReturn?.incomplete ?: false,
                 dots = dots,
+                returnCurrency = dayReturn?.summaryCurrency,
             )
             details[day] = CalendarDayDetail(day, dayReturn, dayCredits, dayRecurring, dayDeposits, dayBills)
 

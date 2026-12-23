@@ -19,6 +19,7 @@
     <string name="calendar_returns_scope">Auto-updated holdings only</string>
     <string name="calendar_close_missing">Close missing; left out</string>
     <string name="calendar_rate_missing">Rate missing; left out</string>
+    <string name="calendar_return_in_base">≈ %1$s</string>
     <string name="calendar_section_credit">Credit cards</string>
     <string name="calendar_credit_statement">Statement day</string>
     <string name="calendar_credit_due">Due date</string>
@@ -41,6 +42,7 @@
         <item quantity="other">Bills: %1$d</item>
     </plurals>
     <string name="calendar_bills_amounts">Expense %1$s · Income %2$s</string>
+    <string name="calendar_bills_incomplete">Some amounts lack rates and are excluded</string>
     <string name="calendar_empty_day">Nothing scheduled for this day</string>
     <string name="calendar_load_failed">Could not load calendar data.</string>
     <string name="calendar_today_tag">Today</string>

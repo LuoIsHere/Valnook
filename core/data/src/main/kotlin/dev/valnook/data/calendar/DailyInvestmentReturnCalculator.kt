@@ -102,25 +102,23 @@ object DailyInvestmentReturnCalculator {
             var dayBase = BigDecimal.ZERO
             var dayHasValue = false
             var dayIncomplete = false
+            val sameNativeCurrency = items.all { it.currency.code == items.first().currency.code }
+            val summaryCurrency = baseCurrency ?: if (sameNativeCurrency) items.first().currency else null
             for (item in items) {
-                val itemPnl = item.dailyPnlMinor
-                if (item.missingClose || item.missingRate || itemPnl == null) {
+                val sumMinor = if (baseCurrency != null) item.convertedPnlMinor else item.nativePnlMinor
+                if (item.missingClose || item.missingRate || sumMinor == null) {
                     dayIncomplete = true
                 } else {
                     dayHasValue = true
                     val scale = baseCurrency?.fraction_digits ?: item.currency.fraction_digits
-                    dayPnl = dayPnl.add(BigDecimal.valueOf(itemPnl, scale))
-                    item.basePnlMinor?.let { dayBase = dayBase.add(BigDecimal.valueOf(it, scale)) }
+                    dayPnl = dayPnl.add(BigDecimal.valueOf(sumMinor, scale))
+                    item.denominatorMinor?.let { dayBase = dayBase.add(BigDecimal.valueOf(it, scale)) }
                 }
             }
-            val dayTotalMinor = if (dayHasValue && baseCurrency != null) {
+            val dayTotalMinor = if (dayHasValue && summaryCurrency != null) {
                 anyComputable = true
                 monthSum = monthSum.add(dayPnl)
-                toMinor(dayPnl, baseCurrency)
-            } else if (dayHasValue && items.all { it.currency.code == items.first().currency.code }) {
-                anyComputable = true
-                monthSum = monthSum.add(dayPnl)
-                toMinor(dayPnl, items.first().currency)
+                toMinor(dayPnl, summaryCurrency)
             } else {
                 null
             }
@@ -133,6 +131,7 @@ object DailyInvestmentReturnCalculator {
                 changeBasisPoints = bp,
                 incomplete = dayIncomplete,
                 items = items.sortedBy { it.symbol.ifBlank { it.name } },
+                summaryCurrency = summaryCurrency,
             )
         }
 
@@ -179,19 +178,32 @@ object DailyInvestmentReturnCalculator {
             val pnl = mvEnd.subtract(mvPrev).subtract(buyCost).add(sellProceeds).add(dividends)
             val base = mvPrev.add(buyCost)
             val bp = if (base.signum() > 0) basisPoints(pnl, base) else null
-            val rate = if (baseCurrency == null) null else rateToBase(inst.currency.code, current.closeDay)
+            val nativePnl = toMinor(pnl, inst.currency)
+            val rate = when {
+                baseCurrency == null -> null
+                baseCurrency.code == inst.currency.code -> BigDecimal.ONE
+                else -> rateToBase(inst.currency.code, current.closeDay)
+            }
             val missingRate = baseCurrency != null && rate == null
-            val convertedPnl = if (baseCurrency != null && rate != null) toMinor(pnl.multiply(rate), baseCurrency)
-                else if (baseCurrency == null) toMinor(pnl, inst.currency) else null
-            val convertedBase = if (baseCurrency != null && rate != null) toMinor(base.multiply(rate), baseCurrency)
-                else if (baseCurrency == null) toMinor(base, inst.currency) else null
+            val convertedPnl = when {
+                baseCurrency == null -> null
+                baseCurrency.code == inst.currency.code -> nativePnl
+                rate != null -> toMinor(pnl.multiply(rate), baseCurrency)
+                else -> null
+            }
+            val denominator = when {
+                baseCurrency != null && rate != null -> toMinor(base.multiply(rate), baseCurrency)
+                baseCurrency == null -> toMinor(base, inst.currency)
+                else -> null
+            }
             out.getOrPut(current.closeDay) { mutableListOf() } += CalendarInstrumentReturn(
                 instrumentId = inst.id,
                 name = inst.name,
                 symbol = inst.symbol,
                 currency = inst.currency,
-                dailyPnlMinor = convertedPnl,
-                basePnlMinor = convertedBase,
+                nativePnlMinor = nativePnl,
+                convertedPnlMinor = convertedPnl,
+                denominatorMinor = denominator,
                 changeBasisPoints = bp,
                 missingClose = false,
                 missingRate = missingRate,
@@ -235,8 +247,9 @@ object DailyInvestmentReturnCalculator {
         name = inst.name,
         symbol = inst.symbol,
         currency = inst.currency,
-        dailyPnlMinor = null,
-        basePnlMinor = null,
+        nativePnlMinor = null,
+        convertedPnlMinor = null,
+        denominatorMinor = null,
         changeBasisPoints = null,
         missingClose = true,
         missingRate = false,

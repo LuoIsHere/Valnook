@@ -18,6 +18,7 @@
     <string name="calendar_returns_scope">仅计自动更新标的</string>
     <string name="calendar_close_missing">缺少收盘价，暂未计入</string>
     <string name="calendar_rate_missing">缺少汇率，暂未计入</string>
+    <string name="calendar_return_in_base">≈ %1$s</string>
     <string name="calendar_section_credit">信用卡</string>
     <string name="calendar_credit_statement">出账日</string>
     <string name="calendar_credit_due">还款日</string>
@@ -39,6 +40,7 @@
         <item quantity="other">当日记账：%1$d 笔</item>
     </plurals>
     <string name="calendar_bills_amounts">支出 %1$s · 收入 %2$s</string>
+    <string name="calendar_bills_incomplete">部分金额缺少汇率，暂未计入</string>
     <string name="calendar_empty_day">当日无记录或日程</string>
     <string name="calendar_load_failed">日历数据加载失败。</string>
     <string name="calendar_today_tag">今天</string>

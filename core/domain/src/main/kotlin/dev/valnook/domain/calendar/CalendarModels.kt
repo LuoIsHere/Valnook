@@ -1,5 +1,7 @@
 package dev.valnook.domain.calendar
 
+import dev.valnook.domain.model.AccountIcon
+import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.GainLossColorScheme
 
@@ -18,8 +20,12 @@ data class CalendarInstrumentReturn(
     val name: String,
     val symbol: String,
     val currency: Currency,
-    val dailyPnlMinor: Long?,
-    val basePnlMinor: Long?,
+    /** Daily P&L in [currency] whenever closing prices exist, even when FX conversion is unavailable. */
+    val nativePnlMinor: Long?,
+    /** Daily P&L converted to the day's base currency; equals [nativePnlMinor] when same currency. */
+    val convertedPnlMinor: Long?,
+    /** Return-rate denominator MV(prev) + buyCost in base (or native when no base) currency. */
+    val denominatorMinor: Long?,
     val changeBasisPoints: Int?,
     val missingClose: Boolean,
     val missingRate: Boolean,
@@ -32,6 +38,8 @@ data class CalendarDayReturn(
     val changeBasisPoints: Int?,
     val incomplete: Boolean,
     val items: List<CalendarInstrumentReturn>,
+    /** Currency of [totalPnlMinor]: [baseCurrency] if set, else the single shared native currency, else null. */
+    val summaryCurrency: Currency? = baseCurrency,
 )
 
 data class CalendarCreditEvent(
@@ -46,6 +54,7 @@ data class CalendarCreditEvent(
     val billed: Boolean = false,
     val fixedLimitMinor: Long? = null,
     val tempLimitDeltaMinor: Long? = null,
+    val accountIcon: AccountIcon = AccountIcon(),
 )
 
 data class CalendarRecurringEvent(
@@ -58,6 +67,9 @@ data class CalendarRecurringEvent(
     val status: RecurringCalendarStatus,
     val epochDay: Long,
     val recordedBillId: Long? = null,
+    val billType: BillType = BillType.EXPENSE,
+    val categoryIconKey: String = "circle-question",
+    val categoryColorKey: String = "grey",
 )
 
 data class CalendarDepositEvent(
@@ -68,6 +80,7 @@ data class CalendarDepositEvent(
     val principalMinor: Long,
     val expectedInterestMinor: Long,
     val epochDay: Long,
+    val accountIcon: AccountIcon = AccountIcon(),
 )
 
 data class CalendarBillsSummary(
@@ -84,6 +97,7 @@ data class CalendarDaySummary(
     val returnMinor: Long?,
     val returnIncomplete: Boolean,
     val dots: Set<CalendarDotKind>,
+    val returnCurrency: Currency? = null,
 )
 
 data class CalendarDayDetail(
