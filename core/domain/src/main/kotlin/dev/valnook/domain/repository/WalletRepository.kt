@@ -6,8 +6,16 @@ import kotlinx.coroutines.flow.Flow
 interface WalletRepository {
     fun observeCards(): Flow<List<WalletCard>>
     suspend fun image(key: String): WalletImage?
-    suspend fun save(id: Long?, expectedRevision: Long?, name: String, cashAccountId: Long?,
-        imageKey: String?, image: WalletImage? = null, faceStyle: WalletFaceStyle? = null): Long
+    suspend fun save(
+        id: Long?,
+        expectedRevision: Long?,
+        name: String,
+        cashAccountId: Long?,
+        imageKey: String?,
+        image: WalletImage? = null,
+        faceStyle: WalletFaceStyle? = null,
+        accountId: Long? = null,
+    ): Long
     suspend fun delete(id: Long, expectedRevision: Long)
     suspend fun reorder(expected: List<Long>, ordered: List<Long>)
     /** Newest first; carries no image bytes, which [image] loads on demand. */

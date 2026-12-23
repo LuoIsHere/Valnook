@@ -441,20 +441,7 @@ internal class ArchiveReader(
                     cursor.getLong(6) < 0) invalid()
             }
         }
-        sql.query("SELECT face_style,image_key FROM wallet_cards WHERE face_style IS NOT NULL").use { cursor ->
-            while(cursor.moveToNext()) {
-                if (!cursor.isNull(1) || runCatching { dev.valnook.domain.model.WalletFaceStyle.decode(cursor.getString(0)) }.isFailure) invalid()
-            }
-        }
-        sql.query("SELECT name,display_order,revision,binding_lost,bound_cash_account_id FROM wallet_cards").use { cursor ->
-            val orders = mutableSetOf<Long>()
-            while (cursor.moveToNext()) {
-                val name = cursor.getString(0)
-                if (runCatching { dev.valnook.domain.model.WalletRules.name(name) }.getOrNull() != name ||
-                    cursor.getLong(1) < 0 || !orders.add(cursor.getLong(1)) || cursor.getLong(2) < 1 ||
-                    (cursor.getInt(3) == 1 && !cursor.isNull(4))) invalid()
-            }
-        }
+        validateWalletCards(sql::query)
         sql.query("SELECT id,data FROM account_icon_images").use { cursor ->
             while (cursor.moveToNext()) {
                 if (!dev.valnook.data.transaction.AccountIconImages.valid(cursor.getString(0), cursor.getBlob(1))) invalid()
@@ -518,6 +505,28 @@ internal class ArchiveReader(
         if (declaredCash != actualCash) summaryMismatch()
         val state = db.statistics().state()
         if (state != null && state.rule_version !in BackupContract.RESTORABLE_HISTORICAL_VALUATION_RULES) incompatible()
+    }
+
+    private fun validateWalletCards(query: (String) -> android.database.Cursor) {
+        query("SELECT face_style,image_key FROM wallet_cards WHERE face_style IS NOT NULL").use { cursor ->
+            while (cursor.moveToNext()) {
+                val decoded = runCatching { dev.valnook.domain.model.WalletFaceStyle.decode(cursor.getString(0)) }
+                if (!cursor.isNull(1) || decoded.isFailure) invalid()
+            }
+        }
+        val sqlText = "SELECT name,display_order,revision,binding_lost,bound_cash_account_id,bound_account_id FROM wallet_cards"
+        query(sqlText).use { cursor ->
+            val orders = mutableSetOf<Long>()
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(0)
+                val hasCash = !cursor.isNull(4)
+                val hasAccount = !cursor.isNull(5)
+                if (runCatching { dev.valnook.domain.model.WalletRules.name(name) }.getOrNull() != name ||
+                    cursor.getLong(1) < 0 || !orders.add(cursor.getLong(1)) || cursor.getLong(2) < 1 ||
+                    (hasCash && hasAccount) ||
+                    (cursor.getInt(3) == 1 && (hasCash || hasAccount))) invalid()
+            }
+        }
     }
 
     /** The default group must exist with its reserved empty name, and every account must belong to a stored group. */

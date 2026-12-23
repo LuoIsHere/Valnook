@@ -24,6 +24,16 @@ interface PagedCashRepository {
     fun observeBalanceBefore(cashAccountId: Long, timeMs: Long): Flow<Long?> = kotlinx.coroutines.flow.flowOf(null)
     fun observeRevision(accountId: Long, currencyCode: String): Flow<Long>
     suspend fun page(accountId: Long, currencyCode: String, cursor: LedgerCursor?, size: Int): List<CashEntry>
+    /** Earliest and latest active cash entry timestamps across all sub-accounts of [accountId]. */
+    fun observeAccountMonthBounds(accountId: Long): Flow<LedgerBounds> = kotlinx.coroutines.flow.flowOf(LedgerBounds(null, null))
+
+    /** Changes whenever any sub-account, cash entry, or linked bill under [accountId] changes. */
+    fun observeAccountRevision(accountId: Long): Flow<Long> = kotlinx.coroutines.flow.flowOf(0L)
+
+    /** Newest first across all sub-accounts of [accountId] within [month], with per-sub-account balance after each row. */
+    suspend fun accountMonthPage(accountId: Long, month: LedgerMonth, cursor: LedgerCursor?, size: Int): List<CashEntry> =
+        emptyList()
+
     fun observeCashAccountRevision(cashAccountId: Long): Flow<Long>
     suspend fun cashAccountPage(cashAccountId: Long, cursor: LedgerCursor?, size: Int): List<CashEntry>
 }

@@ -97,7 +97,9 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
         deletions.deleteAccountPositions(id)
         deletions.deleteAccountCreditProfiles(id)
         deletions.deleteSubAccountDemoLabelsOf(id)
-        db.cash().accountIds(id).forEach { db.wallet().unbind(it, clock.millis()) }
+        val unbindNow = clock.millis()
+        db.cash().accountIds(id).forEach { db.wallet().unbind(it, unbindNow) }
+        db.wallet().unbindAccount(id, unbindNow)
         deletions.deleteSubAccountsOf(id)
         deletions.deleteAccountDemoLabels(id)
         deletions.deleteAccount(id)

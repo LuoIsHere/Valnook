@@ -55,6 +55,7 @@ internal object BackupContract {
     const val LEDGER_TIME_ZONE_SINCE = 23
     const val RECURRING_BILLS_SINCE = 24
     const val CALENDAR_AND_TEMP_LIMIT_SINCE = 25
+    const val WALLET_PARENT_ACCOUNT_SINCE = 26
     // 3: rate rows carry their source (automatic or manual) and data date.
     // 4: a sheet of bills.
     // 5: the bills sheet ends with each bill's tags.
@@ -86,7 +87,16 @@ internal object BackupContract {
     // an encrypted archive (see encryptedOnlyPaths); a plain archive, the workbook and the web admin never hold them.
     val tables = listOf(
         PortableTable("data/wallet_card_images.jsonl", "wallet_card_images", listOf(text("id"), PortableColumn("data", PortableKind.BLOB), long("width"), long("height"), long("tint"), text("label"), long("added_at_ms")), "id"),
-        PortableTable("data/wallet_cards.jsonl", "wallet_cards", listOf(long("id"), text("name"), text("image_key", true), long("bound_cash_account_id", true), long("display_order"), long("created_at_ms"), long("updated_at_ms"), long("revision"), bool("binding_lost"), text("face_style", true)), "display_order,id"),
+        PortableTable(
+            "data/wallet_cards.jsonl",
+            "wallet_cards",
+            listOf(
+                long("id"), text("name"), text("image_key", true), long("bound_cash_account_id", true),
+                long("display_order"), long("created_at_ms"), long("updated_at_ms"), long("revision"),
+                bool("binding_lost"), text("face_style", true), long("bound_account_id", true),
+            ),
+            "display_order,id",
+        ),
         PortableTable("data/account_icon_images.jsonl", "account_icon_images", listOf(
             text("id"), PortableColumn("data", PortableKind.BLOB)), "id"),
         PortableTable("data/account_groups.jsonl", "account_groups", listOf(
@@ -283,7 +293,8 @@ internal object BackupContract {
         // Older archives restore with the AI tagging bills switched off, the column's default.
         "auto_tag" to 22,
         "recurring_id" to 24, "recurring_index" to 24,
-        "temp_limit_delta_minor" to 25, "temp_limit_end_epoch_day" to 25
+        "temp_limit_delta_minor" to 25, "temp_limit_end_epoch_day" to 25,
+        "bound_account_id" to WALLET_PARENT_ACCOUNT_SINCE
     )
 
     /**

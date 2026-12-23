@@ -1202,8 +1202,8 @@ class MigrationTest {
     @Test fun released_installs_reach_the_current_schema_with_manual_rates_unchanged(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val chains = mapOf(
-            17 to arrayOf(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39),
-            18 to arrayOf(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39))
+            17 to arrayOf(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40),
+            18 to arrayOf(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40))
         chains.forEach { (version, migrations) ->
             val name = "migration-fx-v$version-${UUID.randomUUID()}.db"
             try {
@@ -1297,6 +1297,29 @@ class MigrationTest {
                     assertEquals(500000L, it.getLong(0))
                     assertTrue(it.isNull(1))
                     assertTrue(it.isNull(2))
+                }
+                close()
+            }
+        } finally { context.deleteDatabase(name) }
+    }
+
+    @Test fun v39_to_v40_adds_nullable_wallet_bound_account_id(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val name = "migration-wallet-parent-${UUID.randomUUID()}.db"
+        try {
+            helper.createDatabase(name, 39).apply {
+                execSQL("INSERT INTO currencies VALUES ('CNY',2)")
+                execSQL("INSERT INTO savings_accounts(id,name,note,created_at_ms,updated_at_ms) VALUES (1,'Bank','',1,1)")
+                execSQL("INSERT INTO cash_accounts(id,savings_account_id,currency_code,balance_minor,revision,updated_at_ms) VALUES (1,1,'CNY',0,1,1)")
+                execSQL("INSERT INTO wallet_cards(id,name,image_key,bound_cash_account_id,display_order,created_at_ms,updated_at_ms,revision,binding_lost) VALUES (1,'Card',NULL,1,0,1,1,1,0)")
+                close()
+            }
+            helper.runMigrationsAndValidate(name, 40, true, MIGRATION_39_40).apply {
+                query("SELECT bound_cash_account_id, bound_account_id, binding_lost FROM wallet_cards WHERE id=1").use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(1L, it.getLong(0))
+                    assertTrue(it.isNull(1))
+                    assertEquals(0, it.getInt(2))
                 }
                 close()
             }

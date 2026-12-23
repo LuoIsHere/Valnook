@@ -215,4 +215,66 @@ class WalletDataTest {
         assertTrue(repository.cashAccountMonthPage(cash.id,LedgerMonth(YearMonth.of(2024,1),month.zone),null,50).isEmpty())
         assertEquals(month.startMs,repository.observeMonthBounds(cash.id).first().firstMs)
     }
+
+    @Test fun parent_account_binding_enforces_mutual_exclusion_and_tracks_deletion() = runBlocking {
+        val account = commands.testAccount("Main Bank")
+        commands.execute(SetCashBalance(testOperationId(), account, "CNY", 1000, null))
+        val cash = RoomOverview(db).snapshot().cash.single()
+        val cardId = wallet.save(null, null, "Bank Card", cashAccountId = null, imageKey = null, accountId = account)
+        assertEquals(account, wallet.observeCards().first().single().boundAccountId)
+        assertNull(wallet.observeCards().first().single().boundCashAccountId)
+
+        var rejected = false
+        try {
+            wallet.save(cardId, 1, "Bank Card", cashAccountId = cash.id, imageKey = null, accountId = account)
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+
+        val preview = commands.previewAccountDeletion(account)
+        commands.execute(DeleteAccount(testOperationId(), account, preview.revision, DeletionConfirmation(preview.ticket, preview.code)))
+        val after = wallet.observeCards().first().single()
+        assertNull(after.boundAccountId)
+        assertNull(after.boundCashAccountId)
+        assertTrue(after.bindingLost)
+    }
+
+    @Test fun account_month_page_computes_per_subaccount_balance_independently() = runBlocking {
+        val account = commands.testAccount("Multi")
+        commands.execute(SetCashBalance(testOperationId(), account, "CNY", 1000, null))
+        commands.execute(SetCashBalance(testOperationId(), account, "USD", 500, null))
+        val cashRows = RoomOverview(db).snapshot().cash
+        val cnyCash = cashRows.first { it.currency.code == "CNY" }
+        val usdCash = cashRows.first { it.currency.code == "USD" }
+        val month = LedgerMonth(YearMonth.of(2025, 3), ZoneId.of("Asia/Hong_Kong"))
+        val template = db.cash().cashAccountMonthPage(cnyCash.id, 0, Long.MAX_VALUE, null, null, 1).single().entry
+        db.withTransaction {
+            suspend fun insertEntry(tag: String, cashId: Long, currency: String, delta: Long, time: Long) {
+                val op = "acct-page-$tag"
+                db.openHelper.writableDatabase.execSQL(
+                    "INSERT INTO operations SELECT ?,kind,request_fingerprint,result_kind,result_id,created_at_ms FROM operations WHERE operation_id=?",
+                    arrayOf(op, template.original_operation_id),
+                )
+                db.ledger().insert_entry(
+                    template.copy(id = 0, original_operation_id = op, cash_account_id = cashId,
+                        currency_code = currency, delta_minor = delta, occurred_at_ms = time, source_id = null),
+                )
+            }
+            insertEntry("cny1", cnyCash.id, "CNY", 200, month.startMs + 10)
+            insertEntry("usd1", usdCash.id, "USD", 100, month.startMs + 20)
+            insertEntry("cny2", cnyCash.id, "CNY", 300, month.startMs + 30)
+        }
+        val repo = RoomCash(db.cash())
+        val firstPage = repo.accountMonthPage(account, month, null, 2)
+        val secondPage = repo.accountMonthPage(account, month, firstPage.last().let { LedgerCursor(it.occurred_at_ms, it.id) }, 10)
+        val all = firstPage + secondPage
+        assertEquals(3, all.size)
+        val cnyLatest = all.first { it.cashAccountId == cnyCash.id }
+        val cnyOlder = all.last { it.cashAccountId == cnyCash.id }
+        val usdLatest = all.first { it.cashAccountId == usdCash.id }
+        assertEquals(1000L, cnyLatest.balanceAfterMinor)
+        assertEquals(700L, cnyOlder.balanceAfterMinor)
+        assertEquals(500L, usdLatest.balanceAfterMinor)
+    }
 }

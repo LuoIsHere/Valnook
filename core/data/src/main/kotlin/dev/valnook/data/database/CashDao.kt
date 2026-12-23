@@ -28,6 +28,55 @@ interface CashDao {
     @Query("SELECT MIN(occurred_at_ms) AS firstMs,MAX(occurred_at_ms) AS lastMs FROM cash_entries WHERE cash_account_id=:id AND is_deleted=0")
     fun monthBounds(id: Long): Flow<dev.valnook.domain.repository.LedgerBounds>
 
+    @Query(
+        "SELECT MIN(occurred_at_ms) AS firstMs,MAX(occurred_at_ms) AS lastMs " +
+            "FROM cash_entries WHERE savings_account_id=:accountId AND is_deleted=0",
+    )
+    fun accountMonthBounds(accountId: Long): Flow<dev.valnook.domain.repository.LedgerBounds>
+
+    /** Changes whenever any sub-account, cash entry, or linked bill under [accountId] changes. */
+    @Query("""SELECT COALESCE((SELECT SUM(revision) FROM cash_accounts WHERE savings_account_id=:accountId),0)
+        +COALESCE((SELECT COUNT(*)*1000003+SUM(revision)+MAX(id)*31 FROM cash_entries WHERE savings_account_id=:accountId),0)
+        +COALESCE((SELECT SUM(b.revision) FROM cash_entries e JOIN bill_entries b ON b.id=e.source_id
+            WHERE e.savings_account_id=:accountId AND e.source_kind IN ('BILL','BILL_TRANSFER_IN')),0)""")
+    fun accountRevision(accountId: Long): Flow<Long>
+
+    /**
+     * Newest first across all sub-accounts of [accountId] within [startMs, endMs).
+     * balance_after_minor is computed strictly per cash_account_id using PARTITION BY so multi-currency
+     * sub-accounts never mix balances.
+     */
+    @Query("""SELECT p.*,(SELECT c2.balance_minor FROM cash_accounts c2 WHERE c2.id=p.cash_account_id)
+        -COALESCE((SELECT SUM(n.delta_minor) FROM cash_entries n WHERE n.cash_account_id=p.cash_account_id AND n.is_deleted=0
+            AND (CASE WHEN :time IS NULL THEN n.occurred_at_ms>=:endMs
+                ELSE n.occurred_at_ms>:time OR (n.occurred_at_ms=:time AND n.id>=:id) END)),0)
+        -COALESCE(SUM(p.delta_minor) OVER (PARTITION BY p.cash_account_id ORDER BY p.occurred_at_ms DESC,p.id DESC
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS balance_after_minor
+        FROM (SELECT e.*,t.investment_id,c.name AS cash_account_name,
+            b.type AS bill_type,b.note AS bill_note,b.transfer_kind AS bill_transfer_kind,b.counterparty AS bill_counterparty,
+            bc.builtin_key AS bill_category_key,bc.custom_name AS bill_category_name,
+            bs.builtin_key AS bill_sub_key,bs.custom_name AS bill_sub_name,
+            fa.name AS bill_from_account,fc.name AS bill_from_cash,ta.name AS bill_to_account,tc.name AS bill_to_cash,
+            pb.note AS bill_parent_note,$TRADE_COLUMNS
+        FROM cash_entries e
+        JOIN cash_accounts c ON c.id=e.cash_account_id
+        LEFT JOIN investment_trades t ON e.source_kind IN ('TRADE','DIVIDEND') AND t.id=e.source_id
+        $TRADE_INSTRUMENT
+        LEFT JOIN bill_entries b ON e.source_kind IN ('BILL','BILL_TRANSFER_IN') AND b.id=e.source_id
+        LEFT JOIN bill_entries pb ON pb.id=b.parent_id
+        LEFT JOIN bill_categories bc ON bc.id=b.category_id
+        LEFT JOIN bill_categories bs ON bs.id=b.sub_category_id
+        LEFT JOIN cash_accounts fc ON fc.id=b.cash_account_id
+        LEFT JOIN savings_accounts fa ON fa.id=fc.savings_account_id
+        LEFT JOIN cash_accounts tc ON tc.id=b.to_cash_account_id
+        LEFT JOIN savings_accounts ta ON ta.id=tc.savings_account_id
+        WHERE e.savings_account_id=:accountId AND e.is_deleted=0
+        AND e.occurred_at_ms>=:startMs AND e.occurred_at_ms<:endMs
+        AND (:time IS NULL OR e.occurred_at_ms<:time OR (e.occurred_at_ms=:time AND e.id<:id))
+        ORDER BY e.occurred_at_ms DESC,e.id DESC LIMIT :size) p
+        ORDER BY p.occurred_at_ms DESC,p.id DESC""")
+    suspend fun accountMonthPage(accountId: Long, startMs: Long, endMs: Long, time: Long?, id: Long?, size: Int): List<CashEntryWithBalance>
+
     @Query("SELECT COALESCE(SUM(revision),0) FROM cash_accounts WHERE savings_account_id=:accountId AND currency_code=:code")
     fun ledgerRevision(accountId: Long, code: String): Flow<Long>
 

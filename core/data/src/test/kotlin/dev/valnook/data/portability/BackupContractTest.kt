@@ -150,10 +150,11 @@ class BackupContractTest {
     }
 
     @Test fun bill_tags_back_up_from_version_twenty_two_around_the_bills() {
-        assertEquals(25, BackupContract.DATA_SCHEMA_VERSION)
+        assertEquals(26, BackupContract.DATA_SCHEMA_VERSION)
         assertEquals(23, BackupContract.LEDGER_TIME_ZONE_SINCE)
         assertEquals(24, BackupContract.RECURRING_BILLS_SINCE)
         assertEquals(25, BackupContract.CALENDAR_AND_TEMP_LIMIT_SINCE)
+        assertEquals(26, BackupContract.WALLET_PARENT_ACCOUNT_SINCE)
         assertTrue("bill-tags-v1" in BackupContract.requiredFeatures)
         assertTrue("recurring-bills-v1" in BackupContract.requiredFeatures)
         assertEquals(BackupContract.payloadPathsFor(21) + setOf("data/bill_tags.jsonl", "data/bill_tag_links.jsonl"),
@@ -246,6 +247,15 @@ class BackupContractTest {
         listOf("cloud_backup_state", "cloud_backup_attempts", "cloud_backup_index").forEach {
             org.junit.Assert.assertFalse(it, it in tables)
         }
+    }
+
+    @Test fun wallet_cards_carry_bound_account_id_from_version_twenty_six() {
+        assertEquals(BackupContract.payloadPathsFor(25), BackupContract.payloadPathsFor(26))
+        assertFalse("bound_account_id" in columns(25, "wallet_cards"))
+        val col = BackupContract.tablesFor(26).single { it.table == "wallet_cards" }.columns
+            .single { it.name == "bound_account_id" }
+        assertEquals(PortableKind.LONG, col.kind)
+        assertTrue(col.nullable)
     }
 
     @Test fun unknown_versions_have_no_tables() {

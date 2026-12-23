@@ -58,6 +58,16 @@ class RoomCash(private val dao:CashDao):CashRepository, PagedCashRepository {
     override fun observeRevision(accountId:Long,currencyCode:String)=dao.ledgerRevision(accountId,currencyCode)
     override suspend fun page(accountId:Long,currencyCode:String,cursor:LedgerCursor?,size:Int)=
         dao.ledgerPage(accountId,currencyCode,cursor?.time,cursor?.id,size.coerceIn(1,100)).map{it.to_model()}
+    override fun observeAccountMonthBounds(accountId: Long) = dao.accountMonthBounds(accountId)
+    override fun observeAccountRevision(accountId: Long) = dao.accountRevision(accountId)
+    override suspend fun accountMonthPage(
+        accountId: Long,
+        month: dev.valnook.domain.repository.LedgerMonth,
+        cursor: LedgerCursor?,
+        size: Int,
+    ) = dao.accountMonthPage(
+        accountId, month.period.startMs, month.period.endMs, cursor?.time, cursor?.id, size.coerceIn(1, 100),
+    ).map { it.to_model() }
     override fun observeCashAccountRevision(cashAccountId:Long)=dao.cashAccountRevision(cashAccountId)
     override suspend fun cashAccountPage(cashAccountId:Long,cursor:LedgerCursor?,size:Int)=
         dao.cashAccountLedgerPage(cashAccountId,cursor?.time,cursor?.id,size.coerceIn(1,100)).map{it.to_model()}

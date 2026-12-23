@@ -274,8 +274,10 @@ internal class SessionWallet(
     override fun observeCards() = delegate.observeCards()
     override suspend fun image(key: String) = delegate.image(key)
     override suspend fun save(id: Long?, expectedRevision: Long?, name: String, cashAccountId: Long?, imageKey: String?,
-        image: WalletImage?, faceStyle: WalletFaceStyle?) =
-        gate.mobileWrite(sessionId) { delegate.save(id, expectedRevision, name, cashAccountId, imageKey, image, faceStyle) }
+        image: WalletImage?, faceStyle: WalletFaceStyle?, accountId: Long?) =
+        gate.mobileWrite(sessionId) {
+            delegate.save(id, expectedRevision, name, cashAccountId, imageKey, image, faceStyle, accountId)
+        }
     override suspend fun delete(id: Long, expectedRevision: Long) = gate.mobileWrite(sessionId) {
         delegate.delete(id, expectedRevision)
         runCatching { cleanup() }

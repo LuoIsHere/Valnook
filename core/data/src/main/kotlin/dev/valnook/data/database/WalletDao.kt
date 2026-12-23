@@ -15,12 +15,14 @@ data class WalletFaceRow(val id: String, val label: String, val width: Int, val 
 
 @Entity(tableName = "wallet_cards", foreignKeys = [
     ForeignKey(entity = WalletImageEntity::class, parentColumns = ["id"], childColumns = ["image_key"], onDelete = ForeignKey.RESTRICT),
-    ForeignKey(entity = CashEntity::class, parentColumns = ["id"], childColumns = ["bound_cash_account_id"], onDelete = ForeignKey.SET_NULL)
-], indices = [Index("image_key"), Index("bound_cash_account_id"), Index(value = ["display_order", "id"])])
+    ForeignKey(entity = CashEntity::class, parentColumns = ["id"], childColumns = ["bound_cash_account_id"], onDelete = ForeignKey.SET_NULL),
+    ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["bound_account_id"], onDelete = ForeignKey.SET_NULL)
+], indices = [Index("image_key"), Index("bound_cash_account_id"), Index("bound_account_id"), Index(value = ["display_order", "id"])])
 data class WalletCardEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String,
     val image_key: String?, val bound_cash_account_id: Long?, val display_order: Long,
     val created_at_ms: Long, val updated_at_ms: Long, val revision: Long, val binding_lost: Boolean = false,
-    @ColumnInfo(defaultValue = "NULL") val face_style: String? = null)
+    @ColumnInfo(defaultValue = "NULL") val face_style: String? = null,
+    @ColumnInfo(defaultValue = "NULL") val bound_account_id: Long? = null)
 
 @Dao
 interface WalletDao {
@@ -42,4 +44,6 @@ interface WalletDao {
     @Query("UPDATE wallet_cards SET display_order=:position WHERE id=:id") suspend fun position(id: Long, position: Long)
     @Query("UPDATE wallet_cards SET bound_cash_account_id=NULL,binding_lost=1,revision=revision+1,updated_at_ms=:now WHERE bound_cash_account_id=:id")
     suspend fun unbind(id: Long, now: Long)
+    @Query("UPDATE wallet_cards SET bound_account_id=NULL,binding_lost=1,revision=revision+1,updated_at_ms=:now WHERE bound_account_id=:id")
+    suspend fun unbindAccount(id: Long, now: Long)
 }
