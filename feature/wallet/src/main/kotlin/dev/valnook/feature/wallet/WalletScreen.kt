@@ -69,7 +69,9 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
 @Composable fun WalletScreen(vm:WalletViewModel,onToolbar:(WalletToolbar?)->Unit,
     onEntry:(Long,Long,Long)->Unit,onBalance:(Long,Long)->Unit,cashSlots:WalletCashSlots,
     overviewScroll:LazyListState=rememberLazyListState(),overviewBottomSpace:Dp=LocalPageBottomSpace.current,
-    imageCache:WalletImageCache?=null,onResolveCardBacks:(()->Unit)?=null) {
+    imageCache:WalletImageCache?=null,onResolveCardBacks:(()->Unit)?=null,
+    onOpenAccount:(Long)->Unit={},onOpenCash:(Long,Long)->Unit={_,_->},
+    onOpenDeposits:(Long)->Unit={},onOpenInvestments:(Long)->Unit={}) {
     val cards by vm.cards.collectAsStateWithLifecycle()
     val failed by vm.failed.collectAsStateWithLifecycle()
     val visit by vm.visit.collectAsStateWithLifecycle()
@@ -259,7 +261,10 @@ data class WalletToolbar(val title:String,val detail:Boolean,val back:()->Unit,v
             }
             current?.let { card ->
                 holder.SaveableStateProvider("${card.id}:$visit") {
-                    WalletDetail(vm,card,cache,cashSlots,onEntry,onBalance,{vm.edit(card)},
+                    WalletDetail(vm,card,cache,cashSlots,onEntry,onBalance,
+                        onOpenAccount=onOpenAccount,onOpenCash=onOpenCash,
+                        onOpenDeposits=onOpenDeposits,onOpenInvestments=onOpenInvestments,
+                        edit={vm.edit(card)},
                         {collapsedTitle=it},{detailScrolled=it},Modifier.sharedElementWithCallerManagedVisibility(
                             rememberSharedContentState("${vm.sessionId}:${card.id}"),visible=!returning,
                             zIndexInOverlay=(cards.orEmpty().lastIndex-cards.orEmpty().indexOfFirst{it.id==card.id}).toFloat(),

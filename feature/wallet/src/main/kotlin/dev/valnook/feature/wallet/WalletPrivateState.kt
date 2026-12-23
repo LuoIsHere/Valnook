@@ -138,15 +138,7 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
         WalletAuthentication.FAILED, null -> throw WalletPrivateException(WalletPrivateProblem.AUTHENTICATION_REQUIRED)
     }
 
-    private fun noticeFor(failure: Exception): WalletPrivateNotice = when {
-        failure is DomainException && failure.code == ErrorCode.STALE_RECORD -> WalletPrivateNotice.CHANGED_ELSEWHERE
-        failure !is WalletPrivateException -> WalletPrivateNotice.UNAVAILABLE
-        else -> when (failure.problem) {
-            WalletPrivateProblem.AUTHENTICATION_REQUIRED -> WalletPrivateNotice.NOT_CONFIRMED
-            WalletPrivateProblem.NO_SCREEN_LOCK -> WalletPrivateNotice.NO_SCREEN_LOCK
-            WalletPrivateProblem.KEY_INVALIDATED -> WalletPrivateNotice.KEY_INVALIDATED
-        }
-    }
+    private fun noticeFor(failure: Exception): WalletPrivateNotice = noticeForWalletPrivate(failure)
 
     private suspend fun turn(target: Float, spec: AnimationSpec<Float>) {
         if (reduced) angle.snapTo(target) else angle.animateTo(target, spec)
@@ -225,5 +217,16 @@ internal class WalletPrivateState(private val cardId: Long?, private val reposit
         ++ticket; job?.cancel(); content = null; draft = null; warning = false; discard = false
         loading = false; saving = false; notice = null; desiredBack = false; needsScreenLock = false
         scope.launch(start = CoroutineStart.UNDISPATCHED) { angle.snapTo(0f) }
+    }
+}
+
+/** Maps a private-details failure to its user-facing notice. */
+internal fun noticeForWalletPrivate(failure: Throwable): WalletPrivateNotice = when {
+    failure is DomainException && failure.code == ErrorCode.STALE_RECORD -> WalletPrivateNotice.CHANGED_ELSEWHERE
+    failure !is WalletPrivateException -> WalletPrivateNotice.UNAVAILABLE
+    else -> when (failure.problem) {
+        WalletPrivateProblem.AUTHENTICATION_REQUIRED -> WalletPrivateNotice.NOT_CONFIRMED
+        WalletPrivateProblem.NO_SCREEN_LOCK -> WalletPrivateNotice.NO_SCREEN_LOCK
+        WalletPrivateProblem.KEY_INVALIDATED -> WalletPrivateNotice.KEY_INVALIDATED
     }
 }

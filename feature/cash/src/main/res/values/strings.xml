@@ -34,6 +34,15 @@
     <string name="cash_limit_ratio_label">Limit ratio</string>
     <string name="cash_limit_shared_label">Shared limit</string>
     <string name="cash_balance_after">Balance after %1$s</string>
+    <string name="cash_balance_compact">Balance %1$s</string>
+    <string name="cash_sub_accounts_title">Sub-accounts</string>
+    <string name="cash_view_account_details">View account details</string>
+    <string name="cash_parent_net_worth">Net worth</string>
+    <string name="cash_parent_available_cash">Available cash</string>
+    <string name="cash_parent_deposits">Deposits</string>
+    <string name="cash_parent_investments">Investments</string>
+    <string name="cash_parent_no_base_currency">Set a base currency to see totals</string>
+    <string name="cash_parent_missing_rate">Incomplete (missing FX rate)</string>
     <string name="cash_month_empty">No balance changes this month</string>
     <string name="cash_limit_used">Used</string>
     <string name="cash_limit_available">Available</string>

@@ -40,6 +40,9 @@ interface WalletPrivateRepository {
     suspend fun save(cardId: Long, content: WalletPrivateContent): WalletPrivateContent
     suspend fun warningDismissed(): Boolean
     suspend fun dismissWarning()
+    suspend fun addCardBackTipDismissed(): Boolean = true
+    suspend fun dismissAddCardBackTip() {}
+    suspend fun hasScreenLock(): Boolean = true
 }
 
 /** Why private details could not be read or saved; the wallet explains each one differently. */

@@ -59,7 +59,69 @@ private fun Context.activity(): Activity? = when(this) {
     }
 }
 
-private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn)
+internal val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn)
+
+@Composable internal fun WalletPrivateWarningDialog(
+    onCancel: () -> Unit,
+    onConfirm: (Boolean) -> Unit,
+) {
+    dev.valnook.designsystem.PolicyNoticeDialog(
+        stringResource(R.string.wallet_private_card_details),
+        listOf(
+            R.string.wallet_card_numbers_cardholder_names_expiry,
+            R.string.wallet_details_entered_here_are_encrypted,
+            R.string.wallet_uninstalling_clearing_app_data_successfully,
+            R.string.wallet_copying_field_places_system_clipboard,
+        ).map { stringResource(it) },
+        stringResource(R.string.wallet_fullest_extent_permitted_by_applicable),
+        stringResource(R.string.wallet_cancel),
+        stringResource(R.string.wallet_don_t_show_again),
+        stringResource(R.string.wallet_ok),
+        onCancel,
+        onConfirm,
+        dev.valnook.designsystem.PolicyNoticeTags(
+            "wallet-private-warning",
+            skip = "wallet-private-warning-skip",
+            confirm = "wallet-private-warning-confirm",
+        ),
+        properties = PrivateDialogProperties,
+    )
+}
+
+@Composable internal fun WalletPrivateNoticeDialog(
+    shown: WalletPrivateNotice,
+    onDismiss: () -> Unit,
+    onResolve: (() -> Unit)? = null,
+) {
+    AnimatedGlassDialog(true, onDismiss, properties = PrivateDialogProperties) {
+        val context = LocalContext.current
+        DialogCard(stringResource(R.string.wallet_private_details_unavailable), buttons = {
+            TextButton(onDismiss, Modifier.testTag("wallet-private-notice-ok")) {
+                Text(stringResource(R.string.wallet_ok_2))
+            }
+            if (shown == WalletPrivateNotice.NO_SCREEN_LOCK) TextButton({
+                onDismiss()
+                runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+            }, Modifier.testTag("wallet-private-notice-settings")) {
+                Text(stringResource(R.string.wallet_private_open_settings))
+            }
+            if (shown == WalletPrivateNotice.KEY_INVALIDATED && onResolve != null) TextButton({
+                onDismiss()
+                onResolve()
+            }, Modifier.testTag("wallet-private-notice-resolve")) {
+                Text(stringResource(R.string.wallet_private_resolve))
+            }
+        }) {
+            Text(stringResource(when (shown) {
+                WalletPrivateNotice.UNAVAILABLE -> R.string.wallet_could_not_securely_read_save
+                WalletPrivateNotice.NOT_CONFIRMED -> R.string.wallet_private_not_confirmed
+                WalletPrivateNotice.NO_SCREEN_LOCK -> R.string.wallet_private_needs_screen_lock
+                WalletPrivateNotice.KEY_INVALIDATED -> R.string.wallet_private_key_invalidated
+                WalletPrivateNotice.CHANGED_ELSEWHERE -> R.string.wallet_private_changed_elsewhere
+            }), Modifier.testTag("wallet-private-notice-${shown.name.lowercase()}"))
+        }
+    }
+}
 
 /** [onResolve] opens where card backs that can never be read again are brought back or cleared; null hides it. */
 @Composable internal fun WalletPrivateDialogs(state:WalletPrivateState,onResolve:(()->Unit)?=null) {
@@ -69,14 +131,7 @@ private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPoli
     // with the card details it includes. Both disclaimers are bold in both languages and must match the sentences
     // PrivacyPolicyScreen bolds; "don't show again" only affects this device.
     if(state.warning) {
-        dev.valnook.designsystem.PolicyNoticeDialog(stringResource(R.string.wallet_private_card_details),
-            listOf(R.string.wallet_card_numbers_cardholder_names_expiry, R.string.wallet_details_entered_here_are_encrypted,
-                R.string.wallet_uninstalling_clearing_app_data_successfully, R.string.wallet_copying_field_places_system_clipboard)
-                .map { stringResource(it) },
-            stringResource(R.string.wallet_fullest_extent_permitted_by_applicable), stringResource(R.string.wallet_cancel),
-            stringResource(R.string.wallet_don_t_show_again), stringResource(R.string.wallet_ok), state::cancelWarning,
-            state::confirmWarning, dev.valnook.designsystem.PolicyNoticeTags("wallet-private-warning", skip = "wallet-private-warning-skip",
-                confirm = "wallet-private-warning-confirm"), properties = PrivateDialogProperties)
+        WalletPrivateWarningDialog(state::cancelWarning, state::confirmWarning)
     }
     state.draft?.let { value -> PrivateEditor(state,value) }
     if(state.discard) AnimatedGlassDialog(true,{state.discard=false},properties=PrivateDialogProperties) {
@@ -85,35 +140,7 @@ private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPoli
             TextButton(state::discardEdit,Modifier.testTag("wallet-private-discard")){Text(stringResource(R.string.wallet_discard))}
         }) {}
     }
-    state.notice?.let { shown -> AnimatedGlassDialog(true,{state.notice=null},properties=PrivateDialogProperties) {
-        val context=LocalContext.current
-        DialogCard(stringResource(R.string.wallet_private_details_unavailable),buttons={
-            TextButton({state.notice=null},Modifier.testTag("wallet-private-notice-ok")){
-                Text(stringResource(R.string.wallet_ok_2))
-            }
-            if(shown==WalletPrivateNotice.NO_SCREEN_LOCK) TextButton({
-                state.notice=null
-                // Not every device has the screen lock page; then the button only closes the dialog.
-                runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
-            },Modifier.testTag("wallet-private-notice-settings")){
-                Text(stringResource(R.string.wallet_private_open_settings))
-            }
-            if(shown==WalletPrivateNotice.KEY_INVALIDATED&&onResolve!=null) TextButton({
-                state.notice=null
-                onResolve()
-            },Modifier.testTag("wallet-private-notice-resolve")){
-                Text(stringResource(R.string.wallet_private_resolve))
-            }
-        }) {
-            Text(stringResource(when(shown) {
-                WalletPrivateNotice.UNAVAILABLE -> R.string.wallet_could_not_securely_read_save
-                WalletPrivateNotice.NOT_CONFIRMED -> R.string.wallet_private_not_confirmed
-                WalletPrivateNotice.NO_SCREEN_LOCK -> R.string.wallet_private_needs_screen_lock
-                WalletPrivateNotice.KEY_INVALIDATED -> R.string.wallet_private_key_invalidated
-                WalletPrivateNotice.CHANGED_ELSEWHERE -> R.string.wallet_private_changed_elsewhere
-            }),Modifier.testTag("wallet-private-notice-${shown.name.lowercase()}"))
-        }
-    } }
+    state.notice?.let { shown -> WalletPrivateNoticeDialog(shown, { state.notice = null }, onResolve) }
 }
 
 @Composable private fun PrivateEditor(state:WalletPrivateState,value:WalletPrivateContent) {
@@ -141,27 +168,44 @@ private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPoli
         }) { Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             WalletCardBack(value,Modifier.fillMaxWidth().aspectRatio(WalletRules.ASPECT).clip(RoundedCornerShape(18.dp)))
             if(palette) PrivatePalette(value,state::updateDraft,!state.saving)
-            ValnookTextField(value.number,{text->
-                val cleaned=text.filterNot{it.isISOControl()}
-                tooLong=cleaned.codePointCount(0,cleaned.length)>38
-                if(!tooLong)state.updateDraft(value.copy(number=cleaned))
-            },label=stringResource(R.string.wallet_card_number),enabled=!state.saving,
-                error=if(tooLong)stringResource(R.string.wallet_up_38_characters)else null,
-                supporting=stringResource(R.string.wallet_up_38_characters_symbols_allowed),tag="wallet-private-number")
-            SwitchRow(stringResource(R.string.wallet_show_card_number_spacing),value.showNumberSpacing,
-                {state.updateDraft(value.copy(showNumberSpacing=it))},Modifier.testTag("wallet-private-spacing"),
-                enabled=!state.saving,contentPadding=PaddingValues(horizontal=4.dp))
-            PrivateInput(stringResource(R.string.wallet_expiry_mm_yy),value.expiry,"wallet-private-expiry",!state.saving){state.updateDraft(value.copy(expiry=it))}
-            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f)){PrivateInput("CVV1",value.cvv1,"wallet-private-cvv1",!state.saving,cvv=true){state.updateDraft(value.copy(cvv1=it))}}
-                Box(Modifier.weight(1f)){PrivateInput("CVV2",value.cvv2,"wallet-private-cvv2",!state.saving,cvv=true){state.updateDraft(value.copy(cvv2=it))}}
-            }
-            PrivateInput(stringResource(R.string.wallet_cardholder),value.holder,"wallet-private-holder",!state.saving,
-                maxCodePoints=WALLET_HOLDER_MAX){state.updateDraft(value.copy(holder=it))}
-            Text(stringResource(R.string.wallet_encrypted_device_only_excluded_from),
-                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            WalletPrivateBackFields(value, !state.saving, tooLong, { tooLong = it }, state::updateDraft)
         } }
     }
+}
+
+@Composable internal fun WalletPrivateBackFields(
+    value: WalletPrivateContent,
+    enabled: Boolean,
+    tooLong: Boolean,
+    onTooLong: (Boolean) -> Unit,
+    onChange: (WalletPrivateContent) -> Unit,
+) {
+    ValnookTextField(value.number, { text ->
+        val cleaned = text.filterNot { it.isISOControl() }
+        val over = cleaned.codePointCount(0, cleaned.length) > 38
+        onTooLong(over)
+        if (!over) onChange(value.copy(number = cleaned))
+    }, label = stringResource(R.string.wallet_card_number), enabled = enabled,
+        error = if (tooLong) stringResource(R.string.wallet_up_38_characters) else null,
+        supporting = stringResource(R.string.wallet_up_38_characters_symbols_allowed), tag = "wallet-private-number")
+    SwitchRow(stringResource(R.string.wallet_show_card_number_spacing), value.showNumberSpacing,
+        { onChange(value.copy(showNumberSpacing = it)) }, Modifier.testTag("wallet-private-spacing"),
+        enabled = enabled, contentPadding = PaddingValues(horizontal = 4.dp))
+    PrivateInput(stringResource(R.string.wallet_expiry_mm_yy), value.expiry, "wallet-private-expiry", enabled) {
+        onChange(value.copy(expiry = it))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.weight(1f)) {
+            PrivateInput("CVV1", value.cvv1, "wallet-private-cvv1", enabled, cvv = true) { onChange(value.copy(cvv1 = it)) }
+        }
+        Box(Modifier.weight(1f)) {
+            PrivateInput("CVV2", value.cvv2, "wallet-private-cvv2", enabled, cvv = true) { onChange(value.copy(cvv2 = it)) }
+        }
+    }
+    PrivateInput(stringResource(R.string.wallet_cardholder), value.holder, "wallet-private-holder", enabled,
+        maxCodePoints = WALLET_HOLDER_MAX) { onChange(value.copy(holder = it)) }
+    Text(stringResource(R.string.wallet_encrypted_device_only_excluded_from),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** [maxCodePoints] counts characters as WalletPrivateContent.validated does; other text fields keep the 16-unit limit. */
@@ -181,7 +225,7 @@ private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPoli
         },tag=tag)
 }
 
-@Composable private fun PrivatePalette(value:WalletPrivateContent,change:(WalletPrivateContent)->Unit,enabled:Boolean) {
+@Composable internal fun PrivatePalette(value:WalletPrivateContent,change:(WalletPrivateContent)->Unit,enabled:Boolean) {
     var edge by remember { mutableStateOf(false) }
     val current=if(edge)value.edgeColor else value.backColor
     var hex by remember(current,edge) { mutableStateOf("%06X".format(current and 0xffffff)) }

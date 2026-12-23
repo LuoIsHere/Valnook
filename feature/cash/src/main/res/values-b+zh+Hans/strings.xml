@@ -34,6 +34,15 @@
     <string name="cash_limit_ratio_label">折算比例</string>
     <string name="cash_limit_shared_label">共享额度</string>
     <string name="cash_balance_after">变化后余额 %1$s</string>
+    <string name="cash_balance_compact">结余 %1$s</string>
+    <string name="cash_sub_accounts_title">子账户</string>
+    <string name="cash_view_account_details">查看账户详情</string>
+    <string name="cash_parent_net_worth">净资产</string>
+    <string name="cash_parent_available_cash">可用现金</string>
+    <string name="cash_parent_deposits">定期存款</string>
+    <string name="cash_parent_investments">投资持仓</string>
+    <string name="cash_parent_no_base_currency">设置主币种后显示折算汇总</string>
+    <string name="cash_parent_missing_rate">缺少部分汇率</string>
     <string name="cash_month_empty">本月没有余额变化</string>
     <string name="cash_limit_used">已用</string>
     <string name="cash_limit_available">可用</string>

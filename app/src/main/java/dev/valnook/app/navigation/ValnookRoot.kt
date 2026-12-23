@@ -659,12 +659,20 @@ private fun SessionRoot(
                             val walletPage = @Composable {
                                 WalletScreen(pageViewModel { WalletViewModel(graph.sessionId, requireNotNull(graph.wallet),
                                     graph.overview, graph.cashPages, graph.clock, createSavedStateHandle(),walletOverview.cards,
-                                    graph.walletPrivate,graph.cash,graph.ledgerZone) }, updateWalletToolbar,
+                                    graph.walletPrivate,graph.cash,graph.ledgerZone,graph.statistics) }, updateWalletToolbar,
                                     { parent, cash, id -> open(CashEntryKey(parent,cash,id)) },
                                     { parent, cash -> open(CashBalanceEditKey(parent,cash)) },walletCashSlots,walletOverview.scroll,
                                     maxOf(systemBottom,with(density){overlayHeightPx.toDp()}),walletOverview.cache,
                                     onResolveCardBacks = if (graph.cardBacks != null && graph.encryption.available)
-                                        ({ open(EncryptionKey) }) else null)
+                                        ({ open(EncryptionKey) }) else null,
+                                    onOpenAccount = { id -> open(AccountKey(id)) },
+                                    onOpenCash = { parent, cash -> open(CashKey(parent, cash)) },
+                                    onOpenDeposits = { id ->
+                                        open(AccountKey(id, dev.valnook.feature.accounts.AccountDetailSection.DEPOSITS.name))
+                                    },
+                                    onOpenInvestments = { id ->
+                                        open(AccountKey(id, dev.valnook.feature.accounts.AccountDetailSection.INVESTMENTS.name))
+                                    })
                             }
                             entry<WalletKey> { walletPage() }
                             billEntries(graph, open, pop, toolbars.onBills, toolbars.onBillCategories, toolbars.onBillTags,

@@ -302,6 +302,9 @@ internal class SessionWalletPrivate(
         gate.mobileWrite(sessionId) { delegate.save(cardId, content) }
     override suspend fun warningDismissed() = gate.mobileWrite(sessionId) { delegate.warningDismissed() }
     override suspend fun dismissWarning() = gate.mobileWrite(sessionId) { delegate.dismissWarning() }
+    override suspend fun addCardBackTipDismissed() = gate.mobileWrite(sessionId) { delegate.addCardBackTipDismissed() }
+    override suspend fun dismissAddCardBackTip() = gate.mobileWrite(sessionId) { delegate.dismissAddCardBackTip() }
+    override suspend fun hasScreenLock() = delegate.hasScreenLock()
 }
 
 /** Account group writes from the phone in the current session. */

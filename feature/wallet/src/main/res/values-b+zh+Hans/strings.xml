@@ -136,4 +136,15 @@
     <string name="wallet_collect_card_face_link_existing">收藏卡面，或绑定已有子账户。</string>
     <string name="wallet_move_up">上移</string>
     <string name="wallet_move_down">下移</string>
+    <string name="wallet_bind_main_account">绑定主账户</string>
+    <string name="wallet_bind_sub_account">绑定子账户</string>
+    <string name="wallet_choose_main_account">选择主账户</string>
+    <string name="wallet_choose_sub_account">选择子账户</string>
+    <string name="wallet_no_subaccounts_to_link">暂无可绑定的子账户</string>
+    <string name="wallet_shared_main_account_hint">这些卡片将展示同一主账户的总览与全部记录。</string>
+    <string name="wallet_linked_any_deleted">原绑定账户已删除。</string>
+    <string name="wallet_no_linked_any">尚未绑定账户</string>
+    <string name="wallet_all_funds_activity">全部资金变动</string>
+    <string name="wallet_add_card_back_tip">点这里翻转，可填写卡背信息</string>
+    <string name="wallet_back_needs_card_name">请先翻回正面填写卡片名称。</string>
 </resources>

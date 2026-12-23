@@ -91,6 +91,7 @@ class LocalWalletPrivateRepository(
     private val preferences =
         if (persistent) context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE) else null
     private var memoryWarningDismissed = false
+    private var memoryAddCardBackTipDismissed = false
     // SECURITY: copies are already encrypted, but stay in noBackupFilesDir like the primaries.
     private val copies = if (persistent && copyKeys != null)
         WalletCopyFiles(File(context.noBackupFilesDir, copiesDirectoryName)) else null
@@ -161,6 +162,13 @@ class LocalWalletPrivateRepository(
     override suspend fun dismissWarning() = withContext(Dispatchers.IO) {
         mutex.withLock { storeWarning(true); legacy?.delete(LEGACY_WARNING); Unit }
     }
+    override suspend fun addCardBackTipDismissed(): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock { storedAddCardBackTip() }
+    }
+    override suspend fun dismissAddCardBackTip() = withContext(Dispatchers.IO) {
+        mutex.withLock { storeAddCardBackTip(true) }
+    }
+    override suspend fun hasScreenLock(): Boolean = !bound || screenLockSet()
 
     /**
      * Deletes the files no card links to any more. FK deletion/recovery commits revoke access first, so this is safe to
@@ -172,6 +180,7 @@ class LocalWalletPrivateRepository(
                 // The old record first: left behind, it would turn the warning off again on the next start.
                 legacy?.delete(LEGACY_WARNING)
                 storeWarning(false)
+                storeAddCardBackTip(false)
             } else {
                 moveLegacyWarning()
             }
@@ -535,6 +544,14 @@ class LocalWalletPrivateRepository(
         if (dismissed) edit.putBoolean(WARNING_DISMISSED, true) else edit.remove(WARNING_DISMISSED)
         check(edit.commit()) { "Wallet preferences not saved" }
     }
+    private fun storedAddCardBackTip(): Boolean =
+        preferences?.getBoolean(ADD_CARD_BACK_TIP_DISMISSED, false) ?: memoryAddCardBackTipDismissed
+    private fun storeAddCardBackTip(dismissed: Boolean) {
+        val preferences = preferences ?: run { memoryAddCardBackTipDismissed = dismissed; return }
+        val edit = preferences.edit()
+        if (dismissed) edit.putBoolean(ADD_CARD_BACK_TIP_DISMISSED, true) else edit.remove(ADD_CARD_BACK_TIP_DISMISSED)
+        check(edit.commit()) { "Wallet preferences not saved" }
+    }
 
     /**
      * Earlier versions kept the warning flag as an encrypted record. Moves it to the preferences, then deletes the
@@ -596,6 +613,7 @@ class LocalWalletPrivateRepository(
         /** The encrypted record that held the warning flag before it moved to the preferences. */
         const val LEGACY_WARNING = "preferences"
         const val WARNING_DISMISSED = "private_details_warning_dismissed"
+        const val ADD_CARD_BACK_TIP_DISMISSED = "add_card_back_tip_dismissed"
     }
 }
 

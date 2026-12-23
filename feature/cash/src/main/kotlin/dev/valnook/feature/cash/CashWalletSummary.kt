@@ -1,19 +1,26 @@
 package dev.valnook.feature.cash
 
 import dev.valnook.designsystem.CreditBalanceTag
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.valnook.designsystem.CompactEditButton
+import dev.valnook.designsystem.RowChevron
 import dev.valnook.designsystem.StatusTag
 import dev.valnook.designsystem.TagTone
 import dev.valnook.domain.calculation.CreditBillingCalendar
@@ -32,13 +39,27 @@ import java.time.LocalDate
  */
 @Composable fun CashWalletSummary(account: CashAccount, parentName: String, trend: List<CashTrendPoint>,
     onEdit: () -> Unit, allAccounts: List<CashAccount>, creditSourceLabels: Map<Long, String>,
-    modifier: Modifier = Modifier) {
+    modifier: Modifier = Modifier, onOpenCash: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val credit = account.type == BalanceAccountType.CREDIT
+    val detailsDesc = stringResource(R.string.cash_view_account_details)
     Column(modifier.fillMaxWidth().testTag("wallet-cash-summary")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(parentName, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                    .then(
+                        if (onOpenCash != null) Modifier.clickable(role = Role.Button, onClick = onOpenCash)
+                            .semantics { contentDescription = detailsDesc }
+                        else Modifier,
+                    )
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(parentName, style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (onOpenCash != null) RowChevron()
+            }
             CompactEditButton(stringResource(R.string.cash_edit_balance), onEdit)
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),

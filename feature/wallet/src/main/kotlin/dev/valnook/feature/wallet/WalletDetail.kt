@@ -37,19 +37,38 @@ import java.time.*
 
 // cardModifier goes on the card inside the page, not on the page itself, so it is not named modifier.
 @Suppress("ModifierParameter")
-@Composable internal fun WalletDetail(vm:WalletViewModel,card:WalletCard,cache:WalletImageCache,cashSlots:WalletCashSlots,
-    onEntry:(Long,Long,Long)->Unit,onBalance:(Long,Long)->Unit,edit:()->Unit,
-    onTitle:(String?)->Unit,onScrolled:(Boolean)->Unit,cardModifier:Modifier,frame:()->WalletSceneFrame,
-    onReturn:()->Unit,returnEnabled:Boolean,privateState:WalletPrivateState,
-    glow:()->Float,onGlowFade:(Float)->Unit) {
-    key(card.id,card.boundCashAccountId) {
+@Composable internal fun WalletDetail(
+    vm: WalletViewModel,
+    card: WalletCard,
+    cache: WalletImageCache,
+    cashSlots: WalletCashSlots,
+    onEntry: (Long, Long, Long) -> Unit,
+    onBalance: (Long, Long) -> Unit,
+    onOpenAccount: (Long) -> Unit = {},
+    onOpenCash: (Long, Long) -> Unit = { _, _ -> },
+    onOpenDeposits: (Long) -> Unit = {},
+    onOpenInvestments: (Long) -> Unit = {},
+    edit: () -> Unit,
+    onTitle: (String?) -> Unit,
+    onScrolled: (Boolean) -> Unit,
+    cardModifier: Modifier,
+    frame: () -> WalletSceneFrame,
+    onReturn: () -> Unit,
+    returnEnabled: Boolean,
+    privateState: WalletPrivateState,
+    glow: () -> Float,
+    onGlowFade: (Float) -> Unit,
+) {
+    key(card.id, card.boundCashAccountId, card.boundAccountId) {
         val snapshot by vm.snapshot.collectAsStateWithLifecycle()
         val ledger by vm.ledger.collectAsStateWithLifecycle()
         val today by vm.today.collectAsStateWithLifecycle()
         val bounds by vm.bounds.collectAsStateWithLifecycle()
         val trend by vm.trend.collectAsStateWithLifecycle()
+        val parentTrend by vm.parentTrend.collectAsStateWithLifecycle()
         val cycleTotals by vm.cycleTotals.collectAsStateWithLifecycle()
         val account=snapshot?.cash?.firstOrNull{it.id==card.boundCashAccountId}
+        val parentAccount=snapshot?.accounts?.firstOrNull{it.id==card.boundAccountId}
         val parent=snapshot?.accounts?.firstOrNull{it.id==account?.account_id}
         val names=remember(snapshot){snapshot?.cash.orEmpty().associate { cash->cash.id to listOf(snapshot?.accounts?.firstOrNull{it.id==cash.account_id}?.name,cash.name).filterNotNull().joinToString(" · ") }}
         var collapse by rememberSaveable { mutableFloatStateOf(0f) }
@@ -69,7 +88,7 @@ import java.time.*
         val titleCollapsed by remember{derivedStateOf{collapse>.5f}}
         val cardTappable by remember{derivedStateOf{collapse<.8f}}
         val squareOnFront by remember(privateState){derivedStateOf{privateState.angle.value==0f}}
-        val localTitle=if(titleCollapsed)account?.name?:card.name else card.name
+        val localTitle=if(titleCollapsed) parentAccount?.name ?: account?.name ?: card.name else card.name
         val scrolled by remember{derivedStateOf{collapse>0f||list.firstVisibleItemIndex>0||list.firstVisibleItemScrollOffset>0}}
         val days=remember(ledger.rows){ledger.rows.groupBy{Instant.ofEpochMilli(it.occurred_at_ms).atZone(vm.zone).toLocalDate()}}
         SideEffect{onTitle(localTitle)}
@@ -144,17 +163,62 @@ import java.time.*
                         compositingStrategy=CompositingStrategy.ModulateAlpha
                     },state=list,
                         contentPadding=PaddingValues(start=18.dp,end=18.dp,top=16.dp,bottom=24.dp)) {
-                        if(card.boundCashAccountId==null) {
+                        if(card.boundCashAccountId==null && card.boundAccountId==null) {
                             item("unbound") {
-                                Text(if(card.bindingLost)stringResource(R.string.wallet_linked_account_was_deleted) else stringResource(R.string.wallet_no_linked_account),style=MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(8.dp));Text(stringResource(R.string.wallet_keep_card_as_collection_link),color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                PrimaryButton(edit,Modifier.padding(top=20.dp)){Text(stringResource(R.string.wallet_link_account))}
+                                val unboundTitle = if (card.bindingLost) R.string.wallet_linked_any_deleted
+                                    else R.string.wallet_no_linked_any
+                                Text(stringResource(unboundTitle), style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.height(8.dp))
+                                Text(stringResource(R.string.wallet_keep_card_as_collection_link), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                PrimaryButton(edit, Modifier.padding(top = 20.dp)) { Text(stringResource(R.string.wallet_bind_main_account)) }
+                            }
+                        } else if(card.boundAccountId!=null) {
+                            val currentSnap = snapshot
+                            if (parentAccount == null || currentSnap == null) {
+                                item { CircularProgressIndicator(Modifier.size(22.dp)) }
+                            } else {
+                                item("parent-overview") {
+                                    cashSlots.parentOverview(
+                                        parentAccount, currentSnap, parentTrend,
+                                        { id -> if (returnEnabled) onOpenAccount(id) },
+                                        { aid, cid -> if (returnEnabled) onOpenCash(aid, cid) },
+                                        { id -> if (returnEnabled) onOpenDeposits(id) },
+                                        { id -> if (returnEnabled) onOpenInvestments(id) },
+                                        Modifier.padding(bottom = 12.dp),
+                                    )
+                                }
+                                item("parent-month") {
+                                    WalletMonthHeaderRow(
+                                        title = stringResource(R.string.wallet_all_funds_activity),
+                                        month = ledger.month,
+                                        today = today,
+                                        bounds = bounds,
+                                        zone = vm.zone,
+                                        onMonth = vm::month,
+                                        onPickMonth = { chooseMonth = true },
+                                    )
+                                }
+                                walletLedgerItems(
+                                    ledger = ledger,
+                                    days = days,
+                                    shownPeriod = shownPeriod,
+                                    showSubAccount = true,
+                                    cashSlots = cashSlots,
+                                    onRetry = vm::retry,
+                                    onMore = vm::more,
+                                    onOpen = { entry -> if (returnEnabled) onEntry(entry.account_id, entry.cashAccountId, entry.id) },
+                                )
                             }
                         } else if(account==null) item { CircularProgressIndicator(Modifier.size(22.dp)) }
                         else {
                             item("summary") {
-                                cashSlots.balanceSummary(account,parent?.name.orEmpty(),trend,{onBalance(account.account_id,account.id)},
-                                    Modifier.padding(bottom=12.dp),snapshot?.cash.orEmpty(),names)
+                                cashSlots.balanceSummary(
+                                    account, parent?.name.orEmpty(), trend,
+                                    { if (returnEnabled) onBalance(account.account_id, account.id) },
+                                    Modifier.padding(bottom = 12.dp), snapshot?.cash.orEmpty(), names,
+                                ) {
+                                    if (returnEnabled) onOpenCash(account.account_id, account.id)
+                                }
                             }
                             item("month") {
                                 val current=YearMonth.from(today)
@@ -205,19 +269,16 @@ import java.time.*
                             }
                             val totals=cycleTotals
                             if(ledger.cycle!=null && totals!=null)item("cycle-totals"){cashSlots.cycleTotals(totals,account,Modifier.padding(top=8.dp))}
-                            if(ledger.loading && ledger.rows.isEmpty())item("loading"){Box(Modifier.fillMaxWidth().height(80.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(22.dp))}}
-                            else if(ledger.failed)item("error"){TextButton(vm::retry){Text(stringResource(R.string.wallet_could_not_load_month_retry))}}
-                            else if(ledger.rows.isEmpty())item("empty"){
-                                if(ledger.cycle!=null)cashSlots.emptyCycle(Modifier.padding(top=8.dp)) else cashSlots.emptyMonth(Modifier.padding(top=4.dp))
-                            }
-                            // Newest first, so each day's changes stay together in their order.
-                            days.forEach { (date,rows) ->
-                                item("day-$date"){cashSlots.dayGroup(date,rows){id->onEntry(account.account_id,account.id,id)}}
-                            }
-                            if(ledger.more)item("more") {
-                                if(ledger.appendFailed)TextButton(vm::more){Text(stringResource(R.string.wallet_retry_loading_more))}
-                                else {LaunchedEffect(ledger.rows.size,shownPeriod){vm.more()};Box(Modifier.fillMaxWidth().height(40.dp),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(18.dp))}}
-                            }
+                            walletLedgerItems(
+                                ledger = ledger,
+                                days = days,
+                                shownPeriod = shownPeriod,
+                                showSubAccount = false,
+                                cashSlots = cashSlots,
+                                onRetry = vm::retry,
+                                onMore = vm::more,
+                                onOpen = { entry -> if (returnEnabled) onEntry(account.account_id, account.id, entry.id) },
+                            )
                         }
                     }
                     }
@@ -231,6 +292,85 @@ import java.time.*
             WalletMonthPicker(ledger.month,minOf(first,current),maxOf(last,current),{vm.month(it);chooseMonth=false},{chooseMonth=false})
         }
 
+    }
+}
+
+@Composable
+private fun WalletMonthHeaderRow(
+    title: String,
+    month: YearMonth,
+    today: LocalDate,
+    bounds: dev.valnook.domain.repository.LedgerBounds,
+    zone: ZoneId,
+    onMonth: (YearMonth) -> Unit,
+    onPickMonth: () -> Unit,
+) {
+    val current = YearMonth.from(today)
+    val first = bounds.firstMs?.let { YearMonth.from(Instant.ofEpochMilli(it).atZone(zone)) } ?: current
+    val last = bounds.lastMs?.let { YearMonth.from(Instant.ofEpochMilli(it).atZone(zone)) } ?: current
+    val minimum = minOf(first, current)
+    val maximum = maxOf(last, current)
+    val locale = LocalConfiguration.current.locales[0]
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp).testTag("wallet-changes-header"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        IconButton(
+            { onMonth(maxOf(month.minusMonths(1), minimum)) },
+            Modifier.size(36.dp).testTag("wallet-month-previous"),
+            enabled = month > minimum,
+        ) { ChevronIcon(false, stringResource(R.string.wallet_previous_month)) }
+        TextButton(onPickMonth, Modifier.testTag("wallet-month"), contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(localMonthLabel(month, locale), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        }
+        IconButton(
+            { onMonth(minOf(month.plusMonths(1), maximum)) },
+            Modifier.size(36.dp).testTag("wallet-month-next"),
+            enabled = month < maximum,
+        ) { ChevronIcon(true, stringResource(R.string.wallet_next_month)) }
+    }
+}
+
+private fun LazyListScope.walletLedgerItems(
+    ledger: WalletLedger,
+    days: Map<LocalDate, List<CashEntry>>,
+    shownPeriod: String,
+    showSubAccount: Boolean,
+    cashSlots: WalletCashSlots,
+    onRetry: () -> Unit,
+    onMore: () -> Unit,
+    onOpen: (CashEntry) -> Unit,
+) {
+    if (ledger.loading && ledger.rows.isEmpty()) {
+        item("loading") {
+            Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(22.dp))
+            }
+        }
+    } else if (ledger.failed) {
+        item("error") { TextButton(onRetry) { Text(stringResource(R.string.wallet_could_not_load_month_retry)) } }
+    } else if (ledger.rows.isEmpty()) {
+        item("empty") {
+            if (ledger.cycle != null) cashSlots.emptyCycle(Modifier.padding(top = 8.dp))
+            else cashSlots.emptyMonth(Modifier.padding(top = 4.dp))
+        }
+    } else {
+        days.forEach { (date, rows) ->
+            item("day-$date") { cashSlots.dayGroup(date, rows, showSubAccount, onOpen) }
+        }
+        if (ledger.more) {
+            item("more") {
+                if (ledger.appendFailed) {
+                    TextButton(onMore) { Text(stringResource(R.string.wallet_retry_loading_more)) }
+                } else {
+                    LaunchedEffect(ledger.rows.size, shownPeriod) { onMore() }
+                    Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
     }
 }
 

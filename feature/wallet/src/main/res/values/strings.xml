@@ -136,4 +136,15 @@
     <string name="wallet_collect_card_face_link_existing">Collect a card face, or link an existing subaccount.</string>
     <string name="wallet_move_up">Move up</string>
     <string name="wallet_move_down">Move down</string>
+    <string name="wallet_bind_main_account">Link main account</string>
+    <string name="wallet_bind_sub_account">Link sub-account</string>
+    <string name="wallet_choose_main_account">Choose main account</string>
+    <string name="wallet_choose_sub_account">Choose sub-account</string>
+    <string name="wallet_no_subaccounts_to_link">No sub-accounts to link</string>
+    <string name="wallet_shared_main_account_hint">These cards show the same main account overview and activity.</string>
+    <string name="wallet_linked_any_deleted">Linked account was deleted.</string>
+    <string name="wallet_no_linked_any">No linked account</string>
+    <string name="wallet_all_funds_activity">All funds activity</string>
+    <string name="wallet_add_card_back_tip">Tap to flip and add card back details</string>
+    <string name="wallet_back_needs_card_name">Enter a card name on the front to save.</string>
 </resources>

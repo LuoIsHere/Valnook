@@ -106,4 +106,94 @@ class WalletViewModelTest {
         cards.value=cards.value.map{it.copy(boundCashAccountId=null)};advanceUntilIdle()
         assertTrue(vm.ledger.value.rows.isEmpty());assertFalse(vm.ledger.value.loading)
     }
+
+    @Test fun parent_account_binding_loads_aggregated_month_page() = runTest(dispatcher) {
+        val parentCard = WalletCard(3, "Bank", null, boundCashAccountId = null, 2, 0, 0, 1, boundAccountId = 99L)
+        cards.value = cards.value + parentCard
+        val accountRequests = mutableListOf<Pair<Long, LedgerMonth>>()
+        val parentPages = object : PagedCashRepository by pages {
+            override fun observeAccountMonthBounds(accountId: Long) = flowOf(LedgerBounds(null, null))
+            override fun observeAccountRevision(accountId: Long) = revisions
+            override suspend fun accountMonthPage(accountId: Long, month: LedgerMonth, cursor: LedgerCursor?, size: Int): List<CashEntry> {
+                accountRequests += accountId to month
+                return listOf(CashEntry(50, accountId, Currency.of("HKD"), -200, month.startMs, CashSource.CASH_SET, null, null, "agg", 1, 50L, "HKD Sub"))
+            }
+        }
+        val vm = WalletViewModel("test", repository, overview, parentPages, clock, SavedStateHandle())
+        advanceUntilIdle()
+        vm.select(3)
+        advanceUntilIdle()
+        assertEquals(1, accountRequests.size)
+        assertEquals(99L, accountRequests.single().first)
+        assertEquals("HKD Sub", vm.ledger.value.rows.single().cashAccountName)
+    }
+
+    @Test fun add_card_with_back_rolls_back_on_cancel_and_binds_id_when_rollback_fails() = runTest(dispatcher) {
+        var nextId = 100L
+        val deletedIds = mutableListOf<Long>()
+        var failDelete = false
+        val savedRepo = object : WalletRepository by repository {
+            override suspend fun save(
+                id: Long?, expectedRevision: Long?, name: String, cashAccountId: Long?,
+                imageKey: String?, image: WalletImage?, faceStyle: WalletFaceStyle?, accountId: Long?,
+            ): Long {
+                val assigned = id ?: nextId++
+                cards.value = cards.value + WalletCard(assigned, name, imageKey, cashAccountId, 10, 0, 0, 1, faceStyle = faceStyle, boundAccountId = accountId)
+                return assigned
+            }
+            override suspend fun delete(id: Long, expectedRevision: Long) {
+                check(!failDelete) { "delete failed" }
+                deletedIds += id
+                cards.value = cards.value.filterNot { it.id == id }
+            }
+        }
+        val savedBack = mutableListOf<Pair<Long, WalletPrivateContent>>()
+        val privRepo = object : WalletPrivateRepository {
+            override suspend fun read(cardId: Long) = WalletPrivateContent()
+            override suspend fun save(cardId: Long, content: WalletPrivateContent): WalletPrivateContent {
+                savedBack += cardId to content
+                return content.copy(revision = 1)
+            }
+            override suspend fun warningDismissed() = true
+            override suspend fun dismissWarning() {}
+        }
+        val cancelAuth = object : WalletAuthenticator {
+            override suspend fun authenticate() = WalletAuthentication.CANCELLED
+        }
+        val failPrivRepo = object : WalletPrivateRepository by privRepo {
+            override suspend fun save(cardId: Long, content: WalletPrivateContent): WalletPrivateContent {
+                throw WalletPrivateException(WalletPrivateProblem.AUTHENTICATION_REQUIRED)
+            }
+        }
+        val vm = WalletViewModel("test", savedRepo, overview, pages, clock, SavedStateHandle(), privateRepository = failPrivRepo)
+        advanceUntilIdle()
+        vm.edit(null)
+        vm.draft.value = vm.draft.value!!.copy(name = "New Card", boundAccountId = 7L)
+        var savedWithBack = false
+        vm.save(
+            backDraft = WalletPrivateContent(number = "4111"),
+            authenticator = cancelAuth,
+            onSavedWithBack = { savedWithBack = true },
+        )
+        advanceUntilIdle()
+        assertFalse(savedWithBack)
+        assertEquals(listOf(100L), deletedIds)
+        assertNull(vm.draft.value?.id)
+
+        failDelete = true
+        vm.save(backDraft = WalletPrivateContent(number = "4111"), authenticator = cancelAuth)
+        advanceUntilIdle()
+        assertEquals(101L, vm.draft.value?.id)
+        assertEquals(1L, vm.draft.value?.revision)
+
+        val vmOk = WalletViewModel("test", savedRepo, overview, pages, clock, SavedStateHandle(), privateRepository = privRepo)
+        advanceUntilIdle()
+        vmOk.edit(null)
+        vmOk.draft.value = vmOk.draft.value!!.copy(name = "OK Card", boundCashId = 10L)
+        var okCalled = false
+        vmOk.save(backDraft = WalletPrivateContent(number = "5222"), onSavedWithBack = { okCalled = true })
+        advanceUntilIdle()
+        assertTrue(okCalled)
+        assertEquals(102L, savedBack.single().first)
+    }
 }

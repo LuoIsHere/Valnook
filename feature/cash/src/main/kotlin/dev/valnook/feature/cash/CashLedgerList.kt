@@ -50,7 +50,16 @@ internal fun CashEntry.localDate(zone: ZoneId): LocalDate = Instant.ofEpochMilli
 }
 
 /** One day: its date, then its changes in one card with faint lines between them. */
-@Composable fun CashDayGroup(date: LocalDate, entries: List<CashEntry>, onEntry: (Long) -> Unit) {
+@Composable fun CashDayGroup(date: LocalDate, entries: List<CashEntry>, onEntry: (Long) -> Unit) =
+    CashDayGroup(date, entries, showSubAccount = false) { entry -> onEntry(entry.id) }
+
+/** One day's changes, optionally showing each entry's sub-account name and currency code. */
+@Composable fun CashDayGroup(
+    date: LocalDate,
+    entries: List<CashEntry>,
+    showSubAccount: Boolean,
+    onOpenEntry: (CashEntry) -> Unit,
+) {
     val locale = LocalConfiguration.current.locales[0]
     val clock = rememberClockFormatter()
     Column(Modifier.fillMaxWidth().testTag("cash-day-$date")) {
@@ -59,7 +68,7 @@ internal fun CashEntry.localDate(zone: ZoneId): LocalDate = Instant.ofEpochMilli
         GlassCard {
             entries.forEachIndexed { index, entry ->
                 if (index > 0) FormDivider()
-                CashLedgerRow(entry, clock) { onEntry(entry.id) }
+                CashLedgerRow(entry, clock, showSubAccount) { onOpenEntry(entry) }
             }
         }
     }
@@ -73,12 +82,18 @@ private val WHITESPACE = Regex("\\s+")
  * over its time; the change over the balance it left, both in the time's small type for the latter. An increase is
  * green like the overpayment tag.
  */
-@Composable internal fun CashLedgerRow(entry: CashEntry, clock: DateTimeFormatter, onOpen: () -> Unit) {
+@Composable internal fun CashLedgerRow(
+    entry: CashEntry,
+    clock: DateTimeFormatter,
+    showSubAccount: Boolean = false,
+    onOpen: () -> Unit,
+) {
     val note = entry.note.trim().replace(WHITESPACE, " ")
     val time = Instant.ofEpochMilli(entry.occurred_at_ms).atZone(dev.valnook.designsystem.LocalLedgerZone.current).format(clock)
     val small = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val large = MaterialTheme.typography.bodyLarge
+    val subLabel = entry.cashAccountName.ifBlank { entry.currency.code }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onOpen)
         .testTag("cash-entry-${entry.id}").padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -86,15 +101,21 @@ private val WHITESPACE = Regex("\\s+")
             Text(entry.bill?.let { cash_bill_title(it) } ?: entry.trade?.let { cash_trade_title(it) }
                 ?: note.ifEmpty { cash_source_label(entry) },
                 style = large, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(time, style = small, color = muted, maxLines = 1)
+            if (showSubAccount) {
+                Text("$subLabel · $time", style = small, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(time, style = small, color = muted, maxLines = 1)
+            }
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(cash_change_text(entry), style = large.copy(fontFeatureSettings = "tnum"), maxLines = 1,
+            val change = if (showSubAccount) "${cash_change_text(entry)} ${entry.currency.code}" else cash_change_text(entry)
+            Text(change, style = large.copy(fontFeatureSettings = "tnum"), maxLines = 1,
                 color = if (entry.delta_minor > 0) LocalTagPalette.current.positive.content else MaterialTheme.colorScheme.onSurface)
             entry.balanceAfterMinor?.let { after ->
-                val text = DecimalRules.format_display(after, entry.currency.fraction_digits)
-                val description = stringResource(R.string.cash_balance_after, text)
-                Text(text, Modifier.semantics { contentDescription = description }.testTag("cash-entry-balance-${entry.id}"),
+                val raw = DecimalRules.format_display(after, entry.currency.fraction_digits)
+                val shown = if (showSubAccount) stringResource(R.string.cash_balance_compact, "$raw ${entry.currency.code}") else raw
+                val description = stringResource(R.string.cash_balance_after, raw)
+                Text(shown, Modifier.semantics { contentDescription = description }.testTag("cash-entry-balance-${entry.id}"),
                     style = small.copy(fontFeatureSettings = "tnum"), color = muted, maxLines = 1)
             }
         }
