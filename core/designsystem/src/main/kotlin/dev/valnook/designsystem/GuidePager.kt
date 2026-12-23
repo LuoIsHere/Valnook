@@ -1,11 +1,11 @@
 package dev.valnook.designsystem
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun GuidePager(pageCount: Int, tag: String, modifier: Modifier = Modifier, page: @Composable ColumnScope.(Int) -> Unit) {
     val pager = rememberPagerState { pageCount }
+    val scrollStates = remember(pageCount) { List(pageCount) { ScrollState(0) } }
+    SyncTopBarScrolled { scrollStates[pager.currentPage].value > 0 }
     val scope = rememberCoroutineScope()
     val padding = pageContentPadding()
     val direction = LocalLayoutDirection.current
@@ -43,7 +46,7 @@ fun GuidePager(pageCount: Int, tag: String, modifier: Modifier = Modifier, page:
     Column(modifier.fillMaxSize().padding(start = padding.calculateStartPadding(direction),
         end = padding.calculateEndPadding(direction), bottom = padding.calculateBottomPadding()).testTag(tag)) {
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = Space.md) { index ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = padding.calculateTopPadding())
+            Column(Modifier.fillMaxSize().verticalScroll(scrollStates[index]).padding(top = padding.calculateTopPadding())
                 .testTag("$tag-page-$index")) {
                 GlassCard {
                     Column(Modifier.fillMaxWidth().padding(Space.cardInset), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
