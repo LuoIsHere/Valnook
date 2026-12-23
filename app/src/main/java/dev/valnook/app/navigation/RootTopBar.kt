@@ -4,13 +4,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +36,8 @@ import dev.valnook.designsystem.FaIcons
 import dev.valnook.designsystem.GroupsIcon
 import dev.valnook.designsystem.MenuIcon
 import dev.valnook.designsystem.SortIcon
+import dev.valnook.designsystem.ValnookMenu
+import dev.valnook.designsystem.ValnookMenuItem
 import dev.valnook.feature.accounts.AccountEditSaveAction
 import dev.valnook.feature.accounts.AccountGroupsActions
 import dev.valnook.feature.cash.CashBalanceSaveAction
@@ -306,10 +307,16 @@ private fun CalendarTopBarActions(
         }
     }
     val filterLabel = stringResource(dev.valnook.feature.calendar.R.string.calendar_filter_title)
-    IconButton({ filterMenuOpen = true }, Modifier.testTag("calendar-filter")
-        .semantics { contentDescription = filterLabel }) {
-        FaIcon(FaIcons.sliders, null, Modifier.size(20.dp))
-        DropdownMenu(filterMenuOpen, { filterMenuOpen = false }) {
+    val filterActive = calendar?.filter != null &&
+        calendar.filter != dev.valnook.domain.calendar.CalendarLayerFilter.ALL
+    Box {
+        IconButton({ filterMenuOpen = true }, Modifier.testTag("calendar-filter")
+            .semantics { contentDescription = filterLabel }) {
+            BadgedBox({ if (filterActive) Badge(Modifier.testTag("calendar-filter-dot")) }) {
+                FaIcon(FaIcons.sliders, null, Modifier.size(20.dp))
+            }
+        }
+        ValnookMenu(filterMenuOpen, { filterMenuOpen = false }) {
             val options = listOf(
                 dev.valnook.domain.calendar.CalendarLayerFilter.ALL to
                     dev.valnook.feature.calendar.R.string.calendar_filter_all,
@@ -319,15 +326,13 @@ private fun CalendarTopBarActions(
                     dev.valnook.feature.calendar.R.string.calendar_filter_events,
             )
             options.forEach { (filter, labelRes) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(labelRes)) },
+                ValnookMenuItem(
+                    text = stringResource(labelRes),
                     onClick = {
                         calendar?.onFilter?.invoke(filter)
                         filterMenuOpen = false
                     },
-                    trailingIcon = {
-                        if (calendar?.filter == filter) FaIcon(FaIcons.check, null, Modifier.size(16.dp))
-                    },
+                    selected = calendar?.filter == filter,
                 )
             }
         }

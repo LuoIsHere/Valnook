@@ -8,6 +8,15 @@
     <string name="calendar_reminders">提醒通知</string>
     <string name="calendar_expand">展开整月</string>
     <string name="calendar_collapse">收起为单周</string>
+    <string name="calendar_prev_month">上个月</string>
+    <string name="calendar_next_month">下个月</string>
+    <string name="calendar_pick_month">选择年月</string>
+    <string name="calendar_legend_credit">信用卡</string>
+    <string name="calendar_legend_recurring">周期账单</string>
+    <string name="calendar_legend_deposits">定期存单</string>
+    <string name="calendar_filter_chip_returns">仅看投资</string>
+    <string name="calendar_filter_chip_events">仅看日程</string>
+    <string name="calendar_clear_filter">清除筛选</string>
     <string name="calendar_month_return">本月收益 %1$s</string>
     <string name="calendar_month_return_empty">暂无自动更新收益</string>
     <string name="calendar_month_incomplete">部分日期缺收盘价或汇率</string>

@@ -8,6 +8,15 @@
     <string name="calendar_reminders">Reminders</string>
     <string name="calendar_expand">Expand month</string>
     <string name="calendar_collapse">Collapse to week</string>
+    <string name="calendar_prev_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_pick_month">Choose month</string>
+    <string name="calendar_legend_credit">Credit</string>
+    <string name="calendar_legend_recurring">Recurring</string>
+    <string name="calendar_legend_deposits">Deposits</string>
+    <string name="calendar_filter_chip_returns">Returns only</string>
+    <string name="calendar_filter_chip_events">Events only</string>
+    <string name="calendar_clear_filter">Clear filter</string>
     <string name="calendar_month_return">Month return %1$s</string>
     <string name="calendar_month_return_empty">No auto-updated returns</string>
     <string name="calendar_month_incomplete">Missing closes or rates on some days</string>

@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +34,8 @@ import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.SecondaryButton
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.SwitchRow
+import dev.valnook.designsystem.SyncTopBarScrolled
+import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookFilterChip
 import dev.valnook.designsystem.pageContentPadding
 
@@ -48,9 +50,12 @@ fun ReminderSettingsScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val s = state.settings
     var pickingTime by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    SyncTopBarScrolled(listState)
 
     LazyColumn(
         Modifier.fillMaxSize().testTag("reminder-settings-list"),
+        state = listState,
         contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -126,25 +131,41 @@ fun ReminderSettingsScreen(
     }
 
     if (pickingTime) {
-        val pickerState = rememberTimePickerState(
-            initialHour = s.timeMinutes / 60,
-            initialMinute = s.timeMinutes % 60,
-            is24Hour = true,
-        )
-        AlertDialog(
-            onDismissRequest = { pickingTime = false },
-            confirmButton = {
-                TextButton({
-                    vm.setTimeMinutes(pickerState.hour * 60 + pickerState.minute)
-                    pickingTime = false
-                }) { Text(stringResource(android.R.string.ok)) }
+        ReminderTimeDialog(
+            initialMinutes = s.timeMinutes,
+            onConfirm = { minutes ->
+                vm.setTimeMinutes(minutes)
+                pickingTime = false
             },
-            dismissButton = {
-                TextButton({ pickingTime = false }) { Text(stringResource(android.R.string.cancel)) }
-            },
-            text = { TimePicker(pickerState) },
+            onDismiss = { pickingTime = false },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReminderTimeDialog(
+    initialMinutes: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val pickerState = rememberTimePickerState(
+        initialHour = initialMinutes / 60,
+        initialMinute = initialMinutes % 60,
+        is24Hour = true,
+    )
+    ValnookDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton({ onConfirm(pickerState.hour * 60 + pickerState.minute) }) {
+                Text(stringResource(android.R.string.ok))
+            }
+        },
+        dismissButton = {
+            TextButton(onDismiss) { Text(stringResource(android.R.string.cancel)) }
+        },
+        text = { TimePicker(pickerState) },
+    )
 }
 
 @Composable

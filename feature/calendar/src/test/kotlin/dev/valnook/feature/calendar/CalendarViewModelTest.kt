@@ -55,15 +55,20 @@ class CalendarViewModelTest {
         val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
         advanceUntilIdle()
         assertFalse(vm.state.value.showTodayAction)
+        assertTrue(vm.state.value.monthCache.containsKey(CalendarMonthKey(2026, 11)))
+        assertTrue(vm.state.value.monthCache.containsKey(CalendarMonthKey(2026, 12)))
+        assertTrue(vm.state.value.monthCache.containsKey(CalendarMonthKey(2027, 1)))
 
         vm.showMonth(CalendarMonthKey(2026, 11))
         vm.setFilter(CalendarLayerFilter.EVENTS)
         vm.setExpanded(false)
+        assertTrue(vm.state.value.content is CalendarContentState.Ready)
         advanceUntilIdle()
         assertTrue(vm.state.value.showTodayAction)
         assertEquals(CalendarMonthKey(2026, 11), vm.state.value.displayedMonth)
         assertEquals(CalendarLayerFilter.EVENTS, vm.state.value.filter)
         assertFalse(vm.state.value.expanded)
+        assertTrue(vm.state.value.monthCache.containsKey(CalendarMonthKey(2026, 10)))
 
         vm.jumpToToday()
         advanceUntilIdle()
