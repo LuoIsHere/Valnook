@@ -94,11 +94,13 @@ class AiPromptTest {
 
     @Test fun accounts_are_matched_by_group_and_both_parts_of_their_names() {
         val rules = AiPrompt.fixedRules(AiSettings(), english = true)
-        assertTrue(rules.contains("Rules v17:"))
+        assertTrue(rules.contains("Rules v18:"))
+        assertTrue(rules.contains("actual account currency charged or credited"))
         assertTrue(rules.contains("custom Group name"))
         assertTrue(rules.contains("account_candidates"))
         assertTrue(rules.contains("to_account_candidates"))
         val tool = AiPrompt.billTool.toString()
+        assertTrue(tool.contains("account_currency"))
         assertTrue(tool.contains("account_candidates"))
         assertTrue(tool.contains("to_account_candidates"))
         assertTrue(tool.contains("\"repeat\""))
@@ -260,7 +262,7 @@ class AiPromptTest {
         val none = request(AiSettings(query = true), emptyList(), queries = true)
         assertFalse(none.contains("TAG"))
         assertFalse(none.contains("\"tags\""))
-        assertEquals(17, AiPrompt.RULES_VERSION)
+        assertEquals(18, AiPrompt.RULES_VERSION)
     }
 
     @Test fun recurring_query_tool_and_rule_appear_only_when_recurring_bills_exist() {

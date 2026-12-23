@@ -84,11 +84,26 @@ class AiDraftReader(
             else -> BillType.EXPENSE
         }
         val label = text(item, "draft_id")?.takeIf { it.isNotBlank() }
+        val statedCurrency = currency(text(item, "account_currency"))
+        val statedAmountDec = decimal(item, "account_amount")
+        val statedAmountStr = statedAmountDec?.stripTrailingZeros()?.toPlainString()
+        val statedRateDec = rate(item)
+        val statedRateStr = statedRateDec?.stripTrailingZeros()?.toPlainString()
         val rawAccountId = id(item, "account_id")?.takeIf { it in sentAccounts }
-        val (accountId, fromCandidates) = resolveAccount(rawAccountId, accountIds(item, "account_candidates"))
+        val (baseAccountId, baseFromCandidates) = resolveAccount(rawAccountId, accountIds(item, "account_candidates"))
+        val (accountId, fromCandidates) = if (type != BillType.TRANSFER) {
+            refineAccountForCurrency(baseAccountId, baseFromCandidates, statedCurrency, excludeId = null, explicit = rawAccountId != null)
+        } else {
+            baseAccountId to baseFromCandidates
+        }
         val rawToAccountId = id(item, "to_account_id")?.takeIf { it in sentAccounts && it != accountId }
-        val (toAccountId, toCandidates) = resolveAccount(rawToAccountId,
+        val (baseToAccountId, baseToCandidates) = resolveAccount(rawToAccountId,
             accountIds(item, "to_account_candidates").filter { it != accountId })
+        val (toAccountId, toCandidates) = if (type == BillType.TRANSFER) {
+            refineAccountForCurrency(baseToAccountId, baseToCandidates, statedCurrency, excludeId = accountId, explicit = rawToAccountId != null)
+        } else {
+            baseToAccountId to baseToCandidates
+        }
         val time = time(item, flags)
         val timeMs = time.atZone(zone).toInstant().toEpochMilli()
         val note = text(item, "note")?.trim()?.take(BillRules.MAX_NOTE_LENGTH).orEmpty()
@@ -97,33 +112,25 @@ class AiDraftReader(
         val repeat = parseRepeat(item, time, flags)
 
         if (type == BillType.TRANSFER) {
-            if (fromCandidates.size >= 2 || toCandidates.size >= 2 || (accountId == null && toAccountId == null)) {
-                flags += AiDraftFlag.ACCOUNT
-            }
-            // A transfer is counted in the currency of the account it leaves, or of the one it reaches from outside.
-            val currency = (accountId ?: toAccountId)?.let { knownAccounts[it]?.currencyCode }
-                ?: currency(text(item, "currency")) ?: baseCurrency ?: DEFAULT_CURRENCY
-            // Between two currencies, an amount said in the receiving one is what arrived.
-            val said = currency(text(item, "currency"))
-            val toCurrency = toAccountId?.let { knownAccounts[it]?.currencyCode }
-            val crossing = accountId != null && toCurrency != null && toCurrency != currency
-            if (accountId != null && said != null && said != currency && said == toCurrency) {
-                val received = amount(item, "amount", said).takeIf { it != null && it > 0 }
-                if (received == null) flags += AiDraftFlag.AMOUNT
-                return label to AiBillDraft(type, null, currency, 0, null, null, accountId, toAccountId, time, note,
-                    counterparty, false, flags, toAmountMinor = received, rate = rate(item), tagIds = tags,
-                    accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs,
-                    repeat = repeat)
-            }
-            val amount = amount(item, "amount", currency).takeIf { it != null && it > 0 }
-            if (amount == null) flags += AiDraftFlag.AMOUNT
-            // Between currencies the user may say what arrived as well, or the rate; what arrived wins.
-            val received = if (crossing && amount != null) amount(item, "account_amount", toCurrency!!)?.takeIf { it > 0 } else null
-            return label to AiBillDraft(type, amount, currency, 0, null, null, accountId, toAccountId, time, note,
-                counterparty, false, flags, toAmountMinor = received,
-                rate = if (crossing && received == null) rate(item) else null, tagIds = tags,
-                accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs,
-                repeat = repeat)
+            return label to transferBill(
+                item = item,
+                accountId = accountId,
+                fromCandidates = fromCandidates,
+                toAccountId = toAccountId,
+                toCandidates = toCandidates,
+                time = time,
+                timeMs = timeMs,
+                note = note,
+                counterparty = counterparty,
+                tags = tags,
+                repeat = repeat,
+                flags = flags,
+                statedCurrency = statedCurrency,
+                statedAmountDec = statedAmountDec,
+                statedAmountStr = statedAmountStr,
+                statedRateDec = statedRateDec,
+                statedRateStr = statedRateStr,
+            )
         }
 
         val kind = if (type == BillType.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
@@ -150,11 +157,77 @@ class AiDraftReader(
         // Paid in another currency than the account's: a rate or charged amount the user gave; the amount wins.
         val accountCurrency = account?.let { knownAccounts[it]?.currencyCode }
         val crossing = accountCurrency != null && accountCurrency != currency
-        val charged = if (crossing && amount != null) amount(item, "account_amount", accountCurrency!!)?.takeIf { it > 0 } else null
+        val compatible = statedCurrency == null || statedCurrency == accountCurrency
+        val charged = if (crossing && amount != null && compatible && statedAmountDec != null) {
+            minorOf(statedAmountDec, accountCurrency!!)
+        } else null
+        val pendingPick = account == null && fromCandidates.size >= 2
+        val keepStated = pendingPick && (statedAmountStr != null || statedRateStr != null)
         return label to AiBillDraft(type, amount, currency, discount, category, sub, account, null, time, note,
-            counterparty, reimbursable, flags, rate = if (crossing && charged == null) rate(item) else null,
+            counterparty, reimbursable, flags,
+            rate = if (crossing && charged == null && compatible) statedRateDec else null,
             accountAmountMinor = charged, tagIds = tags, accountCandidates = fromCandidates, occurredAtMs = timeMs,
-            repeat = repeat)
+            repeat = repeat,
+            statedAccountAmount = if (keepStated) statedAmountStr else null,
+            statedAccountCurrency = if (keepStated) statedCurrency else null,
+            statedRate = if (keepStated && statedAmountStr == null) statedRateStr else null)
+    }
+
+    @Suppress("LongParameterList")
+    private fun transferBill(
+        item: JsonObject,
+        accountId: Long?,
+        fromCandidates: List<Long>,
+        toAccountId: Long?,
+        toCandidates: List<Long>,
+        time: LocalDateTime,
+        timeMs: Long,
+        note: String,
+        counterparty: String,
+        tags: List<Long>,
+        repeat: AiRepeatDraft?,
+        flags: MutableSet<AiDraftFlag>,
+        statedCurrency: String?,
+        statedAmountDec: BigDecimal?,
+        statedAmountStr: String?,
+        statedRateDec: BigDecimal?,
+        statedRateStr: String?,
+    ): AiBillDraft {
+        if (fromCandidates.size >= 2 || toCandidates.size >= 2 || (accountId == null && toAccountId == null)) {
+            flags += AiDraftFlag.ACCOUNT
+        }
+        // A transfer is counted in the currency of the account it leaves, or of the one it reaches from outside.
+        val currency = (accountId ?: toAccountId)?.let { knownAccounts[it]?.currencyCode }
+            ?: currency(text(item, "currency")) ?: baseCurrency ?: DEFAULT_CURRENCY
+        // Between two currencies, an amount said in the receiving one is what arrived.
+        val said = currency(text(item, "currency"))
+        val toCurrency = toAccountId?.let { knownAccounts[it]?.currencyCode }
+        val crossing = accountId != null && toCurrency != null && toCurrency != currency
+        if (accountId != null && said != null && said != currency && said == toCurrency) {
+            val received = amount(item, "amount", said).takeIf { it != null && it > 0 }
+            if (received == null) flags += AiDraftFlag.AMOUNT
+            return AiBillDraft(BillType.TRANSFER, null, currency, 0, null, null, accountId, toAccountId, time, note,
+                counterparty, false, flags, toAmountMinor = received, rate = rate(item), tagIds = tags,
+                accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs,
+                repeat = repeat)
+        }
+        val amount = amount(item, "amount", currency).takeIf { it != null && it > 0 }
+        if (amount == null) flags += AiDraftFlag.AMOUNT
+        // Between currencies the user may say what arrived as well, or the rate; what arrived wins.
+        val compatible = statedCurrency == null || statedCurrency == toCurrency
+        val received = if (crossing && amount != null && compatible && statedAmountDec != null) {
+            minorOf(statedAmountDec, toCurrency!!)
+        } else null
+        val pendingCandidates = fromCandidates.size >= 2 || toCandidates.size >= 2
+        val keepStated = pendingCandidates && (statedAmountStr != null || statedRateStr != null)
+        return AiBillDraft(BillType.TRANSFER, amount, currency, 0, null, null, accountId, toAccountId, time, note,
+            counterparty, false, flags, toAmountMinor = received,
+            rate = if (crossing && received == null && compatible) statedRateDec else null, tagIds = tags,
+            accountCandidates = fromCandidates, toAccountCandidates = toCandidates, occurredAtMs = timeMs,
+            repeat = repeat,
+            statedAccountAmount = if (keepStated) statedAmountStr else null,
+            statedAccountCurrency = if (keepStated) statedCurrency else null,
+            statedRate = if (keepStated && statedAmountStr == null) statedRateStr else null)
     }
 
     /** Parses an optional repeat object; invalid shapes drop the rule and raise [AiDraftFlag.REPEAT]. */
@@ -198,6 +271,42 @@ class AiDraftReader(
             flags += AiDraftFlag.REPEAT_EARLY
         }
         return AiRepeatDraft(unit, every, monthEnd, endEpochDay, endCount, repeatName)
+    }
+
+    /**
+     * Narrows candidate accounts by stated [accountCurrency] or corrects an explicit account pick to a same-mainId
+     * sibling matching [accountCurrency] (preferring the same credit/savings kind first).
+     */
+    private fun refineAccountForCurrency(
+        accountId: Long?,
+        candidates: List<Long>,
+        accountCurrency: String?,
+        excludeId: Long?,
+        explicit: Boolean,
+    ): Pair<Long?, List<Long>> {
+        if (accountCurrency == null) return accountId to candidates
+        if (!explicit && accountId == null && candidates.size >= 2) {
+            val matched = candidates.filter { knownAccounts[it]?.currencyCode == accountCurrency }
+            return when {
+                matched.size == 1 -> matched.single() to emptyList()
+                matched.size >= 2 -> null to matched
+                else -> null to candidates
+            }
+        }
+        if (accountId != null) {
+            val picked = knownAccounts[accountId] ?: return accountId to candidates
+            if (picked.currencyCode == accountCurrency) return accountId to candidates
+            val siblings = accounts.filter {
+                it.mainId == picked.mainId && it.currencyCode == accountCurrency && it.id != excludeId
+            }
+            val preferred = siblings.filter { it.credit == picked.credit }.ifEmpty { siblings }
+            return when {
+                preferred.size == 1 -> preferred.single().id to emptyList()
+                preferred.size >= 2 -> null to preferred.map { it.id }.distinct().take(MAX_ACCOUNT_CANDIDATES)
+                else -> accountId to candidates
+            }
+        }
+        return accountId to candidates
     }
 
     /** Adopts a valid explicit id, promotes a lone candidate, or retains 2..6 candidates for user selection. */
@@ -291,12 +400,12 @@ class AiDraftReader(
         code?.trim()?.uppercase()?.takeIf { c -> Currency.supported.any { it.code == c } }
 
     /** A decimal amount in [currency]'s minor units, rounded to its places; null when it is not a number. */
-    private fun amount(item: JsonObject, key: String, currency: String): Long? {
-        val value = (item[key] as? JsonPrimitive)?.contentOrNull?.trim()?.replace(",", "")?.toBigDecimalOrNull() ?: return null
-        val digits = Currency.supported.firstOrNull { it.code == currency }?.fraction_digits ?: 2
-        return runCatching { value.setScale(digits, RoundingMode.HALF_UP).movePointRight(digits).longValueExact() }.getOrNull()
-            ?.takeIf { it < MAX_MINOR }
-    }
+    private fun amount(item: JsonObject, key: String, currency: String): Long? =
+        decimal(item, key)?.let { minorOf(it, currency) }
+
+    /** A positive decimal field parsed safely; null when missing, non-positive, or out of range. */
+    private fun decimal(item: JsonObject, key: String): BigDecimal? =
+        decimalOf((item[key] as? JsonPrimitive)?.contentOrNull)
 
     /** A rate the user gave: a positive number within reason, else nothing. */
     private fun rate(item: JsonObject): BigDecimal? =
@@ -312,11 +421,23 @@ class AiDraftReader(
         it.booleanOrNull ?: (it.contentOrNull?.lowercase() == "true")
     } ?: false
 
-    private companion object {
-        const val DEFAULT_CURRENCY = "CNY"
-        const val MAX_ACCOUNT_CANDIDATES = 6
+    internal companion object {
+        private const val DEFAULT_CURRENCY = "CNY"
+        private const val MAX_ACCOUNT_CANDIDATES = 6
         /** Far above any real bill, so a stray number never overflows the arithmetic after it. */
-        val MAX_MINOR: Long = BigDecimal("1e15").toLong()
-        val MAX_RATE: BigDecimal = BigDecimal("1e9")
+        private val MAX_MINOR: Long = BigDecimal("1e15").toLong()
+        private val MAX_RATE: BigDecimal = BigDecimal("1e9")
+        private val MAX_DECIMAL: BigDecimal = BigDecimal("1e15")
+
+        internal fun decimalOf(raw: String?): BigDecimal? =
+            raw?.trim()?.replace(",", "")?.toBigDecimalOrNull()
+                ?.takeIf { it.signum() > 0 && it < MAX_DECIMAL }
+
+        internal fun minorOf(value: BigDecimal, currencyCode: String): Long? {
+            val digits = Currency.supported.firstOrNull { it.code == currencyCode }?.fraction_digits ?: 2
+            return runCatching { value.setScale(digits, RoundingMode.HALF_UP).movePointRight(digits).longValueExact() }
+                .getOrNull()
+                ?.takeIf { it > 0 && it < MAX_MINOR }
+        }
     }
 }

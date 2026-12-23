@@ -212,7 +212,28 @@ private fun amountText(draft: AiBillDraft, money: AiDraftMoney?): String {
 @Composable
 private fun Conversion(card: AiDraftCard, money: AiDraftMoney?, actions: AiDraftActions) {
     val draft = card.draft
-    if (money == null) return
+    if (money == null) {
+        val pendingSide = draft.cashAccountId == null || (draft.type == BillType.TRANSFER && draft.toCashAccountId == null)
+        val statedAmount = draft.statedAccountAmount
+        val statedCurrency = draft.statedAccountCurrency
+        if (pendingSide && statedAmount != null && statedCurrency != null) {
+            val formatted = runCatching {
+                val cur = Currency.of(statedCurrency)
+                val dec = statedAmount.toBigDecimal()
+                val minor = dec.setScale(cur.fraction_digits, java.math.RoundingMode.HALF_UP)
+                    .movePointRight(cur.fraction_digits).longValueExact()
+                "${DecimalRules.format_display(minor, cur.fraction_digits)} $statedCurrency"
+            }.getOrDefault("$statedAmount $statedCurrency")
+            val res = if (draft.type == BillType.TRANSFER) R.string.ai_draft_received else R.string.ai_draft_charged_given
+            Text(
+                stringResource(res, formatted),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("ai-draft-${card.label}-converted"),
+            )
+        }
+        return
+    }
     if (money.missingRate) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("ai-draft-${card.label}-no-rate")) {
             Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer) {

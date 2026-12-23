@@ -33,7 +33,7 @@ data class AiTagOffer(val sent: List<BillTag> = emptyList(), val queries: Boolea
 
 object AiPrompt {
     /** Raised whenever the fixed rules change. */
-    const val RULES_VERSION = 17
+    const val RULES_VERSION = 18
 
     /** The most accounts a request lists; past it the frequent and the most recently used are kept. */
     const val ACCOUNT_LIMIT = 100
@@ -81,7 +81,16 @@ object AiPrompt {
                     "currency" to prop("string", "ISO 4217 code"),
                     "discount" to prop("string", "Decimal total taken off the price; the app takes it from amount to get what was paid"),
                     "rate" to prop("string", "Only a rate the user gave: 1 currency = rate account currency (transfer: to account's)"),
-                    "account_amount" to prop("string", "Only if the user said it: what the account was charged in its own currency (transfer: what arrived)"),
+                    "account_amount" to prop(
+                        "string",
+                        "Only if the user or receipt states it: actual amount charged or credited in the " +
+                            "account's own currency (transfer: what arrived); pass even when using account_candidates",
+                    ),
+                    "account_currency" to prop(
+                        "string",
+                        "ISO 4217 code of account_amount when the user or receipt states the actual currency " +
+                            "charged or credited to the account (transfer: currency received)",
+                    ),
                     "category_id" to prop("integer", null),
                     "sub_category_id" to prop("integer", null),
                     "account_id" to prop("integer", null),
@@ -216,6 +225,8 @@ object AiPrompt {
         "- account_id: the account the user says paid or received, among all accounts listed below. " +
             "Match their words against the custom Group name, main account name, sub-account name, currency, " +
             "type (credit/cash), and card last digits. When several sub-accounts match, narrow in order by: " +
+            "actual account currency charged or credited when stated (for example spent 20.99 USD " +
+            "and charged 167 HKD -> match HKD sub-accounts), " +
             "currency paid, account type (credit vs cash), card name or last digits, then a single frequent marker. " +
             "If exactly one matches, set account_id. If 2 or more genuinely ambiguous accounts still remain " +
             "(for example two cards of the same currency in one group with no unique frequent marker), " +
@@ -223,7 +234,11 @@ object AiPrompt {
             "on the draft card. For transfers, apply the same rule to to_account_id and to_account_candidates. " +
             "Only when the user names no account, group, card or payment method at all, leave both account_id and " +
             "account_candidates out. Paying in another currency than the account's is fine; the app converts at its own rates.",
-        "- When the user gives an exchange rate, set rate (1 unit of currency = rate units of the account's currency; for a transfer, of to_account_id's). When they say what the account was actually charged or credited in its own currency, set account_amount; for a transfer, account_amount is what arrived. Never look up or guess a rate, and do not put it in note.",
+        "- When the user gives an exchange rate, set rate (1 unit of currency = rate units of the " +
+            "account's currency; for a transfer, of to_account_id's). When the user or receipt states what the " +
+            "account was actually charged or credited in its own currency, set account_amount and account_currency " +
+            "together (even when passing account_candidates); for a transfer, account_amount and account_currency " +
+            "are what arrived. Never look up or guess a rate, and do not put it in note.",
         "- A transfer's amount is what left account_id, in its currency; if the user only says what arrived in to_account_id's currency, give that amount with that currency.",
         "- Do not record a refund of a purchase or money paid back for an expense, and do not make a draft for the purchase they belong to, which is usually recorded already: tell the user to open that bill in the app to record the refund or the payment back. Money coming back from savings, investments or loans is not a refund: record it, such as a transfer into the account.",
         "- occurred_at: \"YYYY-MM-DDTHH:MM\" in the time zone above; only \"YYYY-MM-DD\" when a day but no time was said; " +

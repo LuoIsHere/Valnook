@@ -193,6 +193,12 @@ internal object AiConversations {
                             append("to_account: ${decoded.toCashAccountId ?: "unpicked"} ")
                             append("(candidates: ${decoded.toAccountCandidates.joinToString(", ")}); ")
                         }
+                        if (decoded != null && decoded.statedAccountAmount != null) {
+                            val cur = decoded.statedAccountCurrency?.let { " $it" }.orEmpty()
+                            append("account_amount: ${decoded.statedAccountAmount}$cur; ")
+                        } else if (decoded != null && decoded.accountAmountMinor != null) {
+                            append("account_amount: ${decoded.accountAmountMinor}; ")
+                        }
                         if (decoded?.repeat != null) {
                             val r = decoded.repeat!!
                             append("repeat: ${r.unit.name} every ${r.every}; ")
@@ -266,6 +272,9 @@ internal object AiConversations {
         draft.toAmountMinor?.let { put("toAmount", JsonPrimitive(it)) }
         draft.rate?.let { put("rate", JsonPrimitive(it.toPlainString())) }
         draft.accountAmountMinor?.let { put("accountAmount", JsonPrimitive(it)) }
+        draft.statedAccountAmount?.let { put("stated_account_amount", JsonPrimitive(it)) }
+        draft.statedAccountCurrency?.let { put("stated_account_currency", JsonPrimitive(it)) }
+        draft.statedRate?.let { put("stated_rate", JsonPrimitive(it)) }
         if (draft.tagIds.isNotEmpty()) put("tags", JsonArray(draft.tagIds.map(::JsonPrimitive)))
         if (draft.accountCandidates.isNotEmpty())
             put("account_candidates", JsonArray(draft.accountCandidates.map(::JsonPrimitive)))
@@ -315,8 +324,9 @@ internal object AiConversations {
             (o["flags"] as? JsonArray).orEmpty().mapNotNull { flag ->
                 (flag as? JsonPrimitive)?.contentOrNull?.let { name -> AiDraftFlag.entries.firstOrNull { it.name == name } }
             }.toSet(), long("toAmount"), string("rate")?.toBigDecimalOrNull(), long("accountAmount"),
-            // Drafts stored before tags, account candidates, or repeat read as having none.
-            longList("tags"), longList("account_candidates"), longList("to_account_candidates"), occurredAtMs, repeat)
+            // Drafts stored before tags, account candidates, repeat, or stated settlement read as having none.
+            longList("tags"), longList("account_candidates"), longList("to_account_candidates"), occurredAtMs, repeat,
+            string("stated_account_amount"), string("stated_account_currency"), string("stated_rate"))
     }.getOrNull()
 
     fun encodeImages(images: List<BillImage>): String = JsonArray(images.map(::encodeImage)).toString()

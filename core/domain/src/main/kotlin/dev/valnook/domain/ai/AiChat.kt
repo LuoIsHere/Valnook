@@ -69,6 +69,12 @@ data class AiBillDraft(
     val occurredAtMs: Long? = null,
     /** Optional repeat rule making this draft also create a recurring bill when confirmed. */
     val repeat: AiRepeatDraft? = null,
+    /** Positive canonical decimal string stated by the user or receipt while account selection is pending. */
+    val statedAccountAmount: String? = null,
+    /** Uppercase ISO 4217 code for [statedAccountAmount] when known. */
+    val statedAccountCurrency: String? = null,
+    /** Positive canonical decimal exchange rate stated by the user while account selection is pending. */
+    val statedRate: String? = null,
 ) {
     /** An amount was given, paid or (for a transfer between currencies) received. */
     val hasAmount: Boolean get() = amountMinor != null || toAmountMinor != null

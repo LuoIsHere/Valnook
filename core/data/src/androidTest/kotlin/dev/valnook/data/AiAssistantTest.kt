@@ -462,4 +462,49 @@ class AiAssistantTest {
         assistant.setDraftAccounts(card.id, cardB, null)
         assertEquals(cardB, messages(id).last().drafts.single().draft.cashAccountId)
     }
+
+    @Test fun picking_and_repicking_accounts_restores_stated_settlement_and_preserves_repeat_cleared() = runBlocking {
+        val commands = dev.valnook.data.transaction.RoomFinancialCommands(db, clock)
+        val bank = commands.execute(
+            dev.valnook.domain.repository.SaveAccount(
+                java.util.UUID.randomUUID().toString(), null, null, "Synthetic multi", "",
+                listOf(
+                    dev.valnook.domain.repository.CashBalanceChange("CNY", 50_000, null, name = "Main CNY"),
+                    dev.valnook.domain.repository.CashBalanceChange("HKD", 50_000, null, name = "Main HKD"),
+                    dev.valnook.domain.repository.CashBalanceChange("HKD", 50_000, null, name = "Alt HKD"),
+                ),
+            ),
+        ).id
+        val ids = db.cash().accountIds(bank).sorted()
+        val cnyId = ids[0]
+        val hkdA = ids[1]
+        val hkdB = ids[2]
+        service.saveConnection(AiConnection(null, "https://ai.example.test", "synthetic-model"), "synthetic-key")
+        checks.save(AiCheckReport(service.observeSettings().first().connection.fingerprint, 0,
+            mapOf(AiCheckItem.CONNECT to AiCheck(AiCheckState.PASSED), AiCheckItem.TOOLS to AiCheck(AiCheckState.PASSED))))
+        service.setEnabled(true)
+
+        replies += toolReply(
+            """{"bills":[{"type":"EXPENSE","amount":"20.99","currency":"USD","account_amount":"167",
+                "account_currency":"HKD","account_candidates":[$cnyId,$hkdA,$hkdB],"repeat":{"unit":"MONTH"}}]}""",
+            id = "c-fx",
+        )
+        val id = assistant.send(null, "Spent 20.99 USD charged 167 HKD", emptyList())
+        val card = messages(id).last().drafts.single()
+        assertEquals("167", card.draft.statedAccountAmount)
+        assertEquals("HKD", card.draft.statedAccountCurrency)
+
+        assistant.clearDraftRepeat(card.id)
+        assistant.setDraftAccounts(card.id, cnyId, null)
+        val wrong = messages(id).last().drafts.single()
+        assertNull(wrong.draft.accountAmountMinor)
+        assertEquals("167", wrong.draft.statedAccountAmount)
+
+        assistant.setDraftAccounts(card.id, hkdA, null)
+        val fixed = messages(id).last().drafts.single()
+        assertEquals(hkdA, fixed.draft.cashAccountId)
+        assertEquals(16700L, fixed.draft.accountAmountMinor)
+        assertEquals("167", fixed.draft.statedAccountAmount)
+        assertTrue(AiConversations.isRepeatCleared(chat.chat().draft(card.id)!!.payload))
+    }
 }

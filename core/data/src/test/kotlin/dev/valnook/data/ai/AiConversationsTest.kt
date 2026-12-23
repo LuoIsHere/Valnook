@@ -216,4 +216,32 @@ class AiConversationsTest {
             recurring = true, recurringDays = 30, recurringIncludeStopped = true)
         assertEquals(call, AiConversations.decodeQuery(AiConversations.encodeQuery(call)))
     }
+
+    @Test fun stated_settlement_fields_survive_storing_and_appear_in_waiting_draft_status() {
+        val draft = AiBillDraft(
+            type = BillType.EXPENSE,
+            amountMinor = 2099,
+            currencyCode = "USD",
+            occurredAt = LocalDateTime.of(2026, 12, 20, 10, 0),
+            accountCandidates = listOf(10L, 11L),
+            statedAccountAmount = "167",
+            statedAccountCurrency = "HKD",
+            statedRate = "7.95",
+        )
+        val expectedMs = draft.occurredAt.toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        val encoded = AiConversations.encodeDraft(draft)
+        assertEquals(draft.copy(occurredAtMs = expectedMs), AiConversations.decodeDraft(encoded))
+
+        val legacy = AiConversations.encodeDraft(
+            draft.copy(statedAccountAmount = null, statedAccountCurrency = null, statedRate = null),
+        )
+        assertFalse(legacy.contains("stated_account_amount"))
+        val decodedLegacy = AiConversations.decodeDraft(legacy)!!
+        assertNull(decodedLegacy.statedAccountAmount)
+        assertNull(decodedLegacy.statedAccountCurrency)
+        assertNull(decodedLegacy.statedRate)
+
+        val status = AiConversations.status(listOf(draft(1, "d1", "PENDING").copy(payload = encoded)))
+        assertTrue(status, status.contains("account_amount: 167 HKD;"))
+    }
 }

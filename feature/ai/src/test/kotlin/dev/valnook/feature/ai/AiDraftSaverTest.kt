@@ -189,4 +189,74 @@ class AiDraftSaverTest {
         assertTrue(saver.delete(null, 99L))
         assertTrue(commands.commands.last() is DeleteRecurringBill)
     }
+
+    @Test fun cross_currency_stated_amount_saves_with_derived_rate_and_exact_minor() = runTest {
+        val hkdAccount = BillAccountChoice(
+            5L, 1L, "Bank", "HKD", Currency.of("HKD"), 100_000, false, null, false, 0, true, 1, 1, "bank", null,
+        )
+        val baseBills = fakeBills()
+        val billsWithHkd = object : BillRepository by baseBills {
+            override fun observeAccountChoices() = flowOf(listOf(hkdAccount))
+        }
+        val fxPrefiller = object : BillPrefiller {
+            override fun encode(fields: BillPrefillFields, accounts: List<BillAccountChoice>, baseCurrency: String?) =
+                "prefill:${fields.accountAmountMinor}"
+
+            override fun figures(
+                fields: BillPrefillFields,
+                accounts: List<BillAccountChoice>,
+                settings: AppSettings,
+                fx: FxContext,
+                dayRates: Map<String, BigDecimal>,
+            ): BillPrefillFigures = BillPrefillFigures(
+                currency = Currency.of("USD"),
+                accountCurrency = Currency.of("HKD"),
+                toCurrency = null,
+                amountMinor = fields.amountMinor,
+                discountMinor = fields.discountMinor,
+                convertedMinor = fields.accountAmountMinor,
+                rate = BigDecimal("7.9562"),
+                rateSource = BillRateSource.DERIVED,
+                crossCurrency = true,
+                missingRate = false,
+            )
+
+            override fun draft(
+                fields: BillPrefillFields,
+                accounts: List<BillAccountChoice>,
+                settings: AppSettings,
+                fx: FxContext,
+                dayRates: Map<String, BigDecimal>,
+                zone: ZoneId,
+            ): BillDraft = BillDraft(
+                fields.type, 0L, fields.amountMinor ?: 0L, fields.currencyCode.orEmpty(),
+                cashAccountId = fields.cashAccountId, accountAmountMinor = fields.accountAmountMinor ?: 0L,
+                rate = BigDecimal("7.9562"), rateSource = BillRateSource.DERIVED,
+                categoryId = fields.categoryId, tagIds = fields.tagIds,
+            )
+        }
+        val commands = RecordingCommands()
+        val saver = AiDraftSaver(billsWithHkd, commands, flowOf(AppSettings()), flowOf(FxContext()),
+            clock, null, fxPrefiller, null)
+        val draft = AiBillDraft(
+            type = BillType.EXPENSE,
+            amountMinor = 2099L,
+            currencyCode = "USD",
+            categoryId = 10L,
+            cashAccountId = 5L,
+            occurredAt = LocalDateTime.of(2026, 12, 20, 9, 0),
+            occurredAtMs = Instant.parse("2026-12-20T09:00:00Z").toEpochMilli(),
+            accountAmountMinor = 16700L,
+            statedAccountAmount = "167",
+            statedAccountCurrency = "HKD",
+        )
+        val money = saver.money(draft)!!
+        assertEquals(16700L, money.toMinor)
+        assertEquals(BillRateSource.DERIVED, money.source)
+        val outcome = saver.save(draft, emptyList(), "op-fx")
+        assertTrue(outcome is AiSaveOutcome.Saved)
+        val saved = commands.commands.single() as SaveBill
+        assertEquals(16700L, saved.draft.accountAmountMinor)
+        assertEquals(BillRateSource.DERIVED, saved.draft.rateSource)
+    }
 }

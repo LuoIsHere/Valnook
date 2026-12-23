@@ -317,4 +317,74 @@ class AiDraftReaderTest {
         assertNotNull(early.repeat)
         assertTrue(AiDraftFlag.REPEAT_EARLY in early.flags)
     }
+
+    @Test fun account_currency_narrows_candidates_corrects_siblings_and_preserves_stated_settlement() {
+        val pool = listOf(
+            AiAccountChoice(10, "Alpha · CNY", "CNY", false, credit = true, mainId = 1, mainName = "Alpha"),
+            AiAccountChoice(11, "Alpha · HKD", "HKD", false, credit = true, mainId = 1, mainName = "Alpha"),
+            AiAccountChoice(12, "Beta · HKD", "HKD", false, credit = true, mainId = 2, mainName = "Beta"),
+            AiAccountChoice(13, "Gamma · CNY", "CNY", false, credit = false, mainId = 3, mainName = "Gamma"),
+            AiAccountChoice(14, "Gamma · USD", "USD", false, credit = false, mainId = 3, mainName = "Gamma"),
+        )
+        val r = AiDraftReader(AiSettings(defaultCashAccountId = 10), categories, pool, pool, now, "CNY")
+
+        // [CNY, HKD] with account_currency=HKD auto-selects HKD and applies 16700L.
+        val narrowedOne = r.read(
+            """{"bills":[{"type":"EXPENSE","amount":"20.99","currency":"USD",
+                "account_amount":"167","account_currency":"HKD","account_candidates":[10,11]}]}""",
+        ).drafts.single().second
+        assertEquals(11L, narrowedOne.cashAccountId)
+        assertEquals(emptyList<Long>(), narrowedOne.accountCandidates)
+        assertEquals(16700L, narrowedOne.accountAmountMinor)
+        assertFalse(AiDraftFlag.ACCOUNT in narrowedOne.flags)
+
+        // [CNY, HKD A, HKD B] narrows to the two HKD candidates and keeps stated settlement.
+        val narrowedTwo = r.read(
+            """{"bills":[{"type":"EXPENSE","amount":"20.99","currency":"USD",
+                "account_amount":"167","account_currency":"HKD","account_candidates":[10,11,12]}]}""",
+        ).drafts.single().second
+        assertNull(narrowedTwo.cashAccountId)
+        assertEquals(listOf(11L, 12L), narrowedTwo.accountCandidates)
+        assertNull(narrowedTwo.accountAmountMinor)
+        assertEquals("167", narrowedTwo.statedAccountAmount)
+        assertEquals("HKD", narrowedTwo.statedAccountCurrency)
+        assertTrue(AiDraftFlag.ACCOUNT in narrowedTwo.flags)
+
+        // Explicit CNY sub-account under Alpha auto-corrects to Alpha's unique HKD sibling.
+        val corrected = r.read(
+            """{"bills":[{"type":"EXPENSE","amount":"20.99","currency":"USD",
+                "account_amount":"167.00","account_currency":"HKD","account_id":10}]}""",
+        ).drafts.single().second
+        assertEquals(11L, corrected.cashAccountId)
+        assertEquals(16700L, corrected.accountAmountMinor)
+
+        // Without account_currency, pending candidates still preserve statedAccountAmount.
+        val pendingNoCur = r.read(
+            """{"bills":[{"type":"EXPENSE","amount":"20.99","currency":"USD",
+                "account_amount":"167","account_candidates":[10,11]}]}""",
+        ).drafts.single().second
+        assertNull(pendingNoCur.cashAccountId)
+        assertNull(pendingNoCur.accountAmountMinor)
+        assertEquals("167", pendingNoCur.statedAccountAmount)
+        assertNull(pendingNoCur.statedAccountCurrency)
+
+        // No HKD sibling under Gamma: keeps CNY account and rejects misapplying 167 HKD as CNY.
+        val mismatched = r.read(
+            """{"bills":[{"type":"EXPENSE","amount":"20.99","currency":"USD",
+                "account_amount":"167","account_currency":"HKD","account_id":13}]}""",
+        ).drafts.single().second
+        assertEquals(13L, mismatched.cashAccountId)
+        assertNull(mismatched.accountAmountMinor)
+
+        // Transfer to_account_candidates narrows by account_currency and preserves stated fields when still ambiguous.
+        val transfer = r.read(
+            """{"bills":[{"type":"TRANSFER","amount":"100","account_id":13,
+                "account_amount":"108","account_currency":"HKD","to_account_candidates":[10,11,12]}]}""",
+        ).drafts.single().second
+        assertNull(transfer.toCashAccountId)
+        assertEquals(listOf(11L, 12L), transfer.toAccountCandidates)
+        assertNull(transfer.toAmountMinor)
+        assertEquals("108", transfer.statedAccountAmount)
+        assertEquals("HKD", transfer.statedAccountCurrency)
+    }
 }

@@ -440,11 +440,63 @@ class RoomAiAssistant(
         if (card.state != AiDraftState.PENDING.name) return
         val draft = AiConversations.decodeDraft(card.payload, clock.zone) ?: return
         if (draft.type == BillType.TRANSFER && cashAccountId != null && cashAccountId == toCashAccountId) return
-        val updatedBase = draft.copy(cashAccountId = cashAccountId, toCashAccountId = toCashAccountId)
+        val fromCurrency = cashAccountId?.let { db.cash().cashAccount(it)?.currency_code }
+        val toCurrency = toCashAccountId?.let { db.cash().cashAccount(it)?.currency_code }
+        val hasStated = draft.statedAccountAmount != null || draft.statedRate != null
+        val updatedBase = if (draft.type == BillType.TRANSFER) {
+            val nextCurrency = if (draft.cashAccountId == null && fromCurrency != null) fromCurrency else draft.currencyCode
+            val effectiveFrom = fromCurrency ?: nextCurrency
+            val (nextToMinor, nextRate) = if (!hasStated) {
+                draft.toAmountMinor to draft.rate
+            } else {
+                val crossing = fromCurrency != null && toCurrency != null && effectiveFrom != toCurrency
+                val compatible = draft.statedAccountCurrency == null || draft.statedAccountCurrency == toCurrency
+                val statedDec = AiDraftReader.decimalOf(draft.statedAccountAmount)
+                when {
+                    crossing && compatible && statedDec != null && draft.amountMinor != null ->
+                        AiDraftReader.minorOf(statedDec, toCurrency!!) to null
+                    crossing && compatible && draft.statedRate != null ->
+                        null to draft.statedRate!!.toBigDecimalOrNull()
+                    else -> null to null
+                }
+            }
+            draft.copy(
+                currencyCode = nextCurrency,
+                cashAccountId = cashAccountId,
+                toCashAccountId = toCashAccountId,
+                toAmountMinor = nextToMinor,
+                rate = nextRate,
+            )
+        } else {
+            val (nextAccountMinor, nextRate) = if (!hasStated) {
+                draft.accountAmountMinor to draft.rate
+            } else {
+                val crossing = fromCurrency != null && fromCurrency != draft.currencyCode
+                val compatible = draft.statedAccountCurrency == null || draft.statedAccountCurrency == fromCurrency
+                val statedDec = AiDraftReader.decimalOf(draft.statedAccountAmount)
+                when {
+                    crossing && compatible && statedDec != null && draft.amountMinor != null ->
+                        AiDraftReader.minorOf(statedDec, fromCurrency!!) to null
+                    crossing && compatible && draft.statedRate != null ->
+                        null to draft.statedRate!!.toBigDecimalOrNull()
+                    else -> null to null
+                }
+            }
+            draft.copy(
+                cashAccountId = cashAccountId,
+                toCashAccountId = toCashAccountId,
+                accountAmountMinor = nextAccountMinor,
+                rate = nextRate,
+            )
+        }
         val flags = if (updatedBase.needsAccountPick) updatedBase.flags + AiDraftFlag.ACCOUNT
             else updatedBase.flags - AiDraftFlag.ACCOUNT
         val updated = updatedBase.copy(flags = flags)
-        dao.setDraftContent(cardId, AiConversations.encodeDraft(updated, clock.zone), card.images)
+        dao.setDraftContent(
+            cardId,
+            AiConversations.encodeDraft(updated, clock.zone, repeatCleared = AiConversations.isRepeatCleared(card.payload)),
+            card.images,
+        )
     }
 
     override suspend fun matchBill(cardId: Long, draft: AiBillDraft, images: List<BillImage>?) {
