@@ -234,9 +234,10 @@ class RecurringBillDataTest {
         assertEquals(RecurringState.PAUSED, pausedByCat.state)
         assertEquals(RecurringPauseReason.CATEGORY_DELETED, pausedByCat.pauseReason)
 
-        // Delete account: preview counts non-ENDED recurring bills, deletion pauses & unlinks, resume requires re-edit.
+        // Delete account: preview counts non-ENDED recurring bills and lists names, deletion pauses & unlinks, resume requires re-edit.
         val preview = commands.previewAccountDeletion(bankId, cashId)
         assertEquals(1, preview.recurringCount)
+        assertEquals(listOf("Active"), preview.recurringNames)
         commands.execute(
             DeleteBalanceAccount(id(), bankId, cashId, preview.revision, DeletionConfirmation(preview.ticket, preview.code)),
         )
@@ -246,6 +247,65 @@ class RecurringBillDataTest {
         expect(ErrorCode.WRONG_CASH_ACCOUNT) {
             commands.execute(SetRecurringBillState(id(), activeId, pausedByAcc.revision, RecurringStateAction.RESUME, today))
         }
+
+        // Edit with resumeAfterSave = true reassigns account/category and resumes ACTIVE in one transaction.
+        val (_, newCashId) = newCash("CNY")
+        val food = category("food")
+        commands.execute(
+            SaveRecurringBill(
+                id(),
+                activeId,
+                pausedByAcc.revision,
+                RecurringBillDraft(
+                    name = "Active",
+                    type = BillType.EXPENSE,
+                    amountMinor = 500,
+                    currencyCode = "CNY",
+                    cashAccountId = newCashId,
+                    categoryId = food,
+                    rule = RepeatRule(RepeatUnit.MONTH, 1, today + 5),
+                ),
+                todayEpochDay = today,
+                resumeAfterSave = true,
+            ),
+        )
+        val resumed = recurring.observe(activeId).first()!!
+        assertEquals(RecurringState.ACTIVE, resumed.state)
+        assertNull(resumed.pauseReason)
+        assertEquals(newCashId, resumed.cashAccountId)
+        assertEquals(food, resumed.categoryId)
+
+        // Category referenced ONLY by an ENDED recurring bill deletes without moveToCategoryId and silently reassigns to fallback.
+        val endedCat = commands.execute(
+            SaveBillCategory(id(), null, null, dev.valnook.domain.model.BillCategoryKind.EXPENSE, null, "EndedOnly", "tag", "green"),
+        ).id
+        val endedId = commands.execute(
+            SaveRecurringBill(
+                id(),
+                null,
+                null,
+                RecurringBillDraft(
+                    name = "EndedRule",
+                    type = BillType.EXPENSE,
+                    amountMinor = 300,
+                    currencyCode = "CNY",
+                    cashAccountId = newCashId,
+                    categoryId = endedCat,
+                    rule = RepeatRule(RepeatUnit.DAY, 1, today - 10, endEpochDay = today - 5),
+                ),
+                todayEpochDay = today,
+            ),
+        ).id
+        assertEquals(RecurringState.ENDED, recurring.observe(endedId).first()!!.state)
+        assertEquals(0, recurring.activeCategoryUsage(endedCat))
+        assertEquals(1, recurring.categoryUsage(endedCat))
+        val endedCatRev = bills.observeCategories().first().single { it.id == endedCat }.revision
+        commands.execute(
+            DeleteBillCategory(id(), endedCat, endedCatRev, moveToCategoryId = null, deleteBills = false, billTitle = "EndedOnly"),
+        )
+        val reassigned = recurring.observe(endedId).first()!!
+        assertEquals(RecurringState.ENDED, reassigned.state)
+        assertNull(reassigned.pauseReason)
     }
 
     @Test fun start_from_bill_links_occurrence_zero_and_starts_next_at_one() = runBlocking {

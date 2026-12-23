@@ -7,18 +7,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.BillCategoryKind
+import dev.valnook.domain.model.BillRules
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
+import dev.valnook.domain.model.RecurringPauseReason
 import dev.valnook.domain.model.RecurringSchedule
+import dev.valnook.domain.model.RecurringState
 import dev.valnook.domain.model.RepeatUnit
 import dev.valnook.domain.model.TransferKind
 import dev.valnook.domain.repository.BillAccountChoice
@@ -53,42 +58,56 @@ fun RecurringBillEditorScreen(
         contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.md),
     ) {
+        if (state.editing && state.itemState == RecurringState.PAUSED &&
+            state.pauseReason != null && state.pauseReason != RecurringPauseReason.USER
+        ) {
+            item(key = "pause-banner") {
+                val reasonRes = when (state.pauseReason) {
+                    RecurringPauseReason.ACCOUNT_DELETED -> R.string.recurring_reason_account_deleted
+                    RecurringPauseReason.CATEGORY_DELETED -> R.string.recurring_reason_category_deleted
+                    else -> R.string.recurring_reason_failed
+                }
+                val text = if (state.pauseReason == RecurringPauseReason.CATEGORY_DELETED) {
+                    val cat = (f.subCategoryId ?: f.categoryId)?.let { id -> state.categories.firstOrNull { it.id == id } }
+                    stringResource(reasonRes, cat?.let { categoryName(it) }.orEmpty())
+                } else {
+                    stringResource(reasonRes)
+                }
+                HintMessage(text, isError = true)
+            }
+        }
         if (state.editing) {
             item(key = "edit-notice") { HintMessage(stringResource(R.string.recurring_edit_notice)) }
         }
+        item(key = "type-choice") {
+            CapsuleChoiceRow(
+                listOf(BillType.EXPENSE, BillType.INCOME, BillType.TRANSFER),
+                f.type,
+                vm::setType,
+            ) {
+                Text(stringResource(when (it) {
+                    BillType.EXPENSE -> R.string.bill_expense
+                    BillType.INCOME -> R.string.bill_income
+                    else -> R.string.bill_transfer
+                }))
+            }
+        }
         item(key = "basics") {
-            BasicsSection(state, accounts, locale, vm, { pickingAccount = it }, { tagsOpen = true })
+            BasicsSection(state, accounts, locale, vm) { pickingAccount = it }
         }
         if (f.type != BillType.TRANSFER) {
             item(key = "categories") {
-                GlassCard {
-                    Column(Modifier.padding(12.dp)) {
-                        CategoryGrid(
-                            categories = state.categories,
-                            kind = if (f.type == BillType.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE,
-                            selectedCategoryId = f.categoryId,
-                            selectedSubCategoryId = f.subCategoryId,
-                            onSelect = { catId, subId -> vm.updateForm { copy(categoryId = catId, subCategoryId = subId) } },
-                            onManageCategories = onManageCategories,
-                        )
-                    }
-                }
+                CategorySection(state, vm, onManageCategories)
             }
         }
         item(key = "repeat") {
             RepeatSection(state, vm, locale, { dateTarget = it }, { timeOpen = true })
         }
+        item(key = "more") {
+            MoreOptionsSection(state, vm) { tagsOpen = true }
+        }
         item(key = "save") {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                state.errorTextRes?.let { HintMessage(stringResource(it), isError = true) }
-                state.errorCode?.let { ErrorMessage(it.name) }
-                PrimaryButton(
-                    stringResource(if (state.editing) R.string.bill_save else R.string.bill_confirm),
-                    vm::save,
-                    Modifier.fillMaxWidth().testTag("recurring-save"),
-                    enabled = !state.saving,
-                )
-            }
+            SaveSection(state, vm)
         }
     }
 
@@ -134,21 +153,7 @@ private fun EditorDialogs(
                 else -> f.transferKind == TransferKind.TO_EXTERNAL
             },
             onPick = { id ->
-                vm.updateForm {
-                    when (target) {
-                        "own" -> copy(cashAccountId = id)
-                        "from" -> copy(
-                            cashAccountId = id,
-                            transferKind = if (id == null) TransferKind.FROM_EXTERNAL
-                            else if (toCashAccountId == null) TransferKind.TO_EXTERNAL else TransferKind.INTERNAL,
-                        )
-                        else -> copy(
-                            toCashAccountId = id,
-                            transferKind = if (id == null) TransferKind.TO_EXTERNAL
-                            else if (cashAccountId == null) TransferKind.FROM_EXTERNAL else TransferKind.INTERNAL,
-                        )
-                    }
-                }
+                vm.pickAccount(target, id)
                 onDismissAccount()
             },
             onFavorites = {},
@@ -210,66 +215,175 @@ private fun BasicsSection(
     locale: Locale,
     vm: RecurringBillEditorViewModel,
     onPickAccount: (String) -> Unit,
+) {
+    val f = state.form
+    val external = stringResource(R.string.bill_external_account)
+    val choose = stringResource(R.string.bill_choose_account)
+    FormSection(null) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            FilledField(
+                stringResource(R.string.recurring_field_name),
+                f.name,
+                { vm.updateForm { copy(name = it.take(60)) } },
+                Modifier.fillMaxWidth().testTag("recurring-name"),
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(112.dp)) {
+                    CurrencyChoice(
+                        selected = f.currencyCode,
+                        on_change = { vm.updateForm { copy(currencyCode = it) } },
+                        options = Currency.options(if (locale.language == "zh") "zh" else "en"),
+                    ) { open ->
+                        FilledChoiceField(
+                            stringResource(R.string.recurring_currency),
+                            f.currencyCode,
+                            open,
+                            enabled = f.type != BillType.TRANSFER,
+                        )
+                    }
+                }
+                FilledField(
+                    stringResource(R.string.bill_amount),
+                    f.amountText,
+                    { vm.updateForm { copy(amountText = it) } },
+                    Modifier.weight(1f),
+                    numeric = true,
+                )
+            }
+            if (f.type == BillType.TRANSFER) {
+                val fromText = if (f.transferKind == TransferKind.FROM_EXTERNAL) external
+                else accounts[f.cashAccountId]?.label() ?: choose
+                val toText = if (f.transferKind == TransferKind.TO_EXTERNAL) external
+                else accounts[f.toCashAccountId]?.label() ?: choose
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        FilledChoiceField(stringResource(R.string.bill_transfer_from), fromText, { onPickAccount("from") })
+                        FilledChoiceField(stringResource(R.string.bill_transfer_to), toText, { onPickAccount("to") })
+                    }
+                    IconButton(vm::swapTransferSides, Modifier.padding(start = 4.dp).testTag("recurring-transfer-swap")) {
+                        FaIcon(R.drawable.bill_swap_sides, stringResource(R.string.bill_transfer_swap), Modifier.size(18.dp),
+                            MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (f.transferKind != TransferKind.INTERNAL) {
+                    FilledField(
+                        stringResource(R.string.bill_counterparty),
+                        f.counterparty,
+                        { vm.updateForm { copy(counterparty = it.take(BillRules.MAX_COUNTERPARTY_LENGTH)) } },
+                        Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                FilledChoiceField(
+                    stringResource(R.string.bill_account),
+                    accounts[f.cashAccountId]?.label() ?: stringResource(R.string.bill_no_account),
+                    { onPickAccount("own") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategorySection(
+    state: RecurringEditorState,
+    vm: RecurringBillEditorViewModel,
+    onManageCategories: (() -> Unit)?,
+) {
+    val f = state.form
+    val parent = f.categoryId?.let { id -> state.categories.firstOrNull { it.id == id } }
+    val sub = f.subCategoryId?.let { id -> state.categories.firstOrNull { it.id == id } }
+    val path = listOfNotNull(parent?.let { categoryName(it) }, sub?.let { categoryName(it) }).joinToString(" › ")
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.bill_category), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            if (path.isNotEmpty()) {
+                Text(
+                    path,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        CategoryGrid(
+            categories = state.categories,
+            kind = if (f.type == BillType.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE,
+            selectedCategoryId = f.categoryId,
+            selectedSubCategoryId = f.subCategoryId,
+            onSelect = { catId, subId -> vm.updateForm { copy(categoryId = catId, subCategoryId = subId) } },
+            onManageCategories = onManageCategories,
+        )
+    }
+}
+
+@Composable
+private fun MoreOptionsSection(
+    state: RecurringEditorState,
+    vm: RecurringBillEditorViewModel,
     onOpenTags: () -> Unit,
 ) {
     val f = state.form
-    GlassCard {
+    val tagsLabel = if (state.selectedTags.isEmpty()) stringResource(R.string.recurring_tags_none)
+    else state.selectedTags.joinToString(" · ") { it.name }
+    FormSection(stringResource(R.string.recurring_section_more)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            GlassTextField(
-                f.name,
-                { vm.updateForm { copy(name = it.take(60)) } },
-                stringResource(R.string.recurring_field_name),
-                Modifier.fillMaxWidth().testTag("recurring-name"),
+            FilledField(
+                stringResource(R.string.bill_note),
+                f.note,
+                { vm.updateForm { copy(note = it.take(500)) } },
+                Modifier.fillMaxWidth(),
             )
-            CapsuleChoiceRow(
-                listOf(BillType.EXPENSE, BillType.INCOME, BillType.TRANSFER),
-                f.type,
-                { vm.updateForm { copy(type = it) } },
-            ) {
-                Text(stringResource(when (it) {
-                    BillType.EXPENSE -> R.string.bill_expense
-                    BillType.INCOME -> R.string.bill_income
-                    else -> R.string.bill_transfer
-                }))
-            }
-            Field(
-                stringResource(R.string.bill_amount),
-                f.amountText,
-                { vm.updateForm { copy(amountText = it) } },
-                numeric = true,
-            )
-            CurrencyChoice(
-                selected = f.currencyCode,
-                on_change = { vm.updateForm { copy(currencyCode = it) } },
-                options = Currency.options(if (locale.language == "zh") "zh" else "en"),
-            ) { open ->
-                SecondaryButton(f.currencyCode, open, Modifier.fillMaxWidth())
-            }
-            if (f.type == BillType.TRANSFER) {
-                val fromLabel = accounts[f.cashAccountId]?.label() ?: stringResource(R.string.bill_external_account)
-                val toLabel = accounts[f.toCashAccountId]?.label() ?: stringResource(R.string.bill_external_account)
-                SecondaryButton("${stringResource(R.string.bill_transfer_from)}: $fromLabel",
-                    { onPickAccount("from") }, Modifier.fillMaxWidth())
-                SecondaryButton("${stringResource(R.string.bill_transfer_to)}: $toLabel",
-                    { onPickAccount("to") }, Modifier.fillMaxWidth())
-            } else {
-                SecondaryButton(
-                    accounts[f.cashAccountId]?.label() ?: stringResource(R.string.bill_no_account),
-                    { onPickAccount("own") },
-                    Modifier.fillMaxWidth(),
+            FilledChoiceField(stringResource(R.string.bill_tags), tagsLabel, onOpenTags)
+            if (f.type != BillType.TRANSFER) {
+                SwitchRow(
+                    stringResource(R.string.bill_count_in_stats),
+                    f.countInStats,
+                    { vm.updateForm { copy(countInStats = it) } },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
                 )
-                SwitchRow(stringResource(R.string.bill_count_in_stats), f.countInStats,
-                    { vm.updateForm { copy(countInStats = it) } })
                 if (f.type == BillType.EXPENSE) {
-                    SwitchRow(stringResource(R.string.bill_reimbursable), f.reimbursable,
-                        { vm.updateForm { copy(reimbursable = it) } })
+                    SwitchRow(
+                        stringResource(R.string.bill_reimbursable),
+                        f.reimbursable,
+                        { vm.updateForm { copy(reimbursable = it) } },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
+                    )
                 }
             }
-            GlassTextField(f.note, { vm.updateForm { copy(note = it.take(500)) } },
-                stringResource(R.string.bill_note), Modifier.fillMaxWidth())
-            val tagCountSuffix = if (state.selectedTags.isEmpty()) "" else " (${state.selectedTags.size})"
-            SecondaryButton(stringResource(R.string.bill_tags) + tagCountSuffix, onOpenTags, Modifier.fillMaxWidth())
         }
+    }
+}
+
+@Composable
+private fun SaveSection(state: RecurringEditorState, vm: RecurringBillEditorViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        if (state.editing && state.itemState == RecurringState.PAUSED) {
+            GlassCard {
+                SwitchRow(
+                    stringResource(R.string.recurring_resume_after_save),
+                    state.form.resumeAfterSave,
+                    { vm.updateForm { copy(resumeAfterSave = it) } },
+                    Modifier.testTag("recurring-resume-after-save"),
+                )
+            }
+        }
+        state.errorTextRes?.let { HintMessage(stringResource(it), isError = true) }
+        state.errorCode?.let { ErrorMessage(it.name) }
+        PrimaryButton(
+            stringResource(if (state.editing) R.string.bill_save else R.string.bill_confirm),
+            vm::save,
+            Modifier.fillMaxWidth().testTag("recurring-save"),
+            enabled = !state.saving,
+        )
     }
 }
 
@@ -288,18 +402,31 @@ private fun RepeatSection(
         FrequencyPreset.CUSTOM -> f.customUnit == RepeatUnit.MONTH || f.customUnit == RepeatUnit.YEAR
         else -> false
     }
-    GlassCard {
+    FormSection(stringResource(R.string.recurring_section_repeat)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Text(stringResource(R.string.recurring_section_repeat), style = MaterialTheme.typography.titleSmall)
             FrequencyPicker(f, vm)
-            SecondaryButton(
-                "${stringResource(R.string.recurring_first_date)}: ${formatRecurringDate(f.anchorEpochDay, locale)}",
-                { onPickDate("anchor") },
-                Modifier.fillMaxWidth(),
-            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                FilledChoiceField(
+                    stringResource(R.string.recurring_first_date),
+                    formatRecurringDate(f.anchorEpochDay, locale),
+                    { onPickDate("anchor") },
+                    Modifier.weight(1f),
+                )
+                FilledChoiceField(
+                    stringResource(R.string.recurring_time),
+                    formatRecurringTime(f.timeMinutes),
+                    onPickTime,
+                    Modifier.weight(0.75f),
+                )
+            }
+            LedgerTimeZoneHint()
             if (showMonthEnd) {
-                SwitchRow(stringResource(R.string.recurring_last_day_of_month), f.monthEnd,
-                    { vm.updateForm { copy(monthEnd = it) } })
+                SwitchRow(
+                    stringResource(R.string.recurring_last_day_of_month),
+                    f.monthEnd,
+                    { vm.updateForm { copy(monthEnd = it) } },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
+                )
                 if (!f.monthEnd && anchorDate.dayOfMonth >= 29) {
                     Text(
                         stringResource(R.string.recurring_month_end_hint, anchorDate.dayOfMonth),
@@ -308,11 +435,6 @@ private fun RepeatSection(
                     )
                 }
             }
-            SecondaryButton(
-                "${stringResource(R.string.recurring_time)}: ${formatRecurringTime(f.timeMinutes)}",
-                onPickTime,
-                Modifier.fillMaxWidth(),
-            )
             Text(
                 stringResource(R.string.recurring_time_hint),
                 style = MaterialTheme.typography.bodySmall,
@@ -345,13 +467,20 @@ private fun FrequencyPicker(f: RecurringEditorForm, vm: RecurringBillEditorViewM
         }
     }
     if (f.preset == FrequencyPreset.CUSTOM) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-            Box(Modifier.weight(1f)) {
-                Field(stringResource(R.string.recurring_custom_every), f.customEveryText,
-                    { vm.updateForm { copy(customEveryText = it.filter(Char::isDigit).take(2)) } }, numeric = true)
-            }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledField(
+                stringResource(R.string.recurring_custom_every),
+                f.customEveryText,
+                { vm.updateForm { copy(customEveryText = it.filter(Char::isDigit).take(2)) } },
+                Modifier.width(96.dp),
+                numeric = true,
+            )
             Row(
-                Modifier.weight(2f).horizontalScroll(rememberScrollState()),
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 RepeatUnit.entries.forEach { unit ->
@@ -386,12 +515,19 @@ private fun EndAndPreviewSection(
         }))
     }
     if (f.endMode == EndMode.ON_DATE) {
-        val endStr = formatRecurringDate(f.endEpochDay ?: f.anchorEpochDay, locale)
-        SecondaryButton("${stringResource(R.string.recurring_end_date_label)}: $endStr",
-            { onPickDate("end") }, Modifier.fillMaxWidth())
+        FilledChoiceField(
+            stringResource(R.string.recurring_end_date_label),
+            formatRecurringDate(f.endEpochDay ?: f.anchorEpochDay, locale),
+            { onPickDate("end") },
+        )
     } else if (f.endMode == EndMode.AFTER_COUNT) {
-        Field(stringResource(R.string.recurring_end_count_label), f.endCountText,
-            { vm.updateForm { copy(endCountText = it.filter(Char::isDigit).take(3)) } }, numeric = true)
+        FilledField(
+            stringResource(R.string.recurring_end_count_label),
+            f.endCountText,
+            { vm.updateForm { copy(endCountText = it.filter(Char::isDigit).take(3)) } },
+            Modifier.fillMaxWidth(),
+            numeric = true,
+        )
     }
     if (!state.editing && f.anchorEpochDay < state.todayEpochDay) {
         val count = vm.previewBackfillCount()
@@ -400,6 +536,7 @@ private fun EndAndPreviewSection(
                 pluralStringResource(R.plurals.recurring_backfill, count, count),
                 f.backfill,
                 { vm.updateForm { copy(backfill = it) } },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 6.dp),
             )
             Text(
                 stringResource(R.string.recurring_backfill_hint),

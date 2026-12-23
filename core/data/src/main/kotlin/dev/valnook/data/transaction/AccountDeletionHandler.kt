@@ -32,7 +32,8 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
             if (cashId == null) deletions.accountDepositCount(accountId) else deletions.subAccountDepositCount(cashId),
             if (cashId == null) deletions.accountTradeCount(accountId) else deletions.subAccountTradeCount(cashId), transfers,
             keptBills(cashIds),
-            affectedRecurringCount(cashIds))
+            affectedRecurringCount(cashIds),
+            affectedRecurringNames(cashIds))
         pending.entries.removeAll { it.value.expires <= clock.millis() }
         while (pending.size >= 32) pending.remove(pending.keys.first())
         pending[value.ticket] = Pending(value, db.audit().generation(), clock.millis() + 300_000)
@@ -191,6 +192,13 @@ internal class AccountDeletionHandler(private val db: ValnookDatabase, private v
 
     private suspend fun affectedRecurringCount(cashIds: List<Long>): Int = if (cashIds.isEmpty()) 0 else
         db.recurring().onAccounts(cashIds).count { it.state != RecurringState.ENDED.name }
+
+    private suspend fun affectedRecurringNames(cashIds: List<Long>): List<String> = if (cashIds.isEmpty()) emptyList() else
+        db.recurring().onAccounts(cashIds)
+            .filter { it.state != RecurringState.ENDED.name }
+            .sortedWith(compareBy({ it.name }, { it.id }))
+            .take(3)
+            .map { it.name }
 
     /**
      * Unlinks deleted sub-accounts from all recurring bills (including ENDED, to satisfy FK RESTRICT).

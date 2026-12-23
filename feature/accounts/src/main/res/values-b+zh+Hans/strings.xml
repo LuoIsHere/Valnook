@@ -119,6 +119,12 @@
     </plurals>
     <string name="account_delete_bills_kept">%1$d 笔账单会保留，账户显示为已删除。</string>
     <string name="account_delete_recurring_paused">%1$d 项周期账单将暂停，需重新选择账户。</string>
+    <plurals name="account_delete_recurring_paused_named">
+        <item quantity="other">将暂停 %1$d 项周期账单（%2$s），删除后需重新选择账户才能恢复。</item>
+    </plurals>
+    <plurals name="account_delete_recurring_more">
+        <item quantity="other">等 %1$d 项</item>
+    </plurals>
     <string name="account_statement_day_included">账单日消费计入当日账单</string>
     <string name="account_statement_day_included_hint">关闭后计入下一期账单。各银行规则不同，以账单为准。</string>
 </resources>

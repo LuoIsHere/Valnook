@@ -123,6 +123,15 @@ interface RecurringBillDao {
     @Query("SELECT COUNT(*) FROM recurring_bills WHERE category_id=:categoryId OR sub_category_id=:categoryId")
     suspend fun categoryUsage(categoryId: Long): Int
 
+    @Query("SELECT COUNT(*) FROM recurring_bills WHERE state<>'ENDED' AND (category_id=:categoryId OR sub_category_id=:categoryId)")
+    suspend fun activeCategoryUsage(categoryId: Long): Int
+
+    @Query(
+        """SELECT name FROM recurring_bills WHERE state<>'ENDED' AND (category_id=:categoryId OR sub_category_id=:categoryId)
+        ORDER BY name, id LIMIT :limit""",
+    )
+    suspend fun activeCategoryNames(categoryId: Long, limit: Int): List<String>
+
     @Query("SELECT * FROM recurring_bills WHERE category_id=:categoryId OR sub_category_id=:categoryId ORDER BY id")
     suspend fun onCategory(categoryId: Long): List<RecurringBillEntity>
 

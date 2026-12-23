@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -38,7 +39,8 @@ import java.util.UUID
 
 /** The category being edited: a new one when [id] is null, under [parentId] when set. */
 data class CategoryDraft(val id: Long?, val revision: Long?, val parentId: Long?, val builtinKey: String?, val name: String,
-    val iconKey: String, val colorKey: String, val usage: Int = 0, val recurringUsage: Int = 0)
+    val iconKey: String, val colorKey: String, val usage: Int = 0, val recurringUsage: Int = 0,
+    val recurringNames: List<String> = emptyList())
 
 data class BillCategoriesState(
     val kind: BillCategoryKind = BillCategoryKind.EXPENSE,
@@ -63,7 +65,9 @@ class BillCategoriesViewModel(private val bills: BillRepository, private val com
 
     suspend fun usage(categoryId: Long): Int = runCatching { bills.categoryUsage(categoryId) }.getOrDefault(0)
     suspend fun recurringUsage(categoryId: Long): Int =
-        runCatching { recurring?.categoryUsage(categoryId) ?: 0 }.getOrDefault(0)
+        runCatching { recurring?.activeCategoryUsage(categoryId) ?: 0 }.getOrDefault(0)
+    suspend fun recurringNames(categoryId: Long): List<String> =
+        runCatching { recurring?.activeCategoryNames(categoryId, 3).orEmpty() }.getOrDefault(emptyList())
 
     private fun run(command: FinancialCommand, after: () -> Unit = {}) {
         if (ui.value.busy) return
@@ -129,7 +133,7 @@ data class BillCategoriesToolbarState(val add: () -> Unit)
         scope.launch {
             editing = CategoryDraft(category.id, category.revision, category.parentId, category.builtinKey,
                 category.customName ?: category.name(english), category.iconKey, category.colorKey,
-                vm.usage(category.id), vm.recurringUsage(category.id))
+                vm.usage(category.id), vm.recurringUsage(category.id), vm.recurringNames(category.id))
         }
     }
     LazyColumn(Modifier.fillMaxSize().testTag("bill-categories"), contentPadding = pageContentPadding(),
@@ -291,7 +295,8 @@ data class BillCategoriesToolbarState(val add: () -> Unit)
         val fallbackKey = BillCategoryPresets.fallback(state.kind)
         val fallbackCat = state.categories.firstOrNull { it.builtinKey == (fallbackKey.second ?: fallbackKey.first) }
         val fallbackName = fallbackCat?.let { categoryName(it) }.orEmpty()
-        CategoryDeleteDialog(saved, draft.usage, draft.recurringUsage, fallbackName, targets, state.busy, state.error,
+        CategoryDeleteDialog(saved, draft.usage, draft.recurringUsage, draft.recurringNames, fallbackName, targets,
+            state.busy, state.error,
             onConfirm = { moveTo, deleteBills -> onDelete(moveTo, deleteBills, billTitle) }, onDismiss = { deleting = false })
     }
 }
@@ -299,25 +304,63 @@ data class BillCategoriesToolbarState(val add: () -> Unit)
 /**
  * Confirms deleting a category, showing its name and how many bills and recurring bills use it.
  */
-@Composable private fun CategoryDeleteDialog(name: String, usage: Int, recurringUsage: Int, fallbackName: String,
-    targets: List<Pair<BillCategory, String>>, busy: Boolean,
-    error: ErrorCode?, onConfirm: (Long?, Boolean) -> Unit, onDismiss: () -> Unit) {
+@Composable private fun CategoryDeleteDialog(
+    name: String,
+    usage: Int,
+    recurringUsage: Int,
+    recurringNames: List<String>,
+    fallbackName: String,
+    targets: List<Pair<BillCategory, String>>,
+    busy: Boolean,
+    error: ErrorCode?,
+    onConfirm: (Long?, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var deleteBills by remember { mutableStateOf<Boolean?>(null) }
     var moveTo by remember { mutableStateOf<Long?>(null) }
     val hasRefs = usage > 0 || recurringUsage > 0
+    val onlyRecurring = usage == 0 && recurringUsage > 0
     val ready = !busy && (!hasRefs || deleteBills == true || (deleteBills == false && moveTo != null))
+    val sep = if (LocalConfiguration.current.locales[0].language == "zh") "、" else ", "
+    val formattedNames = if (recurringNames.isEmpty()) "" else {
+        val overflow = recurringUsage - recurringNames.size
+        val joined = recurringNames.joinToString(sep)
+        if (overflow > 0) {
+            "$joined ${pluralStringResource(R.plurals.bill_category_delete_recurring_more, overflow, overflow)}"
+        } else joined
+    }
     ValnookDialog(onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.bill_category_delete_title)) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("bill-category-delete-dialog"),
                 verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text(name, style = MaterialTheme.typography.titleMedium)
-                Text(if (!hasRefs) stringResource(R.string.bill_category_delete_unused)
-                    else pluralStringResource(R.plurals.bill_category_delete_count, usage, usage))
+                val summary = when {
+                    !hasRefs -> stringResource(R.string.bill_category_delete_unused)
+                    onlyRecurring -> pluralStringResource(R.plurals.bill_category_delete_recurring_only, recurringUsage, recurringUsage)
+                    recurringUsage > 0 -> listOf(
+                        pluralStringResource(R.plurals.bill_category_delete_count, usage, usage),
+                        pluralStringResource(R.plurals.bill_category_delete_recurring_also, recurringUsage, recurringUsage),
+                    ).joinToString(" ")
+                    else -> pluralStringResource(R.plurals.bill_category_delete_count, usage, usage)
+                }
+                Text(summary)
+                if (formattedNames.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.bill_category_delete_recurring_list, formattedNames),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (hasRefs) {
-                    RadioRow(stringResource(R.string.bill_category_delete_move), deleteBills == false, { deleteBills = false },
-                        Modifier.testTag("bill-category-delete-move"),
-                        summary = if (recurringUsage > 0) stringResource(R.string.bill_category_delete_recurring_move, recurringUsage) else null,
+                    val moveTitle = stringResource(
+                        if (onlyRecurring) R.string.bill_category_delete_move_recurring else R.string.bill_category_delete_move,
+                    )
+                    val moveSummary = if (!onlyRecurring && recurringUsage > 0) {
+                        stringResource(R.string.bill_category_delete_recurring_move, recurringUsage)
+                    } else null
+                    RadioRow(moveTitle, deleteBills == false, { deleteBills = false },
+                        Modifier.testTag("bill-category-delete-move"), summary = moveSummary,
                         contentPadding = PaddingValues(vertical = 4.dp))
                     if (deleteBills == false) targets.forEach { (target, label) ->
                         RadioRow(label, moveTo == target.id, { moveTo = target.id },
@@ -326,13 +369,18 @@ data class BillCategoriesToolbarState(val add: () -> Unit)
                             CategoryIcon(target.iconKey, target.colorKey, size = 24.dp)
                         }
                     }
-                    val deleteSummary = listOfNotNull(
+                    val deleteTitle = if (onlyRecurring) {
+                        stringResource(R.string.bill_category_delete_fallback_recurring, fallbackName)
+                    } else {
+                        stringResource(R.string.bill_category_delete_bills)
+                    }
+                    val deleteSummary = if (onlyRecurring) null else listOfNotNull(
                         stringResource(R.string.bill_category_delete_bills_detail),
                         if (recurringUsage > 0) {
                             stringResource(R.string.bill_category_delete_recurring_fallback, recurringUsage, fallbackName)
                         } else null,
                     ).joinToString(" ")
-                    RadioRow(stringResource(R.string.bill_category_delete_bills), deleteBills == true, { deleteBills = true },
+                    RadioRow(deleteTitle, deleteBills == true, { deleteBills = true },
                         Modifier.testTag("bill-category-delete-bills"), summary = deleteSummary,
                         contentPadding = PaddingValues(vertical = 4.dp))
                 }

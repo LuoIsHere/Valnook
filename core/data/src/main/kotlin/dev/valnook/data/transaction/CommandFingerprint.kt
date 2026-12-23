@@ -123,7 +123,7 @@ internal object CommandFingerprint {
                 d.currencyCode, d.cashAccountId, d.toCashAccountId, d.transferKind?.name, d.counterparty.trim(),
                 d.categoryId, d.subCategoryId, d.note.trim(), d.countInStats, d.reimbursable,
                 d.rule.unit.name, d.rule.every, d.rule.anchorEpochDay, d.rule.monthEnd, d.rule.timeMinutes,
-                d.rule.endEpochDay, d.rule.endCount, d.backfill, d.startFromBillId) +
+                d.rule.endEpochDay, d.rule.endCount, d.backfill, d.startFromBillId, command.resumeAfterSave) +
                 (d.tagIds?.let { ids -> listOf("TAGS") + ids.sorted() } ?: emptyList()) }
             is SetRecurringBillState -> listOf("RECURRING_STATE", command.recurringId, command.expectedRevision,
                 command.action.name, command.todayEpochDay)

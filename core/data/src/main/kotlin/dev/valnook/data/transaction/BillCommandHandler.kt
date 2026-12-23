@@ -532,6 +532,7 @@ internal class BillCommandHandler(
         val sql = db.openHelper.writableDatabase
         val bills = dao.billsOnCategory(old.id)
         val recurringCount = db.recurring().categoryUsage(old.id)
+        val activeRecurringCount = db.recurring().activeCategoryUsage(old.id)
         var targetCategoryId: Long? = null
         var targetSubId: Long? = null
         when {
@@ -540,7 +541,7 @@ internal class BillCommandHandler(
                 val title = BillRules.note(command.billTitle)
                 bills.forEach { retire(it, it.note.ifBlank { title }, now, released) }
             }
-            bills.isNotEmpty() || recurringCount > 0 -> {
+            bills.isNotEmpty() || activeRecurringCount > 0 -> {
                 val target = dao.category(command.moveToCategoryId ?: throw DomainException(ErrorCode.FORMAT))
                     ?: throw DomainException(ErrorCode.NOT_FOUND)
                 if (target.kind != old.kind || target.id == old.id) throw DomainException(ErrorCode.FORMAT)
@@ -556,11 +557,12 @@ internal class BillCommandHandler(
             command.moveToCategoryId != null -> throw DomainException(ErrorCode.FORMAT)
         }
         if (recurringCount > 0) {
+            val useFallback = command.deleteBills || targetCategoryId == null
             RecurringBillCommandHandler.onCategoryDeleted(
                 db = db,
                 oldCategoryId = old.id,
                 oldKind = old.kind,
-                deleteBills = command.deleteBills,
+                deleteBills = useFallback,
                 targetCategoryId = targetCategoryId,
                 targetSubId = targetSubId,
                 now = now,

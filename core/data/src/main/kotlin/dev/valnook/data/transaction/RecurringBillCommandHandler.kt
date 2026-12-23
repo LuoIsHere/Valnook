@@ -169,9 +169,20 @@ internal class RecurringBillCommandHandler(
             RecurringSchedule.firstOnOrAfter(draft.rule, 0, minDay)
         }
         val oldState = RecurringState.valueOf(old.state)
+        val shouldResume = oldState == RecurringState.PAUSED && command.resumeAfterSave
+        val effectiveNextOcc = if (shouldResume) {
+            val minDay = if (recordedToday(old.id, command.todayEpochDay)) {
+                command.todayEpochDay + 1L
+            } else {
+                command.todayEpochDay
+            }
+            RecurringSchedule.firstOnOrAfter(draft.rule, if (sameSchedule) old.next_index else 0, minDay)
+        } else {
+            nextOcc
+        }
         val (newState, newReason, newError) = when {
-            nextOcc == null -> Triple(RecurringState.ENDED, null, null)
-            oldState == RecurringState.ENDED -> Triple(RecurringState.ACTIVE, null, null)
+            effectiveNextOcc == null -> Triple(RecurringState.ENDED, null, null)
+            oldState == RecurringState.ENDED || shouldResume -> Triple(RecurringState.ACTIVE, null, null)
             oldState == RecurringState.PAUSED -> Triple(RecurringState.PAUSED, RecurringPauseReason.USER, null)
             else -> Triple(RecurringState.ACTIVE, null, null)
         }
@@ -196,8 +207,8 @@ internal class RecurringBillCommandHandler(
             time_minutes = draft.rule.timeMinutes,
             end_epoch_day = draft.rule.endEpochDay,
             end_count = draft.rule.endCount,
-            next_index = nextOcc?.index ?: old.next_index,
-            next_due_epoch_day = nextOcc?.epochDay,
+            next_index = effectiveNextOcc?.index ?: old.next_index,
+            next_due_epoch_day = effectiveNextOcc?.epochDay,
             state = newState.name,
             pause_reason = newReason?.name,
             last_error = newError,

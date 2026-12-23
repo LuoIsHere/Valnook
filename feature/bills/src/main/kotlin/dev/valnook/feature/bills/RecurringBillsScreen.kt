@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.RecurringBill
+import dev.valnook.domain.model.RecurringPauseReason
 import dev.valnook.domain.model.RecurringState
 import dev.valnook.domain.money.DecimalRules
 import java.math.RoundingMode
@@ -206,7 +207,11 @@ private fun RecurringRow(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (item.state == RecurringState.PAUSED || item.waitingCount(state.todayEpochDay) > 0) {
+                        color = if (
+                            (item.state == RecurringState.PAUSED && item.pauseReason != null &&
+                                item.pauseReason != RecurringPauseReason.USER) ||
+                            item.waitingCount(state.todayEpochDay) > 0
+                        ) {
                             colors.error
                         } else {
                             colors.onSurfaceVariant

@@ -6,7 +6,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -54,7 +56,18 @@ import java.util.UUID
                     // Bills are spending history and stay, showing the account as deleted.
                     if (p.billCount > 0) Text(stringResource(R.string.account_delete_bills_kept, p.billCount))
                     if (p.recurringCount > 0) {
-                        Text(stringResource(R.string.account_delete_recurring_paused, p.recurringCount))
+                        val sep = if (LocalConfiguration.current.locales[0].language == "zh") "、" else ", "
+                        val text = if (p.recurringNames.isNotEmpty()) {
+                            val overflow = p.recurringCount - p.recurringNames.size
+                            val joined = p.recurringNames.joinToString(sep)
+                            val names = if (overflow > 0) {
+                                "$joined ${pluralStringResource(R.plurals.account_delete_recurring_more, overflow, overflow)}"
+                            } else joined
+                            pluralStringResource(R.plurals.account_delete_recurring_paused_named, p.recurringCount, p.recurringCount, names)
+                        } else {
+                            stringResource(R.string.account_delete_recurring_paused, p.recurringCount)
+                        }
+                        Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
                     p.transfers.forEach { transfer -> Text(stringResource(R.string.account_delete_transfer,
                         transfer.name, DecimalRules.format_display(transfer.limitMinor, Currency.of(transfer.currencyCode).fraction_digits), transfer.currencyCode)) }

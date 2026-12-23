@@ -38,6 +38,11 @@ class RoomRecurringBills(private val db: ValnookDatabase) : RecurringBillReposit
 
     override suspend fun categoryUsage(categoryId: Long): Int = dao.categoryUsage(categoryId)
 
+    override suspend fun activeCategoryUsage(categoryId: Long): Int = dao.activeCategoryUsage(categoryId)
+
+    override suspend fun activeCategoryNames(categoryId: Long, limit: Int): List<String> =
+        dao.activeCategoryNames(categoryId, limit)
+
     override suspend fun due(todayEpochDay: Long): List<RecurringBill> = dao.due(todayEpochDay).map { it.toModel() }
 
     override suspend fun nextDue(): RecurringBill? = dao.nextDue()?.toModel()

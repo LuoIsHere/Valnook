@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.*
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.RecurringBill
+import dev.valnook.domain.model.RecurringPauseReason
 import dev.valnook.domain.model.RecurringSchedule
 import dev.valnook.domain.model.RecurringState
 import dev.valnook.domain.money.DecimalRules
@@ -59,25 +60,18 @@ fun RecurringBillDetailScreen(
                 sub?.let { categoryName(it) }, reason, locale)
         }
         item(key = "actions") {
-            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                ErrorMessage(state.error?.name)
-                SecondaryButton(stringResource(R.string.bill_edit), { onEdit(item.id) },
-                    Modifier.fillMaxWidth().testTag("recurring-edit"))
-                if (item.state == RecurringState.ACTIVE) {
-                    SecondaryButton(stringResource(R.string.recurring_pause), vm::pause,
-                        Modifier.fillMaxWidth().testTag("recurring-pause"), enabled = !state.busy)
-                }
-                if (item.state == RecurringState.PAUSED) {
-                    SecondaryButton(stringResource(R.string.recurring_resume), { confirmResume = true },
-                        Modifier.fillMaxWidth().testTag("recurring-resume"), enabled = !state.busy)
-                }
-                if (item.state != RecurringState.ENDED) {
-                    SecondaryButton(stringResource(R.string.recurring_skip_next), { confirmSkip = true },
-                        Modifier.fillMaxWidth().testTag("recurring-skip"), enabled = !state.busy)
-                }
-                DangerButton(stringResource(R.string.bill_delete), { confirmDelete = true },
-                    Modifier.fillMaxWidth().testTag("recurring-delete"), enabled = !state.busy)
-            }
+            RecurringDetailActions(
+                item = item,
+                cat = cat,
+                sub = sub,
+                busy = state.busy,
+                error = state.error,
+                onEdit = { onEdit(item.id) },
+                onPause = vm::pause,
+                onResume = { confirmResume = true },
+                onSkip = { confirmSkip = true },
+                onDelete = { confirmDelete = true },
+            )
         }
         item(key = "bills-header") {
             Text(
@@ -116,6 +110,53 @@ fun RecurringBillDetailScreen(
         onSkip = vm::skipNext,
         onDelete = vm::delete,
     )
+}
+
+@Composable
+private fun RecurringDetailActions(
+    item: RecurringBill,
+    cat: dev.valnook.domain.model.BillCategory?,
+    sub: dev.valnook.domain.model.BillCategory?,
+    busy: Boolean,
+    error: dev.valnook.domain.model.ErrorCode?,
+    onEdit: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onSkip: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        ErrorMessage(error?.name)
+        val accountDeleted = item.state == RecurringState.PAUSED && item.pauseReason == RecurringPauseReason.ACCOUNT_DELETED
+        val categoryDeleted = item.state == RecurringState.PAUSED && item.pauseReason == RecurringPauseReason.CATEGORY_DELETED
+        if (accountDeleted) {
+            PrimaryButton(stringResource(R.string.recurring_choose_account), onEdit,
+                Modifier.fillMaxWidth().testTag("recurring-edit"))
+        } else {
+            SecondaryButton(stringResource(R.string.bill_edit), onEdit,
+                Modifier.fillMaxWidth().testTag("recurring-edit"))
+        }
+        if (item.state == RecurringState.ACTIVE) {
+            SecondaryButton(stringResource(R.string.recurring_pause), onPause,
+                Modifier.fillMaxWidth().testTag("recurring-pause"), enabled = !busy)
+        }
+        if (item.state == RecurringState.PAUSED && !accountDeleted) {
+            val resumeLabel = if (categoryDeleted) {
+                val targetCat = (sub ?: cat)?.let { categoryName(it) }.orEmpty()
+                stringResource(R.string.recurring_resume_with_category, targetCat)
+            } else {
+                stringResource(R.string.recurring_resume)
+            }
+            SecondaryButton(resumeLabel, onResume,
+                Modifier.fillMaxWidth().testTag("recurring-resume"), enabled = !busy)
+        }
+        if (item.state != RecurringState.ENDED) {
+            SecondaryButton(stringResource(R.string.recurring_skip_next), onSkip,
+                Modifier.fillMaxWidth().testTag("recurring-skip"), enabled = !busy)
+        }
+        DangerButton(stringResource(R.string.bill_delete), onDelete,
+            Modifier.fillMaxWidth().testTag("recurring-delete"), enabled = !busy)
+    }
 }
 
 @Composable

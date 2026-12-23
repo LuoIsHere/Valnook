@@ -296,5 +296,17 @@
         <item quantity="one">%1$d active</item>
         <item quantity="other">%1$d active</item>
     </plurals>
+    <plurals name="settings_recurring_attention">
+        <item quantity="one">%1$d needs attention</item>
+        <item quantity="other">%1$d need attention</item>
+    </plurals>
     <string name="settings_recurring_none">None</string>
+    <string name="settings_reminders_demo">Off in demo mode</string>
+    <string name="settings_reminders_off">Off</string>
+    <string name="settings_reminders_no_permission">Notification permission off</string>
+    <string name="settings_reminders_no_types">On · No reminder types enabled</string>
+    <plurals name="settings_reminders_on">
+        <item quantity="one">Daily %1$s · %2$d type on</item>
+        <item quantity="other">Daily %1$s · %2$d types on</item>
+    </plurals>
 </resources>

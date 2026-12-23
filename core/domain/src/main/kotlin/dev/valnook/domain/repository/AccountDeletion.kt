@@ -11,6 +11,8 @@ data class AccountDeletionPreview(
     val billCount: Int = 0,
     /** Active or paused recurring bills that will be paused because they use a deleted sub-account. */
     val recurringCount: Int = 0,
+    /** First few names of [recurringCount] recurring bills for confirmation warnings. */
+    val recurringNames: List<String> = emptyList(),
 )
 
 /**

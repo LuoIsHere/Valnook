@@ -284,5 +284,15 @@
     <plurals name="settings_recurring_active">
         <item quantity="other">%1$d 项进行中</item>
     </plurals>
+    <plurals name="settings_recurring_attention">
+        <item quantity="other">%1$d 项待处理</item>
+    </plurals>
     <string name="settings_recurring_none">未设置</string>
+    <string name="settings_reminders_demo">演示模式下不发送</string>
+    <string name="settings_reminders_off">已关闭</string>
+    <string name="settings_reminders_no_permission">通知权限未开启</string>
+    <string name="settings_reminders_no_types">已开启 · 未启用提醒项</string>
+    <plurals name="settings_reminders_on">
+        <item quantity="other">每天 %1$s · 已开启 %2$d 项</item>
+    </plurals>
 </resources>

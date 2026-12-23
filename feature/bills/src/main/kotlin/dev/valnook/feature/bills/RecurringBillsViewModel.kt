@@ -9,6 +9,7 @@ import dev.valnook.domain.model.BillCategory
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
 import dev.valnook.domain.model.RecurringBill
+import dev.valnook.domain.model.RecurringPauseReason
 import dev.valnook.domain.model.RecurringSchedule
 import dev.valnook.domain.model.RecurringState
 import dev.valnook.domain.repository.BillAccountChoice
@@ -60,7 +61,11 @@ class RecurringBillsViewModel(
         val active = items.filter { it.state == RecurringState.ACTIVE }
             .sortedWith(compareBy({ it.nextDueEpochDay ?: Long.MAX_VALUE }, { it.name }, { it.id }))
         val paused = items.filter { it.state == RecurringState.PAUSED }
-            .sortedWith(compareBy({ it.name }, { it.id }))
+            .sortedWith(compareBy(
+                { it.pauseReason == null || it.pauseReason == RecurringPauseReason.USER },
+                { it.name },
+                { it.id },
+            ))
         val ended = items.filter { it.state == RecurringState.ENDED }
             .sortedWith(compareBy({ it.name }, { it.id }))
         RecurringBillsState(

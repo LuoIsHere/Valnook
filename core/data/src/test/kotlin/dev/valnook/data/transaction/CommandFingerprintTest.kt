@@ -30,4 +30,23 @@ class CommandFingerprintTest {
         assertNotEquals(cleared, digest(draft.copy(tagIds = listOf(1))))
         assertEquals(digest(draft.copy(tagIds = listOf(2, 1))), digest(draft.copy(tagIds = listOf(1, 2))))
     }
+
+    @Test fun save_recurring_bill_resume_after_save_changes_fingerprint() {
+        val recurringDraft = dev.valnook.domain.model.RecurringBillDraft(
+            name = "Rent",
+            type = BillType.EXPENSE,
+            amountMinor = 10000,
+            currencyCode = "CNY",
+            cashAccountId = 1,
+            categoryId = 2,
+            rule = dev.valnook.domain.model.RepeatRule(dev.valnook.domain.model.RepeatUnit.MONTH, 1, 20000),
+        )
+        val plain = CommandFingerprint.fingerprint(
+            dev.valnook.domain.repository.SaveRecurringBill("op", 1, 2, recurringDraft, 20000, resumeAfterSave = false),
+        ).second
+        val resumed = CommandFingerprint.fingerprint(
+            dev.valnook.domain.repository.SaveRecurringBill("op", 1, 2, recurringDraft, 20000, resumeAfterSave = true),
+        ).second
+        assertNotEquals(plain, resumed)
+    }
 }

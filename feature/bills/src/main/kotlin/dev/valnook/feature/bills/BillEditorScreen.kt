@@ -4,8 +4,10 @@ import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -272,16 +274,31 @@ internal fun amountText(e: BillExpression, digits: Int): String =
                     { onSelect(category.id, null) }, "bill-category-${category.builtinKey ?: category.id}")
             }
             if (subs.isNotEmpty() && row.any { it != null && it.id == selectedCategoryId }) {
-                // The subcategories in the same grid as their parents, in a box right under the parent's row.
-                GlassSurface(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("bill-subcategories"),
-                    shape = RoundedCornerShape(18.dp)) {
-                    Column(Modifier.padding(vertical = 4.dp)) {
+                val parent = tops.firstOrNull { it.id == selectedCategoryId }
+                // The subcategories sit in a bordered container right under their parent's row to separate hierarchy.
+                GlassSurface(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
+                        .testTag("bill-subcategories"),
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        if (parent != null) {
+                            Text(
+                                categoryName(parent),
+                                Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         subs.chunked(CATEGORY_COLUMNS).forEach { line ->
                             TileRow(line) { sub ->
                                 val selected = sub.id == selectedSubCategoryId
                                 CategoryTile(categoryName(sub), sub.iconKey, sub.colorKey, selected,
                                     { onSelect(selectedCategoryId!!, if (selected) null else sub.id) },
-                                    "bill-sub-${sub.builtinKey ?: sub.id}")
+                                    "bill-sub-${sub.builtinKey ?: sub.id}", iconSize = 32.dp)
                             }
                         }
                     }
@@ -301,11 +318,19 @@ private const val CATEGORY_COLUMNS = 5
     }
 }
 
-@Composable private fun CategoryTile(name: String, icon: String, color: String, selected: Boolean, onClick: () -> Unit, tag: String) {
+@Composable private fun CategoryTile(
+    name: String,
+    icon: String,
+    color: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    tag: String,
+    iconSize: Dp = 36.dp,
+) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)
         .semantics { this.selected = selected }.padding(horizontal = 2.dp, vertical = 4.dp).testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        CategoryIcon(icon, color, size = 36.dp, selected = selected)
+        CategoryIcon(icon, color, size = iconSize, selected = selected)
         Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center, color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
     }

@@ -121,6 +121,14 @@
     </plurals>
     <string name="account_delete_bills_kept">Bills kept: %1$d. They show this account as deleted.</string>
     <string name="account_delete_recurring_paused">Recurring bills paused: %1$d. Choose another account for them.</string>
+    <plurals name="account_delete_recurring_paused_named">
+        <item quantity="one">%1$d recurring bill will pause (%2$s). Choose another account to resume.</item>
+        <item quantity="other">%1$d recurring bills will pause (%2$s). Choose another account to resume.</item>
+    </plurals>
+    <plurals name="account_delete_recurring_more">
+        <item quantity="one">+%1$d more</item>
+        <item quantity="other">+%1$d more</item>
+    </plurals>
     <string name="account_statement_day_included">Statement-day spending on that day\'s statement</string>
     <string name="account_statement_day_included_hint">When off, it goes on the next statement. Banks differ; check your statement.</string>
 </resources>

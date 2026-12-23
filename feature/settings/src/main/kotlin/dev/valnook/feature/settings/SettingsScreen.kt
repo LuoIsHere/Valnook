@@ -140,6 +140,7 @@ fun SettingsHome(
     recurringBillsSummary: String = "",
     /** Settings → Reminders; null hides the entry. */
     onReminders: (() -> Unit)? = null,
+    remindersSummary: String = "",
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var appearancePicker by rememberSaveable { mutableStateOf<String?>(null) }
@@ -214,7 +215,7 @@ fun SettingsHome(
             }
             if (onReminders != null) {
                 HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
-                SettingEntry(stringResource(R.string.settings_reminders), "",
+                SettingEntry(stringResource(R.string.settings_reminders), remindersSummary.ifEmpty { null },
                     onReminders, Modifier.testTag("settings-reminders"))
             }
             if (onReimbursements != null) {

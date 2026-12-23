@@ -3,6 +3,7 @@ package dev.valnook.feature.bills
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.valnook.domain.model.BillCategory
+import dev.valnook.domain.model.BillCategoryKind
 import dev.valnook.domain.model.BillTag
 import dev.valnook.domain.model.BillType
 import dev.valnook.domain.model.Currency
@@ -10,7 +11,9 @@ import dev.valnook.domain.model.DomainException
 import dev.valnook.domain.model.ErrorCode
 import dev.valnook.domain.model.RecurringBillDraft
 import dev.valnook.domain.model.RecurringBillRules
+import dev.valnook.domain.model.RecurringPauseReason
 import dev.valnook.domain.model.RecurringSchedule
+import dev.valnook.domain.model.RecurringState
 import dev.valnook.domain.model.RepeatRule
 import dev.valnook.domain.model.RepeatUnit
 import dev.valnook.domain.model.TransferKind
@@ -63,6 +66,7 @@ data class RecurringEditorForm(
     val endEpochDay: Long? = null,
     val endCountText: String = "12",
     val backfill: Boolean = false,
+    val resumeAfterSave: Boolean = false,
 ) {
     fun buildRuleOrNull(): RepeatRule? {
         val (unit, every) = when (preset) {
@@ -106,6 +110,8 @@ data class RecurringEditorState(
     val tagBusy: Boolean = false,
     val tagError: ErrorCode? = null,
     val startFromBillId: Long? = null,
+    val itemState: RecurringState? = null,
+    val pauseReason: RecurringPauseReason? = null,
 ) {
     val selectedTags: List<BillTag>
         get() = form.tagIds.mapNotNull { id -> tags.firstOrNull { it.id == id } }
@@ -143,11 +149,17 @@ class RecurringBillEditorViewModel(
                 categoryId = cats.firstOrNull { it.kind == dev.valnook.domain.model.BillCategoryKind.EXPENSE && it.parentId == null }?.id,
             )
             var startBill: Long? = null
+            var itemState: RecurringState? = null
+            var pauseReason: RecurringPauseReason? = null
             if (recurringId != null) {
                 val existing = recurringRepo.observe(recurringId).first()
                 if (existing != null) {
                     expectedRevision = existing.revision
-                    form = existing.toForm()
+                    itemState = existing.state
+                    pauseReason = existing.pauseReason
+                    val abnormalPaused = existing.state == RecurringState.PAUSED &&
+                        existing.pauseReason != null && existing.pauseReason != RecurringPauseReason.USER
+                    form = existing.toForm().copy(resumeAfterSave = abnormalPaused)
                 }
             } else if (fromBillId != null) {
                 val bill = billsRepo.observeBill(fromBillId).first()
@@ -189,12 +201,96 @@ class RecurringBillEditorViewModel(
                 tags = tags,
                 todayEpochDay = today,
                 startFromBillId = startBill,
+                itemState = itemState,
+                pauseReason = pauseReason,
             )
         }
     }
 
     fun updateForm(block: RecurringEditorForm.() -> RecurringEditorForm) {
         mutable.update { it.copy(form = it.form.block(), errorTextRes = null, errorCode = null) }
+    }
+
+    fun setType(newType: BillType) {
+        mutable.update { st ->
+            val f = st.form
+            if (f.type == newType) return@update st
+            val next = if (newType == BillType.TRANSFER) {
+                val synced = transferCurrency(f.transferKind, f.cashAccountId, f.toCashAccountId, st.accounts, f.currencyCode)
+                f.copy(type = newType, currencyCode = synced)
+            } else {
+                val kind = if (newType == BillType.INCOME) BillCategoryKind.INCOME else BillCategoryKind.EXPENSE
+                val firstCat = st.categories.firstOrNull { it.kind == kind && it.parentId == null && !it.hidden }?.id
+                    ?: st.categories.firstOrNull { it.kind == kind && it.parentId == null }?.id
+                f.copy(type = newType, categoryId = firstCat, subCategoryId = null)
+            }
+            st.copy(form = next, errorTextRes = null, errorCode = null)
+        }
+    }
+
+    fun pickAccount(target: String, id: Long?) {
+        mutable.update { st ->
+            val f = st.form
+            val next = when (target) {
+                "own" -> f.copy(cashAccountId = id)
+                "from" -> {
+                    val kind = when {
+                        id == null -> TransferKind.FROM_EXTERNAL
+                        f.transferKind == TransferKind.TO_EXTERNAL -> TransferKind.TO_EXTERNAL
+                        f.toCashAccountId == null -> TransferKind.INTERNAL
+                        else -> TransferKind.INTERNAL
+                    }
+                    val currency = transferCurrency(kind, id, f.toCashAccountId, st.accounts, f.currencyCode)
+                    f.copy(cashAccountId = id, transferKind = kind, currencyCode = currency)
+                }
+                else -> {
+                    val kind = when {
+                        id == null -> TransferKind.TO_EXTERNAL
+                        f.transferKind == TransferKind.FROM_EXTERNAL -> TransferKind.FROM_EXTERNAL
+                        f.cashAccountId == null -> TransferKind.INTERNAL
+                        else -> TransferKind.INTERNAL
+                    }
+                    val currency = transferCurrency(kind, f.cashAccountId, id, st.accounts, f.currencyCode)
+                    f.copy(toCashAccountId = id, transferKind = kind, currencyCode = currency)
+                }
+            }
+            st.copy(form = next, errorTextRes = null, errorCode = null)
+        }
+    }
+
+    fun swapTransferSides() {
+        mutable.update { st ->
+            val f = st.form
+            val newKind = when (f.transferKind) {
+                TransferKind.TO_EXTERNAL -> TransferKind.FROM_EXTERNAL
+                TransferKind.FROM_EXTERNAL -> TransferKind.TO_EXTERNAL
+                TransferKind.INTERNAL -> TransferKind.INTERNAL
+            }
+            val newFrom = f.toCashAccountId
+            val newTo = f.cashAccountId
+            val currency = transferCurrency(newKind, newFrom, newTo, st.accounts, f.currencyCode)
+            st.copy(
+                form = f.copy(
+                    cashAccountId = newFrom,
+                    toCashAccountId = newTo,
+                    transferKind = newKind,
+                    currencyCode = currency,
+                ),
+                errorTextRes = null,
+                errorCode = null,
+            )
+        }
+    }
+
+    private fun transferCurrency(
+        kind: TransferKind,
+        fromId: Long?,
+        toId: Long?,
+        accounts: List<BillAccountChoice>,
+        fallback: String,
+    ): String {
+        val governingId = if (kind == TransferKind.FROM_EXTERNAL) toId else fromId
+        return governingId?.let { id -> accounts.firstOrNull { it.cashAccountId == id }?.currency?.code } ?: fallback
     }
 
     fun toggleTag(tagId: Long) {
@@ -237,7 +333,13 @@ class RecurringBillEditorViewModel(
             mutable.update { it.copy(errorTextRes = R.string.recurring_err_name) }
             return
         }
-        val currency = runCatching { Currency.of(f.currencyCode) }.getOrNull() ?: Currency.of("CNY")
+        val isTransfer = f.type == BillType.TRANSFER
+        val resolvedCurrencyCode = if (isTransfer) {
+            transferCurrency(f.transferKind, f.cashAccountId, f.toCashAccountId, st.accounts, f.currencyCode)
+        } else {
+            f.currencyCode
+        }
+        val currency = runCatching { Currency.of(resolvedCurrencyCode) }.getOrNull() ?: Currency.of("CNY")
         val amountMinor = runCatching { DecimalRules.parse_minor(f.amountText.trim(), currency) }
             .getOrNull()?.takeIf { it > 0L }
         if (amountMinor == null) {
@@ -256,13 +358,21 @@ class RecurringBillEditorViewModel(
             mutable.update { it.copy(errorTextRes = res) }
             return
         }
-        val isTransfer = f.type == BillType.TRANSFER
         if (!isTransfer && f.categoryId == null) {
             mutable.update { it.copy(errorTextRes = R.string.recurring_err_category) }
             return
         }
-        if (isTransfer && f.transferKind == TransferKind.INTERNAL && (f.cashAccountId == null || f.toCashAccountId == null)) {
-            mutable.update { it.copy(errorTextRes = R.string.recurring_err_account) }
+        val transferError = if (isTransfer) when (f.transferKind) {
+            TransferKind.INTERNAL -> when {
+                f.cashAccountId == null || f.toCashAccountId == null -> R.string.recurring_err_account
+                f.cashAccountId == f.toCashAccountId -> R.string.recurring_err_same_account
+                else -> null
+            }
+            TransferKind.TO_EXTERNAL -> if (f.cashAccountId == null) R.string.recurring_err_account else null
+            TransferKind.FROM_EXTERNAL -> if (f.toCashAccountId == null) R.string.recurring_err_account else null
+        } else null
+        if (transferError != null) {
+            mutable.update { it.copy(errorTextRes = transferError) }
             return
         }
         val draft = RecurringBillDraft(
@@ -294,6 +404,7 @@ class RecurringBillEditorViewModel(
                         expectedRevision = expectedRevision,
                         draft = draft,
                         todayEpochDay = st.todayEpochDay,
+                        resumeAfterSave = st.editing && st.itemState == RecurringState.PAUSED && f.resumeAfterSave,
                     ),
                 )
                 mutable.update { it.copy(saving = false, saved = true) }

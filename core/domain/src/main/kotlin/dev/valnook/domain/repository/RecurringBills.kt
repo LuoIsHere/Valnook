@@ -20,6 +20,7 @@ data class SaveRecurringBill(
     val expectedRevision: Long?,
     val draft: RecurringBillDraft,
     val todayEpochDay: Long,
+    val resumeAfterSave: Boolean = false,
 ) : RecurringBillCommand
 
 data class SetRecurringBillState(
@@ -54,6 +55,8 @@ interface RecurringBillRepository {
     suspend fun all(): List<RecurringBill>
     suspend fun activeCount(): Int
     suspend fun categoryUsage(categoryId: Long): Int
+    suspend fun activeCategoryUsage(categoryId: Long): Int
+    suspend fun activeCategoryNames(categoryId: Long, limit: Int = 3): List<String>
     suspend fun due(todayEpochDay: Long): List<RecurringBill>
     suspend fun nextDue(): RecurringBill?
 }

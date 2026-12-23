@@ -421,4 +421,26 @@
     <string name="bill_category_delete_recurring_move">Recurring bills moved with them: %1$d.</string>
     <string name="bill_category_delete_recurring_fallback">Recurring bills using it: %1$d. They will use \"%2$s\" and be paused.</string>
     <string name="recurring_unavailable">This recurring bill is no longer available.</string>
+    <string name="recurring_currency">Currency</string>
+    <string name="recurring_section_more">More options</string>
+    <string name="recurring_tags_none">None</string>
+    <string name="recurring_choose_account">Choose another account</string>
+    <string name="recurring_resume_with_category">Resume with “%1$s”</string>
+    <string name="recurring_resume_after_save">Resume after saving</string>
+    <string name="recurring_err_same_account">Choose two different accounts.</string>
+    <plurals name="bill_category_delete_recurring_only">
+        <item quantity="one">%1$d recurring bill uses this category.</item>
+        <item quantity="other">%1$d recurring bills use this category.</item>
+    </plurals>
+    <plurals name="bill_category_delete_recurring_also">
+        <item quantity="one">%1$d recurring bill also uses this category.</item>
+        <item quantity="other">%1$d recurring bills also use this category.</item>
+    </plurals>
+    <string name="bill_category_delete_recurring_list">Affected recurring bills: %1$s</string>
+    <plurals name="bill_category_delete_recurring_more">
+        <item quantity="one">+%1$d more</item>
+        <item quantity="other">+%1$d more</item>
+    </plurals>
+    <string name="bill_category_delete_move_recurring">Move recurring bills to another category</string>
+    <string name="bill_category_delete_fallback_recurring">Switch recurring bills to “%1$s” and pause</string>
 </resources>

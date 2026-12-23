@@ -729,19 +729,82 @@ private fun SessionRoot(
                                 val reimbursementText = reimbursementSummaryText(reimbursements)
                                 val tagCount by remember(bills) { bills?.observeTags()?.map { it.size } ?: flowOf(null) }
                                     .collectAsStateWithLifecycle(null)
-                                val recurringActive by remember(graph.recurring) {
+                                val todayDay = java.time.Instant.ofEpochMilli(graph.clock.millis())
+                                    .atZone(ledgerZone).toLocalDate().toEpochDay()
+                                val recurringStats by remember(graph.recurring, todayDay) {
                                     graph.recurring?.observeAll()?.map { items ->
-                                        items.count { it.state == dev.valnook.domain.model.RecurringState.ACTIVE }
-                                    } ?: flowOf(0)
-                                }.collectAsStateWithLifecycle(0)
-                                val recurringSummary = if (recurringActive > 0) {
+                                        val activeCount = items.count { it.state == dev.valnook.domain.model.RecurringState.ACTIVE }
+                                        val attentionCount = items.count { item ->
+                                            (item.state == dev.valnook.domain.model.RecurringState.PAUSED &&
+                                                item.pauseReason != null &&
+                                                item.pauseReason != dev.valnook.domain.model.RecurringPauseReason.USER) ||
+                                                (item.state == dev.valnook.domain.model.RecurringState.ACTIVE &&
+                                                    item.waitingCount(todayDay) > 0)
+                                        }
+                                        activeCount to attentionCount
+                                    } ?: flowOf(0 to 0)
+                                }.collectAsStateWithLifecycle(0 to 0)
+                                val (recurringActive, recurringAttention) = recurringStats
+                                val activeText = if (recurringActive > 0) {
                                     androidx.compose.ui.res.pluralStringResource(
                                         dev.valnook.feature.settings.R.plurals.settings_recurring_active,
                                         recurringActive,
                                         recurringActive,
                                     )
-                                } else {
-                                    stringResource(dev.valnook.feature.settings.R.string.settings_recurring_none)
+                                } else null
+                                val attentionText = if (recurringAttention > 0) {
+                                    androidx.compose.ui.res.pluralStringResource(
+                                        dev.valnook.feature.settings.R.plurals.settings_recurring_attention,
+                                        recurringAttention,
+                                        recurringAttention,
+                                    )
+                                } else null
+                                val recurringSummary = listOfNotNull(activeText, attentionText)
+                                    .joinToString(" · ")
+                                    .ifEmpty { stringResource(dev.valnook.feature.settings.R.string.settings_recurring_none) }
+                                val reminderPrefs = remember(appContext) {
+                                    dev.valnook.app.reminder.DeviceReminderPreferences.of(appContext)
+                                }
+                                val reminderSettings by reminderPrefs.settings.collectAsStateWithLifecycle()
+                                var hasPostPermission by remember {
+                                    mutableStateOf(
+                                        androidx.core.content.ContextCompat.checkSelfPermission(
+                                            appContext, android.Manifest.permission.POST_NOTIFICATIONS,
+                                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED,
+                                    )
+                                }
+                                androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                    hasPostPermission = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        appContext, android.Manifest.permission.POST_NOTIFICATIONS,
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                }
+                                val enabledTypes = listOf(
+                                    reminderSettings.creditDueEnabled,
+                                    reminderSettings.creditStatementEnabled,
+                                    reminderSettings.creditTempLimitEnabled,
+                                    reminderSettings.recurringEnabled,
+                                    reminderSettings.depositEnabled,
+                                ).count { it }
+                                val remindersSummary = when {
+                                    active.mode == DataMode.DEMO ->
+                                        stringResource(dev.valnook.feature.settings.R.string.settings_reminders_demo)
+                                    !reminderSettings.enabled ->
+                                        stringResource(dev.valnook.feature.settings.R.string.settings_reminders_off)
+                                    !hasPostPermission ->
+                                        stringResource(dev.valnook.feature.settings.R.string.settings_reminders_no_permission)
+                                    enabledTypes == 0 ->
+                                        stringResource(dev.valnook.feature.settings.R.string.settings_reminders_no_types)
+                                    else -> {
+                                        val hour = (reminderSettings.timeMinutes / 60).toString().padStart(2, '0')
+                                        val minute = (reminderSettings.timeMinutes % 60).toString().padStart(2, '0')
+                                        val timeStr = "$hour:$minute"
+                                        androidx.compose.ui.res.pluralStringResource(
+                                            dev.valnook.feature.settings.R.plurals.settings_reminders_on,
+                                            enabledTypes,
+                                            timeStr,
+                                            enabledTypes,
+                                        )
+                                    }
                                 }
                                 val ai = graph.ai
                                 val aiSummary by remember(ai) {
@@ -790,7 +853,8 @@ private fun SessionRoot(
                                     onLedgerTimeZone = { open(LedgerTimeZoneSettingsKey) },
                                     onRecurringBills = if (bills != null && graph.recurring != null) ({ open(RecurringBillsKey) }) else null,
                                     recurringBillsSummary = recurringSummary,
-                                    onReminders = { open(ReminderSettingsKey) })
+                                    onReminders = { open(ReminderSettingsKey) },
+                                    remindersSummary = remindersSummary)
                             }
                             aiEntries(graph, open, pop, appContext, toolbars, { aiGuideFill }, { aiGuideFill = it },
                                 { aiDirty = it })
