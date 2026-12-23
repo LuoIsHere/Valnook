@@ -35,7 +35,6 @@
     <string name="cash_limit_shared_label">共享额度</string>
     <string name="cash_balance_after">变化后余额 %1$s</string>
     <string name="cash_balance_compact">结余 %1$s</string>
-    <string name="cash_sub_accounts_title">子账户</string>
     <string name="cash_view_account_details">查看账户详情</string>
     <string name="cash_parent_net_worth">净资产</string>
     <string name="cash_parent_available_cash">可用现金</string>

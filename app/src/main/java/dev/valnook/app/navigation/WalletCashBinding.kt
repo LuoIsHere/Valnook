@@ -16,8 +16,10 @@ internal val walletCashSlots = WalletCashSlots(
     balanceSummary = { account, parentName, trend, onEdit, modifier, allAccounts, accountLabels, onOpenCash ->
         CashWalletSummary(account, parentName, trend, onEdit, allAccounts, accountLabels, modifier, onOpenCash)
     },
-    parentOverview = { account, snapshot, trendPoints, onOpenAccount, onOpenCash, onOpenDeposits, onOpenInvestments, modifier ->
-        CashParentOverview(account, snapshot, trendPoints, onOpenAccount, onOpenCash, onOpenDeposits, onOpenInvestments, modifier)
+    parentOverview = { account, snapshot, trendPoints, onOpenAccount, onOpenCash, onEditBalance, onOpenDeposits, onOpenInvestments, modifier ->
+        CashParentOverview(
+            account, snapshot, trendPoints, onOpenAccount, onOpenCash, onEditBalance, onOpenDeposits, onOpenInvestments, modifier,
+        )
     },
     dayGroup = { date, entries, showSubAccount, onOpen ->
         CashDayGroup(date, entries, showSubAccount = showSubAccount, onOpenEntry = onOpen)

@@ -35,7 +35,6 @@
     <string name="cash_limit_shared_label">Shared limit</string>
     <string name="cash_balance_after">Balance after %1$s</string>
     <string name="cash_balance_compact">Balance %1$s</string>
-    <string name="cash_sub_accounts_title">Sub-accounts</string>
     <string name="cash_view_account_details">View account details</string>
     <string name="cash_parent_net_worth">Net worth</string>
     <string name="cash_parent_available_cash">Available cash</string>

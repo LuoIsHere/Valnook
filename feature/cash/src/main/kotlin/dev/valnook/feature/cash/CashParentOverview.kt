@@ -15,9 +15,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +40,7 @@ fun CashParentOverview(
     trendPoints: List<StatisticsPoint>,
     onOpenAccount: (Long) -> Unit,
     onOpenCash: (Long, Long) -> Unit,
+    onEditBalance: (Long, Long) -> Unit,
     onOpenDeposits: (Long) -> Unit,
     onOpenInvestments: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -54,9 +53,11 @@ fun CashParentOverview(
         snapshot.positions.count { it.account_id == account.id && it.holding_quantity_e8 > 0 }
     }
     Column(modifier.fillMaxWidth().testTag("wallet-parent-overview"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ParentHeaderCard(account, assets, trendPoints) { onOpenAccount(account.id) }
-        if (subAccounts.isNotEmpty()) {
-            ParentSubAccountsCard(account.id, subAccounts, onOpenCash)
+        Column(Modifier.fillMaxWidth()) {
+            ParentHeaderCard(account, assets, trendPoints) { onOpenAccount(account.id) }
+            if (subAccounts.isNotEmpty()) {
+                ParentSubAccountRows(account.id, subAccounts, onOpenCash, onEditBalance)
+            }
         }
         if (depositCount > 0 || holdingCount > 0) {
             ParentHoldingsCard(
@@ -176,65 +177,63 @@ private fun ParentSparkline(points: List<StatisticsPoint>) {
 }
 
 @Composable
-private fun ParentSubAccountsCard(
+private fun ParentSubAccountRows(
     accountId: Long,
     subAccounts: List<CashAccount>,
     onOpenCash: (Long, Long) -> Unit,
+    onEditBalance: (Long, Long) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val today = LocalDate.now(LocalLedgerZone.current)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            stringResource(R.string.cash_sub_accounts_title),
-            Modifier.padding(start = 4.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleSmall,
-            color = colors.onSurfaceVariant,
-        )
-        GlassCard {
-            subAccounts.forEachIndexed { index, cash ->
-                if (index > 0) FormDivider()
-                val credit = cash.type == BalanceAccountType.CREDIT
-                Row(
-                    Modifier.fillMaxWidth().clickable { onOpenCash(accountId, cash.id) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("wallet-parent-sub-${cash.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                cash.name.ifBlank { cash.currency.code },
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                stringResource(if (credit) R.string.cash_credit_account else R.string.cash_savings_account),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        val profile = cash.creditProfile
-                        if (credit && profile != null) {
-                            val billing = CreditBillingCalendar.calculate(today, profile.statementDay, profile.dueRule)
-                            StatusTag(
-                                creditBillingText(billing),
-                                if (billing.daysRemaining <= BILL_ATTENTION_DAYS) TagTone.ATTENTION else TagTone.NEUTRAL,
-                            )
-                        }
+    val editLabel = stringResource(R.string.cash_edit_balance)
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        subAccounts.forEach { cash ->
+            FormDivider(inset = 0.dp)
+            val credit = cash.type == BalanceAccountType.CREDIT
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { onOpenCash(accountId, cash.id) }
+                    .padding(vertical = 6.dp)
+                    .testTag("wallet-parent-sub-${cash.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            cash.name.ifBlank { cash.currency.code },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            stringResource(if (credit) R.string.cash_credit_account else R.string.cash_savings_account),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.75f),
+                        )
                     }
-                    Text(
-                        "${DecimalRules.format_display(cash.balance_minor, cash.currency.fraction_digits)} ${cash.currency.code}",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
-                        color = if (!credit && cash.balance_minor < 0) colors.error else colors.onSurface,
-                        maxLines = 1,
-                    )
-                    RowChevron()
+                    val profile = cash.creditProfile
+                    if (credit && profile != null) {
+                        val billing = CreditBillingCalendar.calculate(today, profile.statementDay, profile.dueRule)
+                        StatusTag(
+                            creditBillingText(billing),
+                            if (billing.daysRemaining <= BILL_ATTENTION_DAYS) TagTone.ATTENTION else TagTone.NEUTRAL,
+                        )
+                    }
+                }
+                Text(
+                    "${DecimalRules.format_display(cash.balance_minor, cash.currency.fraction_digits)} ${cash.currency.code}",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    color = if (!credit && cash.balance_minor < 0) colors.error else colors.onSurface,
+                    maxLines = 1,
+                )
+                Box(Modifier.testTag("wallet-parent-sub-edit-${cash.id}")) {
+                    CompactEditButton(editLabel) { onEditBalance(accountId, cash.id) }
                 }
             }
         }

@@ -182,6 +182,7 @@ import java.time.*
                                         parentAccount, currentSnap, parentTrend,
                                         { id -> if (returnEnabled) onOpenAccount(id) },
                                         { aid, cid -> if (returnEnabled) onOpenCash(aid, cid) },
+                                        { aid, cid -> if (returnEnabled) onBalance(aid, cid) },
                                         { id -> if (returnEnabled) onOpenDeposits(id) },
                                         { id -> if (returnEnabled) onOpenInvestments(id) },
                                         Modifier.padding(bottom = 12.dp),

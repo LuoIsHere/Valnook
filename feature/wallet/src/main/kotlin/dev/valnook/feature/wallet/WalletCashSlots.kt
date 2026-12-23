@@ -20,8 +20,8 @@ class WalletCashSlots(
         onEdit: () -> Unit, modifier: Modifier, allAccounts: List<CashAccount>, accountLabels: Map<Long, String>,
         onOpenCash: () -> Unit) -> Unit,
     val parentOverview: @Composable (account: SavingsAccount, snapshot: AssetSnapshot, trendPoints: List<StatisticsPoint>,
-        onOpenAccount: (Long) -> Unit, onOpenCash: (Long, Long) -> Unit, onOpenDeposits: (Long) -> Unit,
-        onOpenInvestments: (Long) -> Unit, modifier: Modifier) -> Unit,
+        onOpenAccount: (Long) -> Unit, onOpenCash: (Long, Long) -> Unit, onEditBalance: (Long, Long) -> Unit,
+        onOpenDeposits: (Long) -> Unit, onOpenInvestments: (Long) -> Unit, modifier: Modifier) -> Unit,
     /** One day's changes in one card, newest first. */
     val dayGroup: @Composable (date: LocalDate, entries: List<CashEntry>, showSubAccount: Boolean, onOpen: (CashEntry) -> Unit) -> Unit,
     val emptyMonth: @Composable (modifier: Modifier) -> Unit,
