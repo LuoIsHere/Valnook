@@ -107,7 +107,9 @@ import dev.valnook.designsystem.LocalPageHeaderBackground
 import dev.valnook.designsystem.LocalPageTitle
 import dev.valnook.designsystem.LocalPageTopBarHeight
 import dev.valnook.designsystem.LocalPageTopSpace
+import dev.valnook.designsystem.LocalTopBarScrollReporter
 import dev.valnook.designsystem.Space
+import dev.valnook.designsystem.TopBarScrollReporter
 import dev.valnook.designsystem.ValnookDialog
 import dev.valnook.designsystem.ValnookTheme
 import dev.valnook.designsystem.GlassPage
@@ -416,7 +418,7 @@ private fun SessionRoot(
     val reducedMotion = rememberReducedMotion()
     val title = rootTitle(current, walletToolbar?.title, accountName,
         { id -> selectedInstrument?.takeIf { it.id == id }?.name }, { id -> selectedCash?.takeIf { it.id == id }?.name },
-        toolbars.aiChat?.title)
+        toolbars.aiChat?.title, toolbars.ledgerTimeZoneTitle)
     val offset = with(LocalDensity.current) { 16.dp.roundToPx() }
     val barHeight = (56f + 32f * (LocalDensity.current.fontScale.coerceAtLeast(1f) - 1f)).dp
     val backdrop = rememberGlassBackdrop()
@@ -429,8 +431,16 @@ private fun SessionRoot(
     val toolbarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(toolbarScrollState)
     // Only whether content is under the bar reaches composition, not every pixel of a scroll.
     val scrolledUnder by remember(toolbarScrollState) { derivedStateOf { toolbarScrollState.contentOffset < -0.5f } }
+    val pageScrolledOverrides = remember(graph.sessionId) { mutableStateMapOf<Any, Boolean>() }
+    val reportedScrolled = pageScrolledOverrides[current] ?: pageScrolledOverrides[current.toString()]
+    val effectiveScrolled = when {
+        balanceInBar -> false
+        walletCurrent -> walletToolbar?.scrolled == true
+        reportedScrolled != null -> reportedScrolled
+        else -> scrolledUnder
+    }
     val toolbarBackground = animateFloatAsState(
-        if (!balanceInBar && (if(walletCurrent)walletToolbar?.scrolled==true else scrolledUnder)) 1f else 0f,
+        if (effectiveScrolled) 1f else 0f,
         animationSpec = tween(120), label = "toolbar-background")
     // A page's fixed header right under the bar fades in with it, so the two never show as separate bands.
     val pageHeaderBackground = rememberPageHeaderBackground(toolbarBackground, if (glassTop) backdrop else null)
@@ -462,7 +472,7 @@ private fun SessionRoot(
     val navigationPaused = !current.isRoot() || keyboardOpen || walletDetail || walletNavigationHidden
     SideEffect { navigationCollapse.paused = navigationPaused }
     // The same top the toolbar's background goes by.
-    val atPageTop = if (walletCurrent) walletToolbar?.scrolled != true else !scrolledUnder
+    val atPageTop = !effectiveScrolled
     LaunchedEffect(atPageTop, navigationPaused) { if (atPageTop) navigationCollapse.atTop() }
     // Another root page opens with the whole bar; coming back from a sub-page keeps the bar as it was.
     var lastRoot by remember(graph.sessionId) { mutableStateOf<NavKey?>(null) }
@@ -613,9 +623,24 @@ private fun SessionRoot(
                 // Edge-to-edge windows are not resized for the keyboard; keep every page viewport above it.
                 Box(Modifier.fillMaxSize().padding(viewportPadding).consumeWindowInsets(padding).imePadding()
                     .testTag("page-viewport")) {
+                    val scrollDecorator = remember(pageScrolledOverrides) {
+                        NavEntryDecorator<NavKey>(
+                            onPop = { contentKey -> pageScrolledOverrides.remove(contentKey) },
+                        ) { entry ->
+                            val reporter = remember(entry.contentKey, pageScrolledOverrides) {
+                                TopBarScrollReporter { scrolled ->
+                                    if (scrolled == null) pageScrolledOverrides.remove(entry.contentKey)
+                                    else pageScrolledOverrides[entry.contentKey] = scrolled
+                                }
+                            }
+                            CompositionLocalProvider(LocalTopBarScrollReporter provides reporter) {
+                                entry.Content()
+                            }
+                        }
+                    }
                     NavDisplay(backStack = stack, onBack = back, sizeTransform = null,
                         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(),
-                            rememberViewModelStoreNavEntryDecorator()),
+                            rememberViewModelStoreNavEntryDecorator(), scrollDecorator),
                         transitionSpec = { NavigationMotion.forward(offset) },
                         popTransitionSpec = { NavigationMotion.back(offset) },
                         predictivePopTransitionSpec = { NavigationMotion.no_preview() }, entryProvider = entryProvider {
@@ -788,6 +813,5 @@ private fun SessionRoot(
 private fun topHeaderGroup(key: NavKey): String? = when (key) {
     BillsKey, HiddenBillsKey, is BillsDayKey, is BillsUntaggedKey -> "bills"
     StatisticsKey, HiddenStatisticsKey -> "statistics"
-    is CalendarKey, is HiddenCalendarKey -> "calendar"
     else -> null
 }

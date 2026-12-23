@@ -65,7 +65,8 @@ import dev.valnook.feature.wallet.walletFlipLabel
 /** The title bar's text for [current]; names of an account, an instrument or a sub-account come from the root's reads. */
 @Composable
 internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long) -> String,
-    instrumentName: (Long) -> String?, cashName: (Long) -> String?, aiChatTitle: String? = null): String = when (current) {
+    instrumentName: (Long) -> String?, cashName: (Long) -> String?, aiChatTitle: String? = null,
+    ledgerTimeZoneTitle: String? = null): String = when (current) {
     WalletKey, HiddenWalletKey -> walletTitle ?: stringResource(R.string.nav_wallet)
     BillsKey, HiddenBillsKey, is BillsDayKey, is BillsUntaggedKey -> stringResource(R.string.nav_bills)
     is BillStatsCategoryKey -> stringResource(R.string.title_bill_stats_category)
@@ -102,7 +103,7 @@ internal fun rootTitle(current: NavKey, walletTitle: String?, accountName: (Long
     AppearanceKey -> stringResource(dev.valnook.feature.settings.R.string.settings_appearance)
     GlassTuningKey -> stringResource(dev.valnook.feature.settings.R.string.settings_glass_advanced)
     FxSettingsKey -> stringResource(R.string.title_exchange_rates)
-    LedgerTimeZoneSettingsKey -> stringResource(R.string.title_ledger_time_zone)
+    LedgerTimeZoneSettingsKey -> ledgerTimeZoneTitle ?: stringResource(R.string.title_ledger_time_zone)
     LanguageSettingsKey -> stringResource(R.string.title_language)
     GainLossColorsKey -> stringResource(R.string.title_gain_loss_colors)
     ClearDataKey -> stringResource(R.string.title_clear_data)

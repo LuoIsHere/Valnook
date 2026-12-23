@@ -1,5 +1,6 @@
 package dev.valnook.feature.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,7 +30,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,13 +55,19 @@ import dev.valnook.designsystem.PageFailure
 import dev.valnook.designsystem.PageLoading
 import dev.valnook.designsystem.RowChevron
 import dev.valnook.designsystem.Space
+import dev.valnook.designsystem.SyncTopBarScrolled
 import dev.valnook.designsystem.ValnookDialog
+import dev.valnook.designsystem.glassCardItems
 import dev.valnook.designsystem.pageContentPadding
 import java.time.ZoneId
 
 /** Settings host for the ledger time zone picker; confirms before applying and returns when saved. */
 @Composable
-fun LedgerTimeZoneSettingsScreen(vm: SettingsViewModel, onSaved: () -> Unit) {
+fun LedgerTimeZoneSettingsScreen(
+    vm: SettingsViewModel,
+    onSaved: () -> Unit,
+    onTitleChange: (String?) -> Unit = {},
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     if (!state.loaded) {
         if (state.loadFailed) PageFailure(stringResource(R.string.settings_load_failed), vm::reload) else PageLoading()
@@ -84,6 +93,7 @@ fun LedgerTimeZoneSettingsScreen(vm: SettingsViewModel, onSaved: () -> Unit) {
         hostInGlassPage = true,
         busy = state.busy,
         errorText = state.error?.let { settingsErrorMessage(it) },
+        onTitleChange = onTitleChange,
     )
 }
 
@@ -103,6 +113,7 @@ fun LedgerTimeZonePicker(
     errorText: String? = null,
     activeRegionCode: String? = null,
     onActiveRegionChange: ((String?) -> Unit)? = null,
+    onTitleChange: (String?) -> Unit = {},
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val chinese = locale.language == "zh"
@@ -121,14 +132,23 @@ fun LedgerTimeZonePicker(
     var pendingZone by remember { mutableStateOf<TimeZoneEntry?>(null) }
 
     val activeRegion = currentRegionCode?.let { code -> directory.regions.firstOrNull { it.code == code } }
+    val regionTitle = activeRegion?.let { stringResource(R.string.tz_region_zones_title, it.name) }
+    SideEffect { onTitleChange(regionTitle) }
+    DisposableEffect(onTitleChange) { onDispose { onTitleChange(null) } }
+    BackHandler(enabled = activeRegion != null) { setRegionCode(null) }
+
     val searching = query.isNotBlank()
     val searchResults = remember(directory, query) { if (searching) directory.search(query) else emptyList() }
     val listState = rememberLazyListState()
+    var initialScrolled by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(directory, canonicalSelected) {
-        if (currentRegionCode == null && !searching) {
+        if (!initialScrolled && currentRegionCode == null && !searching) {
+            initialScrolled = true
             val index = directory.regionOf(canonicalSelected)?.let { directory.regions.indexOf(it) } ?: -1
-            if (index >= 0) listState.scrollToItem((index + 3).coerceAtMost(directory.regions.size + 3))
+            // Items before region rows: desc, search, optional error, device, region-header.
+            val headerCount = if (errorText != null) 5 else 4
+            if (index >= 0) listState.scrollToItem(headerCount + index)
         }
     }
 
@@ -199,13 +219,6 @@ private fun PickerHeader(hostInGlassPage: Boolean, activeRegion: TimeZoneRegion?
                 style = MaterialTheme.typography.titleLarge,
             )
         }
-    } else if (activeRegion != null) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.xs),
-            verticalAlignment = Alignment.CenterVertically) {
-            BackButton(stringResource(R.string.tz_back), onBack)
-            Text(stringResource(R.string.tz_region_zones_title, activeRegion.name),
-                style = MaterialTheme.typography.titleMedium)
-        }
     }
 }
 
@@ -216,7 +229,9 @@ private fun RegionZonesList(
     listPadding: PaddingValues,
     onChoose: (TimeZoneEntry) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize().testTag("tz-zone-list"), contentPadding = listPadding,
+    val zoneListState = rememberLazyListState()
+    SyncTopBarScrolled(zoneListState)
+    LazyColumn(Modifier.fillMaxSize().testTag("tz-zone-list"), state = zoneListState, contentPadding = listPadding,
         verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         item("zones") {
             GlassCard {
@@ -247,8 +262,9 @@ private fun RegionDirectoryList(
     onChoose: (TimeZoneEntry) -> Unit,
 ) {
     val searching = query.isNotBlank()
-    LazyColumn(Modifier.fillMaxSize().testTag("tz-list"), state = listState, contentPadding = listPadding,
-        verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+    SyncTopBarScrolled(listState)
+    // Pieces of glassCardItems must meet seamlessly without list-level vertical spacing.
+    LazyColumn(Modifier.fillMaxSize().testTag("tz-list"), state = listState, contentPadding = listPadding) {
         item("desc") {
             Column(Modifier.padding(horizontal = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(stringResource(R.string.tz_intro_ledger), style = MaterialTheme.typography.bodySmall,
@@ -261,7 +277,7 @@ private fun RegionDirectoryList(
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                modifier = Modifier.fillMaxWidth().testTag("tz-search"),
+                modifier = Modifier.fillMaxWidth().padding(top = Space.sm).testTag("tz-search"),
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.tz_search_hint)) },
                 leadingIcon = { FaIcon(FaIcons.search, null, Modifier.size(16.dp)) },
@@ -272,7 +288,7 @@ private fun RegionDirectoryList(
         }
         if (errorText != null) {
             item("error") {
-                Text(errorText, Modifier.padding(horizontal = Space.xs).testTag("tz-error"),
+                Text(errorText, Modifier.padding(start = Space.xs, top = Space.sm, end = Space.xs).testTag("tz-error"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
@@ -280,12 +296,13 @@ private fun RegionDirectoryList(
             if (searchResults.isEmpty()) {
                 item("empty") {
                     Text(stringResource(R.string.tz_no_match),
-                        Modifier.padding(horizontal = Space.xs, vertical = Space.md).testTag("tz-empty"),
+                        Modifier.padding(start = Space.xs, top = Space.sm + Space.md, end = Space.xs, bottom = Space.md)
+                            .testTag("tz-empty"),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 item("results") {
-                    GlassCard {
+                    GlassCard(Modifier.padding(top = Space.sm)) {
                         searchResults.forEachIndexed { index, entry ->
                             if (index > 0) HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
                             ZoneRow(entry.city, entry.searchDetailLine(), entry.id == canonicalSelected,
@@ -296,7 +313,7 @@ private fun RegionDirectoryList(
             }
         } else {
             item("device") {
-                GlassCard {
+                GlassCard(Modifier.padding(top = Space.sm)) {
                     ZoneRow(
                         title = stringResource(R.string.tz_device_current),
                         subtitle = deviceEntry.summaryLabel(chinese),
@@ -306,25 +323,30 @@ private fun RegionDirectoryList(
                     )
                 }
             }
-            item("region-header") { SettingsSectionTitle(stringResource(R.string.tz_section_regions)) }
-            item("regions-card") {
-                GlassCard {
-                    directory.regions.forEachIndexed { index, region ->
-                        if (index > 0) HorizontalDivider(Modifier.padding(horizontal = Space.cardInset))
-                        val single = region.zones.singleOrNull()
-                        RegionRow(
-                            name = region.name,
-                            range = region.offsetRangeText(chinese),
-                            selected = single?.id == canonicalSelected,
-                            hasChildren = single == null,
-                            modifier = Modifier.testTag("tz-region-${region.code}"),
-                        ) {
-                            if (single != null) onChoose(single) else onOpenRegion(region)
-                        }
-                    }
+            item("region-header") {
+                Column(Modifier.padding(top = Space.sm)) {
+                    SettingsSectionTitle(stringResource(R.string.tz_section_regions))
                 }
             }
-            item("bottom-space") { Spacer(Modifier.height(Space.sm)) }
+            glassCardItems(
+                items = directory.regions,
+                key = { it.code },
+                name = "region",
+                gap = Space.sm,
+                divider = { HorizontalDivider(Modifier.padding(horizontal = Space.cardInset)) },
+            ) { region ->
+                val single = region.zones.singleOrNull()
+                RegionRow(
+                    name = region.name,
+                    range = region.offsetRangeText(chinese),
+                    selected = single?.id == canonicalSelected,
+                    hasChildren = single == null,
+                    modifier = Modifier.testTag("tz-region-${region.code}"),
+                ) {
+                    if (single != null) onChoose(single) else onOpenRegion(region)
+                }
+            }
+            item("bottom-space") { Spacer(Modifier.height(Space.sm * 2)) }
         }
     }
 }

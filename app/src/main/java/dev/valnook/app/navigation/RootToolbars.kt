@@ -48,4 +48,6 @@ internal class RootToolbars {
     val onWalletFaces: (WalletFaceLibraryToolbar?) -> Unit = { walletFaces = it }
     var calendar by mutableStateOf<dev.valnook.feature.calendar.CalendarToolbarState?>(null); private set
     val onCalendar: (dev.valnook.feature.calendar.CalendarToolbarState?) -> Unit = { calendar = it }
+    var ledgerTimeZoneTitle by mutableStateOf<String?>(null); private set
+    val onLedgerTimeZoneTitle: (String?) -> Unit = { ledgerTimeZoneTitle = it }
 }

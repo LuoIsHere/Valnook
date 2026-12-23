@@ -141,7 +141,8 @@ internal fun EntryProviderScope<NavKey>.settingsEntries(
     entry<LedgerTimeZoneSettingsKey> {
         LedgerTimeZoneSettingsScreen(pageViewModel {
             SettingsViewModel(graph.settings, graph.settingsWriter, createSavedStateHandle())
-        }, onSaved = { if (currentKey() == LedgerTimeZoneSettingsKey) pop() })
+        }, onSaved = { if (currentKey() == LedgerTimeZoneSettingsKey) pop() },
+            onTitleChange = toolbars.onLedgerTimeZoneTitle)
     }
     entry<LanguageSettingsKey> {
         LanguageSettingsScreen(pageViewModel {
