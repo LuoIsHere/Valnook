@@ -178,10 +178,14 @@ internal fun sizeText(bytes: Long): String = if ((bytes + 1023) / 1024 < 1000) "
             Text(stringResource(R.string.bill_images_clear_range), style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 BILL_IMAGE_CLEANUP_MONTHS.forEach { value ->
-                    FilterChip(months == value, { months = value }, { Text(pluralStringResource(R.plurals.bill_images_older_than, value, value)) },
-                        Modifier.testTag("bill-images-clear-$value"))
+                    ValnookFilterChip(
+                        months == value,
+                        { months = value },
+                        { Text(pluralStringResource(R.plurals.bill_images_older_than, value, value)) },
+                        Modifier.testTag("bill-images-clear-$value"),
+                    )
                 }
-                FilterChip(months == null, { months = null }, { Text(stringResource(R.string.bill_images_all)) },
+                ValnookFilterChip(months == null, { months = null }, { Text(stringResource(R.string.bill_images_all)) },
                     Modifier.testTag("bill-images-clear-all"))
             }
             if (connected) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).toggleable(everywhere, onValueChange = { everywhere = it })

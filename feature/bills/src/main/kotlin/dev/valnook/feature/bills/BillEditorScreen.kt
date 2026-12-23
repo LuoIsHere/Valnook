@@ -200,7 +200,7 @@ internal fun amountText(e: BillExpression, digits: Int): String =
         })
     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
         DiscountMode.entries.forEach { mode ->
-            FilterChip(f.discountMode == mode, { vm.setDiscountMode(mode) }, { Text(stringResource(
+            ValnookFilterChip(f.discountMode == mode, { vm.setDiscountMode(mode) }, { Text(stringResource(
                 if (mode == DiscountMode.DISCOUNT) R.string.bill_discount else R.string.bill_paid)) },
                 Modifier.testTag("bill-discount-mode-${mode.name}"))
         }
@@ -606,7 +606,7 @@ private val SIDE_BY_SIDE_MAX_HEIGHT = 480.dp
             Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 listOf(0L to R.string.bill_today, 1L to R.string.bill_yesterday, 2L to R.string.bill_day_before).forEach { (days, label) ->
                     val selected = value.toLocalDate() == today.minusDays(days)
-                    FilterChip(selected, { onDaysAgo(days) }, { Text(stringResource(label)) }, Modifier.testTag("bill-days-ago-$days"))
+                    ValnookFilterChip(selected, { onDaysAgo(days) }, { Text(stringResource(label)) }, Modifier.testTag("bill-days-ago-$days"))
                 }
             }
             DateField(stringResource(R.string.bill_date), value.toLocalDate().toString(), { day ->

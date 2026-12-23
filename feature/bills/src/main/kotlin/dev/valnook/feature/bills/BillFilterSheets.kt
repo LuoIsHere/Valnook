@@ -1,5 +1,6 @@
 package dev.valnook.feature.bills
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -176,7 +178,9 @@ import dev.valnook.domain.repository.BillAccountChoice
 
 /** One choice in the tag filter: the tag's colour (none for "without tags"), its name, and a check when chosen. */
 @Composable private fun TagOption(label: String, colorKey: String?, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val rowBg = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f) else Color.Transparent
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Space.sm).clip(RoundedCornerShape(12.dp))
+        .background(rowBg)
         .clickable(role = Role.Checkbox, onClick = onClick).semantics { this.selected = selected }.testTag(tag)
         .padding(horizontal = Space.sm), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.md)) {

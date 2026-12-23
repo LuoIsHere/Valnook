@@ -482,8 +482,12 @@ private fun SessionRoot(
             lastRoot = current
         }
     }
-    val navigationFold by animateFloatAsState(if (navigationCollapse.folded) 1f else 0f,
-        MotionSprings.current.fold(), label = "navigation-fold")
+    val navigationFold by animateFloatAsState(
+        targetValue = if (navigationCollapse.folded) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else MotionSprings.current.fold(),
+        visibilityThreshold = 0.001f,
+        label = "navigation-fold",
+    )
     var switching by remember { mutableStateOf(false) }
     var switchFailed by remember { mutableStateOf(false) }
 

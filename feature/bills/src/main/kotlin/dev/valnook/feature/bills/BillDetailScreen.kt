@@ -228,7 +228,8 @@ class BillDetailViewModel(billId: Long, bills: BillRepository, private val comma
                     .testTag("bill-settlement-${child.id}"), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(typeLabel(child.type)) + " " + plainAmount(child.amountMinor, child.currency.fraction_digits) +
-                            " " + child.currency.code)
+                            " " + child.currency.code,
+                            color = LocalTagPalette.current.positive.content)
                         Text(listOf(time.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE) + " " + time.toLocalTime().format(rememberClockFormatter()),
                             sideName(child.cashAccountId, state.accounts, false, "", child.accountDeleted, showGroup = true)).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

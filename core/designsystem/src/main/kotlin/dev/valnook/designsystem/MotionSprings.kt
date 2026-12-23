@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.util.lerp
 import dev.valnook.domain.model.GlassParameter
 import dev.valnook.domain.model.GlassTuning
 
@@ -23,8 +24,8 @@ class MotionSprings internal constructor(internal val motion: GlassMotion) {
     /** A thin line moving between tabs: too thin to show an overshoot well, so close to none. */
     fun <T> underline(): SpringSpec<T> = spring(dampingRatio = 0.9f, stiffness = 600f)
 
-    /** A bar folding or opening: less give than an indicator, as the whole bar moves. */
-    fun <T> fold(): SpringSpec<T> = spring(motion.foldDamping, FOLD_STIFFNESS)
+    /** A bar folding or opening: bounces noticeably under liquid glass, calm under classic. */
+    fun <T> fold(): SpringSpec<T> = spring(motion.foldDamping, motion.foldStiffness)
 
     /** A held part swelling under the finger: quick, with a little give. */
     internal fun <T> press(): SpringSpec<T> = spring(dampingRatio = 0.7f, stiffness = 700f)
@@ -60,19 +61,24 @@ internal data class GlassMotion(
     val stretch: Float,
     val deformDamping: Float,
     val foldDamping: Float,
+    val foldStiffness: Float = MotionSprings.FOLD_STIFFNESS,
 ) {
     companion object {
         /** The classic style's: an indicator overshoots about 2% and a bar folds without any. */
         val Classic = GlassMotion(indicatorDamping = 0.78f, indicatorStiffness = 500f, followStiffness = 3000f,
-            holdScale = 1f, pressScale = 1f, stretch = 0f, deformDamping = 1f, foldDamping = 1f)
+            holdScale = 1f, pressScale = 1f, stretch = 0f, deformDamping = 1f, foldDamping = 1f,
+            foldStiffness = MotionSprings.FOLD_STIFFNESS)
 
-        /** Liquid glass's, from [tuning]. The bar folds with half the give of an indicator. */
+        /** Liquid glass's, from [tuning]. Folding follows the indicator spring closely so the bounce stays lively. */
         fun of(tuning: GlassTuning): GlassMotion {
             val damping = tuning[GlassParameter.INDICATOR_DAMPING]
-            return GlassMotion(indicatorDamping = damping, indicatorStiffness = tuning[GlassParameter.INDICATOR_STIFFNESS],
+            val stiffness = tuning[GlassParameter.INDICATOR_STIFFNESS]
+            return GlassMotion(indicatorDamping = damping, indicatorStiffness = stiffness,
                 followStiffness = tuning[GlassParameter.FOLLOW_STIFFNESS], holdScale = tuning[GlassParameter.HOLD_SCALE],
                 pressScale = tuning[GlassParameter.PRESS_SCALE], stretch = tuning[GlassParameter.STRETCH],
-                deformDamping = tuning[GlassParameter.DEFORM_DAMPING], foldDamping = (1f + damping) / 2f)
+                deformDamping = tuning[GlassParameter.DEFORM_DAMPING],
+                foldDamping = lerp(damping, 1f, 0.1f),
+                foldStiffness = stiffness * 0.85f)
         }
     }
 }

@@ -12,6 +12,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -149,13 +151,30 @@ internal fun canCreateTag(tags: List<BillTag>, query: String): Boolean =
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             val shown = matchingTags(tags, query, withHidden = true).filter { !it.hidden || it.id in selected }
             // A long list scrolls inside the sheet instead of pushing the rest out of it.
+            val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
             FlowRow(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 shown.forEach { tag ->
                     val on = tag.id in selected
-                    FilterChip(on, { onToggle(tag.id) }, { Text("#" + tag.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        Modifier.testTag("bill-tag-chip-${tag.id}"), enabled = on || (!full && !tag.hidden),
-                        leadingIcon = { TagColorDot(tag.colorKey, Modifier.size(10.dp)) })
+                    val color = billColor(tag.colorKey)
+                    ValnookFilterChip(
+                        selected = on,
+                        onClick = { onToggle(tag.id) },
+                        label = { Text("#" + tag.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("bill-tag-chip-${tag.id}"),
+                        enabled = on || (!full && !tag.hidden),
+                        leadingIcon = { TagColorDot(tag.colorKey, Modifier.size(10.dp)) },
+                        trailingIcon = if (on) ({
+                            FaIcon(FaIcons.check, null, Modifier.size(12.dp),
+                                tint = if (dark) Color(0xFFF2F2F4) else Color(0xFF202023))
+                        }) else null,
+                        colors = valnookTagChipColors(color),
+                        border = valnookFilterChipBorder(
+                            enabled = on || (!full && !tag.hidden),
+                            selected = on,
+                            selectedBorderColor = color,
+                        ),
+                    )
                 }
                 if (query.isNotBlank() && canCreateTag(tags, query) && !full)
                     AssistChip({ onCreate(query.trim()); query = "" },

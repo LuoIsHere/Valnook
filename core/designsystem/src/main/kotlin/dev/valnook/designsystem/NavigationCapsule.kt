@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -58,10 +59,10 @@ fun <T> NavigationCapsule(items: List<T>, selected: T, onSelect: (T) -> Unit,
     modifier: Modifier = Modifier, backdrop: GlassBackdrop? = null, optionModifier: (T) -> Modifier = { Modifier },
     collapse: () -> Float = { 0f }, onExpand: () -> Unit = {}, expandLabel: String = "", slots: Int = 5) {
     val fold by rememberUpdatedState(collapse)
-    val progress = { fold().coerceIn(0f, 1f) }
+    val clamped = { fold().coerceIn(0f, 1f) }
     val shape = RoundedCornerShape(50)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val folded by remember { derivedStateOf { progress() >= .5f } }
+    val folded by remember { derivedStateOf { clamped() >= .5f } }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val full = maxWidth
         val count = items.size.coerceAtLeast(1)
@@ -73,22 +74,33 @@ fun <T> NavigationCapsule(items: List<T>, selected: T, onSelect: (T) -> Unit,
             modifier = Modifier.align(Alignment.CenterStart)
                 // Narrower and towards the start as it folds; centered while whole.
                 .layout { measurable, constraints ->
-                    val at = progress()
+                    val at = clamped()
                     val barPx = bar.toPx()
                     val width = constraints.constrainWidth(lerp(barPx, (tab + CAPSULE_PADDING * 2).toPx(), at).roundToInt())
                     val start = lerp((full.toPx() - barPx) / 2, 0f, at).roundToInt()
                     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
                     layout(placeable.width, placeable.height) { placeable.placeRelative(start, 0) }
                 }
+                // Keep layout geometry clamped while mapping spring overshoot onto a volume-preserving stretch.
+                .graphicsLayer {
+                    val raw = fold()
+                    val overshoot = raw - raw.coerceIn(0f, 1f)
+                    if (overshoot != 0f) {
+                        transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+                        val (sx, sy) = foldOvershootScale(overshoot)
+                        scaleX = sx
+                        scaleY = sy
+                    }
+                }
                 .testTag("navigation-capsule")) {
             // Clip only while folding so the held/sliding drop can bulge past the bar edges when expanded.
             Box(Modifier.fillMaxWidth().graphicsLayer {
-                clip = progress() > 0.001f
+                clip = clamped() > 0.001f
                 this.shape = shape
             }) {
                 Box(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).requiredWidth(bar)
                     .graphicsLayer {
-                        val shift = (tab + TAB_SPACING).toPx() * chosen * progress()
+                        val shift = (tab + TAB_SPACING).toPx() * chosen * clamped()
                         translationX = if (rtl) shift else -shift
                     }
                     .testTag("navigation-tabs")
@@ -101,7 +113,7 @@ fun <T> NavigationCapsule(items: List<T>, selected: T, onSelect: (T) -> Unit,
                         val style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp,
                             fontWeight = if (item == selected) FontWeight.SemiBold else FontWeight.Normal)
                         // The other tabs are gone a little before the capsule is down to one tab.
-                        Column(Modifier.graphicsLayer { if (item != selected) alpha = (1f - progress() * 1.6f).coerceIn(0f, 1f) },
+                        Column(Modifier.graphicsLayer { if (item != selected) alpha = (1f - clamped() * 1.6f).coerceIn(0f, 1f) },
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             FaIcon(icon(item), null, Modifier.size(20.dp))
                             Text(label(item), maxLines = 1, style = style,
@@ -121,4 +133,18 @@ fun <T> NavigationCapsule(items: List<T>, selected: T, onSelect: (T) -> Unit,
                 })
         }
     }
+}
+
+/**
+ * Volume-preserving squash/stretch pair `(scaleX, scaleY)` for spring overshoot outside `0f..1f`.
+ * Positive overshoot (collapse) narrows horizontally and swells vertically; negative overshoot
+ * (expand) stretches gently within the bar's 16 dp horizontal outer margin.
+ */
+internal fun foldOvershootScale(overshoot: Float): Pair<Float, Float> = when {
+    overshoot > 0f -> (1f - overshoot * 0.45f).coerceAtLeast(0.90f) to (1f + overshoot * 0.35f).coerceAtMost(1.08f)
+    overshoot < 0f -> {
+        val amount = -overshoot
+        (1f + amount * 0.35f).coerceAtMost(1.045f) to (1f - amount * 0.28f).coerceAtLeast(0.94f)
+    }
+    else -> 1f to 1f
 }

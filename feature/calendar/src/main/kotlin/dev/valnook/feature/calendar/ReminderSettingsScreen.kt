@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +34,7 @@ import dev.valnook.designsystem.GlassCard
 import dev.valnook.designsystem.SecondaryButton
 import dev.valnook.designsystem.Space
 import dev.valnook.designsystem.SwitchRow
+import dev.valnook.designsystem.ValnookFilterChip
 import dev.valnook.designsystem.pageContentPadding
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -269,7 +269,7 @@ private fun OffsetChipsRow(
                 0 -> stringResource(R.string.reminders_offset_same_day)
                 else -> pluralStringResource(R.plurals.reminders_offset_days_before, offset, offset)
             }
-            FilterChip(
+            ValnookFilterChip(
                 selected = offset in selected,
                 onClick = { onToggle(offset) },
                 enabled = enabled,

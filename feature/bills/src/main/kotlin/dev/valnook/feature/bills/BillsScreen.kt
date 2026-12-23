@@ -213,11 +213,11 @@ private fun RecurringNotices(
     val scope = state.scope
     Row(Modifier.fillMaxWidth().bleedHorizontally(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
         .testTag("bills-search-scope"), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        FilterChip(scope == null, { vm.setScope(null) }, { Text(stringResource(
+        ValnookFilterChip(scope == null, { vm.setScope(null) }, { Text(stringResource(
             if (state.cycle != null) R.string.bills_scope_current_cycle else R.string.bills_scope_current)) },
             Modifier.testTag("bills-scope-current"))
         Box {
-            FilterChip(scope is BillSearchScope.Month, { menu = "month" }, {
+            ValnookFilterChip(scope is BillSearchScope.Month, { menu = "month" }, {
                 Text((scope as? BillSearchScope.Month)?.let { localMonthLabel(it.month, locale) } ?: stringResource(R.string.bills_scope_month))
             }, Modifier.testTag("bills-scope-month"), trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
             ValnookMenu(menu == "month", { menu = null }) {
@@ -228,7 +228,7 @@ private fun RecurringNotices(
             }
         }
         Box {
-            FilterChip(scope is BillSearchScope.Year, { menu = "year" }, {
+            ValnookFilterChip(scope is BillSearchScope.Year, { menu = "year" }, {
                 Text((scope as? BillSearchScope.Year)?.let { stringResource(R.string.bills_scope_year_value, it.year) }
                     ?: stringResource(R.string.bills_scope_year))
             }, Modifier.testTag("bills-scope-year"), trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
@@ -240,7 +240,7 @@ private fun RecurringNotices(
                 }
             }
         }
-        FilterChip(scope == BillSearchScope.All, { vm.setScope(BillSearchScope.All) }, { Text(stringResource(R.string.bills_scope_all)) },
+        ValnookFilterChip(scope == BillSearchScope.All, { vm.setScope(BillSearchScope.All) }, { Text(stringResource(R.string.bills_scope_all)) },
             Modifier.testTag("bills-scope-all"))
     }
 }
@@ -451,11 +451,12 @@ internal fun totalText(value: java.math.BigDecimal, base: String?, totals: BillT
                 val amount = if (transfer && bill.transferKind == TransferKind.INTERNAL) plainAmount(bill.shownMinor, bill.shownFractionDigits)
                     else signedAmount(bill.shownMinor, bill.shownFractionDigits, bill.isOutflow)
                 val palette = LocalGainLossPalette.current
-                // Income in the gain colour and expense in the loss colour; transfers and uncounted bills stay plain.
+                // Income in gain, expense in loss, refunds/reimbursements in teal-green, transfers/uncounted neutral.
                 Text("$amount ${bill.shownCurrencyCode}", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = when {
                         !counted -> colors.onSurfaceVariant
-                        transfer || bill.isSettlement -> colors.onSurface
+                        transfer -> colors.onSurface
+                        bill.isSettlement -> LocalTagPalette.current.positive.content
                         bill.isOutflow -> palette.loss
                         else -> palette.gain
                     })
@@ -626,19 +627,12 @@ private enum class TypeChoice(val type: BillType?) { ALL(null), EXPENSE(BillType
     }
 }
 
-@Composable private fun glassFilterChipColors(): SelectableChipColors {
-    if (LocalTopBarBackdrop.current == null) return FilterChipDefaults.filterChipColors()
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
-    return FilterChipDefaults.filterChipColors(
-        containerColor = colors.surfaceContainerLow.copy(alpha = if (dark) 0.78f else 0.86f),
-        selectedContainerColor = colors.secondaryContainer.copy(alpha = if (dark) 0.88f else 0.94f),
-    )
-}
+@Composable private fun glassFilterChipColors(): SelectableChipColors =
+    valnookFilterChipColors(floating = LocalTopBarBackdrop.current != null)
 
 /** A filter chip that opens a sheet: its [label] until set, then what is chosen ([value]). */
 @Composable private fun FilterSheetChip(label: String, value: String?, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
-    FilterChip(value != null, onClick, { Text(value ?: label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    ValnookFilterChip(value != null, onClick, { Text(value ?: label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         Modifier.widthIn(max = 200.dp).testTag(tag), enabled = enabled, colors = glassFilterChipColors(),
         trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
 }
@@ -659,7 +653,7 @@ internal fun typeLabel(type: BillType): Int = when (type) {
     optionLabel: @Composable (T) -> String, onSelect: (T) -> Unit, tag: String) {
     var open by remember { mutableStateOf(false) }
     Box {
-        FilterChip(value != null, { open = true }, { Text(value ?: label, maxLines = 1,
+        ValnookFilterChip(value != null, { open = true }, { Text(value ?: label, maxLines = 1,
             overflow = TextOverflow.Ellipsis) }, Modifier.widthIn(max = 200.dp).testTag(tag), colors = glassFilterChipColors(),
             trailingIcon = { FaIcon(FaIcons.chevronDown, null, Modifier.size(10.dp)) })
         ValnookMenu(open, { open = false }) {

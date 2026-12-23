@@ -258,10 +258,18 @@ fun pendingText(summary: ReimbursementSummary): String {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         if (state.payers.isNotEmpty()) {
-                            FilterChip(state.payer == null, { vm.setPayer(null) }, { Text(stringResource(R.string.reimbursements_all_payers)) })
+                            ValnookFilterChip(
+                                state.payer == null,
+                                { vm.setPayer(null) },
+                                { Text(stringResource(R.string.reimbursements_all_payers)) },
+                            )
                             state.payers.forEach { payer ->
-                                FilterChip(state.payer == payer, { vm.setPayer(if (state.payer == payer) null else payer) }, { Text(payer) },
-                                    Modifier.testTag("reimbursements-payer-$payer"))
+                                ValnookFilterChip(
+                                    state.payer == payer,
+                                    { vm.setPayer(if (state.payer == payer) null else payer) },
+                                    { Text(payer) },
+                                    Modifier.testTag("reimbursements-payer-$payer"),
+                                )
                             }
                         }
                     }

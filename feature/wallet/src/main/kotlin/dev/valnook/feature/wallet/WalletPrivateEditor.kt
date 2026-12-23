@@ -186,8 +186,8 @@ private val PrivateDialogProperties=DialogProperties(securePolicy=SecureFlagPoli
     val current=if(edge)value.edgeColor else value.backColor
     var hex by remember(current,edge) { mutableStateOf("%06X".format(current and 0xffffff)) }
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        FilterChip(!edge,{edge=false},label={Text(stringResource(R.string.wallet_back))})
-        FilterChip(edge,{edge=true},label={Text(stringResource(R.string.wallet_edge))})
+        ValnookFilterChip(!edge,{edge=false},label={Text(stringResource(R.string.wallet_back))})
+        ValnookFilterChip(edge,{edge=true},label={Text(stringResource(R.string.wallet_edge))})
     }
     fun pick(color:Long){change(if(edge)value.copy(edgeColor=color)else value.copy(backColor=color))}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {

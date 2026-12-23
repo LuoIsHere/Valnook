@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.valnook.designsystem.ValnookFilterChip
 import dev.valnook.domain.model.*
 import kotlinx.coroutines.flow.first
 import kotlin.math.floor
@@ -117,7 +118,7 @@ import kotlin.math.floor
     val density=LocalDensity.current
     val minimum=with(density) { labels.maxOf { measurer.measure(it,textStyle).size.width }.toDp()+32.dp }.coerceAtLeast(64.dp)
     FaceOptionRow(labels.size,selected,minimum,8.dp,tag) { index,modifier ->
-        FilterChip(selected==index,{onSelect(index)},modifier=modifier,enabled=enabled,
+        ValnookFilterChip(selected==index,{onSelect(index)},modifier=modifier,enabled=enabled,
             label={Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Text(labels[index],maxLines=1)}})
     }
 }

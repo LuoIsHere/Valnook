@@ -330,7 +330,7 @@ private fun FrequencyPicker(f: RecurringEditorForm, vm: RecurringBillEditorViewM
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         FrequencyPreset.entries.forEach { preset ->
-            FilterChip(f.preset == preset, { vm.updateForm { copy(preset = preset) } }, {
+            ValnookFilterChip(f.preset == preset, { vm.updateForm { copy(preset = preset) } }, {
                 Text(stringResource(when (preset) {
                     FrequencyPreset.DAILY -> R.string.recurring_freq_daily
                     FrequencyPreset.WEEKLY -> R.string.recurring_freq_weekly
@@ -355,7 +355,7 @@ private fun FrequencyPicker(f: RecurringEditorForm, vm: RecurringBillEditorViewM
                 horizontalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 RepeatUnit.entries.forEach { unit ->
-                    FilterChip(f.customUnit == unit, { vm.updateForm { copy(customUnit = unit) } }, {
+                    ValnookFilterChip(f.customUnit == unit, { vm.updateForm { copy(customUnit = unit) } }, {
                         Text(stringResource(when (unit) {
                             RepeatUnit.DAY -> R.string.recurring_unit_day
                             RepeatUnit.WEEK -> R.string.recurring_unit_week
