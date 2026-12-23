@@ -67,6 +67,7 @@ data class BillsToolbarState(val searching: Boolean, val toggleSearch: () -> Uni
     onViewRecurring: () -> Unit = {}, onConsumeUnreadRecurring: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
+    SyncTopBarScrolled(list)
     var scrolled by rememberSaveable { mutableStateOf(scrollTo == null) }
     LaunchedEffect(state.loaded, state.days) {
         if (scrolled || !state.loaded || state.month != scrollTo?.let(java.time.YearMonth::from)) return@LaunchedEffect

@@ -2,6 +2,7 @@ package dev.valnook.feature.statistics
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,6 +29,8 @@ import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.designsystem.LocalGlassTopHeaderHost
 import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.LocalPageHeaderBackground
+import dev.valnook.designsystem.LocalTopBarScrollReporter
+import dev.valnook.designsystem.SyncTopBarScrolled
 import dev.valnook.designsystem.pageHeaderBackground
 import dev.valnook.designsystem.SwipeTabs
 import dev.valnook.domain.calculation.CurvePoint
@@ -76,6 +79,7 @@ fun StatisticsScreen(vm: StatisticsViewModel, summary: @Composable () -> Unit = 
     val topSpace = LocalPageTopSpace.current
     val headerHost = LocalGlassTopHeaderHost.current
     val tab by vm.tab.collectAsStateWithLifecycle()
+    val activeReporter = LocalTopBarScrollReporter.current
     val names = mapOf(StatisticsTab.ASSETS to stringResource(R.string.statistics_tab_assets),
         StatisticsTab.EXPENSE to stringResource(R.string.statistics_tab_expense),
         StatisticsTab.INCOME to stringResource(R.string.statistics_tab_income))
@@ -86,10 +90,12 @@ fun StatisticsScreen(vm: StatisticsViewModel, summary: @Composable () -> Unit = 
             tabRowModifier = Modifier.testTag("statistics-tabs"),
             optionModifier = { Modifier.testTag("statistics-tab-${it.name.lowercase()}") }, key = { it.name },
             headerHost = headerHost) { shown ->
-            when (shown) {
-                StatisticsTab.ASSETS -> assets()
-                StatisticsTab.EXPENSE -> ledger(true)
-                StatisticsTab.INCOME -> ledger(false)
+            CompositionLocalProvider(LocalTopBarScrollReporter provides if (shown == tab) activeReporter else null) {
+                when (shown) {
+                    StatisticsTab.ASSETS -> assets()
+                    StatisticsTab.EXPENSE -> ledger(true)
+                    StatisticsTab.INCOME -> ledger(false)
+                }
             }
         }
     } else {
@@ -101,10 +107,12 @@ fun StatisticsScreen(vm: StatisticsViewModel, summary: @Composable () -> Unit = 
                 tabRowModifier = Modifier.pageHeaderBackground(LocalPageHeaderBackground.current).padding(top = topSpace)
                     .testTag("statistics-tabs"),
                 optionModifier = { Modifier.testTag("statistics-tab-${it.name.lowercase()}") }, key = { it.name }) { shown ->
-                when (shown) {
-                    StatisticsTab.ASSETS -> assets()
-                    StatisticsTab.EXPENSE -> ledger(true)
-                    StatisticsTab.INCOME -> ledger(false)
+                CompositionLocalProvider(LocalTopBarScrollReporter provides if (shown == tab) activeReporter else null) {
+                    when (shown) {
+                        StatisticsTab.ASSETS -> assets()
+                        StatisticsTab.EXPENSE -> ledger(true)
+                        StatisticsTab.INCOME -> ledger(false)
+                    }
                 }
             }
         }
@@ -114,7 +122,9 @@ fun StatisticsScreen(vm: StatisticsViewModel, summary: @Composable () -> Unit = 
 @Composable
 private fun AssetStatistics(vm: StatisticsViewModel, state: StatisticsUiState, showLoading: Boolean,
     summary: @Composable () -> Unit, distribution: DistributionViewModel?) {
-    LazyColumn(Modifier.fillMaxSize().testTag("statistics-list"), contentPadding = pageContentPadding(),
+    val listState = rememberLazyListState()
+    SyncTopBarScrolled(listState)
+    LazyColumn(Modifier.fillMaxSize().testTag("statistics-list"), state = listState, contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.lg)) {
         item("asset-summary") { summary() }
         if (state.failed) item("statistics-retry") {

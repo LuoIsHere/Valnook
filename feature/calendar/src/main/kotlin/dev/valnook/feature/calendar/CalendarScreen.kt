@@ -28,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -49,13 +50,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.valnook.designsystem.FaIcon
 import dev.valnook.designsystem.FaIcons
 import dev.valnook.designsystem.GlassCard
+import dev.valnook.designsystem.HintMessage
 import dev.valnook.designsystem.LocalGainLossPalette
+import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.MotionSprings
 import dev.valnook.designsystem.PageFailure
 import dev.valnook.designsystem.PageLoading
-import dev.valnook.designsystem.PageMessage
 import dev.valnook.designsystem.RowChevron
 import dev.valnook.designsystem.Space
+import dev.valnook.designsystem.SyncTopBarScrolled
 import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.domain.calendar.CalendarBillsSummary
 import dev.valnook.domain.calendar.CalendarCreditEvent
@@ -124,6 +127,8 @@ fun CalendarScreen(
     }
 
     val padding = pageContentPadding()
+    // The calendar card stays pinned under the top bar, so detail scrolling must not frost empty space above it.
+    SyncTopBarScrolled { false }
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
         val monthData = (state.content as? CalendarContentState.Ready)?.month
         CalendarGridCard(
@@ -138,8 +143,12 @@ fun CalendarScreen(
         )
         if (monthData != null) MonthSummaryBar(monthData, state.filter)
         when (val content = state.content) {
-            CalendarContentState.Loading -> PageLoading()
-            CalendarContentState.Failed -> PageFailure(stringResource(R.string.calendar_load_failed), vm::retry)
+            CalendarContentState.Loading -> CompositionLocalProvider(LocalPageTopSpace provides 0.dp) {
+                PageLoading()
+            }
+            CalendarContentState.Failed -> CompositionLocalProvider(LocalPageTopSpace provides 0.dp) {
+                PageFailure(stringResource(R.string.calendar_load_failed), vm::retry)
+            }
             is CalendarContentState.Ready -> DayDetailList(
                 state = state,
                 detail = state.selectedDetail,
@@ -488,7 +497,7 @@ private fun DayDetailList(
             )
         }
         if (nothing) {
-            item("empty") { PageMessage(stringResource(R.string.calendar_empty_day)) }
+            item("empty") { HintMessage(stringResource(R.string.calendar_empty_day)) }
         }
         if (dayReturn != null) {
             item("returns") { ReturnsSection(dayReturn, onOpenInstrument) }

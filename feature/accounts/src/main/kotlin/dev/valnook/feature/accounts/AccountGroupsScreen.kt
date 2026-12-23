@@ -61,23 +61,21 @@ fun AccountGroupsScreen(vm: AccountGroupsViewModel, onToolbarChange: (AccountGro
     if (!state.loaded) {
         if (state.loadFailed) PageFailure(stringResource(R.string.account_edit_load_failed), vm::reload) else PageLoading()
     } else {
-        // The list's top and bottom space go inside it, so its rows scroll on behind the title and navigation bars,
-        // and the note above them with them. A failed save stays in sight under the title bar however far the list
-        // has scrolled, and the list then starts under it.
+        // The list's top and bottom space go inside it, so its rows and header notices scroll behind the bars.
         val page = pageContentPadding()
         val direction = LocalLayoutDirection.current
         val sectionsByHeader = state.sections.associateBy { groupKey(it.group.id) }
         Column(Modifier.fillMaxSize().padding(start = page.calculateStartPadding(direction),
             end = page.calculateEndPadding(direction))) {
-            if (state.saveFailed) Text(stringResource(R.string.account_group_save_failed),
-                Modifier.padding(top = page.calculateTopPadding(), bottom = Space.sm), color = MaterialTheme.colorScheme.error)
             ReorderList(groupedRows(state.sections, stringResource(R.string.account_group_default)), vm::reorderAccounts,
                 stringResource(R.string.account_order_drag), stringResource(R.string.account_order_up),
                 stringResource(R.string.account_order_down), Modifier.fillMaxWidth().weight(1f), !state.busy,
-                contentPadding = PaddingValues(top = if (state.saveFailed) 0.dp else page.calculateTopPadding(),
+                contentPadding = PaddingValues(top = page.calculateTopPadding(),
                     bottom = page.calculateBottomPadding()),
                 listHeader = {
                     Column(Modifier.padding(bottom = Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        if (state.saveFailed) Text(stringResource(R.string.account_group_save_failed),
+                            color = MaterialTheme.colorScheme.error)
                         GlassCard {
                             SwitchRow(stringResource(R.string.account_groups_show_in_bills), showAccountGroupInBills,
                                 onShowAccountGroupInBillsChange, Modifier.testTag("account-groups-show-in-bills"),

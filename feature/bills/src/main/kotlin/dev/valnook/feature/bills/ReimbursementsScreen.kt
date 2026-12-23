@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -228,8 +229,10 @@ fun pendingText(summary: ReimbursementSummary): String {
     BackHandler(state.confirming || state.selecting) { if (state.confirming) vm.cancelBatch() else vm.select(false) }
     if (state.confirming) { BatchConfirm(state, vm); return }
     val accounts = remember(state.accounts) { state.accounts.associateBy { it.cashAccountId } }
+    val listState = rememberLazyListState()
+    SyncTopBarScrolled(listState)
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().testTag("reimbursements"), contentPadding = pageContentPadding(),
+        LazyColumn(Modifier.fillMaxSize().testTag("reimbursements"), state = listState, contentPadding = pageContentPadding(),
             verticalArrangement = Arrangement.spacedBy(Space.md)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -335,7 +338,9 @@ fun pendingText(summary: ReimbursementSummary): String {
     var timeOpen by remember { mutableStateOf(false) }
     val accounts = remember(state.accounts) { state.accounts.associateBy { it.cashAccountId } }
     val to = state.batchAccountId?.let(accounts::get)?.currency
-    LazyColumn(Modifier.fillMaxSize().testTag("reimbursements-batch"), contentPadding = pageContentPadding(),
+    val listState = rememberLazyListState()
+    SyncTopBarScrolled(listState)
+    LazyColumn(Modifier.fillMaxSize().testTag("reimbursements-batch"), state = listState, contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.md)) {
         item { Text(stringResource(R.string.reimbursements_batch_title, state.lines.size), style = MaterialTheme.typography.titleMedium) }
         item {

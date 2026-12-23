@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 @Composable fun DepositsContent(rows:List<TermDeposit>,today:Long,on_form:()->Unit,on_more:()->Unit,
     on_open:(Long)->Unit={},on_archive:(()->Unit)?=null,closed:Boolean=false,hasMore:Boolean=rows.size>=50,month:YearMonth?=null,onMonth:(YearMonth)->Unit={}) {
     val listState = rememberLazyListState()
+    SyncTopBarScrolled(listState)
     var displayedMonth by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(month?.toString()) }
     LaunchedEffect(month) {
         if (displayedMonth != month?.toString()) { listState.scrollToItem(0); displayedMonth = month?.toString() }

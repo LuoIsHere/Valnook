@@ -85,6 +85,7 @@ fun AiChatScreen(vm: AiChatViewModel, onEdit: (prefill: String, operation: Strin
             onRemoveRepeat = vm::removeRepeat, onOpenRecurring = onOpenRecurring)
     }
     val list = rememberLazyListState()
+    SyncTopBarScrolled(list)
     // New messages, and the working line, scroll into view.
     LaunchedEffect(ui.messages.size, ui.typing, ui.pendingShown) {
         val count = list.layoutInfo.totalItemsCount

@@ -36,6 +36,7 @@ import dev.valnook.designsystem.LiquidGlassPreview
 import dev.valnook.designsystem.LocalPageTopSpace
 import dev.valnook.designsystem.RadioRow
 import dev.valnook.designsystem.Space
+import dev.valnook.designsystem.SyncTopBarScrolled
 import dev.valnook.designsystem.ValnookTextButton
 import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.domain.model.AppearanceSettings
@@ -75,6 +76,8 @@ fun GlassTuningScreen(settings: AppearanceSettings, onChange: suspend (Appearanc
         saver.save(settings, settings.copy(glassStrength = GlassStrength.CUSTOM, customGlass = tuning))
     }
     val tabs = PreviewTabs.map { navigationIcon(it) to navigationLabel(it) }
+    // The preview stays pinned under the top bar, so slider scrolling must not frost empty space above it.
+    SyncTopBarScrolled { false }
     Column(Modifier.fillMaxSize().padding(top = LocalPageTopSpace.current).testTag("glass-tuning")) {
         LiquidGlassPreview(draft, tabs, stringResource(R.string.settings_glass_preview),
             Modifier.padding(start = Space.cardInset, top = Space.sm, end = Space.cardInset).fillMaxWidth()

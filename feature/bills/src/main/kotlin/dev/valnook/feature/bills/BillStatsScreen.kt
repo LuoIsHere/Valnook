@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,7 +50,9 @@ fun BillStatsPage(vm: BillStatsViewModel, expense: Boolean, onCategory: ((Long?,
     val state by vm.state.collectAsStateWithLifecycle()
     val side = if (expense) state.expense else state.income
     val kind = if (expense) "expense" else "income"
-    LazyColumn(Modifier.fillMaxSize().testTag("bill-stats-$kind"), contentPadding = pageContentPadding(),
+    val listState = rememberLazyListState()
+    SyncTopBarScrolled(listState)
+    LazyColumn(Modifier.fillMaxSize().testTag("bill-stats-$kind"), state = listState, contentPadding = pageContentPadding(),
         verticalArrangement = Arrangement.spacedBy(Space.lg)) {
         item("summary") { SummaryCard(state, expense, vm::setMonth) }
         if (state.loaded) {

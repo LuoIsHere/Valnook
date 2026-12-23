@@ -78,6 +78,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import dev.valnook.designsystem.LocalGainLossPalette
 import dev.valnook.designsystem.LocalLedgerZone
 import dev.valnook.designsystem.Space
+import dev.valnook.designsystem.SyncTopBarScrolled
 import dev.valnook.designsystem.pageContentPadding
 import dev.valnook.domain.model.AppLanguage
 import dev.valnook.domain.model.AppearanceSettings
@@ -369,6 +370,7 @@ fun FxSettingsScreen(vm: SettingsViewModel, onToolbarChange: (FxToolbarState?) -
     val toolbar = if (state.automatic) null else FxToolbarState(state.busy, state.dirty, state.dirty && base != null, vm::saveRates)
     SideEffect { onToolbarChange(toolbar) }
     val listState = rememberLazyListState()
+    SyncTopBarScrolled(listState)
     // The ✓ is at the top and the message at the end of the list, so a failed save scrolls to its reason.
     LaunchedEffect(state.error) { if (state.error != null) listState.animateScrollToItem(2) }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = pageContentPadding(),
